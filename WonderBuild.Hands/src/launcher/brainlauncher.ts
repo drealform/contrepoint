@@ -1,0 +1,339 @@
+import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
+import * as net from 'net';
+import { ChildProcess, spawn, execFile } from 'child_process';
+import { BrainScope, brainScopeArgs, buildScopeProcessFilter, resolveBrainScope } from '../ipc/brainScope';
+import { getSettingWithLegacy, InspectableConfiguration } from '../utils/legacySettings';
+
+let brainProcess: ChildProcess | null = null;
+
+export function isProcessAlive(pid?: number): boolean {
+    if (!pid) return false;
+    try {
+        return process.kill(pid, 0);
+    } catch (e: any) {
+        return e.code === 'EPERM';
+    }
+}
+
+/**
+ * How long a Brain asked to close may take before it is ended: longer than its own 3-second teardown, which
+ * writes the pending history and Plan.
+ */
+export const GRACEFUL_CLOSE_TIMEOUT_MS = 5000;
+
+/**
+ * After `window/closeBrain`: waits until the Brain has disconnected (it does so once its history is written) and
+ * the Brain this window started has exited, or until the timeout. True when it closed by itself.
+ */
+export async function waitForGracefulClose(isConnected: () => boolean, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (isConnected() || (brainProcess !== null && isProcessAlive(brainProcess.pid))) {
+        if (Date.now() >= deadline) return false;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return true;
+}
+
+export function killBrainProcess(): void {
+    if (brainProcess && !brainProcess.killed) {
+        brainProcess.kill();
+        brainProcess = null;
+    }
+}
+
+/**
+ * Terminates this window's tracked Brain plus untracked Brain processes of the same scope. Brains started
+ * with a different profile root (isolated test windows, or the default one when this window is isolated)
+ * are never touched.
+ */
+export function killAllBrainProcesses(scope: BrainScope, log?: (msg: string) => void): Promise<void> {
+    return new Promise((resolve) => {
+        killBrainProcess();
+        if (process.platform !== 'win32') {
+            resolve();
+            return;
+        }
+
+        const script =
+            `Get-CimInstance Win32_Process -Filter "${BRAIN_PROCESS_WMI_FILTER}" | ` +
+            `Where-Object { ${buildScopeProcessFilter(scope)} } | ` +
+            'ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }';
+
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], (err, stdout) => {
+            if (err) {
+                log?.(`Brain process cleanup failed: ${err.message}`);
+            } else if (stdout.trim()) {
+                log?.(`Terminated Brain process(es) in scope '${scope.pipeName}': ${stdout.trim().split(/\s+/).join(', ')}`);
+            }
+            resolve();
+        });
+    });
+}
+
+// Written by scripts/reinstall-extension.bat in Debug mode; absent in Release/published packages.
+const DEBUG_PATH_MARKER = 'brain-debug-path.txt';
+
+// Written by scripts/reinstall-extension.bat: the repo's Godot project folder, run from source by the Godot editor.
+const GODOT_PROJECT_MARKER = 'godot-project-path.txt';
+
+/** Environment variable holding the Godot 4 .NET editor executable (the usual name for it in Godot C# tooling). */
+export const GODOT_ENV = 'GODOT';
+
+/**
+ * Passed (after Godot's `--`) to every Godot Brain Hands starts, so cleanup can tell a Brain run by the Godot
+ * editor binary from the editor itself. The Brain ignores it.
+ */
+export const GODOT_BRAIN_ARG = '--wb-brain';
+
+/** WMI filter for Brain processes: both Brain exes (current and pre-rename names), and the Godot editor binary when it runs a Brain Hands started. */
+export const BRAIN_PROCESS_WMI_FILTER =
+    "Name='Contrepoint.Wpf.exe' OR Name='Contrepoint.Godot.exe' OR " +
+    "Name='WonderBuild.Brain.Wpf.exe' OR Name='WonderBuild.Brain.Godot.exe' OR " +
+    `(Name LIKE 'Godot%' AND CommandLine LIKE '%${GODOT_BRAIN_ARG}%')`;
+
+export type BrainHost = 'wpf' | 'godot';
+
+/** How to start the Brain: the exe, the arguments before the scope switches, and the working folder. */
+export interface BrainLaunch {
+    host: BrainHost;
+    exe: string;
+    args: string[];
+    cwd: string;
+}
+
+/** Settings and environment the launch is resolved from (injectable for tests). */
+export interface BrainLaunchSource {
+    get(key: string): string | undefined;
+    env: NodeJS.ProcessEnv;
+}
+
+function workspaceLaunchSource(): BrainLaunchSource {
+    const config = vscode.workspace.getConfiguration('wb');
+    return { get: key => getSettingWithLegacy<string>(config, key), env: process.env };
+}
+
+export function isGodotHost(source: BrainLaunchSource): boolean {
+    return (source.get('appKind') ?? 'wpf').trim().toLowerCase() === 'godot';
+}
+
+/**
+ * The Brain to start: the WPF one (default), or with `wb.appKind` = "godot" the Godot one (see
+ * {@link resolveGodotLaunch}).
+ */
+export function resolveBrainLaunch(
+    context: vscode.ExtensionContext,
+    log: (msg: string) => void,
+    source: BrainLaunchSource = workspaceLaunchSource()
+): BrainLaunch | null {
+    if (isGodotHost(source)) {
+        return resolveGodotLaunch(context, log, source);
+    }
+
+    const exe = resolveBrainPath(context, log);
+    return exe ? { host: 'wpf', exe, args: [], cwd: path.dirname(exe) } : null;
+}
+
+/**
+ * The Godot Brain, in this order: an exported exe set in `wb.godotAppExecutablePath`; the project run from source
+ * by the Godot editor (`wb.godotEditorPath`, else the GODOT environment variable; the project from
+ * `wb.godotProjectPath`, the install marker, or the repo next to a development extension); an exported exe in the
+ * repo's artifacts/godot. Running from source uses the project's last C# build (build it first).
+ */
+export function resolveGodotLaunch(
+    context: vscode.ExtensionContext,
+    log: (msg: string) => void,
+    source: BrainLaunchSource
+): BrainLaunch | null {
+    const exported = source.get('godotAppExecutablePath')?.trim();
+    if (exported) {
+        const resolved = path.resolve(exported);
+        if (fs.existsSync(resolved)) {
+            log(`Using configured Godot Brain: ${resolved}`);
+            return { host: 'godot', exe: resolved, args: ['--', GODOT_BRAIN_ARG], cwd: path.dirname(resolved) };
+        }
+        log(`wb.godotAppExecutablePath does not exist: ${resolved}`);
+    }
+
+    const project = resolveGodotProject(context, source);
+    const editorSetting = source.get('godotEditorPath')?.trim();
+    const editor = editorSetting || source.env[GODOT_ENV]?.trim();
+    if (editor && project) {
+        const resolvedEditor = path.resolve(editor);
+        if (fs.existsSync(resolvedEditor)) {
+            log(`Running the Godot Brain from source: ${resolvedEditor} --path ${project}`);
+            return { host: 'godot', exe: resolvedEditor, args: ['--path', project, '--', GODOT_BRAIN_ARG], cwd: project };
+        }
+        log(`The Godot editor ${editorSetting ? 'in wb.godotEditorPath' : `in ${GODOT_ENV}`} does not exist: ${resolvedEditor}`);
+    } else if (!editor) {
+        log(`No Godot editor: set wb.godotEditorPath or the ${GODOT_ENV} environment variable.`);
+    } else {
+        log('No Godot project: set wb.godotProjectPath or rerun scripts/reinstall-extension.bat.');
+    }
+
+    if (project) {
+        const repoExport = path.resolve(project, '..', '..', 'artifacts', 'godot', 'Contrepoint.Godot.exe');
+        if (fs.existsSync(repoExport)) {
+            log(`Using the exported Godot Brain: ${repoExport}`);
+            return { host: 'godot', exe: repoExport, args: ['--', GODOT_BRAIN_ARG], cwd: path.dirname(repoExport) };
+        }
+    }
+
+    return null;
+}
+
+function resolveGodotProject(context: vscode.ExtensionContext, source: BrainLaunchSource): string | null {
+    const candidates: string[] = [];
+    const configured = source.get('godotProjectPath')?.trim();
+    if (configured) candidates.push(path.resolve(configured));
+
+    const markerPath = path.join(context.extensionPath, GODOT_PROJECT_MARKER);
+    if (fs.existsSync(markerPath)) candidates.push(fs.readFileSync(markerPath, 'utf8').trim());
+
+    candidates.push(path.resolve(context.extensionPath, '..', 'src', 'WonderBuild.Brain.Godot'));
+    return candidates.find(dir => dir.length > 0 && fs.existsSync(path.join(dir, 'project.godot'))) ?? null;
+}
+
+/**
+ * Test-only opt-in: forwards the automation agent switches to the Brain when both settings are set and the user's own
+ * settings allow it (`wb.allowAutomationAgent`). The e2e runner sets the two switches in its test workspace; without
+ * the user's opt-in a workspace's switches are ignored, so a repository can never make the Brain load a DLL.
+ */
+export function resolveAutomationEnv(config: InspectableConfiguration, log: (msg: string) => void): Record<string, string> {
+    const pipe = config.get<string>('automationPipe')?.trim() ?? '';
+    const agent = config.get<string>('automationAgentPath')?.trim() ?? '';
+    if (!pipe && !agent) {
+        return {};
+    }
+    if (getSettingWithLegacy<boolean>(config, 'allowAutomationAgent') !== true) {
+        log('wb.automationPipe / wb.automationAgentPath are ignored: wb.allowAutomationAgent is not on in your user settings.');
+        return {};
+    }
+    if (!pipe || !agent) {
+        throw new Error('wb.automationPipe and wb.automationAgentPath must be set together.');
+    }
+    return { WB_AUTOMATION_PIPE: pipe, WB_AUTOMATION_AGENT: agent };
+}
+
+export function resolveBrainPath(context: vscode.ExtensionContext, log: (msg: string) => void): string | null {
+    const configPath = getSettingWithLegacy<string>(vscode.workspace.getConfiguration('wb'), 'appExecutablePath');
+    if (configPath && configPath.trim().length > 0) {
+        const resolvedConfig = path.resolve(configPath.trim());
+        if (fs.existsSync(resolvedConfig)) {
+            log(`Using configured binary path: ${resolvedConfig}`);
+            return resolvedConfig;
+        }
+    }
+
+    const prodPath = path.join(context.extensionPath, 'bin', 'Contrepoint.Wpf.exe');
+    if (fs.existsSync(prodPath)) {
+        return prodPath;
+    }
+
+    const markerPath = path.join(context.extensionPath, DEBUG_PATH_MARKER);
+    if (fs.existsSync(markerPath)) {
+        const markedExe = fs.readFileSync(markerPath, 'utf8').trim();
+        if (fs.existsSync(markedExe)) {
+            log(`Using Debug Brain recorded at install time: ${markedExe}`);
+            return markedExe;
+        }
+        log(`Debug Brain recorded in ${DEBUG_PATH_MARKER} no longer exists: ${markedExe}. Rebuild or rerun scripts/reinstall-extension.bat.`);
+    }
+
+    const devPaths = [
+        path.resolve(context.extensionPath, '..', 'src', 'WonderBuild.Brain.Wpf', 'bin', 'Debug', 'net8.0-windows', 'Contrepoint.Wpf.exe'),
+        path.resolve(context.extensionPath, '..', 'bin', 'Debug', 'net8.0-windows', 'Contrepoint.Wpf.exe')
+    ];
+
+    for (const candidate of devPaths) {
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+
+    return null;
+}
+
+export function buildBrainSpawnEnv(baseEnv: NodeJS.ProcessEnv, extras: Record<string, string>): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...baseEnv, ...extras };
+    // VS Code's Extension Host runs with ELECTRON_RUN_AS_NODE=1; strip it so Brains and any apps they shell-execute
+    // (e.g. VS Code opening Docs\manifesto.md) do not launch in Node mode.
+    delete env.ELECTRON_RUN_AS_NODE;
+    return env;
+}
+
+export function launchBrainApp(
+    context: vscode.ExtensionContext,
+    log: (msg: string) => void,
+    scope: BrainScope = resolveBrainScope()
+): void {
+    if (brainProcess) {
+        if (isProcessAlive(brainProcess.pid)) {
+            log(`Brain process is already running (PID: ${brainProcess.pid}).`);
+            return;
+        }
+        log(`Brain process (PID: ${brainProcess.pid}) is no longer alive. Re-spawning...`);
+        brainProcess = null;
+    }
+
+    const source = workspaceLaunchSource();
+    const launch = resolveBrainLaunch(context, log, source);
+    if (!launch || !fs.existsSync(launch.exe)) {
+        const errorMsg = isGodotHost(source)
+            ? `The cross-platform app (Godot) was not found. Set wb.godotEditorPath or the ${GODOT_ENV} environment variable (and build the Godot project), or wb.godotAppExecutablePath.`
+            : 'The Windows app (WPF) was not found. Build the WPF project or set wb.appExecutablePath.';
+        log(`ERROR: ${errorMsg}`);
+        vscode.window.showWarningMessage(errorMsg);
+        return;
+    }
+
+    log(`Spawning ${launch.host} Brain from: ${launch.exe} ${launch.args.join(' ')}`);
+    try {
+        const child = spawn(launch.exe, [...launch.args, ...brainScopeArgs(scope)], {
+            detached: true,
+            stdio: 'ignore',
+            cwd: launch.cwd,
+            env: buildBrainSpawnEnv(process.env, {
+                WB_HOST_PID: String(process.pid),
+                WB_WORKSPACE_NAME: vscode.workspace.name ?? '',
+                WB_WORKSPACE_ROOT: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '',
+                ...resolveAutomationEnv(vscode.workspace.getConfiguration('wb'), log)
+            })
+        });
+
+        child.on('error', (err) => {
+            log(`Brain spawn error: ${err.message}`);
+            brainProcess = null;
+        });
+
+        child.on('exit', (code) => {
+            log(`Brain process exited with code: ${code}`);
+            brainProcess = null;
+        });
+
+        child.unref();
+        brainProcess = child;
+        log(`Brain spawned successfully (PID: ${child.pid})`);
+    } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        log(`Failed to spawn Brain: ${errMsg}`);
+        brainProcess = null;
+    }
+}
+
+export function focusOrSpawnBrain(
+    context: vscode.ExtensionContext,
+    activeSocket: net.Socket | null,
+    log: (msg: string) => void,
+    scope: BrainScope = resolveBrainScope()
+): void {
+    if (activeSocket && !activeSocket.destroyed) {
+        log('Sending FOCUS_BRAIN notification to existing Brain connection...');
+        activeSocket.write(JSON.stringify({ jsonrpc: '2.0', method: 'FOCUS_BRAIN' }) + '\n');
+        return;
+    }
+
+    log('Brain is not currently connected. Attempting to spawn instance...');
+    launchBrainApp(context, log, scope);
+}

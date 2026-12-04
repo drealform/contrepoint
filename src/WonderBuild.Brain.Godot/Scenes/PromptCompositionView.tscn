@@ -1,0 +1,591 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://Views/PromptCompositionViewNode.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/PromptRegisterTableRow.tscn" id="2_row_item"]
+
+[sub_resource type="SystemFont" id="SystemFont_serif"]
+font_names = PackedStringArray("Georgia", "Times New Roman", "serif")
+
+[sub_resource type="SystemFont" id="SystemFont_serif_bold"]
+font_names = PackedStringArray("Georgia", "Times New Roman", "serif")
+font_weight = 700
+
+[sub_resource type="SystemFont" id="SystemFont_mono"]
+font_names = PackedStringArray("Consolas", "Cascadia Code", "Courier New", "monospace")
+
+[sub_resource type="SystemFont" id="SystemFont_mono_bold"]
+font_names = PackedStringArray("Consolas", "Cascadia Code", "Courier New", "monospace")
+font_weight = 700
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_proof_panel"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0784314, 0.0627451, 0.0431373, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.239216, 0.188235, 0.12549, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vial_card"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0666667, 0.054902, 0.0392157, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.239216, 0.188235, 0.12549, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_stopper"]
+bg_color = Color(0.360784, 0.231373, 0.117647, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.54902, 0.427451, 0.215686, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_brass_lip"]
+bg_color = Color(0.54902, 0.427451, 0.215686, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.772549, 0.627451, 0.34902, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_glass_tube"]
+bg_color = Color(0.0470588, 0.0705882, 0.101961, 1)
+corner_radius_bottom_right = 34
+corner_radius_bottom_left = 34
+corner_detail = 12
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_glass_overlay"]
+draw_center = false
+border_width_left = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.772549, 0.627451, 0.34902, 0.533333)
+corner_radius_bottom_right = 34
+corner_radius_bottom_left = 34
+corner_detail = 12
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_footing_top"]
+bg_color = Color(0.352941, 0.270588, 0.133333, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.54902, 0.427451, 0.215686, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_footing_base"]
+bg_color = Color(0.227451, 0.180392, 0.113725, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.431373, 0.32549, 0.168627, 1)
+corner_radius_top_left = 1
+corner_radius_top_right = 1
+corner_radius_bottom_right = 1
+corner_radius_bottom_left = 1
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_table_panel"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0666667, 0.054902, 0.0392157, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.239216, 0.188235, 0.12549, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_table_header"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 8.0
+content_margin_bottom = 5.0
+bg_color = Color(0.109804, 0.0862745, 0.0627451, 1)
+border_width_bottom = 1
+border_color = Color(0.239216, 0.188235, 0.12549, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_drill_panel"]
+bg_color = Color(0.0666667, 0.054902, 0.0392157, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.239216, 0.188235, 0.12549, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_drill_header"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0941176, 0.0745098, 0.054902, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+
+[node name="PromptCompositionView" type="VBoxContainer" node_paths=PackedStringArray("_verdictDetailLabel", "_phaseMedallionsRow", "_prefixLengthValueLabel", "_prefixHashValueLabel", "_totalContextSizeValueLabel", "_expectedTokensValueLabel", "_actualTokensValueLabel", "_ruler", "_glassTube", "_vialStrataStack", "_registerRowsStack", "_splitter", "_drillDownHeaderLabel", "_drillDownContentBox", "_copySegmentBtn")]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+script = ExtResource("1_script")
+_registerRowItemScene = ExtResource("2_row_item")
+_verdictDetailLabel = NodePath("ProofPanel/ProofVBox/TopRow/VerdictDetailLabel")
+_phaseMedallionsRow = NodePath("ProofPanel/ProofVBox/TopRow/PhaseMedallionsRow")
+_prefixLengthValueLabel = NodePath("ProofPanel/ProofVBox/MetricsRow/PrefixLengthBox/Value")
+_prefixHashValueLabel = NodePath("ProofPanel/ProofVBox/MetricsRow/PrefixLengthBox/HashValue")
+_totalContextSizeValueLabel = NodePath("ProofPanel/ProofVBox/MetricsRow/TotalSizeBox/Value")
+_expectedTokensValueLabel = NodePath("ProofPanel/ProofVBox/MetricsRow/ExpectedTokensBox/Value")
+_actualTokensValueLabel = NodePath("ProofPanel/ProofVBox/MetricsRow/ActualTokensBox/Value")
+_ruler = NodePath("Split/MiddleRow/VialCard/HBox/RulerCol/Ruler")
+_glassTube = NodePath("Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube")
+_vialStrataStack = NodePath("Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube/FluidInset/VialStrataStack")
+_registerRowsStack = NodePath("Split/MiddleRow/TablePanel/TableVBox/Scroll/RegisterRowsStack")
+_splitter = NodePath("Split")
+_drillDownHeaderLabel = NodePath("Split/DrillPanel/DrillVBox/DrillHeaderBar/DrillHeaderRow/DrillDownHeaderLabel")
+_drillDownContentBox = NodePath("Split/DrillPanel/DrillVBox/DrillDownContentBox")
+_copySegmentBtn = NodePath("Split/DrillPanel/DrillVBox/DrillHeaderBar/DrillHeaderRow/CopySegmentButton")
+metadata/automation_id = "PromptComposition"
+
+[node name="ProofPanel" type="PanelContainer" parent="."]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_proof_panel")
+
+[node name="ProofVBox" type="VBoxContainer" parent="ProofPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TopRow" type="HBoxContainer" parent="ProofPanel/ProofVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PhaseCaption" type="Label" parent="ProofPanel/ProofVBox/TopRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.627451, 0.54902, 0.439216, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 11
+text = "Phase:"
+
+[node name="PhaseMedallionsRow" type="HFlowContainer" parent="ProofPanel/ProofVBox/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 3.0
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 4
+
+[node name="VerdictDetailLabel" type="Label" parent="ProofPanel/ProofVBox/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.627451, 0.54902, 0.439216, 1)
+theme_override_font_sizes/font_size = 10
+text = "Execute a prompt to verify implicit prefix parity."
+horizontal_alignment = 2
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="MetricsRow" type="HBoxContainer" parent="ProofPanel/ProofVBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="PrefixLengthBox" type="VBoxContainer" parent="ProofPanel/ProofVBox/MetricsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.5
+theme_override_constants/separation = 1
+
+[node name="Caption" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/PrefixLengthBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif")
+theme_override_font_sizes/font_size = 10
+text = "Prefix Cached (T0–L1)"
+
+[node name="Value" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/PrefixLengthBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.945098, 0.960784, 0.976471, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono_bold")
+theme_override_font_sizes/font_size = 11
+text = "--"
+
+[node name="HashValue" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/PrefixLengthBox"]
+layout_mode = 2
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.627451, 0.54902, 0.439216, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 9
+text = "Hash:--"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="TotalSizeBox" type="VBoxContainer" parent="ProofPanel/ProofVBox/MetricsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.2
+theme_override_constants/separation = 1
+
+[node name="Caption" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/TotalSizeBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif")
+theme_override_font_sizes/font_size = 10
+text = "Total Context Size"
+
+[node name="Value" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/TotalSizeBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.611765, 0.862745, 0.996078, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono_bold")
+theme_override_font_sizes/font_size = 11
+text = "--"
+
+[node name="ExpectedTokensBox" type="VBoxContainer" parent="ProofPanel/ProofVBox/MetricsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 1
+
+[node name="Caption" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/ExpectedTokensBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif")
+theme_override_font_sizes/font_size = 10
+text = "Expected Tokens Cache"
+
+[node name="Value" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/ExpectedTokensBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono_bold")
+theme_override_font_sizes/font_size = 11
+text = "--"
+
+[node name="ActualTokensBox" type="VBoxContainer" parent="ProofPanel/ProofVBox/MetricsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 1
+
+[node name="Caption" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/ActualTokensBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif")
+theme_override_font_sizes/font_size = 10
+text = "Verified Provider Tokens"
+
+[node name="Value" type="Label" parent="ProofPanel/ProofVBox/MetricsRow/ActualTokensBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono_bold")
+theme_override_font_sizes/font_size = 11
+text = "--"
+
+[node name="Split" type="VSplitContainer" parent="."]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 5
+
+[node name="MiddleRow" type="HBoxContainer" parent="Split"]
+custom_minimum_size = Vector2(0, 120)
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="VialCard" type="PanelContainer" parent="Split/MiddleRow"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_vial_card")
+
+[node name="HBox" type="HBoxContainer" parent="Split/MiddleRow/VialCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="RulerCol" type="VBoxContainer" parent="Split/MiddleRow/VialCard/HBox"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_constants/separation = 0
+
+[node name="RulerTopInset" type="Control" parent="Split/MiddleRow/VialCard/HBox/RulerCol"]
+custom_minimum_size = Vector2(0, 11)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Ruler" type="VBoxContainer" parent="Split/MiddleRow/VialCard/HBox/RulerCol"]
+custom_minimum_size = Vector2(48, 176)
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Tick100" type="Label" parent="Split/MiddleRow/VialCard/HBox/RulerCol/Ruler"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 10
+text = "100% 🜁"
+horizontal_alignment = 2
+
+[node name="Tick75" type="Label" parent="Split/MiddleRow/VialCard/HBox/RulerCol/Ruler"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 10
+text = "75% 🜂"
+horizontal_alignment = 2
+
+[node name="Tick50" type="Label" parent="Split/MiddleRow/VialCard/HBox/RulerCol/Ruler"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 10
+text = "50% 🜃"
+horizontal_alignment = 2
+
+[node name="Tick25" type="Label" parent="Split/MiddleRow/VialCard/HBox/RulerCol/Ruler"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.54902, 0.45098, 0.333333, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 10
+text = "25% 🜄"
+horizontal_alignment = 2
+
+[node name="PhialCol" type="VBoxContainer" parent="Split/MiddleRow/VialCard/HBox"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_constants/separation = 0
+
+[node name="Stopper" type="Panel" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+custom_minimum_size = Vector2(34, 7)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_stopper")
+
+[node name="BrassLip" type="Panel" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+custom_minimum_size = Vector2(64, 4)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_brass_lip")
+
+[node name="GlassTube" type="PanelContainer" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+clip_children = 2
+custom_minimum_size = Vector2(68, 176)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_glass_tube")
+
+[node name="FluidInset" type="MarginContainer" parent="Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 3
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 3
+theme_override_constants/margin_bottom = 0
+
+[node name="VialStrataStack" type="VBoxContainer" parent="Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube/FluidInset"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="GlassOverlay" type="Panel" parent="Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_glass_overlay")
+
+[node name="ReflectionHighlight" type="ColorRect" parent="Split/MiddleRow/VialCard/HBox/PhialCol/GlassTube/GlassOverlay"]
+layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 4.0
+offset_right = 8.0
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 0.14)
+
+[node name="FootingTop" type="Panel" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+custom_minimum_size = Vector2(48, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_footing_top")
+
+[node name="FootingGap" type="Control" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="FootingBase" type="Panel" parent="Split/MiddleRow/VialCard/HBox/PhialCol"]
+custom_minimum_size = Vector2(62, 3)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_footing_base")
+
+[node name="TablePanel" type="PanelContainer" parent="Split/MiddleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_table_panel")
+
+[node name="TableVBox" type="VBoxContainer" parent="Split/MiddleRow/TablePanel"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="HeaderRow" type="PanelContainer" parent="Split/MiddleRow/TablePanel/TableVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_table_header")
+
+[node name="HeaderCells" type="HBoxContainer" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TierHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "Tier"
+clip_text = true
+
+[node name="SegmentHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "Segment"
+clip_text = true
+
+[node name="BytesHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+custom_minimum_size = Vector2(72, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "Bytes"
+clip_text = true
+
+[node name="TokensHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "Tokens"
+clip_text = true
+
+[node name="PctHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+custom_minimum_size = Vector2(62, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "% Total"
+clip_text = true
+
+[node name="StatusHeader" type="Label" parent="Split/MiddleRow/TablePanel/TableVBox/HeaderRow/HeaderCells"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_fonts/font = SubResource("SystemFont_serif_bold")
+theme_override_font_sizes/font_size = 12
+text = "Status"
+clip_text = true
+
+[node name="Scroll" type="ScrollContainer" parent="Split/MiddleRow/TablePanel/TableVBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="RegisterRowsStack" type="VBoxContainer" parent="Split/MiddleRow/TablePanel/TableVBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="DrillPanel" type="PanelContainer" parent="Split"]
+custom_minimum_size = Vector2(0, 100)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_drill_panel")
+
+[node name="DrillVBox" type="VBoxContainer" parent="Split/DrillPanel"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 1
+
+[node name="DrillHeaderBar" type="PanelContainer" parent="Split/DrillPanel/DrillVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_drill_header")
+
+[node name="DrillHeaderRow" type="HBoxContainer" parent="Split/DrillPanel/DrillVBox/DrillHeaderBar"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DrillDownHeaderLabel" type="Label" parent="Split/DrillPanel/DrillVBox/DrillHeaderBar/DrillHeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.611765, 0.862745, 0.996078, 1)
+theme_override_fonts/font = SubResource("SystemFont_mono_bold")
+theme_override_font_sizes/font_size = 11
+text = "Segment Content Drill-Down"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="CopySegmentButton" type="Button" parent="Split/DrillPanel/DrillVBox/DrillHeaderBar/DrillHeaderRow"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 10
+text = "Copy Segment Text"
+metadata/automation_id = "PromptComposition.CopySegment"
+
+[node name="DrillDownContentBox" type="CodeEdit" parent="Split/DrillPanel/DrillVBox"]
+accessibility_name = "Segment content"
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 11
+editable = false
+wrap_mode = 1
+gutters_draw_line_numbers = true
+metadata/automation_id = "PromptComposition.SegmentContent"

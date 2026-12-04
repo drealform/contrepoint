@@ -1,0 +1,116 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The dark context menu shared by the task strip, the staging graph and the Architecture map (merged app-wide in
+         App.xaml; the keys keep their first names). A menu with this style styles its items and separators itself. -->
+
+    <!-- ================= MENU ITEM ================= -->
+    <Style x:Key="TaskStripMenuItemStyle" TargetType="{x:Type MenuItem}">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="FontFamily" Value="Segoe UI"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.12}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="MenuItemBorder"
+                            Background="Transparent"
+                            CornerRadius="4"
+                            Padding="8,5,14,5"
+                            Margin="0,1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <!-- Shared across the menu: an icon-less menu has no empty icon column, a mixed one stays aligned. -->
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuIcon"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <ContentPresenter x:Name="IconPresenter"
+                                              Grid.Column="0"
+                                              ContentSource="Icon"
+                                              Width="16"
+                                              Margin="0,0,10,0"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+
+                            <ContentPresenter x:Name="HeaderPresenter"
+                                              Grid.Column="1"
+                                              ContentSource="Header"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Icon" Value="{x:Null}">
+                            <Setter TargetName="IconPresenter" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="MenuItemBorder" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
+                            <!-- Icons and labels with their own color (a destructive item, ▶ ✕ ⬢) ignore the brush: dimmed too. -->
+                            <Setter TargetName="IconPresenter" Property="Opacity" Value="0.45"/>
+                            <Setter TargetName="HeaderPresenter" Property="Opacity" Value="0.6"/>
+                            <Setter Property="Cursor" Value="Arrow"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= SEPARATOR ================= -->
+    <Style x:Key="DarkMenuSeparatorStyle" TargetType="{x:Type Separator}">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Separator}">
+                    <Border Height="1" Margin="6,4" Background="{DynamicResource BorderMutedBrush}" SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= CONTEXT MENU ================= -->
+    <Style x:Key="TaskStripContextMenuStyle" TargetType="{x:Type ContextMenu}">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.Default}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="HasDropShadow" Value="True"/>
+        <Setter Property="Grid.IsSharedSizeScope" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <!-- The margin leaves room for the shadow inside the popup. -->
+                    <Border Margin="0,0,8,8"
+                            Background="{DynamicResource PanelBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="4"
+                            MinWidth="180">
+                        <Border.Effect>
+                            <DropShadowEffect Color="{DynamicResource ShadowColor}" BlurRadius="14" ShadowDepth="3"
+                                              Opacity="{DynamicResource MenuShadowOpacity}"/>
+                        </Border.Effect>
+                        <!-- Long menus (a breadcrumb's up to 40 places) scroll instead of running off the screen. -->
+                        <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      CanContentScroll="False" Focusable="False">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Resources>
+            <!-- Items and separators added in code or XAML need no style of their own. -->
+            <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource TaskStripMenuItemStyle}"/>
+            <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="{x:Type Separator}" BasedOn="{StaticResource DarkMenuSeparatorStyle}"/>
+        </Style.Resources>
+    </Style>
+
+</ResourceDictionary>

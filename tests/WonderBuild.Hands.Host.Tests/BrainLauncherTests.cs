@@ -1,0 +1,120 @@
+using System.Text.Json;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Hands.Host.Brain;
+using WonderBuild.Hands.Host.Locator;
+using WonderBuild.Hands.Host.Rpc;
+
+namespace WonderBuild.Hands.Host.Tests;
+
+/// <summary>Which Brain starts, how it is bound to its window, and the Brain-facing notifications.</summary>
+public sealed class BrainLauncherTests : IDisposable
+{
+    private readonly FakeEditorHost _editor = new();
+
+    public void Dispose() => _editor.Dispose();
+
+    [Fact]
+    public void A_brain_is_bound_to_its_windows_scope_by_its_command_line()
+    {
+        Assert.Empty(new BrainScope(PipeScope.Default, PipeNames.Default, null).Arguments);
+        Assert.Equal(new[] { "--hands-pipe", "WonderBuildBridge-visualstudio-7" }, new BrainScope(PipeScope.Fallback, "WonderBuildBridge-visualstudio-7", null).Arguments);
+        Assert.Equal(new[] { "--hands-pipe", "E2E", "--profile-root", @"C:\p" }, new BrainScope(PipeScope.Isolated, "E2E", @"C:\p").Arguments);
+
+        Assert.Contains("-not", new BrainScope(PipeScope.Default, PipeNames.Default, null).ProcessFilter());
+        Assert.Contains(@"WonderBuildBridge-visualstudio-7\x22?(\s|$)", new BrainScope(PipeScope.Fallback, "WonderBuildBridge-visualstudio-7", null).ProcessFilter());
+        Assert.Contains("Contains('C:\\o''brien')", new BrainScope(PipeScope.Isolated, "E2E", "C:\\o'brien").ProcessFilter());
+    }
+
+    [Fact]
+    public async Task Close_waits_for_the_brain_to_disconnect_and_gives_up_at_the_timeout()
+    {
+        var launcher = new BrainLauncher(() => new BrainSettings(), null, null, _ => { });
+
+        var disconnectAt = DateTime.UtcNow.AddMilliseconds(200);
+        Assert.True(await launcher.WaitForGracefulCloseAsync(() => DateTime.UtcNow < disconnectAt, TimeSpan.FromSeconds(5), CancellationToken.None));
+        Assert.True(DateTime.UtcNow >= disconnectAt);
+
+        var started = DateTime.UtcNow;
+        Assert.False(await launcher.WaitForGracefulCloseAsync(() => true, TimeSpan.FromMilliseconds(200), CancellationToken.None));
+        Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public void The_wpf_brain_is_the_setting_else_the_installed_one_else_the_repositorys_build()
+    {
+        string repo = _editor.Root;
+        string debug = _editor.Write("src/WonderBuild.Brain.Wpf/bin/Debug/net8.0-windows/Contrepoint.Wpf.exe", "");
+        var settings = new BrainSettings();
+        var launcher = new BrainLauncher(() => settings, extensionDirectory: _editor.PathOf("ext"), repositoryRoot: repo, _ => { });
+
+        Assert.Equal(debug, launcher.Resolve()?.Executable);
+
+        string installed = _editor.Write("ext/bin/Contrepoint.Wpf.exe", "");
+        Assert.Equal(installed, launcher.Resolve()?.Executable);
+
+        string configured = _editor.Write("custom/Brain.exe", "");
+        settings = new BrainSettings(BrainExecutablePath: configured);
+        Assert.Equal(configured, launcher.Resolve()?.Executable);
+    }
+
+    [Fact]
+    public void The_godot_brain_runs_from_source_with_the_editor_or_from_its_export()
+    {
+        string repo = _editor.Root;
+        string project = Path.GetDirectoryName(_editor.Write("src/WonderBuild.Brain.Godot/project.godot", ""))!;
+        string godot = _editor.Write("tools/Godot.exe", "");
+        var env = new Dictionary<string, string?> { ["GODOT"] = godot };
+        var launcher = new BrainLauncher(() => new BrainSettings("godot"), null, repo, _ => { }, name => env.GetValueOrDefault(name));
+
+        var fromSource = launcher.Resolve()!;
+        Assert.Equal(godot, fromSource.Executable);
+        Assert.Equal(new[] { "--path", project, "--", BrainLauncher.GodotBrainArg }, fromSource.Arguments);
+
+        env.Clear();
+        string export = _editor.Write("artifacts/godot/Contrepoint.Godot.exe", "");
+        Assert.Equal(export, launcher.Resolve()?.Executable);
+    }
+
+    [Fact]
+    public async Task Knowledge_files_from_the_editors_settings_are_read_too()
+    {
+        _editor.Write("CONTREPOINT.md", "rules");
+        _editor.Write("docs/style.md", "style");
+        using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true))
+        {
+            KnowledgeFiles = () => new[] { "docs/style.md" },
+        };
+        var router = hands.CreateRouter();
+
+        string reply = (await router.AnswerAsync("""{"jsonrpc":"2.0","id":"1","method":"workspace/getKnowledge"}""", CancellationToken.None))!;
+        var files = JsonDocument.Parse(reply).RootElement.GetProperty("result").GetProperty("files").EnumerateArray().Select(f => f.GetProperty("relativePath").GetString());
+        Assert.Equal(new[] { "CONTREPOINT.md", "docs/style.md" }, files);
+    }
+
+    [Fact]
+    public async Task An_applied_change_brings_the_brain_to_the_front_and_window_reload_exists_only_when_offered()
+    {
+        string path = _editor.Write("a.ts", "let x = 1;\n");
+        var notes = new List<string>();
+        using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true));
+        hands.Notify = (method, _) => { lock (notes) notes.Add(method); };
+        var router = hands.CreateRouter();
+
+        await router.AnswerAsync(JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0", id = "1", method = "editor/applyMutation",
+            @params = new { mutationId = "m", filePath = path, action = "ReplaceBlock", targetSymbol = "a.ts", anchor = "let x = 1;", expectedReplacement = "let x = 2;", baselineText = "let x = 1;\n" },
+        }), CancellationToken.None);
+        Assert.Equal(new[] { "editor/mutationStatusChanged", "window/focusBrain" }, notes);
+
+        string missing = (await router.AnswerAsync("""{"jsonrpc":"2.0","id":"2","method":"window/reload"}""", CancellationToken.None))!;
+        Assert.Equal(-32601, JsonDocument.Parse(missing).RootElement.GetProperty("error").GetProperty("code").GetInt32());
+
+        using var automation = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, true, true))
+        {
+            ReloadWindow = (discard, _) => Task.FromResult<object>(new { scheduled = true, discarded = discard ? new[] { "x" } : Array.Empty<string>() }),
+        };
+        string reload = (await automation.CreateRouter().AnswerAsync("""{"jsonrpc":"2.0","id":"3","method":"window/reload","params":{"discardUnsaved":true}}""", CancellationToken.None))!;
+        Assert.True(JsonDocument.Parse(reload).RootElement.GetProperty("result").GetProperty("scheduled").GetBoolean());
+    }
+}

@@ -1,0 +1,288 @@
+<UserControl AutomationProperties.AutomationId="Arch.Inspector"
+             x:Class="WonderBuild.Brain.Wpf.Views.ArchInspectorPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:arch="clr-namespace:WonderBuild.Presentation.Architecture;assembly=WonderBuild.Presentation.Architecture"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=arch:ArchInspectorModel}">
+
+    <!-- The right-hand inspector: the selected node (or the view's overview), its actions, rules and members.
+         DataContext is ArchTabViewModel.Inspector, replaced on every selection change and projection. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Views/Architecture/ArchTabResources.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <!-- The inspector reads one size up from the rest of the tab (section headers included). -->
+            <Style x:Key="InspectorSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource ArchSectionHeaderStyle}">
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.10.5}"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14,12,14,14">
+            <!-- What is inspected. Its Read (the global TextBlock menu reads Tag first) reads the node or edge: its name
+                 and description, as its card's Read does. -->
+            <TextBlock Text="{Binding KindLabel, Converter={StaticResource ArchUpperCaseConverter}}"
+                       Tag="{Binding ReadAloudText}"
+                       Foreground="{DynamicResource AccentLightBrush}"
+                       FontSize="{DynamicResource AppFontSize.10.5}"
+                       FontWeight="Bold"/>
+            <TextBlock AutomationProperties.AutomationId="Arch.Inspector.Title"
+                       Text="{Binding Title}"
+                       Tag="{Binding ReadAloudText}"
+                       Foreground="{DynamicResource TextBrightBrush}"
+                       FontSize="{DynamicResource AppFontSize.14}"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       Margin="0,3,0,0"/>
+            <TextBlock Text="{Binding Subtitle}"
+                       Tag="{Binding ReadAloudText}"
+                       Visibility="{Binding Subtitle, Converter={StaticResource ArchEmptyToCollapsedConverter}}"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       FontSize="{DynamicResource AppFontSize.11.5}"
+                       TextWrapping="Wrap"
+                       Margin="0,2,0,0"/>
+
+            <!-- Details: one line each -->
+            <ItemsControl ItemsSource="{Binding Details}"
+                          Visibility="{Binding HasDetails, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          Focusable="False"
+                          Margin="0,10,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,4"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Status chips (a project's "5 edited"), each explained in its tooltip -->
+            <ItemsControl ItemsSource="{Binding Chips}"
+                          Visibility="{Binding HasChips, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          Focusable="False"
+                          Margin="0,2,0,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type arch:ArchInspectorChip}">
+                        <Border BorderBrush="{DynamicResource AccentWarningBrush}"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="7,1"
+                                Margin="0,0,4,4"
+                                Background="Transparent"
+                                ToolTip="{Binding ToolTip}">
+                            <TextBlock Text="{Binding Text}"
+                                       Foreground="{DynamicResource AccentWarningBrush}"
+                                       FontSize="{DynamicResource AppFontSize.10.5}"
+                                       FontWeight="Bold"/>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Actions that apply to this node, by section (Go, Next run, Fix flow, Map with <model>); the rest under More -->
+            <ItemsControl AutomationProperties.AutomationId="Arch.Inspector.Actions"
+                          ItemsSource="{Binding ActionGroups}"
+                          Visibility="{Binding HasActions, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          Focusable="False"
+                          Margin="0,8,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type arch:ArchActionGroup}">
+                        <StackPanel Margin="0,4,0,0">
+                            <!-- The section's heading -->
+                            <TextBlock Text="{Binding Title}"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="{DynamicResource AppFontSize.10.5}"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,3"/>
+                            <!-- Its actions -->
+                            <ItemsControl ItemsSource="{Binding Actions}"
+                                          ItemTemplate="{StaticResource ArchActionButtonTemplate}"
+                                          Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- More: editing, Avoid…, removing and the rarely used actions (the right-click menu keeps them in their sections) -->
+            <Expander Header="More"
+                      Visibility="{Binding HasMoreActions, Converter={StaticResource BooleanToVisibilityConverter}}"
+                      Foreground="{DynamicResource TextMutedBrush}"
+                      FontSize="{DynamicResource AppFontSize.10.5}"
+                      Margin="0,4,0,0">
+                <ItemsControl ItemsSource="{Binding MoreActions}"
+                              ItemTemplate="{StaticResource ArchActionButtonTemplate}"
+                              Focusable="False"
+                              Margin="0,3,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </Expander>
+
+            <!-- Dependencies to avoid touching the node (hints, never blocks); Avoid… is under More -->
+            <StackPanel Visibility="{Binding HasRules, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="DEPENDENCIES TO AVOID" Style="{StaticResource InspectorSectionHeaderStyle}"/>
+                <ItemsControl ItemsSource="{Binding Rules}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type arch:ArchInspectorRule}">
+                            <DockPanel Margin="0,0,0,4">
+                                <Button DockPanel.Dock="Right"
+                                        Content="×"
+                                        Command="{Binding RemoveAction.Command}"
+                                        ToolTip="{Binding RemoveAction.Label}"
+                                        Style="{StaticResource ArchSmallActionButtonStyle}"
+                                        Width="22"
+                                        Padding="0"/>
+                                <TextBlock Text="{Binding Text}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           FontSize="{DynamicResource AppFontSize.11.5}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- Group members (open) or step anchors (locate) -->
+            <StackPanel Visibility="{Binding HasMembers, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding MembersHeader}" Style="{StaticResource InspectorSectionHeaderStyle}"/>
+                <ItemsControl ItemsSource="{Binding Members}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type arch:ArchInspectorLink}">
+                            <Button Command="{Binding Command}"
+                                    Style="{StaticResource ArchLinkButtonStyle}"
+                                    ToolTip="{Binding Detail}"
+                                    Padding="0,2">
+                                <TextBlock TextTrimming="CharacterEllipsis" FontSize="{DynamicResource AppFontSize.12}">
+                                    <Run Text="{Binding Label, Mode=OneWay}"/>
+                                    <Run Text="{Binding Detail, Mode=OneWay}"
+                                         Foreground="{DynamicResource TextMutedBrush}"
+                                         FontSize="{DynamicResource AppFontSize.11}"/>
+                                </TextBlock>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- Further titled link lists: a step's Calls / Called by (or Uses / Used by) -->
+            <ItemsControl ItemsSource="{Binding Sections}" Focusable="False"
+                          Visibility="{Binding HasSections, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type arch:ArchInspectorSection}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" Style="{StaticResource InspectorSectionHeaderStyle}"/>
+                            <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,0,0,3"
+                                       ToolTip="{Binding NoteToolTip}"
+                                       FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <!-- A collapsible section (Coverage) starts closed behind its summary line -->
+                            <ToggleButton x:Name="SectionToggle"
+                                          Loaded="SectionToggle_Loaded"
+                                          Checked="SectionToggle_Changed"
+                                          Unchecked="SectionToggle_Changed"
+                                          Focusable="False"
+                                          Cursor="Hand"
+                                          HorizontalAlignment="Left"
+                                          Foreground="{DynamicResource TextMutedBrush}"
+                                          FontSize="{DynamicResource AppFontSize.10.5}"
+                                          Margin="0,0,0,3"
+                                          Visibility="{Binding IsCollapsible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <ContentPresenter/>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <ToggleButton.Style>
+                                    <Style TargetType="ToggleButton">
+                                        <Setter Property="Content" Value="Show the list ▸"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter Property="Content" Value="Hide the list ▾"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ToggleButton.Style>
+                            </ToggleButton>
+                            <ItemsControl ItemsSource="{Binding Links}" Focusable="False">
+                                <ItemsControl.Style>
+                                    <Style TargetType="ItemsControl">
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsCollapsible}" Value="True"/>
+                                                    <Condition Binding="{Binding IsChecked, ElementName=SectionToggle}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ItemsControl.Style>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type arch:ArchInspectorLink}">
+                                        <StackPanel>
+                                            <!-- The group's heading, on its first row (Areas) -->
+                                            <TextBlock Text="{Binding GroupHeading}"
+                                                       Visibility="{Binding GroupHeading, Converter={StaticResource ArchEmptyToCollapsedConverter}}"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       FontSize="{DynamicResource AppFontSize.10.5}"
+                                                       FontWeight="SemiBold"
+                                                       Margin="0,4,0,1"/>
+                                            <DockPanel>
+                                                <!-- The row's own action: an area's paid Map -->
+                                                <ContentControl DockPanel.Dock="Right"
+                                                                Content="{Binding Action}"
+                                                                ContentTemplate="{StaticResource ArchSmallActionButtonTemplate}"
+                                                                Visibility="{Binding Action, Converter={StaticResource ArchEmptyToCollapsedConverter}}"
+                                                                Focusable="False"
+                                                                Margin="4,0,0,0"/>
+                                                <Button Command="{Binding Command}" Style="{StaticResource ArchLinkButtonStyle}"
+                                                        ToolTip="{Binding Detail}" Padding="0,2">
+                                                    <TextBlock TextTrimming="CharacterEllipsis" FontSize="{DynamicResource AppFontSize.12}">
+                                                        <Run Text="{Binding Label, Mode=OneWay}"/>
+                                                        <Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource TextMutedBrush}"
+                                                             FontSize="{DynamicResource AppFontSize.11}"/>
+                                                    </TextBlock>
+                                                </Button>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

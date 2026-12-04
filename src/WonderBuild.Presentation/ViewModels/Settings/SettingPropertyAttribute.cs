@@ -1,0 +1,31 @@
+using System;
+
+namespace WonderBuild.Presentation.ViewModels.Settings;
+
+/// <summary>
+/// Metadata attribute to declare a setting property that should be automatically
+/// discovered and rendered across both WPF and Godot Settings UIs.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false, Inherited = true)]
+public sealed class SettingPropertyAttribute : Attribute
+{
+    public string? DisplayName { get; }
+    public string? Description { get; set; }
+    public string? Category { get; set; }
+    public int Order { get; set; }
+    public double Min { get; set; } = 0;
+    public double Max { get; set; } = 1000;
+    public double Step { get; set; } = 1;
+    public string? OptionsSource { get; set; }
+
+    /// <summary>
+    /// A string property of the section whose text is shown under the control while it is not empty; the section raises
+    /// PropertyChanged for it when it changes.
+    /// </summary>
+    public string? NoteSource { get; set; }
+
+    public SettingPropertyAttribute(string? displayName = null)
+    {
+        DisplayName = displayName;
+    }
+}

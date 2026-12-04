@@ -1,0 +1,26 @@
+<Project>
+  <!-- Every *.Tests project runs against a temporary profile folder, never the developer's real settings. -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\TestProfileIsolation.cs" Link="Shared\TestProfileIsolation.cs" />
+  </ItemGroup>
+
+  <!-- Shared editor fake (IEditorPeripheral) for the projects that drive the editor connection. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Core.Orchestration.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\Editor\*.cs" LinkBase="Shared\Editor" />
+  </ItemGroup>
+
+  <!-- A single-threaded UI-like SynchronizationContext, for tests that check work leaves the caller's thread. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Core.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Core.Orchestration.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\Threading\*.cs" LinkBase="Shared\Threading" />
+  </ItemGroup>
+
+  <!-- The default prompts (bin\Prompts) for tests that compose or send prompts; also registers the tool specs. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Core.Orchestration.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Architecture.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\Prompts\*.cs" LinkBase="Shared\Prompts" />
+  </ItemGroup>
+
+  <!-- Shared Presentation test kit: doubles and container builder. Only the two Presentation test projects. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\Presentation\*.cs" LinkBase="Shared\Presentation" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,253 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://Views/BrainGodotRoot.cs" id="1_root"]
+[ext_resource type="PackedScene" path="res://Scenes/SessionBarView.tscn" id="2_session_bar"]
+[ext_resource type="PackedScene" path="res://Scenes/TaskStripView.tscn" id="3_task_strip"]
+[ext_resource type="PackedScene" path="res://Scenes/StagingGraphView.tscn" id="4_staging_graph"]
+[ext_resource type="PackedScene" path="res://Scenes/LinearManuscriptView.tscn" id="5_linear_manuscript"]
+[ext_resource type="PackedScene" path="res://Scenes/PromptCompositionView.tscn" id="6_prompt_composition"]
+[ext_resource type="PackedScene" path="res://Scenes/ActiveArmingHudView.tscn" id="8_active_arming_hud"]
+[ext_resource type="PackedScene" path="res://Scenes/PromptBarView.tscn" id="9_prompt_bar"]
+[ext_resource type="PackedScene" path="res://Scenes/FocusSpotlightModalView.tscn" id="10_focus_modal"]
+[ext_resource type="PackedScene" path="res://Scenes/HydrationFilesModalView.tscn" id="12_hydration_modal"]
+[ext_resource type="Script" path="res://Adapters/GodotAudioPlayer.cs" id="13_audio"]
+[ext_resource type="Script" path="res://Views/Components/ShellLayoutNode.cs" id="14_shell_layout"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hist_banner"]
+content_margin_left = 12.0
+content_margin_top = 5.0
+content_margin_right = 12.0
+content_margin_bottom = 5.0
+bg_color = Color(0.164706, 0.12549, 0.0627451, 1)
+border_width_bottom = 1
+border_color = Color(1, 0.54902, 0, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ret_normal"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.219608, 0.168627, 0.0627451, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.898039, 0.752941, 0.482353, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ret_hover"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.329, 0.285, 0.194, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.92, 0.807, 0.596, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ret_pressed"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.187, 0.143, 0.053, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.929, 0.827, 0.638, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ret_disabled"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.219608, 0.168627, 0.0627451, 0.35)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.898039, 0.752941, 0.482353, 0.25)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="BrainGodotRoot" type="Control" node_paths=PackedStringArray("_shellBackground", "_sessionBar", "_taskStrip", "_historicalBanner", "_returnToLatestBtn", "_workspaceTabs", "_stagingGraphView", "_linearManuscriptView", "_promptCompositionView", "_diagnosticsPage", "_activeArmingHudView", "_promptBarView", "_focusSpotlightModal", "_hydrationModal", "_confirmationDialog", "_instanceConflictDialog", "_audioPlayerNode")]
+accessibility_name = "Contrepoint"
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+_shellBackground = NodePath("Background")
+_sessionBar = NodePath("ShellLayout/RootVBox/SessionBar")
+_taskStrip = NodePath("ShellLayout/RootVBox/TaskStrip")
+_historicalBanner = NodePath("ShellLayout/RootVBox/HistoricalBanner")
+_returnToLatestBtn = NodePath("ShellLayout/RootVBox/HistoricalBanner/BannerRow/ReturnToLatestButton")
+_workspaceTabs = NodePath("ShellLayout/RootVBox/WorkspaceTabs")
+_stagingGraphView = NodePath("ShellLayout/RootVBox/WorkspaceTabs/Visual Graph")
+_linearManuscriptView = NodePath("ShellLayout/RootVBox/WorkspaceTabs/Linear View")
+_promptCompositionView = NodePath("ShellLayout/RootVBox/WorkspaceTabs/Prompt Composition Page/Prompt Composition")
+_diagnosticsPage = NodePath("ShellLayout/RootVBox/WorkspaceTabs/Diagnostics & Raw Plan")
+_activeArmingHudView = NodePath("ShellLayout/RootVBox/BottomMargin/BottomStack/ActiveArmingHud")
+_promptBarView = NodePath("ShellLayout/RootVBox/BottomMargin/BottomStack/PromptBar")
+_focusSpotlightModal = NodePath("FocusSpotlightModal")
+_hydrationModal = NodePath("HydrationFilesModal")
+_confirmationDialog = NodePath("ConfirmationDialog")
+_instanceConflictDialog = NodePath("InstanceConflictDialog")
+_audioPlayerNode = NodePath("GodotAudioPlayer")
+metadata/automation_id = "BrainMainWindow"
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.0431373, 0.054902, 0.0784314, 1)
+
+[node name="ShellLayout" type="Container" parent="." node_paths=PackedStringArray("_content")]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("14_shell_layout")
+_content = NodePath("RootVBox")
+
+[node name="RootVBox" type="VBoxContainer" parent="ShellLayout"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="SessionBar" parent="ShellLayout/RootVBox" instance=ExtResource("2_session_bar")]
+layout_mode = 2
+
+[node name="TaskStrip" parent="ShellLayout/RootVBox" instance=ExtResource("3_task_strip")]
+layout_mode = 2
+
+[node name="HistoricalBanner" type="PanelContainer" parent="ShellLayout/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_hist_banner")
+
+[node name="BannerRow" type="HBoxContainer" parent="ShellLayout/RootVBox/HistoricalBanner"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="WarningGlyph" type="Label" parent="ShellLayout/RootVBox/HistoricalBanner/BannerRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.54902, 0, 1)
+theme_override_font_sizes/font_size = 13
+text = "⚠"
+
+[node name="MessageLabel" type="Label" parent="ShellLayout/RootVBox/HistoricalBanner/BannerRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.721569, 0, 1)
+theme_override_font_sizes/font_size = 11
+text = "VIEWING HISTORICAL TASK — Graph state is interactive. New prompts will append to the end of this session."
+text_overrun_behavior = 3
+
+[node name="ReturnToLatestButton" type="Button" parent="ShellLayout/RootVBox/HistoricalBanner/BannerRow"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.4)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBoxFlat_ret_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ret_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ret_pressed")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_ret_disabled")
+text = "Return to Latest Task"
+metadata/automation_id = "ReturnToLatestTask"
+
+[node name="WorkspaceTabs" type="TabContainer" parent="ShellLayout/RootVBox"]
+accessibility_name = "Workspace views"
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+current_tab = 0
+metadata/automation_id = "WorkspaceTabs"
+
+[node name="Visual Graph" parent="ShellLayout/RootVBox/WorkspaceTabs" instance=ExtResource("4_staging_graph")]
+layout_mode = 2
+
+[node name="Linear View" parent="ShellLayout/RootVBox/WorkspaceTabs" instance=ExtResource("5_linear_manuscript")]
+visible = false
+layout_mode = 2
+
+[node name="Prompt Composition Page" type="ScrollContainer" parent="ShellLayout/RootVBox/WorkspaceTabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="Prompt Composition" parent="ShellLayout/RootVBox/WorkspaceTabs/Prompt Composition Page" instance=ExtResource("6_prompt_composition")]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Diagnostics & Raw Plan" type="MarginContainer" parent="ShellLayout/RootVBox/WorkspaceTabs"]
+visible = false
+layout_mode = 2
+
+[node name="BottomMargin" type="MarginContainer" parent="ShellLayout/RootVBox"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="BottomStack" type="VBoxContainer" parent="ShellLayout/RootVBox/BottomMargin"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ActiveArmingHud" parent="ShellLayout/RootVBox/BottomMargin/BottomStack" instance=ExtResource("8_active_arming_hud")]
+layout_mode = 2
+
+[node name="PromptBar" parent="ShellLayout/RootVBox/BottomMargin/BottomStack" instance=ExtResource("9_prompt_bar")]
+layout_mode = 2
+
+[node name="FocusSpotlightModal" parent="." instance=ExtResource("10_focus_modal")]
+layout_mode = 1
+
+[node name="HydrationFilesModal" parent="." instance=ExtResource("12_hydration_modal")]
+layout_mode = 1
+
+[node name="ConfirmationDialog" type="ConfirmationDialog" parent="."]
+title = "Confirm Action"
+initial_position = 2
+metadata/automation_id = "ConfirmationDialog"
+
+[node name="InstanceConflictDialog" type="ConfirmationDialog" parent="."]
+title = "Contrepoint — Instance Conflict"
+initial_position = 2
+size = Vector2i(520, 180)
+always_on_top = true
+ok_button_text = "⟳ Retry"
+cancel_button_text = "✕ Exit"
+metadata/automation_id = "InstanceConflictDialog"
+
+[node name="GodotAudioPlayer" type="Node" parent="."]
+script = ExtResource("13_audio")

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pass this file to dotnet test through the settings option together with the XPlat Code Coverage collector; see README, Test coverage. -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <!-- Generated code (source generators, obj/) is not production logic. -->
+          <ExcludeByFile>**/obj/**,**/*.g.cs</ExcludeByFile>
+          <!-- Test assemblies and shared test helpers are not production code. -->
+          <Exclude>[*.Tests]*,[WonderBuild.Tests.Shared]*,[WonderBuild.Automation.*]*</Exclude>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

@@ -1,0 +1,738 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Context;
+using WonderBuild.Core.Ipc.Contracts;
+using WonderBuild.Core.Telemetry;
+
+namespace WonderBuild.Core.Ipc;
+
+[JsonRpcDispatcher]
+public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorkspaceActions, IDiagnosticsSource, IWorkspaceProblemsSource, IAsyncDisposable
+{
+    private readonly NamedPipeBridgeClient _bridge;
+    internal const string ActivateWindowMethod = "editor/activateWindow";
+
+    public async Task<bool> SupportsWindowActivationAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return false;
+        var response = await _bridge.SendCommandAsync<object, bool>(
+            "editor/supportsWindowActivation", parameters: null, timeoutMs: 5000, ct: ct).ConfigureAwait(false);
+        return response is { IsSuccess: true, Result: true };
+    }
+
+    public async Task<bool> ActivateWindowAsync(string activationToken, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(activationToken);
+        if (!_bridge.IsConnected) return false;
+        var response = await _bridge.SendCommandAsync<object, bool>(
+            ActivateWindowMethod, new { activationToken }, timeoutMs: 2000, ct: ct).ConfigureAwait(false);
+        return response is { IsSuccess: true, Result: true };
+    }
+
+    /// <summary>
+    /// How long the Brain waits for a command Hands runs in its edit queue (locate, apply, disarm, replaceSelection).
+    /// INVARIANT: longer than Hands' EDIT_TIME_LIMIT_MS (30 s, editQueue.ts) plus the edit and save after it, so Hands'
+    /// own answer, applied or not, arrives first; only a Hands that is stuck or gone leaves an apply unconfirmed.
+    /// </summary>
+    public const int DefaultEditCommandTimeoutMs = 45_000;
+
+    /// <summary>The wait for an edit-queue command: <see cref="DefaultEditCommandTimeoutMs"/>, shorter only in tests.</summary>
+    internal int EditCommandTimeoutMs { get; init; } = DefaultEditCommandTimeoutMs;
+
+    /// <summary>
+    /// How long past a call-edge request's <see cref="ArchCallEdgesRequest.BudgetMs"/> the Brain waits for Hands'
+    /// answer: the host stops at its budget and answers with what it has, so only a stuck or gone Hands needs it.
+    /// </summary>
+    public const int DefaultCallEdgesWaitMarginMs = 4_000;
+
+    /// <summary>The call-edge wait past the budget: <see cref="DefaultCallEdgesWaitMarginMs"/>, shorter only in tests.</summary>
+    internal int CallEdgesWaitMarginMs { get; init; } = DefaultCallEdgesWaitMarginMs;
+    private readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    public bool IsConnected => _bridge.IsConnected;
+
+    public event Action<string, bool>? ConnectionStatusChanged;
+    public event Action<string, int>? ActiveFileChanged;
+    public event Action<MutationStatusEventPayload>? MutationStatusChanged;
+    public event Action<MutationDisarmedEventPayload>? MutationDisarmed;
+    public event Action? FocusRequested;
+    public event Action? CloseRequested;
+
+    /// <summary>The editor window is closing or switching folders (window/hostDetaching); its connection ends next.</summary>
+    public event Action? HostDetaching;
+
+    /// <summary>The editor pipe this client connects to (it changes when the Brain switches windows).</summary>
+    public string PipeName => _bridge.PipeName;
+
+    /// <summary>
+    /// Decides during the handshake, before the connection is reported, whether this editor's workspace may be linked
+    /// (the workspace info is null when the editor did not say). A refused editor is disconnected again and reported
+    /// as not connected. Null: every editor is linked.
+    /// </summary>
+    public Func<WorkspaceInfoPayload?, bool>? AdmitWorkspace { get; set; }
+    public event Action<ProblemsSummaryPayload>? ProblemsSummaryChanged;
+
+    public HandsBridgeClient(string pipeName = WonderBuild.Core.Configuration.BrainLaunchOptions.DefaultHandsPipeName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
+        _bridge = new NamedPipeBridgeClient(pipeName);
+        _bridge.NotificationReceived += HandleInboundNotification;
+        _bridge.Disconnected += HandleBridgeDisconnected;
+    }
+
+    public IpcHealthSnapshot GetHealthSnapshot() => _bridge.GetHealthSnapshot();
+
+    /// <summary>The connected editor; until one answers (or after it disconnects), the pre-WP1 VS Code assumption.</summary>
+    public HostInfoPayload HostInfo { get; private set; } = HandsProtocol.LegacyVsCodeHost;
+
+    public HostCapabilities HostCapabilities => HostInfo.Capabilities;
+
+    /// <summary>
+    /// Asks the editor what it is and can do. A Hands without the request (or one answering without capabilities) is
+    /// the VS Code extension from before it, so the legacy assumption is kept. Only cancellation propagates.
+    /// </summary>
+    private async Task<HostInfoPayload> FetchHostInfoAsync(CancellationToken ct)
+    {
+        try
+        {
+            var res = await _bridge.SendCommandAsync<object, HostInfoPayload>("host/getInfo", parameters: null, ct: ct).ConfigureAwait(false);
+            if (res is { IsSuccess: true, Result: { HostKind: not null, Capabilities: not null } info })
+            {
+                var normalized = info with
+                {
+                    HostName = string.IsNullOrWhiteSpace(info.HostName) ? info.HostKind : info.HostName,
+                    WorkspaceRoots = info.WorkspaceRoots ?? Array.Empty<string>()
+                };
+                Serilog.Log.Information(
+                    "[IPC-Flow] Editor host: {HostName} {HostVersion} ({HostKind}), Hands {HandsVersion}, protocol {Protocol}, pid {Pid}, capabilities {@Capabilities}",
+                    normalized.HostName, normalized.HostVersion, normalized.HostKind, normalized.HandsVersion, normalized.ProtocolVersion, normalized.Pid, normalized.Capabilities);
+                if (normalized.ProtocolVersion > HandsProtocol.Version)
+                {
+                    Serilog.Log.Warning("[IPC-Flow] Hands speaks protocol {HandsProtocol}, newer than this Brain's {BrainProtocol}; update the Brain.",
+                        normalized.ProtocolVersion, HandsProtocol.Version);
+                }
+                return normalized;
+            }
+
+            Serilog.Log.Information("[IPC-Flow] Hands did not describe its editor ({Reason}); assuming the VS Code extension with every feature.",
+                res?.Error?.Message ?? "no host info in the answer");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[IPC-Flow] Asking Hands for its editor failed; assuming the VS Code extension with every feature.");
+        }
+        return HandsProtocol.LegacyVsCodeHost;
+    }
+
+    private void HandleBridgeDisconnected()
+    {
+        HostInfo = HandsProtocol.LegacyVsCodeHost;
+        ConnectionStatusChanged?.Invoke("Peripheral host disconnected.", false);
+        ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(0, 0));
+    }
+
+    private void NotifyStatus(string message, bool isConnected)
+    {
+        ConnectionStatusChanged?.Invoke(message, isConnected);
+    }
+
+    public async Task StartAsync(int timeoutMs = 2500, CancellationToken ct = default)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Serilog.Log.Information("[IPC-Flow] HandsBridgeClient.StartAsync entered. Timeout: {TimeoutMs}ms", timeoutMs);
+
+        try
+        {
+            NotifyStatus("Connecting to the editor...", false);
+
+            using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            handshakeCts.CancelAfter(timeoutMs);
+
+            await _bridge.ConnectAsync(timeoutMs, handshakeCts.Token).ConfigureAwait(false);
+
+            HostInfo = await FetchHostInfoAsync(handshakeCts.Token).ConfigureAwait(false);
+
+            if (AdmitWorkspace is { } admit)
+            {
+                var workspace = await GetWorkspaceInfoAsync(handshakeCts.Token).ConfigureAwait(false);
+                if (!admit(workspace))
+                {
+                    Serilog.Log.Information("[IPC-Flow] Editor on '{Pipe}' ({Workspace}) not linked: it waits for the user to confirm the switch.",
+                        _bridge.PipeName, workspace?.WorkspaceName ?? "no folder");
+                    await _bridge.DisconnectAsync().ConfigureAwait(false);
+                    // A window without a folder is not asked about, so no dialog waits for the user.
+                    NotifyStatus(workspace is { HasWorkspace: true }
+                        ? $"Not connected: waiting for you to confirm '{workspace.WorkspaceName}'."
+                        : "Not connected: the window has no folder open.", false);
+                    return;
+                }
+            }
+
+            var initialFile = await _bridge.SendCommandAsync<object, ActiveFileData>(
+                "workspace/getActiveFile",
+                parameters: null,
+                ct: handshakeCts.Token).ConfigureAwait(false);
+
+            if (initialFile is { IsSuccess: true, Result: { } initialDoc })
+            {
+                var fileName = Path.GetFileName(initialDoc.FilePath);
+                var statusText = $"Linked to {HostInfo.HostName} | Active: {fileName} (v{initialDoc.Version})";
+                ActiveFileChanged?.Invoke(initialDoc.FilePath, initialDoc.Version);
+                NotifyStatus(statusText, true);
+            }
+            else
+            {
+                NotifyStatus($"Linked to {HostInfo.HostName} (no active editor).", true);
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            Serilog.Log.Warning(ex, "[IPC-Flow] Handshake timed out after {ElapsedMs}ms. Fallback to Standalone.", sw.ElapsedMilliseconds);
+            NotifyStatus("Standalone Mode (Handshake Timeout)", false);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[IPC-Flow] Handshake failed after {ElapsedMs}ms: {Message}. Fallback to Standalone.", sw.ElapsedMilliseconds, ex.Message);
+            NotifyStatus($"Standalone Mode ({ex.Message})", false);
+        }
+    }
+
+    public async Task<bool> ReplaceSelectionAsync(string text, CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected)
+        {
+            NotifyStatus("Cannot execute: Peripheral disconnected.", false);
+            return false;
+        }
+
+        var res = await _bridge.SendCommandAsync<object, object>("editor/replaceSelection", new { text }, EditCommandTimeoutMs, ct).ConfigureAwait(false);
+        if (res is { IsSuccess: true })
+        {
+            NotifyStatus($"Text replaced at {DateTime.Now:HH:mm:ss}", true);
+            return true;
+        }
+
+        NotifyStatus($"Replace failed: {res?.Error?.Message ?? "Unknown error"}", true);
+        return false;
+    }
+
+    internal bool DispatchNotificationForTesting(string actionOrMethod, JsonElement root)
+        => DispatchInboundNotification(actionOrMethod, root, _jsonOptions);
+
+    private void HandleInboundNotification(string actionOrMethod, JsonElement root)
+    {
+        if (!DispatchInboundNotification(actionOrMethod, root, _jsonOptions))
+        {
+            Serilog.Log.Warning("[IPC-Pipe] Unrecognized notification received: {Method}", actionOrMethod);
+        }
+    }
+
+    [JsonRpcMethod("window/focusBrain", "FOCUS_BRAIN")]
+    private void HandleFocusBrain() => FocusRequested?.Invoke();
+
+    [JsonRpcMethod("window/closeBrain", "CLOSE_BRAIN")]
+    private void HandleCloseBrain() => CloseRequested?.Invoke();
+
+    [JsonRpcMethod("window/hostDetaching")]
+    private void HandleHostDetaching() => HostDetaching?.Invoke();
+
+    /// <summary>Disconnects from the current editor (if any) and points the client at another window's pipe.</summary>
+    public Task SwitchPipeAsync(string pipeName) => _bridge.RetargetAsync(pipeName);
+
+    [JsonRpcMethod("workspace/activeFileChanged", "ACTIVE_FILE_CHANGED")]
+    private void HandleActiveFileChanged(ActiveFileChangedPayload data)
+    {
+        if (data.FilePath != null)
+        {
+            ActiveFileChanged?.Invoke(data.FilePath, data.Version);
+        }
+    }
+
+    [JsonRpcMethod("editor/mutationStatusChanged", "MUTATION_STATUS_CHANGED")]
+    private void HandleMutationStatusChanged(MutationStatusEventPayload statusData)
+    {
+        MutationStatusChanged?.Invoke(statusData);
+    }
+
+    [JsonRpcMethod("editor/mutationDisarmed", "MUTATION_DISARMED")]
+    private void HandleMutationDisarmed(MutationDisarmedEventPayload disarmEvent)
+    {
+        SystemHealthTelemetryStore.Instance.RecordMutationDisarmed(disarmEvent.MutationId, disarmEvent.Reason);
+        MutationDisarmed?.Invoke(disarmEvent);
+    }
+
+    [JsonRpcMethod("workspace/problemsChanged")]
+    private void HandleProblemsChanged(ProblemsSummaryPayload summary) => ProblemsSummaryChanged?.Invoke(summary);
+
+    /// <summary>The editor's reply to editor/navigateAndSelect (older editors may send none: then the request counts).</summary>
+    private sealed record NavigateAndSelectReply(
+        [property: System.Text.Json.Serialization.JsonPropertyName("success")] bool? Success,
+        [property: System.Text.Json.Serialization.JsonPropertyName("navigatedLine")] int? NavigatedLine,
+        [property: System.Text.Json.Serialization.JsonPropertyName("reason")] string? Reason);
+
+    public async Task<bool> NavigateAndSelectAsync(
+        string filePath,
+        string searchAnchor,
+        string? targetSymbol = null,
+        bool isFullSymbol = false,
+        string? action = "ReplaceBlock",
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (!_bridge.IsConnected)
+        {
+            NotifyStatus("Cannot navigate: no editor is connected.", false);
+            return false;
+        }
+
+        var payload = new NavigateAndSelectPayload(filePath, searchAnchor, targetSymbol, isFullSymbol, action);
+        try
+        {
+            var res = await _bridge.SendCommandAsync<NavigateAndSelectPayload, NavigateAndSelectReply>("editor/navigateAndSelect", payload, ct).ConfigureAwait(false);
+            // The editor answers { success, navigatedLine, reason }: a delivered request whose target was not found is a miss.
+            if (res is { IsSuccess: true, Result.Success: false })
+            {
+                NotifyStatus(res.Result.Reason ?? $"Opened {Path.GetFileName(filePath)} but did not find the target.", true);
+                return false;
+            }
+            if (res is { IsSuccess: true })
+            {
+                NotifyStatus(res.Result?.NavigatedLine is { } line
+                    ? $"Navigated to {Path.GetFileName(filePath)}:{line}"
+                    : $"Navigated to {Path.GetFileName(filePath)}", true);
+                return true;
+            }
+
+            var errMsg = res?.Error?.Message ?? "Target not found";
+            NotifyStatus($"Navigation failed: {errMsg}", true);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            NotifyStatus($"Navigation exception: {ex.Message}", false);
+            return false;
+        }
+    }
+
+    public async Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        if (!_bridge.IsConnected)
+        {
+            NotifyStatus("Cannot locate mutation: Peripheral disconnected.", false);
+            return false;
+        }
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<LocateMutationPayload, object>("editor/locateMutation", payload, EditCommandTimeoutMs, ct).ConfigureAwait(false);
+            if (MutationConflictException.IsConflict(res?.Error?.Message)) throw new MutationConflictException(res!.Error!.Message);
+            if (res?.IsSuccess == true) return true;
+            LogUnusableAnswer("editor/locateMutation", res?.Error?.Message);
+            return false;
+        }
+        catch (Exception ex) when (ex is not MutationConflictException)
+        {
+            Serilog.Log.Error(ex, "[IPC-Mutation] Exception locating mutation '{MutationId}'", payload.MutationId);
+            return false;
+        }
+    }
+
+    public async Task<ApplyMutationResultPayload> ApplyMutationAsync(LocateMutationPayload payload, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        if (!_bridge.IsConnected)
+        {
+            NotifyStatus("Cannot apply mutation: Peripheral disconnected.", false);
+            return new ApplyMutationResultPayload(
+                Success: false,
+                WasReverted: false,
+                FailureStage: "Connection",
+                Reason: "IDE peripheral is disconnected.");
+        }
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<LocateMutationPayload, ApplyMutationResultPayload>("editor/applyMutation", payload, EditCommandTimeoutMs, ct).ConfigureAwait(false);
+            if (res is { IsSuccess: true, Result: { } resultPayload })
+            {
+                return resultPayload;
+            }
+
+            if (res is { IsSuccess: true })
+            {
+                // An answer without a result says nothing about the edit; it is never reported as applied.
+                return new ApplyMutationResultPayload(
+                    Success: false,
+                    WasReverted: false,
+                    FailureStage: "RpcError",
+                    Reason: "The IDE returned no apply result, so whether the edit was applied is unknown.");
+            }
+
+            return new ApplyMutationResultPayload(
+                Success: false,
+                WasReverted: false,
+                FailureStage: "RpcError",
+                Reason: res?.Error?.Message ?? "Direct apply RPC command failed.");
+        }
+        catch (TimeoutException ex)
+        {
+            // Hands may still finish the edit: the change keeps its arm token, so Hands' late status event can settle it.
+            Serilog.Log.Warning(ex, "[IPC-Mutation] Hands did not answer the apply of '{MutationId}' in time", payload.MutationId);
+            return new ApplyMutationResultPayload(
+                Success: false,
+                WasReverted: false,
+                FailureStage: ApplyFailureStages.Unconfirmed,
+                Reason: "Not confirmed by the editor: it did not answer in time. If it applied the change, the change shows as applied once the editor reports it; otherwise check the file before applying again.");
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[IPC-Mutation] Exception applying mutation '{MutationId}'", payload.MutationId);
+            return new ApplyMutationResultPayload(
+                Success: false,
+                WasReverted: false,
+                FailureStage: "Exception",
+                Reason: ex.Message);
+        }
+    }
+
+    public async Task<bool> DisarmMutationAsync(DisarmMutationPayload payload, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        if (!_bridge.IsConnected)
+        {
+            return false;
+        }
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<DisarmMutationPayload, object>("editor/disarmMutation", payload, EditCommandTimeoutMs, ct).ConfigureAwait(false);
+            if (res?.IsSuccess == true) return true;
+            LogUnusableAnswer("editor/disarmMutation", res?.Error?.Message);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[IPC-Mutation] Exception disarming mutation '{MutationId}'", payload.MutationId);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// INVARIANT: an editor answer the Brain cannot use (an error, or no result) is never dropped silently. Callers
+    /// still fall back to empty or false, but the log says why (a refused path, an unknown method, a failed read).
+    /// </summary>
+    private static void LogUnusableAnswer(string method, string? editorError) =>
+        Serilog.Log.Warning("[IPC] {Method}: the editor answered without a usable result: {Error}", method, editorError ?? "no result");
+
+    private const int SymbolMapTimeoutMs = 120_000;
+
+    public async Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return null;
+
+        try
+        {
+            // A cold language server (a window just opened or reloaded) can take well over 30s to outline a large
+            // workspace; a disconnect still fails the request at once, and the caller can cancel.
+            // A Hands without scope ordering ignores scopePatterns and keeps plain path order.
+            var res = await _bridge.SendCommandAsync<object, WorkspaceSymbolMapPayload>(
+                "workspace/getSymbolMap",
+                new { maxFiles, customExcludes, activeReferenceRuleIds, scopePatterns = scopePatterns is { Count: > 0 } ? scopePatterns : null },
+                SymbolMapTimeoutMs,
+                ct).ConfigureAwait(false);
+
+            if (res is not { IsSuccess: true, Result: { } map })
+            {
+                LogUnusableAnswer("workspace/getSymbolMap", res?.Error?.Message);
+                return null;
+            }
+            if (WorkspaceOutlineLimits.CutNotice(map, maxFiles, scopePatterns) is { } cut) Serilog.Log.Warning("[IPC] {Notice}", cut);
+            return map;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Error(ex, "[IPC] Failed to query workspace symbols via LSP.");
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<(string FilePath, string Content)>> ReadFilesBatchAsync(
+        IEnumerable<string> filePaths,
+        CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return Array.Empty<(string, string)>();
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<object, JsonElement>(
+                "workspace/readFilesBatch",
+                new { filePaths },
+                ct).ConfigureAwait(false);
+
+            if (res is { IsSuccess: true, Result: { ValueKind: JsonValueKind.Object } resultElem } &&
+                resultElem.TryGetProperty("files", out var filesProp) &&
+                filesProp.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<(string, string)>();
+                foreach (var item in filesProp.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("filePath", out var pathProp) &&
+                        item.TryGetProperty("content", out var contentProp))
+                    {
+                        var path = pathProp.GetString();
+                        var content = contentProp.GetString();
+                        if (!string.IsNullOrEmpty(path) && content != null)
+                        {
+                            list.Add((path!, content!));
+                        }
+                    }
+                }
+                return list;
+            }
+
+            LogUnusableAnswer("workspace/readFilesBatch", res?.Error?.Message);
+            return Array.Empty<(string, string)>();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Error(ex, "[IPC] Failed to read files in batch.");
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return Array.Empty<WorkspaceKnowledgeFile>();
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<object, WorkspaceKnowledgePayload>(
+                "workspace/getKnowledge",
+                parameters: null,
+                ct: ct).ConfigureAwait(false);
+
+            if (res is { IsSuccess: true, Result: { Files: { } files } }) return files;
+            LogUnusableAnswer("workspace/getKnowledge", res?.Error?.Message);
+            return Array.Empty<WorkspaceKnowledgeFile>();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Warning(ex, "[IPC] Failed to query workspace knowledge from Hands peripheral.");
+            return Array.Empty<WorkspaceKnowledgeFile>();
+        }
+    }
+
+    /// <summary>
+    /// Throws when Hands is disconnected or reports an error, so the caller decides how an enrichment failure is surfaced.
+    /// </summary>
+    public async Task<ReferenceExcerptsPayload> GetReferenceExcerptsAsync(ReferenceExcerptsRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!_bridge.IsConnected) throw new InvalidOperationException("Hands peripheral is not connected.");
+
+        var res = await _bridge.SendCommandAsync<ReferenceExcerptsRequest, ReferenceExcerptsPayload>("workspace/findReferenceExcerpts", request, ct).ConfigureAwait(false);
+        // A peripheral without the method (an older Hands, the simulator) can answer with an object that has no lists.
+        if (res is { IsSuccess: true, Result: { } payload })
+        {
+            return new ReferenceExcerptsPayload(payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(), payload.UnresolvedSymbols ?? Array.Empty<string>());
+        }
+
+        throw new InvalidOperationException($"Hands could not resolve references: {res?.Error?.Message ?? "empty response"}.");
+    }
+
+    /// <summary>
+    /// Hands' call edges for the request's targets. The wait is the request's budget plus
+    /// <see cref="CallEdgesWaitMarginMs"/>, not the generic IPC timeout, and <paramref name="ct"/> ends it at once.
+    /// The bridge protocol has no message that cancels a request in flight: after a cancelled or timed-out wait Hands
+    /// keeps working only until the request's own budget is spent, and its late answer is dropped. A budget Hands runs
+    /// out of, a wait that times out, an error answer and a disconnected bridge all come back <see cref="ArchCallEdgesPayload.Truncated"/>,
+    /// with the targets not resolved in <see cref="ArchCallEdgesPayload.SkippedTargets"/>.
+    /// </summary>
+    public async Task<ArchCallEdgesPayload> GetSymbolCallEdgesAsync(ArchCallEdgesRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Targets.Count == 0)
+        {
+            return new ArchCallEdgesPayload(Array.Empty<ArchCallEdge>(), Array.Empty<string>());
+        }
+        if (!_bridge.IsConnected)
+        {
+            // Not "no edges": nobody was asked, so nothing is known about any target.
+            return Unanswered(request);
+        }
+
+        int budgetMs = request.BudgetMs > 0 ? request.BudgetMs : ArchCallEdgesRequest.DefaultBudgetMs;
+        var sent = request.BudgetMs == budgetMs ? request : request with { BudgetMs = budgetMs };
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<ArchCallEdgesRequest, ArchCallEdgesPayload>(
+                "workspace/getSymbolCallEdges",
+                sent,
+                budgetMs + CallEdgesWaitMarginMs,
+                ct).ConfigureAwait(false);
+
+            if (res is { IsSuccess: true, Result: { } payload })
+            {
+                return new ArchCallEdgesPayload(
+                    payload.Edges ?? Array.Empty<ArchCallEdge>(),
+                    payload.UnresolvedTargets ?? Array.Empty<string>())
+                {
+                    Truncated = payload.Truncated,
+                    SkippedTargets = payload.SkippedTargets ?? Array.Empty<string>()
+                };
+            }
+
+            if (res?.Error?.Code == -32601)
+            {
+                Serilog.Log.Debug("[IPC] Connected Hands predates workspace/getSymbolCallEdges; falling back to L1-Lite.");
+                return new ArchCallEdgesPayload(Array.Empty<ArchCallEdge>(), Array.Empty<string>());
+            }
+
+            Serilog.Log.Warning("[IPC] workspace/getSymbolCallEdges returned error: {Error}", res?.Error?.Message ?? "empty response");
+            return Unanswered(request);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Warning(ex, "[IPC] Failed to query symbol call edges from Hands; falling back to L1-Lite.");
+            return Unanswered(request);
+        }
+    }
+
+    /// <summary>No edges and every target skipped: Hands did not answer, so nothing is known about any target.</summary>
+    private static ArchCallEdgesPayload Unanswered(ArchCallEdgesRequest request) =>
+        new(Array.Empty<ArchCallEdge>(), Array.Empty<string>())
+        {
+            Truncated = true,
+            SkippedTargets = request.Targets.Select(t => $"{t.FilePath}:{t.SymbolPath}").ToList()
+        };
+
+    public async Task<DiagnosticsPayload> GetDiagnosticsAsync(DiagnosticsRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!_bridge.IsConnected) throw new InvalidOperationException("Hands peripheral is not connected.");
+
+        var res = await _bridge.SendCommandAsync<DiagnosticsRequest, DiagnosticsPayload>("workspace/getDiagnostics", request, ct).ConfigureAwait(false);
+        if (res is { IsSuccess: true, Result: { } payload }) return new DiagnosticsPayload(payload.Errors ?? Array.Empty<WorkspaceDiagnostic>());
+
+        throw new InvalidOperationException($"Hands could not report diagnostics: {res?.Error?.Message ?? "empty response"}.");
+    }
+
+    public async Task<ProblemsPayload> GetProblemsAsync(ProblemsRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!_bridge.IsConnected) throw new InvalidOperationException("Hands peripheral is not connected.");
+
+        var res = await _bridge.SendCommandAsync<ProblemsRequest, ProblemsPayload>("workspace/getProblems", request, ct).ConfigureAwait(false);
+        if (res is { IsSuccess: true, Result: { } payload }) return new ProblemsPayload(payload.Problems ?? Array.Empty<WorkspaceProblem>());
+
+        throw new InvalidOperationException($"Hands could not report problems: {res?.Error?.Message ?? "empty response"}.");
+    }
+
+    public async Task<IReadOnlyList<string>> ListDirtyFilesAsync(CancellationToken ct = default)
+    {
+        var res = await SendWorkspaceActionAsync<object, DirtyFilesPayload>("workspace/listDirtyFiles", null, ct).ConfigureAwait(false);
+        return res.Files ?? Array.Empty<string>();
+    }
+
+    public async Task<IReadOnlyList<string>> SaveAllAsync(CancellationToken ct = default)
+    {
+        var res = await SendWorkspaceActionAsync<object, SaveAllResultPayload>("workspace/saveAll", null, ct).ConfigureAwait(false);
+        return res.RemainingDirty ?? Array.Empty<string>();
+    }
+
+    public async Task ShowCommitChangesAsync(ShowCommitChangesPayload payload, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        await SendWorkspaceActionAsync<ShowCommitChangesPayload, object>("scm/showCommitChanges", payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<TResult> SendWorkspaceActionAsync<TParams, TResult>(string method, TParams? payload, CancellationToken ct)
+        where TResult : class
+    {
+        if (!_bridge.IsConnected) throw new InvalidOperationException("The editor is not connected.");
+
+        var res = await _bridge.SendCommandAsync<TParams, TResult>(method, payload, ct).ConfigureAwait(false);
+        if (res is not { IsSuccess: true })
+        {
+            throw new InvalidOperationException($"The editor could not run {method}: {res?.Error?.Message ?? "no answer"}");
+        }
+
+        return res.Result ?? throw new InvalidOperationException($"The editor returned no result for {method}.");
+    }
+
+    public async Task<WorkspaceInfoPayload?> GetWorkspaceInfoAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return null;
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<object, WorkspaceInfoPayload>(
+                "workspace/getWorkspaceInfo",
+                parameters: null,
+                ct: ct).ConfigureAwait(false);
+
+            if (res is { IsSuccess: true, Result: { } info }) return info;
+            LogUnusableAnswer("workspace/getWorkspaceInfo", res?.Error?.Message);
+            return null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Error(ex, "[IPC] Unexpected exception in GetWorkspaceInfoAsync");
+            return null;
+        }
+    }
+
+    public async Task<ActiveFileData?> GetActiveEditorContextAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected)
+        {
+            Serilog.Log.Debug("[IPC] GetActiveEditorContextAsync skipped: peripheral is not connected.");
+            return null;
+        }
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<object, ActiveFileData>("workspace/getActiveFile", parameters: null, ct: ct).ConfigureAwait(false);
+            if (res is { IsSuccess: true, Result: { } activeDoc })
+            {
+                return activeDoc;
+            }
+
+            Serilog.Log.Warning("[IPC] workspace/getActiveFile returned unsuccessful response: {Error}", res?.Error?.Message ?? "Empty payload");
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Serilog.Log.Debug("[IPC] Peripheral disconnected during active file query: {Message}", ex.Message);
+            return null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Error(ex, "[IPC] Unexpected exception in GetActiveEditorContextAsync");
+            return null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _bridge.NotificationReceived -= HandleInboundNotification;
+        _bridge.Disconnected -= HandleBridgeDisconnected;
+        await _bridge.DisposeAsync().ConfigureAwait(false);
+    }
+}

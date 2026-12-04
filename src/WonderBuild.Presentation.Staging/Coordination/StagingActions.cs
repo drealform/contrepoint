@@ -1,0 +1,231 @@
+#nullable enable
+using WonderBuild.Presentation.Common.Abstractions;
+using WonderBuild.Presentation.Staging.Services;
+
+namespace WonderBuild.Presentation.Staging.Coordination;
+
+/// <summary>
+/// What the user does with a change: Arm &amp; Locate, direct Apply, disarm, mark done and reject. Each action checks the
+/// change is ready first (one guard for all) and reports the outcome on the status line.
+/// </summary>
+public sealed class StagingActions
+{
+    private readonly TaskStagingSession _session;
+    private readonly StagingStatus _status;
+    private readonly DirectApplyLimitDecorator _directApplyLimit;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ICueSoundPlayer? _cueSounds;
+
+    public StagingActions(TaskStagingSession session, StagingStatus status, DirectApplyLimitDecorator directApplyLimit, IUiDispatcher dispatcher, ICueSoundPlayer? cueSounds)
+    {
+        _session = session;
+        _status = status;
+        _directApplyLimit = directApplyLimit;
+        _dispatcher = dispatcher;
+        _cueSounds = cueSounds;
+    }
+
+    /// <summary>Arm &amp; Locate: the editor selects the target and the user pastes (or deletes) and saves.</summary>
+    public async Task<bool> ArmAsync(ScopedMutationId id)
+    {
+        if (FindReady(id) is not { } node || IsApplyBlocked()) return false;
+
+        if (!await _session.Engine.ArmAsync(id))
+        {
+            // The editor refused because the code changed since: the engine holds its reason on the conflict.
+            _status.Report(_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason }
+                ? $"[CONFLICT] '{node.TargetSymbol}': {reason}"
+                : $"Failed to arm {node.TargetSymbol}.");
+            return false;
+        }
+
+        _status.Report($"[{node.Action}] {WhatToDoNext(node)}");
+        PlayArmCue(node);
+        return true;
+    }
+
+    // A deletion has nothing to paste, so it keeps its own distinct cue.
+    private void PlayArmCue(MutationVertex node) =>
+        _cueSounds.PlayIfEnabled(node.Action.IsDeletion() ? CueSound.Delete : CueSound.Locate);
+
+    /// <summary>Applies the change in the editor and saves it, unless the "Limit Direct Apply" setting holds the task back.</summary>
+    public async Task<bool> DirectApplyAsync(ScopedMutationId id)
+    {
+        if (FindReady(id) is not { } node || IsApplyBlocked()) return false;
+
+        if (_directApplyLimit.BlockReason(_session) is { } blocked)
+        {
+            node.DirectApplyBlockedReason = blocked;
+            _status.Report($"[WARN] {blocked}");
+            return false;
+        }
+
+        bool applied = await _session.Engine.DirectApplyAsync(id);
+        _status.Report(applied
+            ? $"[{node.Action}] Applied '{node.TargetSymbol}' directly and saved."
+            : $"[CONFLICT] '{node.TargetSymbol}': {FailureReason(node)}");
+        return applied;
+    }
+
+    /// <summary>Releases the armed change; <paramref name="id"/> limits the reset to that change.</summary>
+    public async Task DisarmAsync(ScopedMutationId? id = null, string? reason = null)
+    {
+        await (reason != null ? _session.Engine.DisarmAsync(reason) : _session.Engine.DisarmAsync());
+
+        _dispatcher.Invoke(() =>
+        {
+            var active = id is { } one
+                ? _session.Queue.Find(one) is { State: MutationState.Active or MutationState.Copied } armed ? new[] { armed } : Array.Empty<MutationVertex>()
+                : _session.ActiveQueue.Where(m => m.State is MutationState.Active or MutationState.Copied).ToArray();
+            foreach (var vertex in active) vertex.State = MutationState.Pending;
+
+            _session.RefreshCompletion();
+            _session.NotifyChanged();
+        });
+    }
+
+    public Task MarkDoneAsync(ScopedMutationId id) => _session.Engine.MarkDoneAsync(id);
+
+    /// <summary>Rejects a change and discards it in the workflow engine, moving its card to the rejected drawer.</summary>
+    public async Task RejectAsync(ScopedMutationId id, Action onGraphChanged)
+    {
+        if (_session.Queue.Find(id) is { } vertex && !vertex.IsRejected)
+        {
+            _dispatcher.Invoke(() => StagingGraphMutationManipulator.ToggleRejectMutation(_session.Graph, vertex, () =>
+            {
+                _session.RefreshCompletion();
+                onGraphChanged();
+                _session.NotifyChanged();
+            }));
+        }
+
+        await _session.Engine.DiscardAsync(id);
+    }
+
+    /// <summary>Rejects a change, or brings a rejected one back.</summary>
+    public void ToggleReject(ScopedMutationId id, Action onGraphChanged)
+    {
+        if (_session.Queue.Find(id) is not { } vertex) return;
+        SetRejected(vertex, !vertex.IsRejected, onGraphChanged);
+    }
+
+    /// <summary>Rejects every change that is neither applied nor already left out (rejected or skipped).</summary>
+    public void RejectOpen(Action onGraphChanged)
+    {
+        foreach (var vertex in _session.ActiveQueue.Where(m => !m.IsApplied && !m.IsRejected && m.State != MutationState.Skipped).ToList())
+        {
+            SetRejected(vertex, true, onGraphChanged);
+        }
+    }
+
+    /// <summary>
+    /// Brings every rejected change back, ready to apply. A change left out as Skipped counts too: history saved before
+    /// rejections were recorded keeps a rejected change only as Skipped.
+    /// </summary>
+    public void RestoreRejected(Action onGraphChanged)
+    {
+        foreach (var vertex in _session.ActiveQueue.Where(m => m.IsRejected).ToList()) SetRejected(vertex, false, onGraphChanged);
+
+        var skipped = _session.ActiveQueue.Where(m => m.State == MutationState.Skipped).ToList();
+        if (skipped.Count == 0) return;
+        foreach (var vertex in skipped)
+        {
+            vertex.State = MutationState.Pending;
+            ClearBlocksOnRestored(vertex);
+        }
+
+        _session.SyncEngine();
+        _session.RefreshCompletion();
+        onGraphChanged();
+        _session.NotifyChanged();
+    }
+
+    /// <summary>
+    /// A rejected change is discarded by the engine (which marks it Skipped). Brought back, it is pending again and the
+    /// changes that waited on it are no longer blocked, so the engine offers it to apply.
+    /// </summary>
+    private void SetRejected(MutationVertex vertex, bool rejected, Action onGraphChanged)
+    {
+        if (vertex.IsRejected == rejected) return;
+
+        if (!rejected)
+        {
+            if (vertex.State == MutationState.Skipped) vertex.State = MutationState.Pending;
+            ClearBlocksOnRestored(vertex);
+        }
+
+        StagingGraphMutationManipulator.ToggleRejectMutation(_session.Graph, vertex, () =>
+        {
+            _session.RefreshCompletion();
+            onGraphChanged();
+            _session.NotifyChanged();
+        });
+
+        if (rejected) _ = _session.Engine.DiscardAsync(vertex.ScopedId);
+        else _session.SyncEngine();
+    }
+
+    /// <summary>Changes blocked only by <paramref name="restored"/> (or other prerequisites that are back) are unblocked.</summary>
+    private void ClearBlocksOnRestored(MutationVertex restored)
+    {
+        var leftOut = _session.ActiveQueue
+            .Where(m => !ReferenceEquals(m, restored) && (m.IsRejected || m.State == MutationState.Skipped))
+            .Select(m => m.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var blocked in _session.ActiveQueue.Where(m => m.IsBlockedByDiscardedPrerequisite))
+        {
+            if (blocked.DependsOn.Any(leftOut.Contains)) continue;
+            blocked.IsBlockedByDiscardedPrerequisite = false;
+            blocked.DiscardedPrerequisiteWarning = null;
+        }
+    }
+
+    /// <summary>The session's task needs another task applied first (decision 37): the status line says which.</summary>
+    private bool IsApplyBlocked()
+    {
+        if (_session.ApplyBlockedReason is not { } blocked) return false;
+        _status.Report($"[WARN] {blocked}");
+        return true;
+    }
+
+    /// <summary>The change, when it exists and its code has arrived; otherwise the reason goes to the status line.</summary>
+    private MutationVertex? FindReady(ScopedMutationId id)
+    {
+        if (string.IsNullOrWhiteSpace(id.MutationId))
+        {
+            _status.Report("ERROR", "Target ID is empty.");
+            return null;
+        }
+
+        if (_session.Queue.Find(id) is not { } node)
+        {
+            _status.Report("ERROR", $"Target '{id}' not found.");
+            return null;
+        }
+
+        if (node.ReplacementCode == null && !node.Action.NeedsNoCode())
+        {
+            _status.Report("WARN", $"Target '{id}' is still loading code...");
+            return null;
+        }
+
+        return node;
+    }
+
+    private static string WhatToDoNext(MutationVertex node) => node.Action switch
+    {
+        MutationAction.DeleteFile => "DELETE FILE: confirm 'Move to Trash' in the prompt.",
+        MutationAction.CreateFile when string.IsNullOrWhiteSpace(node.ReplacementCode) => "Empty file created; nothing to paste (clipboard unchanged).",
+        MutationAction.CreateFile => "New file initialized. Press Ctrl+V then Ctrl+S.",
+        MutationAction.ReplaceFile => "Full file selected & armed. Press Ctrl+V to replace the whole file.",
+        MutationAction.DeleteBlock or MutationAction.DeleteSymbol => "DELETE: press Delete to remove the highlighted code, then Ctrl+S. Do not paste (clipboard unchanged).",
+        MutationAction.InsertBefore => "Insertion line selected & armed. Press Ctrl+V to insert before anchor.",
+        _ => "Anchor focused & armed. Press Ctrl+V to apply."
+    };
+
+    private static string FailureReason(MutationVertex node) =>
+        !string.IsNullOrWhiteSpace(node.ErrorMessage)
+            ? node.ErrorMessage
+            : node.DiscardedPrerequisiteWarning ?? "Direct apply refused or reverted by AST guard.";
+}

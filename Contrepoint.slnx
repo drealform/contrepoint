@@ -1,0 +1,31 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WonderBuild.Contracts/WonderBuild.Contracts.csproj" />
+    <Project Path="src/WonderBuild.Core/WonderBuild.Core.csproj" />
+    <Project Path="src/WonderBuild.Core.Audio.Windows/WonderBuild.Core.Audio.Windows.csproj" />
+    <Project Path="src/WonderBuild.Core.Llm/WonderBuild.Core.Llm.csproj" />
+    <Project Path="src/WonderBuild.Core.Orchestration/WonderBuild.Core.Orchestration.csproj" />
+    <Project Path="src/WonderBuild.Architecture/WonderBuild.Architecture.csproj" />
+    <Project Path="src/WonderBuild.Architecture.Llm/WonderBuild.Architecture.Llm.csproj" />
+    <Project Path="src/WonderBuild.Benchmarking/WonderBuild.Benchmarking.csproj" />
+    <Project Path="src/WonderBuild.Presentation.Common/WonderBuild.Presentation.Common.csproj" />
+    <Project Path="src/WonderBuild.Presentation.Staging/WonderBuild.Presentation.Staging.csproj" />
+    <Project Path="src/WonderBuild.Presentation.Architecture/WonderBuild.Presentation.Architecture.csproj" />
+    <Project Path="src/WonderBuild.Presentation/WonderBuild.Presentation.csproj" />
+    <Project Path="src/WonderBuild.Persistence.LiteDb/WonderBuild.Persistence.LiteDb.csproj" />
+    <Project Path="src/WonderBuild.Brain.Wpf/WonderBuild.Brain.Wpf.csproj" />
+    <Project Path="src/WonderBuild.Brain.Wpf.Health/WonderBuild.Brain.Wpf.Health.csproj" />
+    <Project Path="src/WonderBuild.Brain.Godot/WonderBuild.Brain.Godot.csproj" />
+    <Project Path="src/WonderBuild.SourceGenerators/WonderBuild.SourceGenerators.csproj" />
+    <Project Path="src/WonderBuild.BuildTasks/WonderBuild.BuildTasks.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WonderBuild.Core.Tests/WonderBuild.Core.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Core.Orchestration.Tests/WonderBuild.Core.Orchestration.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Architecture.Tests/WonderBuild.Architecture.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Benchmarking.Tests/WonderBuild.Benchmarking.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Presentation.Staging.Tests/WonderBuild.Presentation.Staging.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Presentation.Tests/WonderBuild.Presentation.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Hands.Conformance/WonderBuild.Hands.Conformance.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,39 @@
+using System;
+using Microsoft.Extensions.DependencyInjection;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Services;
+using WonderBuild.Presentation.Architecture;
+using WonderBuild.Presentation.Staging;
+using WonderBuild.Presentation.Staging.Services;
+
+namespace WonderBuild.Presentation.Tests;
+
+/// <summary>
+/// Builds the real Presentation container with test doubles for every host service.
+/// </summary>
+internal static class PresentationHost
+{
+    /// <param name="configure">
+    /// Runs after the default doubles and before the Presentation registrations, so it can replace a double
+    /// (last registration wins) or supply a service Presentation only adds when missing, such as ISessionRepository.
+    /// </param>
+    public static IServiceProvider Create(Action<IServiceCollection>? configure = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IUiDispatcher, ImmediateUiDispatcher>();
+        services.AddSingleton<IClipboardService, DummyClipboardService>();
+        services.AddSingleton<IHostDockingService, DummyHostDockingService>();
+        services.AddSingleton<IUserConfirmationService, FakeConfirmationService>();
+        services.AddSingleton<ISettingsDialogService, DummySettingsDialogService>();
+        services.AddSingleton<IHydrationFilesDialogService, DummyHydrationFilesDialogService>();
+        services.AddSingleton<ICommitDialogService, FakeCommitDialogService>();
+        services.AddSingleton<ISessionManagerDialogService, FakeSessionManagerDialogService>();
+        services.AddSingleton<IPromptDraftStore, InMemoryPromptDraftStore>();
+        services.AddSingleton(WonderBuild.Tests.Shared.TestPrompts.Catalog);
+        configure?.Invoke(services);
+        services.AddBrainPresentationStaging();
+        services.AddBrainPresentationArchitecture();
+        services.AddBrainPresentation();
+        return services.BuildServiceProvider();
+    }
+}

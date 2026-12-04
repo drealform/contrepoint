@@ -1,0 +1,690 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Contrepoint.Wpf;component/Themes/DarkContextMenuStyles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- ================= LOGICAL BLOCK: CONVERTERS ================= -->
+    <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+    <common:TaskCircleDecoratorConverter x:Key="TaskCircleDecoratorConverter"/>
+    <common:TaskCircleDecoratorDashConverter x:Key="TaskCircleDecoratorDashConverter"/>
+    <common:TaskCircleCoronaDecoratorConverter x:Key="TaskCircleCoronaDecoratorConverter"/>
+
+    <!-- ================= LOGICAL BLOCK: GLOBAL TEXTBLOCK OVERRIDES ================= -->
+    <!-- Suppress global TextBlock copy menu inside task nodes so right-clicks bubble up to the task context menu -->
+    <Style TargetType="{x:Type TextBlock}">
+        <Setter Property="ContextMenu" Value="{x:Null}"/>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: EXPANDED TIMELINE AXIS INTERSECTION DOT STYLE ================= -->
+    <Style x:Key="TaskIntersectionDotStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <!-- Selection Glow Halo (Backdrop) -->
+                        <Ellipse Width="24" Height="24"
+                                 Stroke="{Binding ComplexityColorHex}"
+                                 StrokeThickness="2"
+                                 Opacity="0.4"
+                                 IsHitTestVisible="False"
+                                 Visibility="{Binding IsSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Ellipse.Effect>
+                                <BlurEffect Radius="6" KernelType="Gaussian"/>
+                            </Ellipse.Effect>
+                        </Ellipse>
+
+                        <!-- Selection Dashed Ring -->
+                        <Ellipse Width="18" Height="18"
+                                 Stroke="{Binding ComplexityColorHex}"
+                                 StrokeThickness="1.5"
+                                 StrokeDashArray="2 1"
+                                 Opacity="0.85"
+                                 Visibility="{Binding IsSelected, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                        <!-- Intersection Dot Glow Halo (Backdrop) -->
+                        <Ellipse Width="14" Height="14"
+                                 Fill="{Binding ComplexityColorHex}"
+                                 Opacity="0.45"
+                                 IsHitTestVisible="False">
+                            <Ellipse.Effect>
+                                <BlurEffect Radius="4" KernelType="Gaussian"/>
+                            </Ellipse.Effect>
+                        </Ellipse>
+
+                        <!-- Intersection Dot Core (Opaque #0C0E14 border cleanly masks line behind dot) -->
+                        <Ellipse Width="8" Height="8"
+                                 Fill="{Binding ComplexityColorHex}"
+                                 Stroke="{DynamicResource SurfaceBackgroundBrush}"
+                                 StrokeThickness="1.5"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: COMPACT TIMELINE AXIS INTERSECTION DOT STYLE ================= -->
+    <Style x:Key="TaskCompactIntersectionDotStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <!-- Subtle Selection Ring (proportional to compact 12px line space) -->
+                        <Ellipse Width="12" Height="12"
+                                 Stroke="{Binding ComplexityColorHex}"
+                                 StrokeThickness="1.5"
+                                 Opacity="0.9"
+                                 Visibility="{Binding IsSelected, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                        <!-- Compact Intersection Dot Core -->
+                        <Ellipse Width="6" Height="6"
+                                 Fill="{Binding ComplexityColorHex}"
+                                 Stroke="{DynamicResource SurfaceBackgroundBrush}"
+                                 StrokeThickness="1"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: TIMELINE TASK CIRCLE NODE STYLE ================= -->
+    <Style x:Key="TaskCircleNodeStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid Width="54" Height="54" HorizontalAlignment="Center">
+                        <!-- Node Circle Body with Triggers Bound to Container & Selection -->
+                        <Border x:Name="CircleBorder"
+                                Width="54" Height="54"
+                                CornerRadius="27"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                BorderBrush="{Binding ComplexityColorHex}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <!-- Default (Unselected) State -->
+                                    <Setter Property="Background" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+                                    <Setter Property="BorderThickness" Value="1.9"/>
+
+                                    <Style.Triggers>
+                                        <!-- 1. Hover Effect -->
+                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                            <Setter Property="BorderThickness" Value="2.5"/>
+                                            <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                        </DataTrigger>
+
+                                        <!-- 2. Selected State (Placed after so it takes priority over hover) -->
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="BorderThickness" Value="4"/>
+                                            <Setter Property="Background" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+
+                        <!-- Vector Decorator Canvas (54x54 Coordinate Space) -->
+                        <Canvas Width="54" Height="54"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                ClipToBounds="False"
+                                IsHitTestVisible="False">
+                            <!-- Base Geometric Decorator -->
+                            <Path Data="{Binding Converter={StaticResource TaskCircleDecoratorConverter}}"
+                                  Stroke="{Binding DecoratorColorHex}"
+                                  StrokeThickness="1.2"
+                                  Opacity="0.85"
+                                  StrokeDashArray="{Binding Converter={StaticResource TaskCircleDecoratorDashConverter}}"/>
+
+                            <!-- Concurrent Telemetry Corona Overlay -->
+                            <Path Data="{Binding Converter={StaticResource TaskCircleCoronaDecoratorConverter}}"
+                                  Stroke="{Binding CoronaColorHex}"
+                                  StrokeThickness="1.2"
+                                  Opacity="0.65"/>
+                        </Canvas>
+
+                        <!-- High-Contrast White Sequence Number with Protective Backdrop & Halo Outline -->
+                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <!-- Subtle dark pill to mask intersecting geometric lines directly behind digits -->
+                            <Border Width="19" Height="15"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource SurfaceBackgroundBrush}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"/>
+
+                            <TextBlock Text="{Binding Sequence, StringFormat='{}{0:D2}'}"
+                                       Foreground="{DynamicResource TextBrightBrush}"
+                                       FontSize="{DynamicResource AppFontSize.13.5}"
+                                       FontFamily="Consolas"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: TASK CONSULTATION RECTANGLE NODE STYLE ================= -->
+    <Style x:Key="TaskAskRectNodeStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid Width="56" Height="42" HorizontalAlignment="Center">
+                        <Border x:Name="RectBorder"
+                                Width="56" Height="42"
+                                CornerRadius="6"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                BorderBrush="{Binding ComplexityColorHex}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+                                    <Setter Property="BorderThickness" Value="1.8"/>
+
+                                    <Style.Triggers>
+                                        <!-- 1. Hover Effect -->
+                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                            <Setter Property="BorderThickness" Value="2.4"/>
+                                            <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                        </DataTrigger>
+
+                                        <!-- 2. Selected State -->
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="BorderThickness" Value="3.5"/>
+                                            <Setter Property="Background" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="0" Color="{DynamicResource TaskStripGlowColor}" Opacity="0.25"/>
+                            </Border.Effect>
+
+                            <!-- Glyph & Sequence Display with centered book-spine rule behind -->
+                            <Grid>
+                                <Rectangle Width="1.5"
+                                           Fill="{DynamicResource TaskStripAccentBrush}"
+                                           Opacity="0.55"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Stretch"
+                                           IsHitTestVisible="False"/>
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <TextBlock Text="🕮"
+                                                   Foreground="{Binding ComplexityColorHex}"
+                                                   FontSize="{DynamicResource AppFontSize.11}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,4,0"/>
+                                        <TextBlock Text="{Binding Sequence, StringFormat='{}{0:D2}'}"
+                                                   Foreground="{DynamicResource TextBrightBrush}"
+                                                   FontSize="{DynamicResource AppFontSize.12}"
+                                                   FontFamily="Consolas"
+                                                   FontWeight="Bold"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding StateBadgeText, FallbackValue='ASK'}"
+                                               Foreground="{Binding StatusColorHex}"
+                                               FontSize="{DynamicResource AppFontSize.8.5}"
+                                               FontFamily="Segoe UI"
+                                               FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: BUG BUTTERFLY NODE STYLE =================
+         A bug's tab: a butterfly in the Ask rectangle's 56x42 slot, with the task circle's fills, hover and selection and
+         a soft glow in the decorator colour. Its wings show the run: eyespot rings while running, an inner fill when
+         done, a tear when it failed. Every shape comes from ButterflyGeometry, which the Godot shell draws from too. -->
+    <Style x:Key="TaskBugButterflyNodeStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid Width="56" Height="42" HorizontalAlignment="Center">
+                        <Canvas Width="56" Height="42" ClipToBounds="False">
+                            <Canvas.Resources>
+                                <!-- The wings: the node's fill and border, like the task circle -->
+                                <Style x:Key="ButterflyWingStyle" TargetType="Path">
+                                    <Setter Property="Fill" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+                                    <Setter Property="Stroke" Value="{Binding ComplexityColorHex}"/>
+                                    <Setter Property="StrokeThickness" Value="0.9"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                            <Setter Property="StrokeThickness" Value="1.5"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                                            <Setter Property="StrokeThickness" Value="2"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Canvas.Resources>
+
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.LowerWings}" Style="{StaticResource ButterflyWingStyle}">
+                                <Path.Effect>
+                                    <DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="{Binding DecoratorColorHex}" Opacity="0.35"/>
+                                </Path.Effect>
+                            </Path>
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.UpperWings}" Style="{StaticResource ButterflyWingStyle}">
+                                <Path.Effect>
+                                    <DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="{Binding DecoratorColorHex}" Opacity="0.35"/>
+                                </Path.Effect>
+                            </Path>
+
+                            <!-- Done: the wings fill in the status colour -->
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.InnerWings}"
+                                  Fill="{Binding StatusColorHex}"
+                                  Opacity="0.35"
+                                  IsHitTestVisible="False">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Status}" Value="Completed">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+
+                            <!-- Running: eyespot rings in the running colour -->
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.Eyespots}"
+                                  Stroke="{Binding StatusColorHex}"
+                                  StrokeThickness="1.6"
+                                  IsHitTestVisible="False">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Status}" Value="Running">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+
+                            <!-- Failed: a tear across the right upper wing -->
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.Tear}"
+                                  Stroke="{DynamicResource TaskStripFailedBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  IsHitTestVisible="False">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Status}" Value="Failed">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+
+                            <!-- Body and antennae, solid -->
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.Antennae}"
+                                  Stroke="{Binding ComplexityColorHex}"
+                                  StrokeThickness="1.3"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  IsHitTestVisible="False"/>
+                            <Path Data="{x:Static common:ButterflyNodeGeometry.Body}"
+                                  Fill="{Binding ComplexityColorHex}"
+                                  IsHitTestVisible="False"/>
+                        </Canvas>
+
+                        <!-- The sequence number over the body, white with a dark halo -->
+                        <TextBlock Text="{Binding Sequence, StringFormat='{}{0:D2}'}"
+                                   Foreground="{DynamicResource TextBrightBrush}"
+                                   FontSize="{DynamicResource AppFontSize.13.5}"
+                                   FontFamily="Consolas"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Effect>
+                                <DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="Black" Opacity="1"/>
+                            </TextBlock.Effect>
+                        </TextBlock>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: COMPACT BUG AXIS MARKER STYLE =================
+         A bug's mark on the collapsed axis: two touching dots, like a pair of wings, with the selection ring. -->
+    <Style x:Key="TaskCompactBugIntersectionStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse Width="13" Height="13"
+                                 Stroke="{Binding ComplexityColorHex}"
+                                 StrokeThickness="1.5"
+                                 Opacity="0.9"
+                                 Visibility="{Binding IsSelected, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <!-- Masks first (so the line behind is hidden), then the two dots, r 2.4 at -2.4 and +2.4 -->
+                        <Canvas Width="11.4" Height="6.6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Ellipse Canvas.Left="0" Canvas.Top="0" Width="6.6" Height="6.6" Fill="{DynamicResource SurfaceBackgroundBrush}"/>
+                            <Ellipse Canvas.Left="4.8" Canvas.Top="0" Width="6.6" Height="6.6" Fill="{DynamicResource SurfaceBackgroundBrush}"/>
+                            <Ellipse Canvas.Left="0.9" Canvas.Top="0.9" Width="4.8" Height="4.8" Fill="{Binding ComplexityColorHex}"/>
+                            <Ellipse Canvas.Left="5.7" Canvas.Top="0.9" Width="4.8" Height="4.8" Fill="{Binding ComplexityColorHex}"/>
+                        </Canvas>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: PLAN HEXAGON NODE STYLE =================
+         A plan's tab: a pointed hexagon (64x64 space) with the task circle's fills, hover and selection, in the plan
+         colour with a soft glow. Like the task circle it carries the user's decorator style and telemetry corona, and
+         its corners show the plan's progress: a ring on each corner holding a bead per planned task (a star where
+         there is none). Every shape comes from PlanNodeDecorators, which the Godot shell draws from too. -->
+    <Style x:Key="TaskPlanHexNodeStyle" TargetType="{x:Type Control}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Canvas Width="64" Height="64" HorizontalAlignment="Center" ClipToBounds="False">
+                        <!-- Telemetry corona: rays out of each edge -->
+                        <Path Data="{Binding Converter={StaticResource TaskCircleCoronaDecoratorConverter}}"
+                              Stroke="{Binding CoronaColorHex}"
+                              StrokeThickness="1.2"
+                              Opacity="0.65"
+                              IsHitTestVisible="False"/>
+
+                        <!-- The hexagon body: the node's fill and border, like the task circle -->
+                        <Path Data="{x:Static common:PlanNodeGeometry.Body}"
+                              Stroke="{Binding ComplexityColorHex}"
+                              StrokeLineJoin="Round">
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Fill" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+                                    <Setter Property="StrokeThickness" Value="1.9"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                            <Setter Property="StrokeThickness" Value="2.5"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                                            <Setter Property="StrokeThickness" Value="3.2"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                            <Path.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="0" Color="{DynamicResource PlanAccentColor}" Opacity="0.35"/>
+                            </Path.Effect>
+                        </Path>
+
+                        <!-- The user's decorator style, fitted to the hexagon -->
+                        <Path Data="{Binding Converter={StaticResource TaskCircleDecoratorConverter}}"
+                              Stroke="{Binding DecoratorColorHex}"
+                              StrokeThickness="1"
+                              StrokeLineJoin="Round"
+                              Opacity="0.7"
+                              StrokeDashArray="{Binding Converter={StaticResource TaskCircleDecoratorDashConverter}}"
+                              IsHitTestVisible="False"/>
+
+                        <!-- Corners: a ring each, holding a progress bead or a star -->
+                        <ItemsControl ItemsSource="{Binding PlanCornerMarks}" Width="64" Height="64" IsHitTestVisible="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <Canvas/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="Canvas.Left" Value="{Binding RingLeft}"/>
+                                    <Setter Property="Canvas.Top" Value="{Binding RingTop}"/>
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Width="{Binding RingDiameter}" Height="{Binding RingDiameter}">
+                                        <!-- Ring: soft glow, then the fine line -->
+                                        <Ellipse Stroke="{DynamicResource PlanAccentSoftBrush}" StrokeThickness="3" Margin="-1">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Opacity" Value="0.25"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                                                            <Setter Property="Opacity" Value="0.55"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                            <Ellipse.Effect>
+                                                <BlurEffect Radius="4" KernelType="Gaussian"/>
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+                                        <Ellipse Stroke="{DynamicResource PlanAccentSoftBrush}" StrokeThickness="1">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Opacity" Value="0.55"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                                            <Setter Property="Opacity" Value="0.75"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                                                            <Setter Property="Opacity" Value="0.9"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+
+                                        <!-- No task at this corner: a small star -->
+                                        <Ellipse Width="2.4" Height="2.4" Fill="{DynamicResource TextBrightBrush}"
+                                                 Visibility="{Binding HasStar, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <Ellipse.Effect>
+                                                <DropShadowEffect BlurRadius="4" ShadowDepth="0" Color="{DynamicResource PlanAccentSoftColor}" Opacity="1"/>
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+
+                                        <!-- A planned task: its bead, coloured by status (open while pending) -->
+                                        <Ellipse Width="{Binding BeadSize}" Height="{Binding BeadSize}"
+                                                 Stroke="{Binding BeadColorHex}"
+                                                 Visibility="{Binding HasBead, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{Binding BeadColorHex}"/>
+                                                    <Setter Property="StrokeThickness" Value="1.4"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsHollow}" Value="True">
+                                                            <Setter Property="Fill" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsMerged}" Value="True">
+                                                            <Setter Property="StrokeThickness" Value="1.8"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                            <Ellipse.Effect>
+                                                <DropShadowEffect BlurRadius="5" ShadowDepth="0" Color="{Binding BeadColorHex}" Opacity="0.9"/>
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+
+                                        <!-- The bead's white core with a fine black outline -->
+                                        <Ellipse Width="{Binding CoreSize}" Height="{Binding CoreSize}"
+                                                 Fill="White" Stroke="Black" StrokeThickness="1"
+                                                 Visibility="{Binding HasCore, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Sequence number and state badge, on a dark pill that masks the lines behind -->
+                        <Grid Canvas.Left="0" Canvas.Top="0" Width="64" Height="64" IsHitTestVisible="False">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid HorizontalAlignment="Center">
+                                    <Border Width="21" Height="15" CornerRadius="3" Background="{DynamicResource SurfaceBackgroundBrush}"/>
+                                    <TextBlock Text="{Binding Sequence, StringFormat='{}{0:D2}'}"
+                                               Foreground="{DynamicResource TextBrightBrush}"
+                                               FontSize="{DynamicResource AppFontSize.13}"
+                                               FontFamily="Consolas"
+                                               FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                                <Border CornerRadius="2" Background="{DynamicResource SurfaceBackgroundBrush}" Padding="2,0" Margin="0,1,0,0" HorizontalAlignment="Center">
+                                    <TextBlock Text="{Binding StateBadgeText, FallbackValue='PLAN'}"
+                                               Foreground="{Binding StatusColorHex}"
+                                               FontSize="{DynamicResource AppFontSize.8}"
+                                               FontFamily="Segoe UI"
+                                               FontWeight="Bold"/>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </Canvas>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: OVERLAY TOGGLE BUTTON STYLE ================= -->
+    <Style x:Key="TimelineOverlayToggleButtonStyle" TargetType="{x:Type Button}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Width" Value="24"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="BtnBorder"
+                            Background="{DynamicResource PanelBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="3">
+                        <Path x:Name="ChevronPath"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Stroke="{DynamicResource TextSecondaryBrush}"
+                              StrokeThickness="1.5"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              Data="M 0,4 L 4,0 L 8,4"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Collapsed state triggers down chevron & updated tooltip -->
+                        <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                            <Setter TargetName="ChevronPath" Property="Data" Value="M 0,0 L 4,4 L 8,0"/>
+                            <Setter Property="ToolTip" Value="Expand Timeline (Detailed View)"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="False">
+                            <Setter Property="ToolTip" Value="Collapse Timeline (Compact View)"/>
+                        </DataTrigger>
+                        <!-- Hover & Press states -->
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="BtnBorder" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                            <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                            <Setter TargetName="ChevronPath" Property="Stroke" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="BtnBorder" Property="Background" Value="{DynamicResource SecondaryButtonPressedBrush}"/>
+                            <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                            <Setter TargetName="ChevronPath" Property="Stroke" Value="{DynamicResource AccentPrimaryBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: WORKSPACE COMMIT MARKER (docs/workspace-commits.md) =================
+         A commit sits on the axis after the task it follows: a diamond for a commit, a turn arrow for a revert, muted
+         once reverted. Left click shows its changes in VS Code; right click offers Show Changes, Copy SHA and Revert.
+         Tag carries the strip's view model for the menu, which lives outside the visual tree. -->
+    <DataTemplate x:Key="CommitMarkerTemplate">
+        <Button AutomationProperties.AutomationId="{Binding ShortSha, StringFormat='TaskStrip.Commit.{0}'}"
+                AutomationProperties.Name="{Binding AutomationName}"
+                Width="26" Cursor="Hand" Focusable="False"
+                ToolTip="{Binding HoverText}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                Command="{Binding DataContext.ShowCommitChangesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                CommandParameter="{Binding}">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <!-- Short SHA above the axis (expanded timeline only) -->
+                        <TextBlock x:Name="ShaLabel" Text="{Binding ShortSha}" FontSize="9" FontFamily="Consolas"
+                                   Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Margin="0,0,0,60" IsHitTestVisible="False" ContextMenu="{x:Null}">
+                            <TextBlock.LayoutTransform>
+                                <RotateTransform Angle="-90"/>
+                            </TextBlock.LayoutTransform>
+                        </TextBlock>
+                        <!-- Glyph on the axis -->
+                        <TextBlock x:Name="Glyph" Text="{Binding Glyph}" FontSize="{DynamicResource AppFontSize.13}"
+                                   Foreground="{DynamicResource AccentPrimaryBrush}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Background="{DynamicResource SurfaceBackgroundBrush}" Padding="1,0"
+                                   IsHitTestVisible="False" ContextMenu="{x:Null}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <!-- A revert, a reverted commit, hover -->
+                        <DataTrigger Binding="{Binding IsRevert}" Value="True">
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsReverted}" Value="True">
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                            <Setter TargetName="ShaLabel" Property="TextDecorations" Value="Strikethrough"/>
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                        <!-- Collapsed timeline: glyph on the bottom axis, no SHA label -->
+                        <DataTrigger Binding="{Binding DataContext.IsTimelineCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                            <Setter TargetName="ShaLabel" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Glyph" Property="VerticalAlignment" Value="Bottom"/>
+                            <Setter TargetName="Glyph" Property="Margin" Value="0,0,0,-3"/>
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <!-- Marker menu -->
+            <Button.ContextMenu>
+                <ContextMenu Style="{StaticResource TaskStripContextMenuStyle}">
+                    <MenuItem AutomationProperties.AutomationId="TaskStrip.Commit.ShowChanges" Header="Show Changes"
+                              Command="{Binding PlacementTarget.Tag.ShowCommitChangesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}" Style="{StaticResource TaskStripMenuItemStyle}"/>
+                    <MenuItem AutomationProperties.AutomationId="TaskStrip.Commit.CopySha" Header="Copy SHA"
+                              Command="{Binding PlacementTarget.Tag.CopyCommitShaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}" Style="{StaticResource TaskStripMenuItemStyle}"/>
+                    <Rectangle Height="1" Fill="{DynamicResource BorderDarkBrush}" Margin="4,2"/>
+                    <MenuItem AutomationProperties.AutomationId="TaskStrip.Commit.Revert" Header="Revert This Commit"
+                              Command="{Binding PlacementTarget.Tag.RevertCommitCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}" IsEnabled="{Binding CanRevert}" Style="{StaticResource TaskStripMenuItemStyle}">
+                        <MenuItem.Icon>
+                            <TextBlock Text="↺" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource AccentWarningBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </MenuItem.Icon>
+                    </MenuItem>
+                </ContextMenu>
+            </Button.ContextMenu>
+        </Button>
+    </DataTemplate>
+
+</ResourceDictionary>

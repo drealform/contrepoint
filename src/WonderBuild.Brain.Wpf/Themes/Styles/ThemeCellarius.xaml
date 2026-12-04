@@ -1,0 +1,270 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ================= LOGICAL BLOCK: CELLARIUS COPPERPLATE ATLAS PALETTE (1660) ================= -->
+    <Color x:Key="CanvasBackgroundColor">#05070B</Color>
+    <Color x:Key="SurfaceBackgroundColor">#0C0F17</Color>
+    <Color x:Key="PanelBackgroundColor">#111521</Color>
+    <Color x:Key="TitleBarBackgroundColor">#141927</Color>
+    <Color x:Key="ControlDarkBackgroundColor">#181E2D</Color>
+    <Color x:Key="InputBackgroundColor">#0A0E17</Color>
+
+    <!-- Burnished Copper & Radiant Stellar Gold Palette -->
+    <Color x:Key="CelestialBrassDarkColor">#5E3524</Color>
+    <Color x:Key="CelestialBrassMutedColor">#A65E46</Color>
+    <Color x:Key="CelestialBrassBrightColor">#DC8E68</Color>
+    <Color x:Key="CelestialGoldSolarColor">#E8B948</Color>
+    <Color x:Key="CelestialStarlightColor">#F7DFAC</Color>
+
+    <!-- Structural Borders & Prussian-Copper Accents -->
+    <Color x:Key="BorderMutedColor">#4A3432</Color>
+    <Color x:Key="BorderDarkColor">#2E2022</Color>
+    <Color x:Key="BorderSubtleColor">#3B292A</Color>
+    <Color x:Key="BorderControlColor">#22181A</Color>
+    <Color x:Key="AccentPrimaryColor">#2C78B8</Color>
+    <Color x:Key="AccentLightColor">#93C5FD</Color>
+    <Color x:Key="SuccessColor">#56C8A8</Color>
+    <Color x:Key="AccentWarningColor">#FB923C</Color>
+    <Color x:Key="AccentDangerColor">#E05252</Color>
+
+    <!-- Vellum Cream Typography & Copperplate Syntax Tokens -->
+    <Color x:Key="TextPrimaryColor">#EBE2D5</Color>
+    <Color x:Key="TextSecondaryColor">#C9BCAC</Color>
+    <Color x:Key="TextMutedColor">#918274</Color>
+    <Color x:Key="CodeIdentifierColor">#8EC8F6</Color>
+    <Color x:Key="CodeStringColor">#E09676</Color>
+    <Color x:Key="CodeCommentColor">#7BA876</Color>
+    <Color x:Key="CodeFunctionColor">#EED494</Color>
+
+    <!-- Cellarius Hub Palette: Deep Garnet Vellum & Celestine Plates -->
+    <Color x:Key="DefenseHubBackgroundColor">#241215</Color>
+    <Color x:Key="DefenseHubBorderColor">#B85D48</Color>
+    <Color x:Key="DefenseHubHeaderColor">#F7DFAC</Color>
+    <Color x:Key="DefenseHubBadgeColor">#5A2222</Color>
+    <Color x:Key="SparringNodeBackgroundColor">#211316</Color>
+    <Color x:Key="SparringNodeBorderColor">#9E3A34</Color>
+    <Color x:Key="AlternativesHubBackgroundColor">#0B1726</Color>
+    <Color x:Key="AlternativesHubBorderColor">#4D94BE</Color>
+    <Color x:Key="AlternativesHubHeaderColor">#93C5FD</Color>
+    <Color x:Key="AlternativesHubBadgeColor">#1B3B5C</Color>
+
+    <!-- Action Button Palette (Prussian Indigo & Copperplate Trim) -->
+    <Color x:Key="PrimaryButtonBackgroundColor">#184E7D</Color>
+    <Color x:Key="PrimaryButtonBorderColor">#3478B0</Color>
+    <Color x:Key="PrimaryButtonHoverColor">#216299</Color>
+    <Color x:Key="PrimaryButtonPressedColor">#11395C</Color>
+    <Color x:Key="SecondaryButtonBackgroundColor">#1E181E</Color>
+    <Color x:Key="SecondaryButtonBorderColor">#4D3735</Color>
+    <Color x:Key="SecondaryButtonHoverColor">#2B2128</Color>
+    <Color x:Key="SecondaryButtonPressedColor">#151015</Color>
+    <Color x:Key="DangerButtonBackgroundColor">#6E2020</Color>
+    <Color x:Key="DangerButtonBorderColor">#9E3832</Color>
+    <Color x:Key="DangerButtonHoverColor">#872929</Color>
+    <Color x:Key="DangerButtonPressedColor">#521616</Color>
+
+    <!-- Code Editor, Anchors & Scope Badges -->
+    <Color x:Key="CodeEditorBackgroundColor">#080B12</Color>
+    <Color x:Key="CodeEditorBorderColor">#2A2024</Color>
+    <Color x:Key="CodeReplacementTextColor">#EBE2D5</Color>
+    <Color x:Key="MutationAnchorBackgroundColor">#0D1018</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBackgroundColor">#142E28</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBorderColor">#42A68C</Color>
+    <Color x:Key="ScopeBadgeFullSymbolTextColor">#6CE0C0</Color>
+    <Color x:Key="ScopeBadgeSurgicalBackgroundColor">#2D1E18</Color>
+    <Color x:Key="ScopeBadgeSurgicalBorderColor">#DC8E68</Color>
+    <Color x:Key="OrbitalCoreBackgroundColor">#171216</Color>
+
+    <!-- Copperplate Challenge & Sparring Category Badges -->
+    <Color x:Key="BadgeTrivialColor">#245938</Color>
+    <Color x:Key="BadgeLowColor">#2E6B42</Color>
+    <Color x:Key="BadgeModerateColor">#1F568A</Color>
+    <Color x:Key="BadgeComplexColor">#A84A20</Color>
+    <Color x:Key="BadgeHighColor">#962828</Color>
+    <Color x:Key="BadgeCategorySecurityColor">#8C2222</Color>
+    <Color x:Key="BadgeCategoryEdgeCaseColor">#9C541C</Color>
+    <Color x:Key="BadgeCategoryArchitectureColor">#1B4D82</Color>
+    <Color x:Key="BadgeCategoryPerformanceColor">#205C36</Color>
+    <Color x:Key="BadgeCategoryClarificationColor">#54236E</Color>
+
+    <!-- Sextant HUD Instrument Palette (Aged Walnut-Copper) -->
+    <Color x:Key="SextantHudBackgroundColor">#160E08</Color>
+    <Color x:Key="SextantHudBorderColor">#A65E46</Color>
+    <Color x:Key="SextantButtonBackgroundColor">#24160E</Color>
+
+    <!-- Constellation Filaments & Astronomical Coordinate Lineation -->
+    <Color x:Key="CelestialEdgeColor">#9E5D4E</Color>
+    <DoubleCollection x:Key="CelestialEdgeDashArray">6 2 2 2</DoubleCollection>
+
+    <!-- Node Geometry, Plate Styling & Corner Ornament (1660 Double-Line Folio Notch) -->
+    <CornerRadius x:Key="NodeCornerRadius">2</CornerRadius>
+    <CornerRadius x:Key="NodeInnerCornerRadius">1.5</CornerRadius>
+    <Color x:Key="NodeHeaderBackgroundColor">#181217</Color>
+    <Color x:Key="NodePlateInnerBorderColor">#3B2428</Color>
+    <Color x:Key="NodePlateDividerColor">#4E3035</Color>
+    <Color x:Key="NodeCartoucheTextColor">#F7DFAC</Color>
+    <Geometry x:Key="NodeCornerOrnamentGeometry">M 0,11 L 0,0 L 11,0 M 0,3 L 3,0 M 3,6 L 3,3 L 6,3</Geometry>
+
+    <!-- ================= LOGICAL BLOCK: CELLARIUS COPPERPLATE ASTRONOMICAL PROJECTION ================= -->
+    <DrawingBrush x:Key="CelestialCoordinateGridBrush"
+                  TileMode="Tile"
+                  Viewport="0,0,240,240"
+                  ViewportUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <!-- Deep Obsidian Copperplate Ink Base -->
+                <GeometryDrawing Brush="{DynamicResource CanvasBackgroundBrush}">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,240,240"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Faint Diagonal Ecliptic Coordinate Meridians (45В° Armillary Projections) -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.5" Brush="#0E9E5D4E"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,0" EndPoint="240,240"/>
+                            <LineGeometry StartPoint="0,240" EndPoint="240,0"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Principal Quadrant Astronomical Axis Grid -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.7" Brush="#1C9E5D4E"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,120" EndPoint="240,120"/>
+                            <LineGeometry StartPoint="120,0" EndPoint="120,240"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Concentric Armillary Declination Circles -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.5" Brush="#14D48F6C"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <EllipseGeometry Center="120,120" RadiusX="60" RadiusY="60"/>
+                            <EllipseGeometry Center="120,120" RadiusX="110" RadiusY="110"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Coordinate Division Graduation Ticks Along Axes -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.6" Brush="#249E5D4E"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <!-- Ticks on horizontal meridian -->
+                            <LineGeometry StartPoint="30,117" EndPoint="30,123"/>
+                            <LineGeometry StartPoint="60,116" EndPoint="60,124"/>
+                            <LineGeometry StartPoint="90,117" EndPoint="90,123"/>
+                            <LineGeometry StartPoint="150,117" EndPoint="150,123"/>
+                            <LineGeometry StartPoint="180,116" EndPoint="180,124"/>
+                            <LineGeometry StartPoint="210,117" EndPoint="210,123"/>
+                            <!-- Ticks on vertical meridian -->
+                            <LineGeometry StartPoint="117,30" EndPoint="123,30"/>
+                            <LineGeometry StartPoint="116,60" EndPoint="124,60"/>
+                            <LineGeometry StartPoint="117,90" EndPoint="123,90"/>
+                            <LineGeometry StartPoint="117,150" EndPoint="123,150"/>
+                            <LineGeometry StartPoint="116,180" EndPoint="124,180"/>
+                            <LineGeometry StartPoint="117,210" EndPoint="123,210"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- 4 Sub-Quadrant Secondary Stars -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.5" Brush="#16D48F6C"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="57,60" EndPoint="63,60"/>
+                            <LineGeometry StartPoint="60,57" EndPoint="60,63"/>
+                            <LineGeometry StartPoint="177,60" EndPoint="183,60"/>
+                            <LineGeometry StartPoint="180,57" EndPoint="180,63"/>
+                            <LineGeometry StartPoint="57,180" EndPoint="63,180"/>
+                            <LineGeometry StartPoint="60,177" EndPoint="60,183"/>
+                            <LineGeometry StartPoint="177,180" EndPoint="183,180"/>
+                            <LineGeometry StartPoint="180,177" EndPoint="180,183"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Central 8-Point Engraved Radiant Celestial Compass Star -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.8" Brush="#32D48F6C"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <!-- Principal cardinal rays -->
+                            <LineGeometry StartPoint="120,108" EndPoint="120,132"/>
+                            <LineGeometry StartPoint="108,120" EndPoint="132,120"/>
+                            <!-- Diagonal intermediate rays -->
+                            <LineGeometry StartPoint="112,112" EndPoint="128,128"/>
+                            <LineGeometry StartPoint="112,128" EndPoint="128,112"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Incandescent Golden Core of the Central Star -->
+                <GeometryDrawing Brush="#35E5B842">
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="120,120" RadiusX="2.2" RadiusY="2.2"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <!-- Plan Feature Brushes (per theme) -->
+    <Color x:Key="PlanAccentColor">#C084FC</Color>
+    <Color x:Key="PlanAccentSoftColor">#D8B4FE</Color>
+    <Color x:Key="PlanAccentBackgroundColor">#22102E</Color>
+    <Color x:Key="PlanTaskAccentColor">#A5B4FC</Color>
+    <Color x:Key="PlanTaskBackgroundColor">#151A33</Color>
+    <Color x:Key="PlanTaskNumberForegroundColor">#0B0D1F</Color>
+
+    <!-- Create / Delete Scope Badges (per theme) -->
+    <Color x:Key="ScopeBadgeCreateBackgroundColor">#0F2A20</Color>
+    <Color x:Key="ScopeBadgeCreateBorderColor">#2E8B62</Color>
+    <Color x:Key="ScopeBadgeCreateTextColor">#34D399</Color>
+    <Color x:Key="ScopeBadgeDeleteBackgroundColor">#2E1216</Color>
+    <Color x:Key="ScopeBadgeDeleteBorderColor">#9B2C2C</Color>
+    <Color x:Key="ScopeBadgeDeleteTextColor">#F87171</Color>
+
+    <!-- Task Timeline Strip -->
+    <Color x:Key="TaskStripAxisColor">#3A2A36</Color>
+    <Color x:Key="TaskStripAccentColor">#93C5FD</Color>
+    <Color x:Key="TaskStripGlowColor">#2C78B8</Color>
+    <Color x:Key="TaskStripFailedColor">#F87171</Color>
+    <Color x:Key="TaskStripLabelColor">#94A3B8</Color>
+    <Color x:Key="TaskStripLabelSeparatorColor">#64748B</Color>
+    <Color x:Key="TaskStripLabelSelectedColor">#F1F5F9</Color>
+    <Color x:Key="TaskStripLabelHoverColor">#CBD5E1</Color>
+
+    <!-- Task Graph Cards: the task root's border and a ready (loaded) mutation's border -->
+    <Color x:Key="TaskRootBorderColor">#E8B948</Color>
+    <Color x:Key="MutationReadyBorderColor">#67E8F9</Color>
+    <Color x:Key="MutationReadyChipBackgroundColor">#0E2E38</Color>
+
+    <!-- Graph Roles: file node and warnings (per theme) -->
+    <Color x:Key="FileNodeBorderColor">#6B7A99</Color>
+    <Color x:Key="FileNodeTitleColor">#B8C4D8</Color>
+    <Color x:Key="WarningBadgeBackgroundColor">#33190A</Color>
+    <Color x:Key="WarningBadgeBorderColor">#FB923C</Color>
+    <Color x:Key="WarningBadgeIconColor">#FDBA74</Color>
+    <Color x:Key="WarningBadgeTextColor">#FED7AA</Color>
+
+</ResourceDictionary>

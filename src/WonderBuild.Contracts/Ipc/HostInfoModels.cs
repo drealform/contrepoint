@@ -1,0 +1,81 @@
+using System.Text.Json.Serialization;
+using WonderBuild.Core.Attributes;
+
+namespace WonderBuild.Core.Ipc;
+
+/// <summary>
+/// The editor Hands runs in and what it can do. The Brain asks for it with <c>host/getInfo</c> right after connecting;
+/// a Hands that predates the request is taken to be VS Code with everything supported.
+/// </summary>
+/// <param name="HostKind">Editor family: "vscode", "cursor", "windsurf", "vscodium", "visualstudio", "rider", "neovim", ...</param>
+/// <param name="HostName">The editor's own name for display, e.g. "Visual Studio Code".</param>
+/// <param name="HostVersion">The editor's version.</param>
+/// <param name="HandsVersion">The Hands extension's version.</param>
+/// <param name="ProtocolVersion">The Hands protocol revision (<see cref="HandsProtocol.Version"/> when both sides match).</param>
+/// <param name="Pid">The process Hands runs in (for VS Code, the extension host).</param>
+/// <param name="WorkspaceName">The editor's workspace name, if it has one.</param>
+/// <param name="WorkspaceRoots">Absolute paths of the open workspace folders.</param>
+/// <param name="Capabilities">What the editor can do.</param>
+[GenerateTypeScript]
+public sealed record HostInfoPayload(
+    [property: JsonPropertyName("hostKind")] string HostKind,
+    [property: JsonPropertyName("hostName")] string HostName,
+    [property: JsonPropertyName("hostVersion")] string HostVersion,
+    [property: JsonPropertyName("handsVersion")] string HandsVersion,
+    [property: JsonPropertyName("protocolVersion")] int ProtocolVersion,
+    [property: JsonPropertyName("pid")] int Pid,
+    [property: JsonPropertyName("workspaceName")] string? WorkspaceName,
+    [property: JsonPropertyName("workspaceRoots")] IReadOnlyList<string> WorkspaceRoots,
+    [property: JsonPropertyName("capabilities")] HostCapabilities Capabilities
+);
+
+/// <summary>Editor features the Brain may rely on. A missing feature hides or replaces the Brain UI that needs it.</summary>
+/// <param name="Decorations">Highlights the armed change in the editor.</param>
+/// <param name="DiffView">Shows a commit's changes in a diff view (<c>scm/showCommitChanges</c>).</param>
+/// <param name="ReliableSaveSignal">A save means the user saved, so saving the armed file marks the change applied.
+/// False where the editor saves on its own (auto-save on focus loss).</param>
+/// <param name="ProblemsPush">Pushes problem counts (<c>workspace/problemsChanged</c>) without being asked.</param>
+/// <param name="DiagnosticsForUnopenedFiles">Reports diagnostics for files that are not open in the editor.</param>
+/// <param name="WindowReload">Accepts <c>window/reload</c> (automation windows only).</param>
+/// <param name="ClipboardPaste">Arm &amp; Locate puts the change on the clipboard for the user to paste.</param>
+[GenerateTypeScript]
+public sealed record HostCapabilities(
+    [property: JsonPropertyName("decorations")] bool Decorations,
+    [property: JsonPropertyName("diffView")] bool DiffView,
+    [property: JsonPropertyName("reliableSaveSignal")] bool ReliableSaveSignal,
+    [property: JsonPropertyName("problemsPush")] bool ProblemsPush,
+    [property: JsonPropertyName("diagnosticsForUnopenedFiles")] bool DiagnosticsForUnopenedFiles,
+    [property: JsonPropertyName("windowReload")] bool WindowReload,
+    [property: JsonPropertyName("clipboardPaste")] bool ClipboardPaste
+);
+
+public static class HandsProtocol
+{
+    /// <summary>
+    /// The Hands protocol revision this Brain speaks. 0 is a Hands without <c>host/getInfo</c>; 1 adds it. Raise it when
+    /// a change needs both sides updated, and keep the Brain working with the older revision where it can.
+    /// </summary>
+    public const int Version = 1;
+
+    /// <summary>
+    /// What the Brain assumes about a Hands that does not answer <c>host/getInfo</c>: the VS Code extension from before
+    /// the request, with every feature (window reload is only ever offered by automation windows, so it stays off).
+    /// </summary>
+    public static HostInfoPayload LegacyVsCodeHost { get; } = new(
+        HostKind: "vscode",
+        HostName: "VS Code",
+        HostVersion: string.Empty,
+        HandsVersion: string.Empty,
+        ProtocolVersion: 0,
+        Pid: 0,
+        WorkspaceName: null,
+        WorkspaceRoots: Array.Empty<string>(),
+        Capabilities: new HostCapabilities(
+            Decorations: true,
+            DiffView: true,
+            ReliableSaveSignal: true,
+            ProblemsPush: true,
+            DiagnosticsForUnopenedFiles: true,
+            WindowReload: false,
+            ClipboardPaste: true));
+}

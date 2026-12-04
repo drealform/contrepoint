@@ -1,0 +1,221 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using WonderBuild.Architecture;
+using WonderBuild.Architecture.Runs;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.History;
+using WonderBuild.Core.Llm;
+using WonderBuild.Core.Llm.PromptCache;
+using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration;
+using WonderBuild.Core.Orchestration.Pipelines;
+using WonderBuild.Core.Orchestration.Tasks;
+using WonderBuild.Core.Telemetry;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Common.Abstractions;
+using WonderBuild.Presentation.Segments;
+using WonderBuild.Presentation.ViewModels.Components;
+
+namespace WonderBuild.Presentation.Services;
+
+/// <summary>Beginning an execution and running the task pipeline.</summary>
+public sealed partial class PromptPipelineCoordinator
+{
+    internal ExecutionRunContext BeginExecution(
+        string promptText,
+        IReadOnlyList<PromptAttachment>? attachments,
+        AttachmentPhases attachmentPhases,
+        PlanTaskRun? planTask = null,
+        PlanRevisionRun? revision = null,
+        PromptType? promptType = null,
+        bool? explicitUseCraftStub = null,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var typed = promptType ?? _agentConfig.SelectedPromptType;
+        var resolvedType = planTask != null ? PromptType.Task : revision != null ? PromptType.Plan : typed;
+
+        // INVARIANT: read before the run is bound to the session and clears its staging and hydration.
+        var askContext = resolvedType == PromptType.Ask
+            ? AskContextSelection.RequestFor(_agentConfig.SelectedAskContextMode, SelectedTaskFiles(), SelectedTaskChat())
+            : null;
+        HasExecutedPrompt = true;
+        IsGenerating = true;
+
+        // A plan task runs on its own profile when it names one that exists; otherwise on the one selected in the UI.
+        string? ownProfile = planTask?.ProfileName ?? revision?.ProfileName;
+        var profile = (ownProfile is { Length: > 0 } planProfile ? RunSettings.CaptureCurrent().FindProfile(planProfile) : null)
+            ?? _agentConfig.GetActiveProfileConfig();
+        string resolvedPrompt = !string.IsNullOrWhiteSpace(promptText)
+            ? promptText.Trim()
+            : "Please analyze the attached image/file.";
+
+        // The focus from Plan here / Task here is a one-shot payload of the next run of its mode: any Plan run, or a Task
+        // run the user starts (a plan's own task never takes it). Other runs leave it pending.
+        bool takesFocus = resolvedType == PromptType.Plan || (resolvedType == PromptType.Task && planTask == null);
+        var archSelection = _agentConfig.ArchScope.BuildActiveArchSelection(
+            takesFocus ? _agentConfig.ArchScope.ConsumePendingFocus(resolvedType) : null);
+        // A pinned subsystem without a Level 1 map scopes the run by its folders (it has no anchors to seed). Pins scope
+        // Task and Plan runs only (an Ask never reads them), so an Ask keeps the plain folder scope.
+        var (scopePatterns, scopeNames) = resolvedType == PromptType.Ask
+            ? (_agentConfig.GetActiveScopePatterns(), _agentConfig.GetActiveScopeNames())
+            : ArchRunScopeBuilder.FolderScopeFor(archSelection, _agentConfig.GetActiveScopePatterns(), _agentConfig.GetActiveScopeNames());
+
+        // Standalone Task Craft stub is one-shot per completed run: kept intact if the run is cancelled or fails so retry keeps the tick.
+        bool standaloneTask = planTask == null && revision == null && explicitUseCraftStub == null && resolvedType == PromptType.Task;
+        bool consumedStandaloneCraftStub = standaloneTask && UserSettingsManager.Instance.Current.EnableCraftMode && _agentConfig.IsCraftStubEnabled;
+        bool useCraftStub = resolvedType == PromptType.Task
+            && UserSettingsManager.Instance.Current.EnableCraftMode
+            && (planTask?.UseCraftStub ?? explicitUseCraftStub ?? consumedStandaloneCraftStub);
+
+        var context = new ExecutionRunContext(ct)
+        {
+            PromptText = resolvedPrompt,
+            OpenEditorFile = _peripheralSync.ActiveFilePath,
+            Attachments = attachments is { Count: > 0 } ? attachments : null,
+            AttachmentPhases = attachmentPhases,
+            Reasoning = planTask?.ReasoningLevel ?? revision?.ReasoningLevel ?? _agentConfig.SelectedReasoningLevel,
+            PromptType = resolvedType,
+            AskContext = askContext,
+            Profile = profile,
+            ProfileOverride = planTask != null || revision != null ? profile?.ProfileName : null,
+            // A Plan prompt's id is chosen up front, so the planning call's history record already names its plan.
+            PlanId = planTask?.PlanId ?? (planTask == null && (revision != null || typed == PromptType.Plan) ? Guid.NewGuid() : null),
+            PlanRevision = revision,
+            ConfirmLargeOutline = planTask?.ConfirmLargeOutline,
+            PredecessorSymbols = planTask?.PredecessorSymbols,
+            ActiveScopePatterns = scopePatterns,
+            ActiveScopeNames = scopeNames,
+            ArchSelection = archSelection,
+            // Staged changes outside the scope the user set are marked (attached files excepted).
+            IsOutsideScope = resolvedType == PromptType.Ask
+                ? null
+                : OutOfScopeFilter.Create(
+                    scopePatterns, archSelection, _peripheralSync.WorkspaceRootPath, attachments?.Select(a => a.FileName)),
+            IsQuickMode = _agentConfig.IsQuickMode,
+            // A plan task's or revision's prompt is the plan's text, not what the user typed below the pill.
+            ListsProblems = planTask == null && revision == null && _problemsTracker?.ListsProblems(resolvedPrompt) == true,
+            UseCraftStub = useCraftStub,
+            ConsumedStandaloneCraftStub = consumedStandaloneCraftStub
+        };
+
+        _generationCts = context.Cts;
+        CurrentTaskId = context.TaskId;
+
+        // INVARIANT: bound before the first staging call, so the session is the generating run's from its first change.
+        context.Staging = _staging.BeginRun(context.TaskId, planTask?.PlannedTaskId, planTask?.InOwnSession == true);
+        SetResponse(context, "Thinking...");
+        context.Staging.ApplyBlockedReason = planTask?.ApplyBlockedReason;
+        context.Staging.Clear();
+        context.Staging.ShowLoadingGraph();
+        context.Display.ResetCompositions();
+        if (IsShown(context)) _diagnostics.Composition.ResetForNewRun();
+        SetHydration(context, Array.Empty<string>(), reported: false);
+        Volatile.Write(ref _activeRun, context);
+        SetPhase(context, PromptPhaseLabels.For(context.PromptType, null, context.AskContext?.Mode) ?? string.Empty);
+
+        _diagnostics.MarkTaskLogStart();
+        LogExecutionStart(context);
+
+        TaskStarting?.Invoke(new TaskStartInfo(
+            TaskId: context.TaskId,
+            UserPrompt: context.PromptText,
+            ActiveFilePath: context.OpenEditorFile,
+            ProfileName: profile?.ProfileName,
+            ProviderId: profile?.ProviderId ?? "Unknown",
+            ModelName: profile?.ModelName ?? "Unknown",
+            ReasoningLevel: context.Reasoning,
+            PromptType: context.PromptType,
+            StartedAtUtc: DateTime.UtcNow,
+            Attachments: context.Attachments,
+            AttachmentPhases: context.AttachmentPhases,
+            ScopeNames: context.ActiveScopeNames,
+            ScopePatterns: context.ActiveScopePatterns ?? Array.Empty<string>(),
+            PlanId: context.PlanId,
+            UseCraftStub: context.UseCraftStub));
+
+        return context;
+    }
+
+    /// <summary>
+    /// Runs the task through <see cref="TaskRunner"/>, which decides how it ended; this class only shows progress,
+    /// stages the plan and raises the history events.
+    /// </summary>
+    private async Task RunPipelineAsync(ExecutionRunContext context)
+    {
+        context.Cts.Token.ThrowIfCancellationRequested();
+        var throttler = new UiThrottler(50);
+        PromptExecutionProgress? pendingProgress = null;
+
+        var request = new TaskRequest(
+            TaskId: context.TaskId,
+            Prompt: context.PromptText,
+            Settings: RunSettings.Capture(UserSettingsManager.Instance.Current, context.ProfileOverride),
+            Attachments: context.Attachments,
+            AttachmentPhases: context.AttachmentPhases,
+            ReasoningLevel: context.Reasoning,
+            PromptType: context.PromptType,
+            ScopePatterns: context.ActiveScopePatterns,
+            IsQuickMode: context.IsQuickMode,
+            ConfirmLargeOutline: context.ConfirmLargeOutline ?? (async (tokens, threshold, ct) => context.LargeOutlineConfirmed = await ConfirmLargeOutlineAsync(tokens, threshold, ct)),
+            PlanId: context.PlanId,
+            PlanRevision: context.PlanRevision?.Revision,
+            PredecessorSymbols: context.PredecessorSymbols,
+            AskContext: context.AskContext,
+            ListsProblems: context.ListsProblems,
+            ArchSelection: context.ArchSelection,
+            UseCraftStub: context.UseCraftStub);
+
+        var outcome = await _runner.RunAsync(request, async progress =>
+        {
+            if (IsImmediate(progress) || throttler.ShouldUpdate())
+            {
+                pendingProgress = null;
+                await _dispatcher.InvokeAsync(() => ApplyProgress(progress, context));
+            }
+            else
+            {
+                pendingProgress = progress;
+            }
+        }, context.Cts.Token).ConfigureAwait(false);
+
+        if (pendingProgress != null && !context.Cts.IsCancellationRequested)
+        {
+            await _dispatcher.InvokeAsync(() => ApplyProgress(pendingProgress, context));
+        }
+
+        context.ApplyOutcome(outcome);
+        context.Outcome = outcome;
+        _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] === PROMPT EXECUTION COMPLETED ({context.Stopwatch.ElapsedMilliseconds} ms) ===");
+    }
+
+    /// <summary>
+    /// Progress applied at once, never throttled: a throttled item is replaced by the next one and lost, so anything
+    /// carried only once (a log line, a payload, the files, a kept chat, the final usage) must not wait.
+    /// </summary>
+    internal static bool IsImmediate(PromptExecutionProgress progress) =>
+        !string.IsNullOrEmpty(progress.LogMessage)
+        || progress.StructuredPayload != null
+        || progress.HydrationFiles != null
+        || progress.KeptChat != null
+        || progress.Usage?.IsFinal == true;
+
+    public async Task<bool> ConfirmLargeOutlineAsync(int tokens, int threshold, CancellationToken ct)
+    {
+        if (_confirmationService == null) return true;
+        return await _confirmationService.ConfirmAsync(
+            "Large Workspace AST Warning",
+            $"The workspace symbol outline is {tokens:N0} tokens, exceeding the configured {threshold:N0} token limit for this workspace.\n\n" +
+            "Sending a very large AST outline adds latency and cost. " +
+            "Use Scopes to send only the parts you are working on: the Scope chip under the prompt, or Pin as scope on the Architecture map.\n\n" +
+            "Do you want to proceed with prompt execution?",
+            ct);
+    }
+}

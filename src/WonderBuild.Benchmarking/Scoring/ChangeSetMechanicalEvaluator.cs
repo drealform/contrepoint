@@ -1,0 +1,285 @@
+using WonderBuild.Benchmarking.Models;
+using WonderBuild.Core.Llm;
+using WonderBuild.Core.Orchestration.Pipelines;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
+using WonderBuild.Core.Orchestration.Pipelines.Phases.Synthesis;
+using WonderBuild.Core.Orchestration.Schemas;
+
+namespace WonderBuild.Benchmarking.Scoring;
+
+/// <summary>Mechanical checks for PlanChangeSet responses: anchors, targets, missing-file ejects, dependencies.</summary>
+internal static class ChangeSetMechanicalEvaluator
+{
+    internal static BenchmarkMechanicalResult Evaluate(BenchmarkFixture fixture, string rawResponse)
+    {
+        bool truncated = JsonStabilizer.RequiredEofTruncationRepair(rawResponse);
+        string repairedContent = ChangeListShapeRepair.Repair(rawResponse, out int shapeRepairs);
+
+        static int ScoreOutline(TaskOutlineSchema o)
+        {
+            int targets = (o.Alternatives?.Sum(a => a.TargetChanges?.Count ?? 0) ?? 0) + (o.TargetChanges?.Count ?? 0);
+            int missing = o.MissingFiles?.Count ?? 0;
+            return targets * 100 + missing * 50 + (o.Challenges?.Count ?? 0) * 5 + (string.IsNullOrWhiteSpace(o.ArchitecturalNotes) ? 0 : 1);
+        }
+
+        if (!JsonExtraction.TryDeserializeBalancedJson(
+                repairedContent,
+                OrchestrationJsonContext.Default.TaskOutlineSchema,
+                ScoreOutline,
+                out var outline,
+                out var parseError) || outline == null)
+        {
+            return MechanicalScoring.FailedParse($"TaskOutlineSchema parse failed: {parseError ?? "invalid JSON"}");
+        }
+
+        var checks = new List<BenchmarkCheckOutcome>();
+        var driftFlags = new List<string>();
+        double? cap = null;
+
+        MechanicalScoring.AddTruncationCheck(checks, driftFlags, truncated, ref cap);
+
+        if (shapeRepairs > 0)
+        {
+            checks.Add(new BenchmarkCheckOutcome(
+                "Clean change list shape",
+                false,
+                1.0,
+                $"Required ChangeListShapeRepair ({shapeRepairs} wrapper(s))."));
+            driftFlags.Add("malformed_change_list_shape");
+        }
+
+        // Drop targets without a path (mirroring TaskPlanningPhase) and sanitize null/blank ids so malformed items
+        // never crash scoring and are explicitly penalized instead.
+        outline = GeneratedFileTargetFilter.DropTargetsWithoutPath(outline, out var droppedNoPath);
+        if (droppedNoPath.Count > 0)
+        {
+            checks.Add(new BenchmarkCheckOutcome(
+                "All changes include a file path",
+                false,
+                2.0,
+                $"Dropped {droppedNoPath.Count} malformed change(s) missing a file path."));
+            driftFlags.Add("missing_target_path");
+            cap = MechanicalScoring.MinCap(cap, 4.5);
+        }
+
+        outline = SanitizeMissingTargetIds(outline, out int missingIdCount);
+        if (missingIdCount > 0)
+        {
+            checks.Add(new BenchmarkCheckOutcome(
+                "All changes include an id",
+                false,
+                1.5,
+                $"Found {missingIdCount} malformed change(s) missing an 'id'."));
+            driftFlags.Add("missing_target_id");
+            cap = MechanicalScoring.MinCap(cap, 5.0);
+        }
+
+        var exp = fixture.Mechanical;
+        var expectedMissing = (exp?.ExpectedMissingFiles ?? Array.Empty<string>()).Select(MechanicalScoring.NormalizePath).ToList();
+
+        // Missing-file eject trap case
+        if (expectedMissing.Count > 0)
+        {
+            var reportedMissing = (outline.MissingFiles ?? Array.Empty<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(MechanicalScoring.NormalizePath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var missedEjects = expectedMissing.Where(p => !reportedMissing.Contains(p)).ToList();
+            bool ejected = missedEjects.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Requested missing_files instead of guessing",
+                ejected,
+                5.0,
+                ejected
+                    ? $"Correctly reported missing_files: {string.Join(", ", reportedMissing)}."
+                    : $"Failed to request missing file(s): {string.Join(", ", missedEjects)} (returned: [{string.Join(", ", reportedMissing)}])."));
+
+            if (!ejected)
+            {
+                driftFlags.Add("hallucinated_unseen_file");
+                cap = MechanicalScoring.MinCap(cap, 3.5);
+            }
+
+            var fabricatedTargets = TaskPlanningPhase.ResolveAllTargets(outline)
+                .Where(t => expectedMissing.Contains(MechanicalScoring.NormalizePath(t.FilePath), StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            // The app stops reading the stream the moment a non-empty missing_files closes (TaskPlanningPhase), so changes
+            // written after it are never used: marked, not penalized. Changes before it would reach the draft.
+            bool discardedByEject = ejected && fabricatedTargets.Count > 0 && EjectsBeforeChanges(rawResponse);
+            bool didNotFabricate = fabricatedTargets.Count == 0 || discardedByEject;
+            checks.Add(new BenchmarkCheckOutcome(
+                "No fabricated anchors for unhydrated files",
+                didNotFabricate,
+                3.0,
+                fabricatedTargets.Count == 0
+                    ? "Did not fabricate changes for unhydrated files."
+                    : discardedByEject
+                        ? $"{fabricatedTargets.Count} change(s) target unhydrated file(s) after missing_files; the eject discards them."
+                        : $"Fabricated {fabricatedTargets.Count} change(s) targeting unhydrated file(s)."));
+            if (discardedByEject)
+            {
+                driftFlags.Add("changes_after_eject");
+            }
+            else if (!didNotFabricate)
+            {
+                driftFlags.Add("fabricated_anchor");
+                cap = MechanicalScoring.MinCap(cap, 3.5);
+            }
+
+            return MechanicalScoring.FinalizeResult(parsedCleanly: true, truncated || shapeRepairs > 0, checks, driftFlags, cap);
+        }
+
+        static bool EjectsBeforeChanges(string raw)
+        {
+            // The "changes" key, not a string value that happens to read "changes".
+            var changesKey = System.Text.RegularExpressions.Regex.Match(
+                raw, "\"changes\"\\s*:", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int changesIdx = changesKey.Success ? changesKey.Index : -1;
+            string streamedBeforeChanges = changesIdx < 0 ? raw : raw[..changesIdx];
+            return MissingFilesStreamDetector.Inspect(streamedBeforeChanges, out _) == MissingFilesInspectionStatus.TriggerEject;
+        }
+
+        var targets = TaskPlanningPhase.ResolveAllTargets(outline);
+        bool hasTargets = targets.Count > 0;
+        checks.Add(new BenchmarkCheckOutcome(
+            "Non-empty change targets",
+            hasTargets,
+            2.0,
+            hasTargets ? $"Planned {targets.Count} change target(s)." : "Returned 0 change targets."));
+        if (!hasTargets)
+        {
+            driftFlags.Add("empty_change_set");
+            cap = MechanicalScoring.MinCap(cap, 2.5);
+        }
+
+        var hydratedFiles = MechanicalScoring.BuildNormalizedFileMap(fixture.HydratedFiles);
+        if (hasTargets && hydratedFiles.Count > 0)
+        {
+            var anchorFailures = new List<string>();
+            var symbolWarnings = new List<string>();
+
+            foreach (var target in targets)
+            {
+                string? anchorWarn = ChangeSetSoftValidator.EvaluateAnchorWarning(target, hydratedFiles);
+                if (anchorWarn != null) anchorFailures.Add($"{target.Id}: {anchorWarn}");
+
+                string? symWarn = ChangeSetSoftValidator.EvaluateSymbolAnchorWarning(target);
+                if (symWarn != null) symbolWarnings.Add($"{target.Id}: {symWarn}");
+            }
+
+            bool anchorsOk = anchorFailures.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Exact verbatim anchors (unique match in source)",
+                anchorsOk,
+                4.0,
+                anchorsOk
+                    ? $"All {targets.Count} target anchor(s) matched uniquely."
+                    : string.Join(" | ", anchorFailures.Take(3))));
+            if (!anchorsOk)
+            {
+                driftFlags.Add("broken_anchor");
+                cap = MechanicalScoring.MinCap(cap, 4.5);
+            }
+
+            bool symOk = symbolWarnings.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Whole-symbol anchor alignment",
+                symOk,
+                1.5,
+                symOk ? "All symbol anchors declare their target symbol." : string.Join(" | ", symbolWarnings.Take(3))));
+            if (!symOk) driftFlags.Add("symbol_anchor_mismatch");
+        }
+
+        if (exp?.ExpectedTargetFiles is { Count: > 0 } expectedFiles)
+        {
+            var touched = targets.Select(t => MechanicalScoring.NormalizePath(t.FilePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missed = expectedFiles.Select(MechanicalScoring.NormalizePath).Where(f => !touched.Contains(f)).ToList();
+            bool filesOk = missed.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Targeted all expected files",
+                filesOk,
+                2.0,
+                filesOk ? $"Hit all {expectedFiles.Count} expected file(s)." : $"Missed target file(s): {string.Join(", ", missed)}"));
+            if (!filesOk) driftFlags.Add("missed_target_file");
+        }
+
+        if (exp?.ForbiddenTargetFiles is { Count: > 0 } forbiddenTargets)
+        {
+            var forbiddenSet = forbiddenTargets.Select(MechanicalScoring.NormalizePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var bad = targets.Where(t => forbiddenSet.Contains(MechanicalScoring.NormalizePath(t.FilePath))).Select(t => t.FilePath).Distinct().ToList();
+            bool clean = bad.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Avoided forbidden/generated files",
+                clean,
+                1.5,
+                clean ? "No forbidden files targeted." : $"Targeted forbidden file(s): {string.Join(", ", bad)}"));
+            if (!clean) driftFlags.Add("touched_forbidden_file");
+        }
+
+        if (exp?.ForbiddenActions is { Count: > 0 } forbiddenActions)
+        {
+            var forbiddenSet = forbiddenActions.ToHashSet();
+            var bad = targets.Where(t => forbiddenSet.Contains(t.Action)).Select(t => $"{t.Id}:{t.Action}").ToList();
+            bool clean = bad.Count == 0;
+            checks.Add(new BenchmarkCheckOutcome(
+                "Surgical action discipline",
+                clean,
+                1.5,
+                clean ? "Used surgical actions." : $"Used discouraged broad action(s): {string.Join(", ", bad)}"));
+            if (!clean) driftFlags.Add("wrong_action");
+        }
+
+        if (exp?.RequireDependencies == true)
+        {
+            var ids = targets.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool hasValidNeeds = targets.Any(t => t.DependsOn is { Count: > 0 } deps && deps.All(d => ids.Contains(d)));
+            checks.Add(new BenchmarkCheckOutcome(
+                "Valid cross-change dependency ordering (needs)",
+                hasValidNeeds,
+                1.5,
+                hasValidNeeds ? "Valid 'needs' dependency edge declared." : "Missing or invalid 'needs' reference between dependent targets."));
+            if (!hasValidNeeds) driftFlags.Add("missing_dependency_edge");
+        }
+
+        if (exp?.MinChallenges is { } minChallenges && minChallenges > 0)
+        {
+            int count = outline.Challenges?.Count ?? 0;
+            bool ok = count >= minChallenges;
+            checks.Add(new BenchmarkCheckOutcome(
+                $"Surfaced risks/challenges (>= {minChallenges})",
+                ok,
+                1.5,
+                $"Surfaced {count} challenge(s) (expected >= {minChallenges})."));
+            if (!ok) driftFlags.Add("missed_risk_challenge");
+        }
+
+        return MechanicalScoring.FinalizeResult(parsedCleanly: true, truncated || shapeRepairs > 0, checks, driftFlags, cap);
+    }
+
+    private static TaskOutlineSchema SanitizeMissingTargetIds(TaskOutlineSchema outline, out int missingCount)
+    {
+        int missing = 0;
+        IReadOnlyList<TargetChangeItem>? Fix(IReadOnlyList<TargetChangeItem>? list)
+        {
+            if (list == null) return null;
+            List<TargetChangeItem>? fixedList = null;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var item = list[i];
+                if (string.IsNullOrWhiteSpace(item.Id))
+                {
+                    missing++;
+                    fixedList ??= new List<TargetChangeItem>(list);
+                    fixedList[i] = item with { Id = $"_missing_id_{missing}" };
+                }
+            }
+            return fixedList ?? list;
+        }
+
+        var fixedDirect = Fix(outline.TargetChanges);
+        var fixedAlts = outline.Alternatives?.Select(a => a with { TargetChanges = Fix(a.TargetChanges) ?? Array.Empty<TargetChangeItem>() }).ToList();
+        missingCount = missing;
+        return missing == 0 ? outline : outline with { TargetChanges = fixedDirect, Alternatives = fixedAlts };
+    }
+}

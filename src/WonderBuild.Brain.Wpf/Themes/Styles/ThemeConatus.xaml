@@ -1,0 +1,191 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Spinoza’s Conatus surfaces -->
+    <Color x:Key="CanvasBackgroundColor">#100D15</Color>
+    <Color x:Key="SurfaceBackgroundColor">#17131E</Color>
+    <Color x:Key="PanelBackgroundColor">#211B29</Color>
+    <Color x:Key="TitleBarBackgroundColor">#1D1825</Color>
+    <Color x:Key="ControlDarkBackgroundColor">#2A2234</Color>
+    <Color x:Key="InputBackgroundColor">#141019</Color>
+
+    <!-- Frame and focus accents -->
+    <Color x:Key="CelestialBrassDarkColor">#463C52</Color>
+    <Color x:Key="CelestialBrassMutedColor">#786A88</Color>
+    <Color x:Key="CelestialBrassBrightColor">#B9AACB</Color>
+    <Color x:Key="CelestialGoldSolarColor">#C5DF83</Color>
+    <Color x:Key="CelestialStarlightColor">#E9E4F1</Color>
+
+    <!-- Borders and status accents -->
+    <Color x:Key="BorderMutedColor">#665873</Color>
+    <Color x:Key="BorderDarkColor">#342D3D</Color>
+    <Color x:Key="BorderSubtleColor">#42384C</Color>
+    <Color x:Key="BorderControlColor">#30273A</Color>
+    <Color x:Key="AccentPrimaryColor">#9EB662</Color>
+    <Color x:Key="AccentLightColor">#D9E8AB</Color>
+    <Color x:Key="SuccessColor">#69D6B0</Color>
+    <Color x:Key="AccentWarningColor">#F2B175</Color>
+    <Color x:Key="AccentDangerColor">#F28599</Color>
+
+    <!-- Typography and syntax -->
+    <Color x:Key="TextBrightColor">#F7F3FA</Color>
+    <Color x:Key="TextPrimaryColor">#E9E4F1</Color>
+    <Color x:Key="TextSecondaryColor">#C8BFD4</Color>
+    <Color x:Key="TextMutedColor">#A69AB4</Color>
+    <Color x:Key="TextSubtleLabelColor">#A69AB4</Color>
+    <Color x:Key="ControlDarkDisabledColor">#25202E</Color>
+    <Color x:Key="TextDisabledColor">#80748C</Color>
+    <Color x:Key="TextDisabledMutedColor">#756980</Color>
+    <Color x:Key="CodeIdentifierColor">#B5D4F0</Color>
+    <Color x:Key="CodeStringColor">#ECB69F</Color>
+    <Color x:Key="CodeCommentColor">#97B28F</Color>
+    <Color x:Key="CodeFunctionColor">#DEE8AA</Color>
+
+    <!-- Challenge and Alternative hubs -->
+    <Color x:Key="DefenseHubBackgroundColor">#2B1B28</Color>
+    <Color x:Key="DefenseHubBorderColor">#A75D78</Color>
+    <Color x:Key="DefenseHubHeaderColor">#F4BDCB</Color>
+    <Color x:Key="DefenseHubBadgeColor">#542A3D</Color>
+    <Color x:Key="SparringNodeBackgroundColor">#251820</Color>
+    <Color x:Key="SparringNodeBorderColor">#A45A72</Color>
+    <Color x:Key="AlternativesHubBackgroundColor">#19232D</Color>
+    <Color x:Key="AlternativesHubBorderColor">#5D8FAA</Color>
+    <Color x:Key="AlternativesHubHeaderColor">#B5D4F0</Color>
+    <Color x:Key="AlternativesHubBadgeColor">#293D52</Color>
+
+    <!-- Action buttons -->
+    <Color x:Key="PrimaryButtonBackgroundColor">#354522</Color>
+    <Color x:Key="PrimaryButtonForegroundColor">#F7F3FA</Color>
+    <Color x:Key="PrimaryButtonBorderColor">#819853</Color>
+    <Color x:Key="PrimaryButtonHoverColor">#45562D</Color>
+    <Color x:Key="PrimaryButtonPressedColor">#29371B</Color>
+    <Color x:Key="SecondaryButtonBackgroundColor">#282032</Color>
+    <Color x:Key="SecondaryButtonBorderColor">#594B68</Color>
+    <Color x:Key="SecondaryButtonHoverColor">#372C43</Color>
+    <Color x:Key="SecondaryButtonPressedColor">#21192A</Color>
+    <Color x:Key="DangerButtonBackgroundColor">#582738</Color>
+    <Color x:Key="DangerButtonBorderColor">#A45A72</Color>
+    <Color x:Key="DangerButtonHoverColor">#703449</Color>
+    <Color x:Key="DangerButtonPressedColor">#421C2B</Color>
+
+    <!-- Code Editor, Anchors & Scope Badges -->
+    <Color x:Key="CodeEditorBackgroundColor">#100D15</Color>
+    <Color x:Key="CodeEditorBorderColor">#342D3D</Color>
+    <Color x:Key="CodeReplacementTextColor">#E9E4F1</Color>
+    <Color x:Key="MutationConflictBorderColor">#F28599</Color>
+    <Color x:Key="MutationAnchorBackgroundColor">#1A1522</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBackgroundColor">#192D28</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBorderColor">#459B82</Color>
+    <Color x:Key="ScopeBadgeFullSymbolTextColor">#82DFC1</Color>
+    <Color x:Key="ScopeBadgeSurgicalBackgroundColor">#292236</Color>
+    <Color x:Key="ScopeBadgeSurgicalBorderColor">#B9AACB</Color>
+    <Color x:Key="OrbitalCoreBackgroundColor">#211B29</Color>
+
+    <!-- Selected badges -->
+    <Color x:Key="SelectedBadgeBackgroundColor">#29371B</Color>
+    <Color x:Key="SelectedBadgeBorderColor">#819853</Color>
+
+    <!-- Schema Callout Badges -->
+    <Color x:Key="BadgeTrivialColor">#265C45</Color>
+    <Color x:Key="BadgeLowColor">#316A53</Color>
+    <Color x:Key="BadgeModerateColor">#345D7A</Color>
+    <Color x:Key="BadgeComplexColor">#854722</Color>
+    <Color x:Key="BadgeHighColor">#813E54</Color>
+    <Color x:Key="BadgeCategorySecurityColor">#763048</Color>
+    <Color x:Key="BadgeCategoryEdgeCaseColor">#805019</Color>
+    <Color x:Key="BadgeCategoryArchitectureColor">#345A72</Color>
+    <Color x:Key="BadgeCategoryPerformanceColor">#28634F</Color>
+    <Color x:Key="BadgeCategoryClarificationColor">#673D78</Color>
+
+    <!-- Graph navigation -->
+    <Color x:Key="SextantHudBackgroundColor">#17131E</Color>
+    <Color x:Key="SextantHudBorderColor">#665873</Color>
+    <Color x:Key="SextantButtonBackgroundColor">#282032</Color>
+
+    <!-- Dependency edges -->
+    <Color x:Key="CelestialEdgeColor">#887995</Color>
+    <DoubleCollection x:Key="CelestialEdgeDashArray">10 4</DoubleCollection>
+
+    <!-- Graph plates -->
+    <CornerRadius x:Key="NodeCornerRadius">5</CornerRadius>
+    <CornerRadius x:Key="NodeInnerCornerRadius">3</CornerRadius>
+    <Color x:Key="NodeHeaderBackgroundColor">#292231</Color>
+    <Color x:Key="NodePlateInnerBorderColor">#42384C</Color>
+    <Color x:Key="NodePlateDividerColor">#554860</Color>
+    <Color x:Key="NodeCartoucheTextColor">#E9E4F1</Color>
+    <!-- Nested corner chevrons -->
+    <Geometry x:Key="NodeCornerOrnamentGeometry">M 0,11 L 0,5 L 5,0 L 11,0 M 4,11 L 4,7 L 7,4 L 11,4</Geometry>
+
+    <!-- Diamond lattice and inset lozenges -->
+    <DrawingBrush x:Key="CelestialCoordinateGridBrush"
+                  TileMode="Tile"
+                  Viewbox="0,0,192,192"
+                  ViewboxUnits="Absolute"
+                  Viewport="0,0,192,192"
+                  ViewportUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <!-- Ground -->
+                <GeometryDrawing Brush="{DynamicResource CanvasBackgroundBrush}">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,192,192"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Interlocking diamonds -->
+                <GeometryDrawing Geometry="M 0,96 L 96,0 L 192,96 L 96,192 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.8" Brush="#302A39"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+
+                <!-- Inset lozenge -->
+                <GeometryDrawing Geometry="M 78,96 L 96,78 L 114,96 L 96,114 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.8" Brush="#3C3245"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <!-- Plan Feature Brushes (per theme) -->
+    <Color x:Key="PlanAccentColor">#D4A7EB</Color>
+    <Color x:Key="PlanAccentSoftColor">#EDD4FA</Color>
+    <Color x:Key="PlanAccentBackgroundColor">#2B1C36</Color>
+    <Color x:Key="PlanTaskAccentColor">#A9B8F5</Color>
+    <Color x:Key="PlanTaskBackgroundColor">#22243B</Color>
+    <Color x:Key="PlanTaskNumberForegroundColor">#151626</Color>
+
+    <!-- Create / Delete Scope Badges (per theme) -->
+    <Color x:Key="ScopeBadgeCreateBackgroundColor">#192D28</Color>
+    <Color x:Key="ScopeBadgeCreateBorderColor">#459B82</Color>
+    <Color x:Key="ScopeBadgeCreateTextColor">#82DFC1</Color>
+    <Color x:Key="ScopeBadgeDeleteBackgroundColor">#361D2B</Color>
+    <Color x:Key="ScopeBadgeDeleteBorderColor">#A45A72</Color>
+    <Color x:Key="ScopeBadgeDeleteTextColor">#F4BDCB</Color>
+
+    <!-- Task Timeline Strip -->
+    <Color x:Key="TaskStripAxisColor">#50455D</Color>
+    <Color x:Key="TaskStripAccentColor">#B5CF75</Color>
+    <Color x:Key="TaskStripGlowColor">#819853</Color>
+    <Color x:Key="TaskStripFailedColor">#F28599</Color>
+    <Color x:Key="TaskStripLabelColor">#C8BFD4</Color>
+    <Color x:Key="TaskStripLabelSeparatorColor">#998CA9</Color>
+    <Color x:Key="TaskStripLabelSelectedColor">#F7F3FA</Color>
+    <Color x:Key="TaskStripLabelHoverColor">#E9E4F1</Color>
+
+    <!-- Task Graph Cards: the task root's border and a ready (loaded) mutation's border -->
+    <Color x:Key="TaskRootBorderColor">#C5DF83</Color>
+    <Color x:Key="MutationReadyBorderColor">#8FC8F5</Color>
+    <Color x:Key="MutationReadyChipBackgroundColor">#1D2A3D</Color>
+
+    <!-- Graph Roles: file node and warnings (per theme) -->
+    <Color x:Key="FileNodeBorderColor">#8F819F</Color>
+    <Color x:Key="FileNodeTitleColor">#C8BFD4</Color>
+    <Color x:Key="WarningBadgeBackgroundColor">#382519</Color>
+    <Color x:Key="WarningBadgeBorderColor">#D78F4D</Color>
+    <Color x:Key="WarningBadgeIconColor">#F2B175</Color>
+    <Color x:Key="WarningBadgeTextColor">#FAD6B1</Color>
+
+</ResourceDictionary>

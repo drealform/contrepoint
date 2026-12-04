@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WonderBuild.Architecture\WonderBuild.Architecture.csproj" />
+    <ProjectReference Include="..\WonderBuild.Architecture.Llm\WonderBuild.Architecture.Llm.csproj" />
+    <ProjectReference Include="..\WonderBuild.Presentation.Common\WonderBuild.Presentation.Common.csproj" />
+    <ProjectReference Include="..\WonderBuild.Presentation.Staging\WonderBuild.Presentation.Staging.csproj" />
+    <ProjectReference Include="..\WonderBuild.SourceGenerators\WonderBuild.SourceGenerators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog" Version="4.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WonderBuild.Architecture.Tests" />
+  </ItemGroup>
+
+</Project>

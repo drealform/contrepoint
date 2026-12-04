@@ -1,0 +1,225 @@
+<UserControl AutomationProperties.AutomationId="PlannedTaskEditor" x:Class="WonderBuild.Brain.Wpf.Views.PlanTaskEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:PlanTaskEditorViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- Label above a field -->
+        <Style x:Key="EditorFieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="{DynamicResource AppFontSize.13}"/>
+            <Setter Property="Margin" Value="0,8,0,2"/>
+        </Style>
+
+        <!-- Editable text; read-only once the plan is approved -->
+        <Style x:Key="EditorTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+            <!-- Selected text stays readable: a faint task-accent tint instead of the system blue under light text -->
+            <Setter Property="SelectionBrush" Value="{DynamicResource PlanTaskAccentBrush}"/>
+            <Setter Property="SelectionOpacity" Value="0.3"/>
+            <Setter Property="Padding" Value="5,4"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Style.Triggers>
+                <Trigger Property="IsReadOnly" Value="True">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Action button -->
+        <Style x:Key="EditorButton" TargetType="Button" BasedOn="{StaticResource SecondaryDarkButtonStyle}">
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="FontSize" Value="{DynamicResource AppFontSize.13}"/>
+        </Style>
+
+        <!-- One button per action of the task -->
+        <ItemsPanelTemplate x:Key="EditorActionRow">
+            <StackPanel Orientation="Horizontal"/>
+        </ItemsPanelTemplate>
+        <DataTemplate x:Key="EditorActionButton">
+            <Button AutomationProperties.AutomationId="PlannedTaskEditor.Task" Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}" Style="{StaticResource EditorButton}"/>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
+        <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding PreviousCommand}"/>
+        <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding NextCommand}"/>
+    </UserControl.InputBindings>
+
+    <!-- ================= LOGICAL BLOCK: MODAL BACKDROP ================= -->
+    <Grid x:Name="Backdrop" Background="{DynamicResource ModalBackdropBrush}" Margin="0,32,0,0"
+          KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle"
+          IsVisibleChanged="OnBackdropVisibleChanged"
+          Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}">
+        <Border Background="{DynamicResource SurfaceBackgroundBrush}" BorderBrush="{DynamicResource PlanTaskAccentBrush}" BorderThickness="1.5"
+                CornerRadius="8" Margin="16,8">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" Color="{DynamicResource ShadowColor}" Opacity="0.85" ShadowDepth="0"/>
+            </Border.Effect>
+            <!-- Zoomed with Ctrl + wheel / Ctrl + plus, minus, 0 (DialogZoom) -->
+            <DockPanel x:Name="CardContent" Margin="16,12" DataContext="{Binding Task}" TextElement.FontSize="{DynamicResource AppFontSize.14}">
+
+                <!-- ================= LOGICAL BLOCK: HEADER (position, navigation, close) ================= -->
+                <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,6"
+                           DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button AutomationProperties.AutomationId="PlannedTaskEditor.Previous" Content="◀ Previous" Command="{Binding PreviousCommand}" Style="{StaticResource EditorButton}" ToolTip="Alt+Left"/>
+                        <Button AutomationProperties.AutomationId="PlannedTaskEditor.Next" Content="Next ▶" Command="{Binding NextCommand}" Style="{StaticResource EditorButton}" ToolTip="Alt+Right"/>
+                        <Button AutomationProperties.AutomationId="PlannedTaskEditor.Close" Content="✕ Close (Esc)" Command="{Binding CloseCommand}" Style="{StaticResource EditorButton}" Margin="0"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource PlanTaskAccentBrush}" FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.14}"
+                               VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <!-- ================= LOGICAL BLOCK: RUN ACTIONS (offered by the task's state) ================= -->
+                <!-- The task's own lists (PlanTaskItemViewModel.RunActions, DraftActions): run actions, then its place in a draft -->
+                <StackPanel x:Name="ActionRow" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                    <ItemsControl ItemsSource="{Binding RunActions}" ItemsPanel="{StaticResource EditorActionRow}"
+                                  ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
+                    <ItemsControl ItemsSource="{Binding DraftActions}" ItemsPanel="{StaticResource EditorActionRow}"
+                                  ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
+                </StackPanel>
+
+                <!-- ================= LOGICAL BLOCK: TASK FIELDS ================= -->
+                <!-- The card fills the window; the prompt takes the height the other fields leave -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="90"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Title and status -->
+                    <DockPanel Grid.Row="0" LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{Binding StatusColorHex}" FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.13}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Number, StringFormat={}{0}.}" Foreground="{DynamicResource PlanTaskAccentBrush}"
+                                   FontWeight="Bold" FontSize="{DynamicResource AppFontSize.17}" Margin="0,2,8,0"/>
+                        <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Title" x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
+                                 FontSize="{DynamicResource AppFontSize.16}" FontWeight="SemiBold" Style="{StaticResource EditorTextBox}"/>
+                    </DockPanel>
+
+                    <!-- Prompt (what the task's run is asked) -->
+                    <TextBlock Grid.Row="1" Text="Prompt" Style="{StaticResource EditorFieldLabel}"/>
+                    <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Prompt" Grid.Row="2" Text="{Binding Prompt, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
+                             AcceptsReturn="True" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                             Style="{StaticResource EditorTextBox}"/>
+
+                    <StackPanel Grid.Row="3">
+                        <!-- Expected files (an estimate), one per line -->
+                        <TextBlock Text="Expected files (one per line; an estimate)" Style="{StaticResource EditorFieldLabel}"/>
+                        <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Files" Text="{Binding FilesText, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
+                                 AcceptsReturn="True" FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.13.5}" MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                                 Style="{StaticResource EditorTextBox}"/>
+                        <!-- The files the planner said this task creates (not a warning: they are expected to be missing) -->
+                        <TextBlock Text="{Binding NewFilesText}" Foreground="{DynamicResource AccentSuccessBrush}" FontSize="{DynamicResource AppFontSize.12}" TextWrapping="Wrap"
+                                   Margin="0,3,0,0" Visibility="{Binding HasNewFiles, Converter={StaticResource BoolToVisibility}}"/>
+
+                        <!-- Needs: the earlier tasks this one builds on (the first task has none to pick) -->
+                        <TextBlock Text="Needs" Style="{StaticResource EditorFieldLabel}"/>
+                        <ItemsControl x:Name="NeedsList" ItemsSource="{Binding Needs}" IsEnabled="{Binding IsEditable}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:PlanNeedOptionViewModel}">
+                                    <CheckBox AutomationProperties.AutomationId="PlannedTaskEditor.Need" Content="{Binding Label}" IsChecked="{Binding IsSelected}" Margin="0,0,14,3" Foreground="{DynamicResource TextBrightBrush}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="None: no earlier task to build on" Foreground="{DynamicResource TextMutedBrush}" FontStyle="Italic">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasItems, ElementName=NeedsList}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Profile (the task's own, or "Plan default") with the difficulty hint and Craft Mode controls -->
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="Profile" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.13}" VerticalAlignment="Center"/>
+                            <ComboBox AutomationProperties.AutomationId="PlannedTaskEditor.Profile" Margin="8,0,0,0" MinWidth="200" IsEnabled="{Binding IsEditable}" SelectedItem="{Binding ProfileChoice}"
+                                      ItemsSource="{Binding DataContext.Plan.ProfileChoices, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <TextBlock Text="{Binding ChallengeLevel, StringFormat=Difficulty: {0}}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.13}"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <TextBlock Text="⚠ difficult: consider a stronger profile" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.13}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                       Visibility="{Binding SuggestsStrongerProfile, Converter={StaticResource BoolToVisibility}}"/>
+                            <!-- Craft radar badge (shown only when Craft Mode is enabled and the planner flagged [Craft]) -->
+                            <Border Background="{DynamicResource WarningBadgeBackgroundBrush}" BorderBrush="{DynamicResource AccentWarningBrush}"
+                                    BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="Craft radar: self-contained algorithm candidate"
+                                    Visibility="{Binding ShowCraftBadge, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="[Craft]" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.12}" FontWeight="SemiBold"/>
+                            </Border>
+                            <!-- Craftsman's Stub checkbox (enabled on pending tasks while Craft Mode is on) -->
+                            <CheckBox AutomationProperties.AutomationId="PlannedTaskEditor.CraftStub"
+                                      Content="Craft stub"
+                                      IsChecked="{Binding UseCraftStub, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanToggleCraftStub}"
+                                      Visibility="{Binding ShowCraftStubToggle, Converter={StaticResource BoolToVisibility}}"
+                                      Foreground="{DynamicResource TextBrightBrush}"
+                                      VerticalAlignment="Center"
+                                      Margin="10,0,0,0"
+                                      ToolTip="Craftsman's Stub: scaffolds surrounding types and wiring while leaving the core algorithmic method body stubbed for you to write."/>
+                        </StackPanel>
+
+                        <!-- Stale causes (decision 43): which change of which needed task changed after this task used it -->
+                        <ItemsControl ItemsSource="{Binding StaleCauses}" Margin="0,6,0,0"
+                                      Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding StringFormat=☍ {0}}" Foreground="{DynamicResource AccentDangerBrush}" FontSize="{DynamicResource AppFontSize.13}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Warnings (validator notes, new errors after applying) -->
+                        <ItemsControl ItemsSource="{Binding Warnings}" Margin="0,6,0,0"
+                                      Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding StringFormat=⚠ {0}}" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.13}" TextWrapping="Wrap"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Re-plan: a note for this task, and keeping it as it is -->
+                        <TextBlock Text="Note for the next re-plan about this task" Style="{StaticResource EditorFieldLabel}"/>
+                        <DockPanel LastChildFill="True">
+                            <CheckBox AutomationProperties.AutomationId="PlannedTaskEditor.KeepAsIs" DockPanel.Dock="Right" Content="Keep as is" IsChecked="{Binding IsKept}"
+                                      Visibility="{Binding CanChangeKept, Converter={StaticResource BoolToVisibility}}"
+                                      Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrightBrush}"
+                                      ToolTip="A re-plan restores this task exactly; tasks that already ran are always kept"/>
+                            <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Note" Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditorTextBox}"/>
+                        </DockPanel>
+                        <!-- When Keep as is matters: what a re-plan does with this task -->
+                        <TextBlock Text="{Binding KeptHint}" Foreground="{DynamicResource TextMutedBrush}" FontStyle="Italic"
+                                   TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

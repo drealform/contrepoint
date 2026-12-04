@@ -1,0 +1,159 @@
+# Build and unit tests on every push to main and every pull request.
+#
+# Every job runs only in drealform/contrepoint: in a fork or a copy the workflow shows its jobs as skipped and uses no
+# runner minutes.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  dotnet:
+    name: .NET build and tests
+    if: github.repository == 'drealform/contrepoint'
+    # The WPF Brain and its tests are Windows only.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # SDK 11 builds (LangVersion latest); the projects target net8.0, so the tests run on the .NET 8 runtime.
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      - name: Build
+        run: dotnet build Contrepoint.slnx -c Debug
+
+      - name: Test
+        run: dotnet test Contrepoint.slnx -c Debug --no-build --logger trx --results-directory TestResults
+
+      # Hands.Host embeds the locator script, built with the extension's TypeScript.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: WonderBuild.Hands/package-lock.json
+
+      - name: Install (extension)
+        working-directory: WonderBuild.Hands
+        run: npm ci
+
+      # The Visual Studio extension's host library and its tests are not in the solution.
+      - name: Test Hands.Host
+        run: dotnet test tests/WonderBuild.Hands.Host.Tests -c Debug --logger trx --results-directory TestResults
+
+      - name: Keep test results
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dotnet-test-results
+          path: TestResults
+          retention-days: 7
+
+  node:
+    name: Extension and locator tests
+    if: github.repository == 'drealform/contrepoint'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: WonderBuild.Hands/package-lock.json
+
+      - name: Install (extension)
+        working-directory: WonderBuild.Hands
+        run: npm ci
+
+      - name: Test (extension)
+        working-directory: WonderBuild.Hands
+        run: npm test
+
+      # The locator builds with the extension's TypeScript and has no dependencies of its own.
+      - name: Test (locator)
+        working-directory: WonderBuild.Locator
+        run: npm test
+
+  # The Godot Brain's platforms (decision 1): the cross-platform libraries and their tests, the Godot project's build,
+  # and the extension's tests, where the Linux and macOS code paths (key stores, paths, process cleanup) run for real.
+  cross-platform:
+    name: Cross-platform tests (${{ matrix.os }})
+    if: github.repository == 'drealform/contrepoint'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      # Hands.Host embeds the locator script, built with the extension's TypeScript.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: WonderBuild.Hands/package-lock.json
+
+      - name: Install (extension)
+        working-directory: WonderBuild.Hands
+        run: npm ci
+
+      # INVARIANT: only projects that target net8.0 or netstandard2.0 with no Windows-only reference; Contrepoint.slnx
+      # also holds the WPF Brain and the automation tests (net8.0-windows), which do not build here.
+      - name: Test (.NET)
+        shell: bash
+        run: |
+          status=0
+          for project in Core.Tests Core.Orchestration.Tests Architecture.Tests Benchmarking.Tests \
+                         Presentation.Staging.Tests Presentation.Tests Hands.Host.Tests Hands.Conformance; do
+            echo "::group::$project"
+            dotnet test "tests/WonderBuild.$project" -c Debug --logger trx --results-directory TestResults || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Build (Godot Brain)
+        run: dotnet build src/WonderBuild.Brain.Godot -c Debug
+
+      - name: Test (extension)
+        working-directory: WonderBuild.Hands
+        run: npm test
+
+      - name: Test (locator)
+        working-directory: WonderBuild.Locator
+        run: npm test
+
+      - name: Keep test results
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults
+          retention-days: 7

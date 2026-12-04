@@ -1,0 +1,396 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://Views/PromptBarViewNode.cs" id="1_script"]
+[ext_resource type="Script" path="res://Views/Components/PromptBarWorkingSpinner.cs" id="2_spinner"]
+[ext_resource type="Script" path="res://Views/Components/PromptBarContextRing.cs" id="3_ring"]
+[ext_resource type="Script" path="res://Views/Components/PromptBarDagazGlyph.cs" id="5_dagaz"]
+[ext_resource type="Script" path="res://Views/Components/PromptBarAttachGlyph.cs" id="6_attach"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_root"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mode_segments"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0352941, 0.0470588, 0.0705882, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.168627, 0.203922, 0.27451, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_attach_pill"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+bg_color = Color(0.101961, 0.133333, 0.196078, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.243137, 0.313725, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxLine" id="StyleBoxLine_pill_divider"]
+color = Color(0.207843, 0.243137, 0.313725, 1)
+grow_begin = -4.0
+grow_end = -4.0
+vertical = true
+
+[node name="PromptBarView" type="PanelContainer" node_paths=PackedStringArray("_promptContainer", "_promptTextEdit", "_promptCollapseBtn", "_modeHeaderRow", "_bottomRow", "_taskModeBtn", "_bugModeBtn", "_askModeBtn", "_planModeBtn", "_attachBtn", "_openFileDivider", "_openFileBtn", "_contextRing", "_attachmentTrayRow", "_attachmentChipsContainer", "_phase0CheckBox", "_phase2CheckBox", "_scopeMenuButton", "_modelEffortBtn", "_modelEffortProfileLabel", "_modelEffortLevelLabel", "_workingSpinner", "_statusLabel", "_hydrationFilesBtn", "_dictateBtn", "_dictationStatusLabel", "_focusFirstBtn", "_focusFirstGlyph", "_sendBtn", "_stopBtn")]
+anchors_preset = 10
+anchor_right = 1.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_root")
+script = ExtResource("1_script")
+_promptContainer = NodePath("VBox/PromptContainer")
+_promptTextEdit = NodePath("VBox/PromptContainer/PromptVBox/PromptInputRow/PromptTextEdit")
+_promptCollapseBtn = NodePath("VBox/PromptContainer/PromptVBox/PromptInputRow/PromptCollapseButton")
+_modeHeaderRow = NodePath("VBox/ModeHeaderRow")
+_bottomRow = NodePath("VBox/PromptContainer/PromptVBox/BottomRow")
+_taskModeBtn = NodePath("VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments/TaskModeButton")
+_bugModeBtn = NodePath("VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments/BugModeButton")
+_askModeBtn = NodePath("VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments/AskModeButton")
+_planModeBtn = NodePath("VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments/PlanModeButton")
+_attachBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow/AttachButton")
+_openFileDivider = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow/PillDivider")
+_openFileBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow/OpenFileButton")
+_contextRing = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/ContextRing")
+_attachmentTrayRow = NodePath("VBox/PromptContainer/PromptVBox/AttachmentTrayRow")
+_attachmentChipsContainer = NodePath("VBox/PromptContainer/PromptVBox/AttachmentTrayRow/AttachmentScroll/AttachmentChipsContainer")
+_phase0CheckBox = NodePath("VBox/PromptContainer/PromptVBox/AttachmentTrayRow/Phase0CheckBox")
+_phase2CheckBox = NodePath("VBox/PromptContainer/PromptVBox/AttachmentTrayRow/Phase2CheckBox")
+_scopeMenuButton = NodePath("VBox/ModeHeaderRow/ScopeMenuButton")
+_modelEffortBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton")
+_modelEffortProfileLabel = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton/Content/ProfileLabel")
+_modelEffortLevelLabel = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton/Content/LevelLabel")
+_workingSpinner = NodePath("VBox/ModeHeaderRow/WorkingSpinner")
+_statusLabel = NodePath("VBox/ModeHeaderRow/StatusLabel")
+_hydrationFilesBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/HydrationFilesButton")
+_dictateBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/DictateButton")
+_dictationStatusLabel = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/DictationStatus")
+_focusFirstBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/FocusFirstButton")
+_focusFirstGlyph = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/FocusFirstButton/DagazGlyph")
+_sendBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/SendButton")
+_stopBtn = NodePath("VBox/PromptContainer/PromptVBox/BottomRow/StopButton")
+metadata/automation_id = "PromptBar"
+
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ModeHeaderRow" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 8
+
+[node name="ModeSegmentsPanel" type="PanelContainer" parent="VBox/ModeHeaderRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_mode_segments")
+
+[node name="ModeSegments" type="HBoxContainer" parent="VBox/ModeHeaderRow/ModeSegmentsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="PlanModeButton" type="Button" parent="VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+tooltip_text = "Plan Mode (1-Click / Ctrl+M cycles): Breaks a bigger goal into small tasks you edit and approve; writes no code"
+theme_override_font_sizes/font_size = 11
+text = "Plan"
+metadata/automation_id = "Prompt.PlanMode"
+
+[node name="TaskModeButton" type="Button" parent="VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+tooltip_text = "Task Mode (1-Click / Ctrl+M cycles): Designs a change set and stages file mutations"
+theme_override_font_sizes/font_size = 11
+text = "Task"
+metadata/automation_id = "Prompt.TaskMode"
+
+[node name="BugModeButton" type="Button" parent="VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+tooltip_text = "Bug Mode (1-Click / Ctrl+M cycles): Like Task (changes code), but hunts the root cause of a defect and fixes it there, not the symptom"
+theme_override_font_sizes/font_size = 11
+text = "Bug"
+metadata/automation_id = "Prompt.BugMode"
+
+[node name="AskModeButton" type="Button" parent="VBox/ModeHeaderRow/ModeSegmentsPanel/ModeSegments"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+tooltip_text = "Ask Mode (1-Click / Ctrl+M cycles): Consults codebase, answers questions, and explains logic without making changes"
+theme_override_font_sizes/font_size = 11
+text = "Ask"
+metadata/automation_id = "Prompt.AskMode"
+
+[node name="ScopeMenuButton" type="Button" parent="VBox/ModeHeaderRow"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Quick mode, the folder scopes the outline is filtered to (ALL by default) and the pinned map nodes"
+theme_override_font_sizes/font_size = 11
+toggle_mode = true
+text = "☌ ALL ▾"
+metadata/automation_id = "Prompt.ScopePicker"
+
+[node name="WorkingSpinner" type="Control" parent="VBox/ModeHeaderRow"]
+visible = false
+custom_minimum_size = Vector2(13, 13)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+script = ExtResource("2_spinner")
+
+[node name="StatusLabel" type="Label" parent="VBox/ModeHeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 11
+text = "Ready"
+horizontal_alignment = 2
+text_overrun_behavior = 3
+
+[node name="PromptContainer" type="PanelContainer" parent="VBox"]
+layout_mode = 2
+mouse_filter = 0
+
+[node name="PromptVBox" type="VBoxContainer" parent="VBox/PromptContainer"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PromptInputRow" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="PromptTextEdit" type="TextEdit" parent="VBox/PromptContainer/PromptVBox/PromptInputRow"]
+accessibility_name = "Prompt"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Describe coding task or changes to implement... (Enter to send, Shift+Enter for newline)"
+wrap_mode = 1
+scroll_fit_content_height = true
+metadata/automation_id = "Prompt.Input"
+
+[node name="PromptCollapseButton" type="Button" parent="VBox/PromptContainer/PromptVBox/PromptInputRow"]
+visible = false
+custom_minimum_size = Vector2(22, 20)
+layout_mode = 2
+size_flags_vertical = 0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+tooltip_text = "Collapse the prompt to 2 lines"
+flat = true
+text = "▴"
+metadata/automation_id = "Prompt.CollapseToggle"
+
+[node name="AttachmentTrayRow" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="AttachmentScroll" type="ScrollContainer" parent="VBox/PromptContainer/PromptVBox/AttachmentTrayRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 1
+vertical_scroll_mode = 0
+
+[node name="AttachmentChipsContainer" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox/AttachmentTrayRow/AttachmentScroll"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Phase0CheckBox" type="CheckBox" parent="VBox/PromptContainer/PromptVBox/AttachmentTrayRow"]
+layout_mode = 2
+tooltip_text = "Include attachments in Phase 0 (Workspace Discovery)"
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 10
+text = "Phase 0"
+metadata/automation_id = "Prompt.Discovery"
+
+[node name="Phase2CheckBox" type="CheckBox" parent="VBox/PromptContainer/PromptVBox/AttachmentTrayRow"]
+layout_mode = 2
+tooltip_text = "Include attachments in Phase 2 (Mutation CodeGen)"
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 10
+text = "Phase 2"
+metadata/automation_id = "Prompt.Synthesis"
+
+[node name="BottomRow" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 6
+
+[node name="AttachContextPill" type="PanelContainer" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_attach_pill")
+
+[node name="PillRow" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="AttachButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow"]
+accessibility_name = "Attach files"
+custom_minimum_size = Vector2(26, 22)
+layout_mode = 2
+tooltip_text = "Attach File or Image (Ctrl+V to paste screenshot, or drag & drop files)"
+metadata/automation_id = "Prompt.Attach"
+
+[node name="AttachGlyph" type="Control" parent="VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow/AttachButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("6_attach")
+
+[node name="PillDivider" type="VSeparator" parent="VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 1
+theme_override_styles/separator = SubResource("StyleBoxLine_pill_divider")
+
+[node name="OpenFileButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow/AttachContextPill/PillRow"]
+accessibility_name = "Attach the open editor file"
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+visible = false
+metadata/automation_id = "Prompt.AttachOpenFile"
+
+[node name="ContextRing" type="Control" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Context window"
+script = ExtResource("3_ring")
+
+[node name="ModelEffortButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+accessibility_name = "Model and reasoning effort"
+custom_minimum_size = Vector2(172, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Select Active Model Profile & Reasoning Effort (Ctrl+T to cycle effort)"
+toggle_mode = true
+metadata/automation_id = "ModelEffort.Open"
+
+[node name="Content" type="HBoxContainer" parent="VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 7.0
+offset_right = -7.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="ProfileLabel" type="Label" parent="VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "Select model"
+vertical_alignment = 1
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="LevelLabel" type="Label" parent="VBox/PromptContainer/PromptVBox/BottomRow/ModelEffortButton/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 11
+text = "None"
+vertical_alignment = 1
+
+[node name="Spacer" type="Control" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="HydrationFilesButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+visible = false
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "View files requested for workspace hydration"
+theme_override_font_sizes/font_size = 11
+text = "Hydrated (0)"
+metadata/automation_id = "Prompt.HydratedFiles"
+
+[node name="DictationStatus" type="Label" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+visible = false
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 0
+theme_override_font_sizes/font_size = 11
+horizontal_alignment = 2
+vertical_alignment = 1
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="DictateButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+visible = false
+custom_minimum_size = Vector2(32, 26)
+layout_mode = 2
+size_flags_vertical = 4
+accessibility_name = "Dictate"
+tooltip_text = "Dictate (Ctrl+Shift+D). Press again to stop recording. Esc cancels."
+theme_override_font_sizes/font_size = 18
+text = "ᚨ"
+metadata/automation_id = "Prompt.Dictate"
+
+[node name="FocusFirstButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+accessibility_name = "Inspection Focus"
+metadata/automation_id = "Prompt.InspectionFocus"
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Open first staged mutation in Zoomed Focus View (Ctrl+Space)"
+
+[node name="DagazGlyph" type="Control" parent="VBox/PromptContainer/PromptVBox/BottomRow/FocusFirstButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("5_dagaz")
+
+[node name="SendButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Send prompt (Enter)"
+theme_override_font_sizes/font_size = 21
+text = "ᛏ"
+metadata/automation_id = "Prompt.Send"
+
+[node name="StopButton" type="Button" parent="VBox/PromptContainer/PromptVBox/BottomRow"]
+visible = false
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Stop generation (Esc)"
+theme_override_font_sizes/font_size = 11
+text = "■"
+metadata/automation_id = "Prompt.Stop"

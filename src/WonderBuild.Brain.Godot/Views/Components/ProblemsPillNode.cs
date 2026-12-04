@@ -1,0 +1,237 @@
+using System.ComponentModel;
+using Godot;
+using WonderBuild.Brain.Godot.Themes;
+using WonderBuild.Presentation.ViewModels.Components;
+
+namespace WonderBuild.Brain.Godot.Views.Components;
+
+/// <summary>
+/// The errors pill of the prompt's bottom row, mirroring the WPF one: a copy segment (red dot, "Errors", count) and a
+/// "Warns" toggle. Shown only while the view model has something to copy; Ctrl+Shift+E goes through the intent router.
+/// </summary>
+public partial class ProblemsPillNode : PanelContainer
+{
+    private ProblemsPillViewModel? _viewModel;
+    private readonly Button _copyBtn;
+    private readonly HBoxContainer _content;
+    private readonly Label _dot;
+    private readonly Label _caption;
+    private readonly Label _count;
+    private readonly WarnsToggle _warnsToggle;
+    private bool _signalsWired;
+
+    public ProblemsPillNode()
+    {
+        Name = "ProblemsPill";
+        Visible = false;
+        SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        CustomMinimumSize = new Vector2(0, 26);
+
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 0);
+        AddChild(row);
+
+        _copyBtn = new Button
+        {
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(0, 24),
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+        _content = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        _content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _content.OffsetLeft = 8;
+        _content.OffsetRight = -7;
+        _content.AddThemeConstantOverride("separation", 5);
+        _dot = CreateLabel("●", 8);
+        _caption = CreateLabel("Errors", 11);
+        _count = CreateLabel("0", 11);
+        _count.AddThemeFontOverride("font", GodotFonts.MonoBold);
+        _content.AddChild(_dot);
+        _content.AddChild(_caption);
+        _content.AddChild(_count);
+        _copyBtn.AddChild(_content);
+        row.AddChild(_copyBtn);
+
+        var divider = new VSeparator { MouseFilter = MouseFilterEnum.Ignore };
+        divider.AddThemeConstantOverride("separation", 1);
+        row.AddChild(divider);
+
+        _warnsToggle = new WarnsToggle();
+        row.AddChild(_warnsToggle);
+
+        ApplyTheme();
+    }
+
+    public void Bind(ProblemsPillViewModel viewModel)
+    {
+        Unbind();
+        _viewModel = viewModel;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        Sync();
+    }
+
+    public void Unbind()
+    {
+        if (_viewModel != null)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel = null;
+        }
+
+        Visible = false;
+    }
+
+    public void ApplyTheme()
+    {
+        AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 4, 0, 0));
+        GodotStyleFactory.ApplyWpfButton(_copyBtn, WpfButtonKind.PillSegment, 0);
+        _dot.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
+        _caption.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
+        _count.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
+        _warnsToggle.ApplyTheme();
+    }
+
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (_signalsWired) return;
+        _content.MinimumSizeChanged += OnContentMinimumSizeChanged;
+        _copyBtn.Pressed += OnCopyPressed;
+        _warnsToggle.Toggled += OnWarnsToggled;
+        _signalsWired = true;
+        OnContentMinimumSizeChanged();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_signalsWired)
+        {
+            _content.MinimumSizeChanged -= OnContentMinimumSizeChanged;
+            _copyBtn.Pressed -= OnCopyPressed;
+            _warnsToggle.Toggled -= OnWarnsToggled;
+            _signalsWired = false;
+        }
+        Unbind();
+        base._ExitTree();
+    }
+
+    private void OnContentMinimumSizeChanged() =>
+        _copyBtn.CustomMinimumSize = new Vector2(_content.GetCombinedMinimumSize().X + 15, 24);
+
+    private void OnCopyPressed()
+    {
+        if (_viewModel?.CopyToPromptCommand.CanExecute(null) == true) _viewModel.CopyToPromptCommand.Execute(null);
+    }
+
+    private void OnWarnsToggled(bool pressed)
+    {
+        if (_viewModel != null && _viewModel.IncludeWarnings != pressed) _viewModel.IncludeWarnings = pressed;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => Sync();
+
+    private void Sync()
+    {
+        if (_viewModel == null) return;
+        Visible = _viewModel.IsVisible;
+        _count.Text = _viewModel.ErrorCount.ToString();
+        _copyBtn.TooltipText = _viewModel.ToolTipText;
+        _warnsToggle.SetPressedNoSignal(_viewModel.IncludeWarnings);
+        _warnsToggle.TooltipText = $"Also copy warnings ({_viewModel.WarningCount} in the Problems list)";
+        OnContentMinimumSizeChanged();
+    }
+
+    private static Label CreateLabel(string text, int fontSize)
+    {
+        var label = new Label { Text = text, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        return label;
+    }
+
+    /// <summary>"Warns" with a 10px rounded box drawn left of the text; amber with a tick when on.</summary>
+    private sealed partial class WarnsToggle : Button
+    {
+        private const float BoxSize = 10f;
+        private const float PadLeft = 7f;
+        private readonly Vector2[] _tick = new Vector2[3];
+        private StyleBoxFlat _offBox = null!;
+        private StyleBoxFlat _hoverBox = null!;
+        private StyleBoxFlat _onBox = null!;
+        private bool _hoverWired;
+
+        public WarnsToggle()
+        {
+            Name = "WarnsToggle";
+            Text = "Warns";
+            ToggleMode = true;
+            FocusMode = FocusModeEnum.None;
+            MouseDefaultCursorShape = CursorShape.PointingHand;
+            AddThemeFontSizeOverride("font_size", 11);
+            var pad = new StyleBoxEmpty { ContentMarginLeft = PadLeft + BoxSize + 5, ContentMarginRight = 8 };
+            foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" })
+            {
+                AddThemeStyleboxOverride(state, pad);
+            }
+            ApplyTheme();
+        }
+
+        public override void _EnterTree()
+        {
+            base._EnterTree();
+            if (_hoverWired) return;
+            MouseEntered += QueueRedraw;
+            MouseExited += QueueRedraw;
+            _hoverWired = true;
+        }
+
+        public override void _ExitTree()
+        {
+            if (_hoverWired)
+            {
+                MouseEntered -= QueueRedraw;
+                MouseExited -= QueueRedraw;
+                _hoverWired = false;
+            }
+            base._ExitTree();
+        }
+
+        public void ApplyTheme()
+        {
+            _offBox = GodotStyleFactory.CreateBox(Colors.Transparent, WpfColors.BorderMuted, 3, 0, 0);
+            _hoverBox = GodotStyleFactory.CreateBox(Colors.Transparent, WpfColors.AccentWarning, 3, 0, 0);
+            _onBox = GodotStyleFactory.CreateBox(WpfColors.AccentWarning, WpfColors.AccentWarning, 3, 0, 0);
+            ApplyTextColor();
+            QueueRedraw();
+        }
+
+        public override void _Toggled(bool toggledOn)
+        {
+            ApplyTextColor();
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            var rect = new Rect2(PadLeft, (Size.Y - BoxSize) / 2f, BoxSize, BoxSize);
+            DrawStyleBox(ButtonPressed ? _onBox : IsHovered() ? _hoverBox : _offBox, rect);
+            if (!ButtonPressed) return;
+
+            Vector2 o = rect.Position;
+            _tick[0] = o + new Vector2(2.2f, 5.2f);
+            _tick[1] = o + new Vector2(4.2f, 7.2f);
+            _tick[2] = o + new Vector2(7.9f, 3.0f);
+            DrawPolyline(_tick, WpfColors.ControlDarkBackground, 1.6f, true);
+        }
+
+        private void ApplyTextColor()
+        {
+            Color fg = ButtonPressed ? WpfColors.AccentWarning : WpfColors.TextMuted;
+            Color hover = ButtonPressed ? WpfColors.AccentWarning : WpfColors.TextBright;
+            AddThemeColorOverride("font_color", fg);
+            AddThemeColorOverride("font_pressed_color", fg);
+            AddThemeColorOverride("font_hover_color", hover);
+            AddThemeColorOverride("font_hover_pressed_color", hover);
+            AddThemeColorOverride("font_focus_color", fg);
+        }
+    }
+}

@@ -1,0 +1,596 @@
+using WonderBuild.Presentation.Staging.Services;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Models;
+
+namespace WonderBuild.Presentation.Tests;
+
+public sealed class MutationWorkflowEngineTests
+{
+    private static MutationItemState CreateItem(string id, MutationAction action = MutationAction.ReplaceSymbol, string? filePath = "test.cs", IReadOnlyList<string>? dependsOn = null)
+    {
+        return new MutationItemState
+        {
+            Id = ScopedMutationId.Direct(id),
+            FilePath = filePath ?? "test.cs",
+            Action = action,
+            TargetSymbol = $"Symbol_{id}",
+            Anchor = "int x = 0;",
+            ReplacementCode = "int x = 1;",
+            DependsOn = dependsOn ?? Array.Empty<string>()
+        };
+    }
+
+    /// <summary>An engine holding one item, m1, that has been armed.</summary>
+    private static async Task<(FakeMutationStagingDispatcher Dispatcher, MutationWorkflowEngine Engine, MutationItemState Item)> ArmedEngine(
+        FakeMutationStagingDispatcher? dispatcher = null)
+    {
+        dispatcher ??= new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+        await engine.ArmAsync(item.Id);
+        return (dispatcher, engine, item);
+    }
+
+    [Theory]
+    [InlineData(true)]   // m1 still in the plan: stays armed, same token
+    [InlineData(false)]  // m1 removed from the plan: cleared
+    public async Task InitializePlan_KeepsTheArmedItemOnlyWhileItIsStillInThePlan(bool m1StillInPlan)
+    {
+        var (_, engine, item1) = await ArmedEngine();
+        var originalToken = engine.CurrentlyArmedItem!.CurrentArmSessionToken;
+        Assert.NotNull(originalToken);
+
+        var item2 = CreateItem("m2");
+        engine.InitializeChangeSet(m1StillInPlan ? new[] { CreateItem("m1"), item2 } : new[] { item2 });
+
+        if (!m1StillInPlan)
+        {
+            Assert.Null(engine.CurrentlyArmedItem);
+            return;
+        }
+
+        Assert.NotNull(engine.CurrentlyArmedItem);
+        Assert.Equal(item1.Id, engine.CurrentlyArmedItem.Id);
+        Assert.Equal(MutationLifecycleState.Armed, engine.CurrentlyArmedItem.State);
+        Assert.Equal(originalToken, engine.CurrentlyArmedItem.CurrentArmSessionToken);
+    }
+
+    [Fact]
+    public async Task ArmAsync_StagesAndLocates_SetsArmedStateAndSessionToken()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        MutationItemState? armedNotification = null;
+        engine.ArmedItemChanged += armed => armedNotification = armed;
+
+        bool result = await engine.ArmAsync(item.Id);
+
+        Assert.True(result);
+        Assert.Equal(1, dispatcher.StageAndLocateCallCount);
+        Assert.NotNull(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Armed, engine.CurrentlyArmedItem.State);
+        Assert.NotNull(engine.CurrentlyArmedItem.CurrentArmSessionToken);
+        Assert.Same(engine.CurrentlyArmedItem, armedNotification);
+    }
+
+    [Fact]
+    public async Task ArmAsync_WhenDifferentItemAlreadyArmed_DisarmsPreviousFirst()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item1 = CreateItem("m1");
+        var item2 = CreateItem("m2");
+        engine.InitializeChangeSet(new[] { item1, item2 });
+
+        await engine.ArmAsync(item1.Id);
+        var item1Token = engine.CurrentlyArmedItem!.CurrentArmSessionToken!.Value;
+
+        await engine.ArmAsync(item2.Id);
+
+        Assert.Equal(1, dispatcher.DisarmCallCount);
+        Assert.Equal("m1", dispatcher.LastDisarmedMutationId);
+        Assert.Equal(item1Token, dispatcher.LastDisarmedToken);
+
+        Assert.Equal(item2.Id, engine.CurrentlyArmedItem.Id);
+        Assert.Equal(MutationLifecycleState.Armed, engine.CurrentlyArmedItem.State);
+    }
+
+    [Fact]
+    public async Task ArmAsync_WhenStageAndLocateFails_ReturnsFalseAndLeavesItemUnarmed()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { StageAndLocateResult = false };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        bool result = await engine.ArmAsync(item.Id);
+
+        Assert.False(result);
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Pending, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task ArmAsync_BlockedByUnappliedFileCreation_ReturnsFalse()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+
+        var fileItem = CreateItem("f1", action: MutationAction.CreateFile, filePath: "NewFile.cs");
+        var dependentItem = CreateItem("m2", action: MutationAction.ReplaceSymbol, filePath: "NewFile.cs", dependsOn: new[] { "f1" });
+
+        engine.InitializeChangeSet(new[] { fileItem, dependentItem });
+
+        // Dependent should be blocked because f1 is not Applied yet
+        bool result = await engine.ArmAsync(dependentItem.Id);
+
+        Assert.False(result);
+        Assert.Equal(0, dispatcher.StageAndLocateCallCount);
+        Assert.Null(engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task ArmAsync_BlockedByUnappliedFileCreationThroughAnotherNeed_ReturnsFalse()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+
+        // m3 needs m2 (an edit), which needs the new file f1.
+        var fileItem = CreateItem("f1", action: MutationAction.CreateFile, filePath: "NewFile.cs");
+        var middle = CreateItem("m2", action: MutationAction.ReplaceSymbol, filePath: "Program.cs", dependsOn: new[] { "f1" });
+        var last = CreateItem("m3", action: MutationAction.ReplaceSymbol, filePath: "Program.cs", dependsOn: new[] { "m2" });
+
+        engine.InitializeChangeSet(new[] { fileItem, middle, last });
+
+        bool result = await engine.ArmAsync(last.Id);
+
+        Assert.False(result);
+        Assert.Equal(0, dispatcher.StageAndLocateCallCount);
+    }
+
+    [Fact]
+    public async Task DisarmAsync_DispatchesPeripheralDisarm_AndRevertsToReady()
+    {
+        var (dispatcher, engine, _) = await ArmedEngine();
+        var token = engine.CurrentlyArmedItem!.CurrentArmSessionToken!.Value;
+
+        bool result = await engine.DisarmAsync("User canceled");
+
+        Assert.True(result);
+        Assert.Equal(1, dispatcher.DisarmCallCount);
+        Assert.Equal("m1", dispatcher.LastDisarmedMutationId);
+        Assert.Equal(token, dispatcher.LastDisarmedToken);
+
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Ready, engine.Items[0].State);
+        Assert.Null(engine.Items[0].CurrentArmSessionToken);
+    }
+
+    [Fact]
+    public async Task DisarmAsync_WhenCurrentlyArmedNull_SelfHealsOrphanArmedItems()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var orphanItem = CreateItem("m1") with { State = MutationLifecycleState.Armed };
+        engine.InitializeChangeSet(new[] { orphanItem });
+
+        // CurrentlyArmedItem is null because plan was loaded with an orphan state
+        Assert.Null(engine.CurrentlyArmedItem);
+
+        bool result = await engine.DisarmAsync();
+
+        Assert.True(result);
+        Assert.Equal(MutationLifecycleState.Ready, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task MarkDoneAsync_MarksApplied_AndReleasesPeripheralIfArmed()
+    {
+        var (dispatcher, engine, item) = await ArmedEngine();
+
+        await engine.MarkDoneAsync(item.Id);
+
+        Assert.Equal(1, dispatcher.DisarmCallCount);
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+        Assert.True(engine.Items[0].IsManuallyOverridden);
+    }
+
+    [Fact]
+    public async Task DiscardAsync_MarksDiscarded_AndCascadesDiscardPrerequisitesToDependents()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item1 = CreateItem("m1");
+        var item2 = CreateItem("m2", dependsOn: new[] { "m1" });
+        engine.InitializeChangeSet(new[] { item1, item2 });
+
+        await engine.DiscardAsync(item1.Id);
+
+        Assert.Equal(MutationLifecycleState.Discarded, engine.Items[0].State);
+        Assert.True(engine.Items[1].IsBlockedByDiscardedPrerequisite);
+    }
+
+    [Fact]
+    public async Task ReevaluateDiscardedPrerequisites_WhenPrerequisiteReArmed_UnblocksDownstream()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item1 = CreateItem("m1");
+        var item2 = CreateItem("m2", dependsOn: new[] { "m1" });
+        engine.InitializeChangeSet(new[] { item1, item2 });
+
+        await engine.DiscardAsync(item1.Id);
+        Assert.True(engine.Items[1].IsBlockedByDiscardedPrerequisite);
+
+        // Re-arming m1 unblocks m2
+        await engine.ArmAsync(item1.Id);
+        Assert.False(engine.Items[1].IsBlockedByDiscardedPrerequisite);
+    }
+
+    [Fact]
+    public async Task LocateAgainAsync_WhenArmed_ReArmsCurrentItem()
+    {
+        var (dispatcher, engine, _) = await ArmedEngine();
+        Assert.Equal(1, dispatcher.StageAndLocateCallCount);
+
+        await engine.LocateAgainAsync();
+        Assert.Equal(2, dispatcher.StageAndLocateCallCount);
+    }
+
+    [Fact]
+    public async Task HandleStatusEvent_WhenApplied_TransitionsStateAndClearsArmedItem()
+    {
+        var (_, engine, _) = await ArmedEngine();
+        var token = engine.CurrentlyArmedItem!.CurrentArmSessionToken;
+
+        var statusEvent = new MutationStatusEventPayload(
+            MutationId: "m1",
+            State: MutationState.Applied,
+            FilePath: "test.cs",
+            ArmSessionToken: token);
+
+        engine.HandleStatusEvent(statusEvent);
+
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task HandleStatusEvent_WhenStaleToken_IgnoresEvent()
+    {
+        var (_, engine, _) = await ArmedEngine();
+
+        var staleEvent = new MutationStatusEventPayload(
+            MutationId: "m1",
+            State: MutationState.Applied,
+            FilePath: "test.cs",
+            ArmSessionToken: Guid.NewGuid());
+
+        engine.HandleStatusEvent(staleEvent);
+
+        Assert.NotNull(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Armed, engine.Items[0].State);
+    }
+
+    [Theory]
+    [InlineData(true)]   // a token no change here holds: another session's change, or a stale event
+    [InlineData(false)]  // no token: only the armed change can be meant, and none is armed
+    public void HandleStatusEvent_DoesNotPickAChangeByItsMutationIdAlone(bool withToken)
+    {
+        var engine = new MutationWorkflowEngine(new FakeMutationStagingDispatcher());
+        engine.InitializeChangeSet(new[] { CreateItem("m1") });
+
+        engine.HandleStatusEvent(new MutationStatusEventPayload(
+            MutationId: "m1",
+            State: MutationState.Applied,
+            FilePath: "other.cs",
+            ArmSessionToken: withToken ? Guid.NewGuid() : null));
+
+        Assert.Equal(MutationLifecycleState.Pending, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task DirectApply_ItsEditorStatusEventReachesTheAppliedChange_NotAnotherWithTheSameMutationId()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var direct = CreateItem("m1");
+        var alternative = CreateItem("m1") with { Id = ScopedMutationId.ForAlternative("alt1", "m1") };
+        engine.InitializeChangeSet(new[] { direct, alternative });
+        var statesAtTheEvent = new List<MutationLifecycleState>();
+        dispatcher.DuringDirectApply = (item, token) =>
+        {
+            engine.HandleStatusEvent(new MutationStatusEventPayload(item.Id.MutationId, MutationState.Applied, item.FilePath, ArmSessionToken: token));
+            statesAtTheEvent.AddRange(engine.Items.Select(i => i.State));
+        };
+
+        Assert.True(await engine.DirectApplyAsync(alternative.Id));
+
+        Assert.Equal(new[] { MutationLifecycleState.Pending, MutationLifecycleState.Applied }, statesAtTheEvent);
+        Assert.Equal(MutationLifecycleState.Pending, engine.Items[0].State);
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[1].State);
+        Assert.All(engine.Items, item => Assert.Null(item.CurrentArmSessionToken));
+    }
+
+    [Fact]
+    public async Task DirectApply_ThatThrows_ReleasesItsArmToken()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { DuringDirectApply = (_, _) => throw new InvalidOperationException("pipe broke") };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.DirectApplyAsync(item.Id));
+
+        Assert.Null(engine.Items[0].CurrentArmSessionToken);
+        Assert.Equal(MutationLifecycleState.Pending, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task DirectApply_TheEditorDidNotConfirm_IsAConflictThatTheEditorsLateEventStillSettles()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = false,
+            DirectApplyFailureStage = WonderBuild.Core.Ipc.ApplyFailureStages.Unconfirmed,
+            DirectApplyFailureReason = "Not confirmed by the editor."
+        };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.False(await engine.DirectApplyAsync(item.Id));
+        Assert.Equal(MutationLifecycleState.Conflict, engine.Items[0].State);
+
+        engine.HandleStatusEvent(new MutationStatusEventPayload(
+            MutationId: "m1", State: MutationState.Applied, FilePath: "test.cs", ArmSessionToken: dispatcher.LastDirectAppliedToken));
+
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+        Assert.Null(engine.Items[0].CurrentArmSessionToken);
+    }
+
+    [Fact]
+    public async Task DirectApply_TheEditorDidNotConfirm_KeepsAnAppliedStateItsEventAlreadyReported()
+    {
+        MutationWorkflowEngine? engine = null;
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = false,
+            DirectApplyFailureStage = WonderBuild.Core.Ipc.ApplyFailureStages.Unconfirmed,
+            DuringDirectApply = (_, token) => engine!.HandleStatusEvent(new MutationStatusEventPayload(
+                MutationId: "m1", State: MutationState.Applied, FilePath: "test.cs", ArmSessionToken: token))
+        };
+        engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.True(await engine.DirectApplyAsync(item.Id));
+
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectApply_OfAChangeASyncRemovedMeanwhile_DoesNotWriteItBack(bool editorApplied)
+    {
+        MutationWorkflowEngine? engine = null;
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = editorApplied,
+            // A sync from the staging graph (e.g. another alternative selected) drops the change while it is applied.
+            DuringDirectApply = (_, _) => engine!.InitializeChangeSet(Array.Empty<MutationItemState>())
+        };
+        engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.Equal(editorApplied, await engine.DirectApplyAsync(item.Id));
+
+        Assert.Empty(engine.Items);
+    }
+
+    [Theory]
+    [InlineData("disarm")]
+    [InlineData("mark done")]
+    [InlineData("discard")]
+    public async Task A_transition_on_an_armed_change_a_sync_removed_meanwhile_does_not_write_it_back(string transition)
+    {
+        var (dispatcher, engine, item) = await ArmedEngine();
+        // A sync from the staging graph (e.g. another alternative selected) drops the change while the editor disarms it.
+        dispatcher.DuringDisarm = () => engine.InitializeChangeSet(Array.Empty<MutationItemState>());
+
+        var run = transition switch
+        {
+            "disarm" => engine.DisarmAsync(),
+            "mark done" => engine.MarkDoneAsync(item.Id),
+            _ => engine.DiscardAsync(item.Id)
+        };
+        await run;
+
+        Assert.Equal(1, dispatcher.DisarmCallCount);
+        Assert.Empty(engine.Items);
+        Assert.Null(engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task DirectApply_ThatTheEditorRefused_ReleasesItsArmToken()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { DirectApplyResult = false };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.False(await engine.DirectApplyAsync(item.Id));
+
+        Assert.Equal(MutationLifecycleState.Conflict, engine.Items[0].State);
+        Assert.Null(engine.Items[0].CurrentArmSessionToken);
+    }
+
+    [Fact]
+    public async Task HandleDisarmEvent_WithMatchingOrEmptyToken_RevertsToReadyAndClearsArmedItem()
+    {
+        var (_, engine, _) = await ArmedEngine();
+
+        var disarmEvent = new MutationDisarmedEventPayload(
+            MutationId: "m1",
+            ArmSessionToken: Guid.Empty, // Passive editor disarm
+            Reason: "Editor cursor moved");
+
+        engine.HandleDisarmEvent(disarmEvent);
+
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Ready, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task DirectApplyAsync_AppliesDirectly_TransitionsStateToAppliedAndClearsArmedItem()
+    {
+        var (dispatcher, engine, item) = await ArmedEngine();
+        Assert.NotNull(engine.CurrentlyArmedItem);
+
+        bool applied = await engine.DirectApplyAsync(item.Id);
+
+        Assert.True(applied);
+        Assert.Equal(1, dispatcher.DirectApplyCallCount);
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task DirectApplyAsync_WhenAstVerificationReverts_TransitionsStateToConflictAndPreservesFailureReason()
+    {
+        const string expectedReason = "[Reverted] AST verification failed: mutation corrupted or removed adjacent symbol 'Dispose'.";
+        var (dispatcher, engine, item) = await ArmedEngine(new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = false,
+            DirectApplyFailureReason = expectedReason
+        });
+        Assert.NotNull(engine.CurrentlyArmedItem);
+
+        bool applied = await engine.DirectApplyAsync(item.Id);
+
+        Assert.False(applied);
+        Assert.Equal(1, dispatcher.DirectApplyCallCount);
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(MutationLifecycleState.Conflict, engine.Items[0].State);
+        Assert.Equal(expectedReason, engine.Items[0].StateReason);
+    }
+
+    [Theory]
+    [InlineData(MutationState.Applied, MutationLifecycleState.Applied, true)]   // an empty new file, a file already deleted
+    [InlineData(MutationState.Conflict, MutationLifecycleState.Conflict, false)]
+    public async Task An_editor_event_sent_before_the_locate_answer_is_kept(MutationState reported, MutationLifecycleState expected, bool armReturns)
+    {
+        MutationWorkflowEngine? engine = null;
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DuringStageAndLocate = (_, token) => engine!.HandleStatusEvent(new MutationStatusEventPayload(
+                MutationId: "m1", State: reported, FilePath: "test.cs", ArmSessionToken: token))
+        };
+        engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1", MutationAction.CreateFile);
+        engine.InitializeChangeSet(new[] { item });
+
+        bool armed = await engine.ArmAsync(item.Id);
+
+        Assert.Equal(armReturns, armed);
+        Assert.Equal(expected, engine.Items[0].State);
+        Assert.Null(engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task An_editor_event_sent_before_the_locate_answer_is_kept_when_the_change_set_is_synced_meanwhile()
+    {
+        MutationWorkflowEngine? engine = null;
+        var item = CreateItem("m1", MutationAction.CreateFile);
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DuringStageAndLocate = (_, token) =>
+            {
+                // A sync from the staging graph (e.g. a synthesis result) projects the change without its arm token.
+                engine!.InitializeChangeSet(new[] { item });
+                engine.HandleStatusEvent(new MutationStatusEventPayload(
+                    MutationId: "m1", State: MutationState.Applied, FilePath: "test.cs", ArmSessionToken: token));
+            }
+        };
+        engine = new MutationWorkflowEngine(dispatcher);
+        engine.InitializeChangeSet(new[] { item });
+
+        await engine.ArmAsync(item.Id);
+
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+        Assert.Null(engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task An_editor_event_sent_before_a_locate_again_answer_is_kept_when_the_change_set_is_synced_meanwhile()
+    {
+        var (dispatcher, engine, item) = await ArmedEngine();
+        dispatcher.DuringStageAndLocate = (_, token) =>
+        {
+            // The sync keeps the token the change holds now, the new locate's, not the one it was armed with before.
+            engine.InitializeChangeSet(new[] { item });
+            engine.HandleStatusEvent(new MutationStatusEventPayload(
+                MutationId: item.Id.MutationId, State: MutationState.Applied, FilePath: "test.cs", ArmSessionToken: token));
+        };
+
+        await engine.LocateAgainAsync();
+
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items[0].State);
+        Assert.Null(engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task A_failed_locate_gives_back_the_token_of_the_change_located_again()
+    {
+        var (dispatcher, engine, item) = await ArmedEngine();
+        var originalToken = engine.CurrentlyArmedItem!.CurrentArmSessionToken;
+        dispatcher.StageAndLocateResult = false;
+
+        Assert.False(await engine.ArmAsync(item.Id));
+
+        Assert.Equal(originalToken, engine.Items[0].CurrentArmSessionToken);
+        Assert.Equal(MutationLifecycleState.Armed, engine.Items[0].State);
+    }
+
+    [Fact]
+    public async Task Two_arms_requested_together_leave_one_change_armed()
+    {
+        var release = new TaskCompletionSource();
+        var dispatcher = new FakeMutationStagingDispatcher { StageAndLocateGate = () => release.Task };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item1 = CreateItem("m1");
+        var item2 = CreateItem("m2");
+        engine.InitializeChangeSet(new[] { item1, item2 });
+
+        var first = engine.ArmAsync(item1.Id);
+        var second = engine.ArmAsync(item2.Id);
+        release.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Single(engine.Items, i => i.State == MutationLifecycleState.Armed);
+        Assert.Equal(item2.Id, engine.CurrentlyArmedItem!.Id);
+        Assert.Equal(MutationLifecycleState.Ready, engine.Items.Single(i => i.Id.Equals(item1.Id)).State);
+    }
+
+    [Fact]
+    public async Task A_failed_apply_in_a_file_with_predecessor_changes_names_them()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { DirectApplyResult = false, DirectApplyFailureReason = "Anchor not found." };
+        var session = new WonderBuild.Presentation.Staging.Coordination.TaskStagingSessionFactory(dispatcher).Create();
+        session.ConflictHints = new Dictionary<string, string> { ["src/A.cs"] = "This file also has task 1's change Foo: check it was applied as generated." };
+        var item = CreateItem("m1", filePath: "src\\A.cs");
+        session.Engine.InitializeChangeSet(new[] { item });
+
+        await session.Engine.DirectApplyAsync(item.Id);
+
+        Assert.Equal(MutationLifecycleState.Conflict, session.Engine.Items[0].State);
+        Assert.Equal("Anchor not found. This file also has task 1's change Foo: check it was applied as generated.", session.Engine.Items[0].StateReason);
+    }
+}

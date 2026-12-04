@@ -1,0 +1,86 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using WonderBuild.Core.Ipc;
+
+namespace WonderBuild.Core.Tests.Ipc;
+
+/// <summary>host/getInfo on connect, against a scripted Hands on a real pipe.</summary>
+public sealed class HandsBridgeClientHostInfoTests
+{
+    private const string CursorHostInfo = """
+        {"hostKind":"cursor","hostName":"Cursor","hostVersion":"1.2.3","handsVersion":"0.6.0","protocolVersion":1,"pid":4242,
+         "workspaceName":"WonderBuild","workspaceRoots":["C:\\Dev\\WonderBuild"],
+         "capabilities":{"decorations":true,"diffView":false,"reliableSaveSignal":true,"problemsPush":true,
+                         "diagnosticsForUnopenedFiles":true,"windowReload":false,"clipboardPaste":true}}
+        """;
+
+    [Fact]
+    public async Task Connect_ReadsTheEditorAndItsCapabilities()
+    {
+        string pipe = NewPipeName();
+        _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(CursorHostInfo) : MethodNotFound(method));
+        await using var client = new HandsBridgeClient(pipe);
+        string? status = null;
+        client.ConnectionStatusChanged += (text, _) => status = text;
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.Equal("cursor", client.HostInfo.HostKind);
+        Assert.Equal(4242, client.HostInfo.Pid);
+        Assert.Equal(new[] { @"C:\Dev\WonderBuild" }, client.HostInfo.WorkspaceRoots);
+        Assert.False(client.HostCapabilities.DiffView);
+        Assert.True(((IEditorWorkspaceActions)client).HostCapabilities.ClipboardPaste);
+        Assert.Equal("Linked to Cursor (no active editor).", status);
+    }
+
+    [Fact]
+    public async Task Connect_ToAHandsWithoutTheRequest_AssumesTheLegacyVsCodeExtension()
+    {
+        string pipe = NewPipeName();
+        _ = ServeAsync(pipe, MethodNotFound);
+        await using var client = new HandsBridgeClient(pipe);
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.True(client.IsConnected);
+        Assert.Same(HandsProtocol.LegacyVsCodeHost, client.HostInfo);
+        Assert.True(client.HostCapabilities.DiffView);
+    }
+
+    [Fact]
+    public async Task Connect_ToAHandsAnsweringWithoutCapabilities_AssumesTheLegacyVsCodeExtension()
+    {
+        string pipe = NewPipeName();
+        _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result("""{"success":true}""") : MethodNotFound(method));
+        await using var client = new HandsBridgeClient(pipe);
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.Same(HandsProtocol.LegacyVsCodeHost, client.HostInfo);
+    }
+
+    private static string NewPipeName() => $"WonderBuildTest-{Guid.NewGuid():N}";
+
+    private static Func<string, string> Result(string resultJson) =>
+        id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":" + resultJson.ReplaceLineEndings(" ") + "}";
+
+    private static Func<string, string> MethodNotFound(string method) =>
+        id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
+
+    /// <summary>A one-client Hands that answers each request with answer(method)(id) until the client leaves.</summary>
+    private static Task ServeAsync(string pipeName, Func<string, Func<string, string>> answer) => Task.Run(async () =>
+    {
+        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        await server.WaitForConnectionAsync();
+        using var reader = new StreamReader(server, new UTF8Encoding(false));
+        await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            using var request = JsonDocument.Parse(line);
+            string id = request.RootElement.GetProperty("id").GetString()!;
+            string method = request.RootElement.GetProperty("method").GetString()!;
+            await writer.WriteLineAsync(answer(method)(id));
+        }
+    });
+}

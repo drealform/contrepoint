@@ -1,0 +1,212 @@
+<Window AutomationProperties.AutomationId="SessionManager" x:Class="WonderBuild.Brain.Wpf.Views.SessionManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
+        mc:Ignorable="d"
+        Title="Manage Sessions"
+        Height="560" Width="760"
+        MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource CanvasBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        d:DataContext="{d:DesignInstance vm:SessionManagerViewModel}">
+
+    <!-- Implicit Dark TextBox Style (rename editor and Select first count), as in the settings views -->
+    <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="4,2"/>
+        </Style>
+    </Window.Resources>
+
+    <!-- Main Window Root Layout Grid -->
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <!-- Header and sort -->
+            <RowDefinition Height="Auto"/>
+            <!-- Session list -->
+            <RowDefinition Height="*"/>
+            <!-- Selection actions and status -->
+            <RowDefinition Height="Auto"/>
+            <!-- Footer buttons -->
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================= HEADER AND SORT ================= -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="☰" FontSize="{DynamicResource AppFontSize.16}" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding HeaderText}" FontSize="{DynamicResource AppFontSize.16}" FontWeight="Bold" VerticalAlignment="Center"/>
+            </StackPanel>
+            <!-- Workspace Filter (a filter change unchecks the rows it hides) -->
+            <TextBlock Grid.Column="1" Text="Workspace" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox AutomationProperties.AutomationId="SessionManager.Workspace" AutomationProperties.Name="Workspace" Grid.Column="2" MinWidth="150" Margin="0,0,16,0"
+                      ItemsSource="{Binding WorkspaceOptions}"
+                      SelectedIndex="{Binding SelectedWorkspaceIndex, Mode=TwoWay}"/>
+            <!-- Sort Order -->
+            <TextBlock Grid.Column="3" Text="Sort by" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox AutomationProperties.AutomationId="SessionManager.Sort" AutomationProperties.Name="Sort by" Grid.Column="4" MinWidth="190"
+                      ItemsSource="{x:Static vm:SessionManagerViewModel.SortOptionLabels}"
+                      SelectedIndex="{Binding SelectedSortIndex, Mode=TwoWay}"/>
+        </Grid>
+
+        <!-- ================= SESSION LIST ================= -->
+        <Border Grid.Row="1" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderDarkBrush}"
+                BorderThickness="1" CornerRadius="4" Padding="6">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <!-- Column titles -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Rows -->
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Column Titles (widths match the row template) -->
+                <Grid Margin="6,0,6,6" TextElement.Foreground="{DynamicResource TextMutedBrush}" TextElement.FontSize="{DynamicResource AppFontSize.11}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="150"/>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="64"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Text="Session"/>
+                    <TextBlock Grid.Column="2" Text="Workspace"/>
+                    <TextBlock Grid.Column="3" Text="Last active"/>
+                    <TextBlock Grid.Column="4" Text="Tasks" HorizontalAlignment="Right"/>
+                </Grid>
+
+                <!-- Session Rows -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl AutomationProperties.AutomationId="SessionManager.List" ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:SessionManagerItemViewModel}">
+                                <!-- One Session Row -->
+                                <Border Margin="0,1" Padding="6,4" CornerRadius="3" Background="{DynamicResource ControlDarkBackgroundBrush}" ToolTip="{Binding ToolTip}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="64"/>
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox AutomationProperties.AutomationId="SessionManager.Select" AutomationProperties.Name="{Binding Title}"
+                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}" VerticalAlignment="Center"/>
+                                        <!-- Rename Editor (Enter saves, Esc cancels, leaving the box saves) -->
+                                        <TextBox Grid.Column="1" AutomationProperties.AutomationId="SessionManager.RenameInput" AutomationProperties.Name="Session name"
+                                                 Text="{Binding EditingTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Margin="0,0,8,0" VerticalAlignment="Center"
+                                                 IsVisibleChanged="OnRenameBoxVisibleChanged" PreviewKeyDown="OnRenameBoxKeyDown" LostKeyboardFocus="OnRenameBoxLostFocus">
+                                            <TextBox.Style>
+                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
+                                        <!-- Title, Current Badge and Rename Button (hidden while renaming) -->
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" MaxWidth="320" VerticalAlignment="Center"/>
+                                            <!-- Current Session Badge -->
+                                            <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="8" BorderThickness="1" VerticalAlignment="Center"
+                                                    BorderBrush="{DynamicResource AccentPrimaryBrush}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="current" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                                            </Border>
+                                            <!-- Rename Button -->
+                                            <Button AutomationProperties.AutomationId="SessionManager.Rename" AutomationProperties.Name="Rename"
+                                                    Content="✎" ToolTip="Rename this session" Margin="6,0,0,0" Padding="5,0" Height="20"
+                                                    FontSize="{DynamicResource AppFontSize.11}" Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                    Command="{Binding DataContext.StartRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding WorkspaceLabel}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding LastActiveText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   FontFamily="Consolas" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding TaskCount}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- ================= SELECTION ACTIONS AND STATUS ================= -->
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button AutomationProperties.AutomationId="SessionManager.SelectAll" Content="Select all" Command="{Binding SelectAllCommand}"
+                    Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="10,3" Margin="0,0,6,0"/>
+            <Button AutomationProperties.AutomationId="SessionManager.SelectNone" Grid.Column="1" Content="Select none" Command="{Binding SelectNoneCommand}"
+                    Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="10,3" Margin="0,0,14,0"/>
+            <!-- Select Oldest N (least recently active shown sessions, whatever the sort) -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button AutomationProperties.AutomationId="SessionManager.SelectOldest" Content="Select oldest" Command="{Binding SelectOldestCommand}"
+                        ToolTip="Check the N least recently active sessions shown (never the current one)"
+                        Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="10,3" Margin="0,0,6,0"/>
+                <TextBox AutomationProperties.AutomationId="SessionManager.SelectOldestCount" AutomationProperties.Name="How many to select"
+                         Text="{Binding SelectOldestCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Width="44" VerticalAlignment="Center" HorizontalContentAlignment="Center"/>
+            </StackPanel>
+            <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock AutomationProperties.AutomationId="SessionManager.Selection" Text="{Binding SelectionSummary}"
+                           HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock AutomationProperties.AutomationId="SessionManager.Status" Text="{Binding StatusText}" TextWrapping="Wrap"
+                           HorizontalAlignment="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ================= FOOTER ================= -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button AutomationProperties.AutomationId="SessionManager.Close" Content="Close" IsCancel="True"
+                    Command="{Binding CloseCommand}" Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="14,4" Margin="0,0,8,0"/>
+            <Button AutomationProperties.AutomationId="SessionManager.Delete" Content="Delete selected"
+                    Command="{Binding DeleteSelectedCommand}" Style="{DynamicResource DangerDarkButtonStyle}" Padding="14,4"/>
+        </StackPanel>
+    </Grid>
+</Window>

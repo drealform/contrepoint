@@ -1,0 +1,454 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.Llm.Logging;
+using WonderBuild.Core.Telemetry;
+
+namespace WonderBuild.Core.Llm.Transport;
+
+public static class LlmTransportDispatcher
+{
+    public static Task<TransportAttemptResult> DispatchAttemptAsync(
+        ILlmClient client,
+        ModelProviderConfig profile,
+        IReadOnlyList<LlmChatMessage> messages,
+        bool isFallback,
+        string? reasoningEffort,
+        StructuredOutputSpec? output = null,
+        string? cachedContentName = null,
+        CancellationToken ct = default,
+        string? phaseName = null,
+        bool keepChat = false,
+        string? continueChat = null,
+        int reusedChatTokens = 0,
+        bool recordTelemetry = true,
+        bool logToPromptsFile = true)
+    {
+        string correlationId = Guid.NewGuid().ToString("N")[..8];
+        var responseBuilder = new StringBuilder();
+        var progressChannel = Channel.CreateUnbounded<PromptExecutionProgress>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+
+        var channelWriter = progressChannel.Writer;
+        var request = BuildTransportRequest(messages, profile, reasoningEffort, output, cachedContentName, keepChat, continueChat);
+        string? chatHandle = null;
+
+        var sentMessages = request.Messages;
+        int sentTokens = TokenEstimator.EstimateTokens(sentMessages);
+        // A continued proxy chat already holds the context this request leaves out. The gateway reports no usage, so
+        // that part counts as cached input: the call's figures then read like an API call that resends it from a cache.
+        int reusedTokens = request.ContinueChat != null ? Math.Max(0, reusedChatTokens) : 0;
+        int estimatedInputTokens = sentTokens + reusedTokens;
+        bool providerReportedUsage = false;
+        int payloadBytes = sentMessages.Sum(m => 
+            Encoding.UTF8.GetByteCount(m.Content) + 
+            (m.Attachments?.Sum(a => (int)a.ByteLength) ?? 0));
+
+        int runningOutputTokens = 0;
+        TokenUsageInfo? lastUsage = new(estimatedInputTokens, 0, estimatedInputTokens, reusedTokens);
+
+        // 1. Log full prompt with AST, file sources, and attachments to the separate prompts log
+        if (logToPromptsFile)
+        {
+            LlmPayloadLogger.LogPromptDispatched(
+                correlationId,
+                profile,
+                LlmServiceFactory.ResolveEndpoint(profile),
+                output?.SchemaType.Name,
+                sentTokens,
+                payloadBytes,
+                sentMessages,
+                request.Output,
+                client.SendsTools(request));
+        }
+
+        // 2. Log condensed dispatch notice to the main log
+        LlmPayloadLogger.LogDispatchSummaryToMainLog(
+            correlationId,
+            profile,
+            output?.SchemaType.Name,
+            sentTokens,
+            sentMessages);
+
+        EmitDispatchHeader(channelWriter, profile, sentMessages, isFallback, reasoningEffort, output, cachedContentName, sentTokens, payloadBytes, lastUsage, request, reusedTokens);
+
+        var attemptResult = new TransportAttemptResult(false, null, progressChannel.Reader, responseBuilder);
+
+        _ = Task.Run(async () =>
+        {
+            var stopwatch = Stopwatch.StartNew();
+            int chunkCount = 0;
+            long ttftMs = -1;
+            Exception? caughtError = null;
+            TimeSpan? stallTimeout = profile.UseStreaming ? profile.GetStallTimeout() : null;
+            // Cancels the provider call when no first chunk arrives in time; disarmed by the first chunk.
+            using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (stallTimeout is { } armed) stallCts.CancelAfter(armed);
+
+            try
+            {
+                if (profile.UseStreaming)
+                {
+                    await foreach (var streamChunk in client.GenerateStreamWithUsageAsync(request, stallCts.Token).WithCancellation(stallCts.Token))
+                    {
+                        chunkCount++;
+                        if (chunkCount == 1)
+                        {
+                            ttftMs = stopwatch.ElapsedMilliseconds;
+                            stallCts.CancelAfter(Timeout.InfiniteTimeSpan);
+                        }
+
+                        if (streamChunk.Usage != null)
+                        {
+                            providerReportedUsage = true;
+                            lastUsage = streamChunk.Usage;
+                        }
+                        else if (!string.IsNullOrEmpty(streamChunk.Text))
+                        {
+                            runningOutputTokens += (streamChunk.Text.Length + 3) / 4;
+                            int cachedSoFar = lastUsage.CachedTokens;
+                            lastUsage = new TokenUsageInfo(estimatedInputTokens, runningOutputTokens, estimatedInputTokens + runningOutputTokens, cachedSoFar);
+                        }
+
+                        if (!string.IsNullOrEmpty(streamChunk.Text) && !streamChunk.IsReasoning)
+                        {
+                            responseBuilder.Append(streamChunk.Text);
+                        }
+
+                        if (streamChunk.ChatHandle != null) chatHandle = streamChunk.ChatHandle;
+
+                        if (streamChunk.ReplacementContent != null)
+                        {
+                            ReplaceStreamedText(channelWriter, responseBuilder, streamChunk.ReplacementContent, isFallback, profile.ProfileName, correlationId, lastUsage);
+                            continue;
+                        }
+
+                        string? logMsg = streamChunk.LogMessage;
+                        if (chunkCount == 1 && string.IsNullOrEmpty(logMsg))
+                        {
+                            logMsg = $"[{DateTime.Now:HH:mm:ss.fff}] [STREAM] First token received (TTFT: {ttftMs}ms). Receiving stream...";
+                        }
+
+                        channelWriter.TryWrite(new PromptExecutionProgress(
+                            responseBuilder.ToString(),
+                            IsFallback: isFallback,
+                            ActiveProfile: profile.ProfileName,
+                            Usage: lastUsage,
+                            Chunk: streamChunk.Text,
+                            LogMessage: logMsg,
+                            IsReasoningChunk: streamChunk.IsReasoning
+                        ));
+                    }
+
+                    if (chunkCount == 0)
+                    {
+                        // OpenAI-compatible clients drop provider error frames (e.g. a gateway timeout) and simply end the stream.
+                        throw new InvalidOperationException(
+                            $"Provider stream ended without any content after {stopwatch.Elapsed.TotalSeconds:F1}s (no chunks, no error). See the provider's own log for the cause.");
+                    }
+                }
+                else
+                {
+                    channelWriter.TryWrite(new PromptExecutionProgress(
+                        responseBuilder.ToString(),
+                        StatusMessage: $"Waiting for {profile.ModelName} response...",
+                        IsFallback: isFallback,
+                        ActiveProfile: profile.ProfileName,
+                        Usage: lastUsage,
+                        LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [NON-STREAMING] Dispatched to {LlmServiceFactory.ResolveEndpoint(profile)}."
+                    ));
+
+                    var response = await client.GenerateAsync(request, ct);
+                    chatHandle = response.ChatHandle;
+                    if (!string.IsNullOrEmpty(response.Content))
+                    {
+                        responseBuilder.Append(response.Content);
+                        runningOutputTokens = response.CompletionTokens ?? TokenEstimator.EstimateTokens(response.Content);
+                    }
+
+                    providerReportedUsage = response.PromptTokens != null;
+                    int cachedTokens = response.CachedTokens ?? (providerReportedUsage ? 0 : reusedTokens);
+                    lastUsage = new TokenUsageInfo(
+                        response.PromptTokens ?? estimatedInputTokens,
+                        response.CompletionTokens ?? runningOutputTokens,
+                        (response.PromptTokens ?? estimatedInputTokens) + (response.CompletionTokens ?? runningOutputTokens),
+                        cachedTokens);
+
+                    chunkCount = 1;
+                    channelWriter.TryWrite(new PromptExecutionProgress(
+                        responseBuilder.ToString(),
+                        IsFallback: isFallback,
+                        ActiveProfile: profile.ProfileName,
+                        Usage: lastUsage,
+                        Chunk: response.Content,
+                        LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [NON-STREAMING] Response received in {stopwatch.ElapsedMilliseconds}ms."
+                    ));
+                }
+
+                stopwatch.Stop();
+                if (chunkCount > 0 && caughtError == null)
+                {
+                    // 1. Log full response to separate prompts log
+                    if (logToPromptsFile)
+                    {
+                        LlmPayloadLogger.LogResponseReceived(
+                            correlationId,
+                            profile.ProfileName,
+                            profile.ModelName,
+                            stopwatch.Elapsed,
+                            chunkCount,
+                            lastUsage,
+                            responseBuilder.ToString());
+                    }
+
+                    // 2. Emit condensed logic log to main log and UI progress
+                    EmitCompletionLog(channelWriter, responseBuilder, stopwatch, chunkCount, lastUsage, isFallback, profile.ProfileName, correlationId);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                stopwatch.Stop();
+                attemptResult.Succeeded = false;
+                attemptResult.LastError = new OperationCanceledException(ct);
+                if (logToPromptsFile)
+                {
+                    LlmPayloadLogger.LogResponseCancelled(correlationId, profile.ProfileName, profile.ModelName, stopwatch.Elapsed);
+                }
+            }
+            catch (Exception ex)
+            {
+                stopwatch.Stop();
+                // Provider rejections carry their reason in the response body; surface it as the error every phase reports.
+                Exception error = ex switch
+                {
+                    // Clients surface the cancelled call differently (TaskCanceledException, IOException); any of them is the stall.
+                    _ when stallTimeout is { } stalled && chunkCount == 0 && stallCts.IsCancellationRequested && !ct.IsCancellationRequested
+                        => new LlmStallTimeoutException(profile.ProfileName, stalled),
+                    System.ClientModel.ClientResultException clientError => LlmProviderRequestException.FromClientResult(clientError),
+                    _ => ex
+                };
+                caughtError = error;
+                attemptResult.Succeeded = false;
+                attemptResult.LastError = error;
+                if (logToPromptsFile)
+                {
+                    LlmPayloadLogger.LogResponseError(correlationId, profile.ProfileName, profile.ModelName, stopwatch.Elapsed, error, responseBuilder.ToString());
+                }
+                Serilog.Log.Warning(
+                    "[LlmTransport] API Failed ({ProfileName}, ID: {CorrelationId}) after {Elapsed:F2}s: {ErrorMessage}{RawBody}",
+                    profile.ProfileName, correlationId, stopwatch.Elapsed.TotalSeconds, error.Message,
+                    error is LlmProviderRequestException { RawBody: { } body } ? $"\nBody: {body}" : string.Empty);
+
+                channelWriter.TryWrite(new PromptExecutionProgress(
+                    responseBuilder.ToString(),
+                    IsFallback: isFallback,
+                    ActiveProfile: profile.ProfileName,
+                    Usage: lastUsage,
+                    LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [API ERROR] {error.Message} (Elapsed: {stopwatch.ElapsedMilliseconds}ms)"
+                ));
+            }
+            finally
+            {
+                if (caughtError == null && !ct.IsCancellationRequested && chunkCount > 0)
+                {
+                    attemptResult.Succeeded = true;
+                    attemptResult.LastError = null;
+                    attemptResult.ChatHandle = chatHandle;
+                }
+
+                // Telemetry must never keep the stream open: the consumer waits for Complete().
+                try
+                {
+                    if (recordTelemetry)
+                    {
+                        long finalTtfs = ttftMs > 0 ? ttftMs : stopwatch.ElapsedMilliseconds;
+                        long totalElapsed = stopwatch.ElapsedMilliseconds;
+                        int inTok = lastUsage?.InputTokens ?? estimatedInputTokens;
+                        int outTok = lastUsage?.OutputTokens ?? runningOutputTokens;
+                        int cchTok = lastUsage?.CachedTokens ?? 0;
+                        LlmUsageScope.Record(inTok, outTok, cchTok);
+                        // Ingestion is what the provider was sent, not what the continued chat already held.
+                        int ingestedTok = providerReportedUsage ? inTok : Math.Max(0, inTok - reusedTokens);
+                        double ingestSpeed = finalTtfs > 0 ? (ingestedTok / (finalTtfs / 1000.0)) : 0;
+                        long genElapsed = Math.Max(1, totalElapsed - finalTtfs);
+                        // Rates sampled over sub-100ms windows are numerically meaningless (e.g. 62 tokens in ~1ms reads as 62,000 tok/s); report 0 instead
+                        double genSpeed = profile.UseStreaming
+                            ? (genElapsed >= 100 ? outTok / (genElapsed / 1000.0) : 0)
+                            : (totalElapsed >= 100 ? outTok / (totalElapsed / 1000.0) : 0);
+
+                        string dispatchPhase = phaseName ?? output?.SchemaType.Name ?? (string.IsNullOrEmpty(cachedContentName) ? "Consultation" : "Plan Phase");
+                        bool isCancelled = ct.IsCancellationRequested;
+
+                        var telemetry = new LlmDispatchTelemetry(
+                            Guid.NewGuid(),
+                            DateTime.UtcNow,
+                            PhaseName: dispatchPhase,
+                            ProfileName: profile.ProfileName,
+                            ModelName: profile.ModelName,
+                            Endpoint: LlmServiceFactory.ResolveEndpoint(profile),
+                            IsFallback: isFallback,
+                            TtfsMs: finalTtfs,
+                            TotalElapsedMs: totalElapsed,
+                            InputTokens: inTok,
+                            OutputTokens: outTok,
+                            CachedTokens: cchTok,
+                            IngestionTokensPerSec: ingestSpeed,
+                            GenerationTokensPerSec: genSpeed,
+                            WasSuccessful: caughtError == null && !isCancelled && chunkCount > 0,
+                            ErrorMessage: isCancelled ? "Request was cancelled." : caughtError?.Message,
+                            WasCancelled: isCancelled,
+                            ReasoningEffort: request.ReasoningEffort,
+                            OutputMode: request.Output == null ? LlmOutputModes.Text : request.UseToolCall ? LlmOutputModes.Tools : LlmOutputModes.Json,
+                            UsageLimits: client.LatestUsageLimits
+                        );
+
+                        SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry);
+                    }
+                }
+                catch (Exception telemetryError)
+                {
+                    Serilog.Log.Error(telemetryError, "[LLM] Recording dispatch telemetry failed");
+                }
+                finally
+                {
+                    channelWriter.Complete();
+                }
+            }
+        }, ct);
+
+        return Task.FromResult(attemptResult);
+    }
+
+    internal static LlmRequest BuildTransportRequest(
+        IReadOnlyList<LlmChatMessage> messages,
+        ModelProviderConfig profile,
+        string? reasoningEffort,
+        StructuredOutputSpec? output,
+        string? cachedContentName,
+        bool keepChat = false,
+        string? continueChat = null)
+    {
+        if (continueChat != null && !profile.KeepProxyChats)
+        {
+            throw new InvalidOperationException($"Profile '{profile.ProfileName}' does not keep proxy chats, so it cannot continue one.");
+        }
+
+        bool structured = output != null;
+        // A continued chat gets only the follow-up: the gateway would send a tool manifest as chat text.
+        bool useTool = structured
+            ? StructuredOutputInstructions.UsesToolCall(profile, output, reasoningEffort)
+            : continueChat == null && profile.UsesForcedToolChoice(reasoningEffort);
+
+        IReadOnlyList<LlmChatMessage> requestMessages = StructuredOutputInstructions.AsSent(messages, profile, output, reasoningEffort);
+
+        return new LlmRequest(
+            Messages: requestMessages,
+            ModelOverride: profile.ModelName,
+            Temperature: profile.Temperature,
+            MaxTokens: profile.MaxOutputTokens,
+            ReasoningEffort: profile.PassReasoningEffort ? reasoningEffort : null,
+            CachedContentName: cachedContentName,
+            Output: output,
+            UseToolCall: useTool,
+            // INVARIANT: gateway fields only for a profile that keeps proxy chats; other APIs reject unknown fields.
+            KeepChat: keepChat && profile.KeepProxyChats,
+            ContinueChat: continueChat,
+            ReplaceOk: profile.KeepProxyChats && profile.UseStreaming,
+            AnyTool: useTool && PromptCacheShape.ContinuesPhase1(profile, reasoningEffort));
+    }
+
+    /// <summary>
+    /// The provider's final answer replaces the streamed text (the gateway replaced text it had already streamed):
+    /// the call's content becomes that answer, and consumers that build text from chunks take it from the snapshot.
+    /// </summary>
+    private static void ReplaceStreamedText(
+        ChannelWriter<PromptExecutionProgress> writer,
+        StringBuilder responseBuilder,
+        string replacement,
+        bool isFallback,
+        string profileName,
+        string correlationId,
+        TokenUsageInfo usage)
+    {
+        int streamedLength = responseBuilder.Length;
+        responseBuilder.Clear().Append(replacement);
+        Serilog.Log.Information(
+            "[LlmTransport] Streamed text was corrected by the provider's final answer ({ProfileName}, ID: {CorrelationId}): {StreamedChars} chars streamed, {FinalChars} final.",
+            profileName, correlationId, streamedLength, replacement.Length);
+        writer.TryWrite(new PromptExecutionProgress(
+            replacement,
+            IsFallback: isFallback,
+            ActiveProfile: profileName,
+            Usage: usage,
+            LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [STREAM] Streamed text was corrected by the provider's final answer ({streamedLength} chars streamed, {replacement.Length} final).",
+            ReplacesContent: true));
+    }
+
+    private static void EmitDispatchHeader(
+        ChannelWriter<PromptExecutionProgress> writer,
+        ModelProviderConfig profile,
+        IReadOnlyList<LlmChatMessage> messages,
+        bool isFallback,
+        string? reasoningEffort,
+        StructuredOutputSpec? output,
+        string? cachedContentName,
+        int inputTokens,
+        int bytes,
+        TokenUsageInfo usage,
+        LlmRequest request,
+        int reusedTokens)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"[{DateTime.Now:HH:mm:ss.fff}] === API DISPATCH START ===");
+        sb.AppendLine($"Profile: {profile.ProfileName} | Model: {profile.ModelName} | Endpoint: {LlmServiceFactory.ResolveEndpoint(profile)}");
+        sb.AppendLine($"Thinking: {(profile.PassReasoningEffort ? reasoningEffort ?? "off" : "disabled")} | Schema: {output?.SchemaType.Name ?? "Standard"} | CachedContent: {cachedContentName ?? "None"}");
+        sb.AppendLine($"Payload: ~{inputTokens:N0} tokens ({bytes / 1024.0:0.0} KB across {messages.Count} messages)");
+        if (request.ContinueChat != null)
+        {
+            sb.AppendLine(reusedTokens > 0
+                ? $"Proxy chat: continue {request.ContinueChat} (holds ~{reusedTokens:N0} tokens of context, counted as cached)"
+                : $"Proxy chat: continue {request.ContinueChat}");
+        }
+        else if (request.KeepChat) sb.AppendLine("Proxy chat: keep");
+
+        writer.TryWrite(new PromptExecutionProgress(string.Empty, IsFallback: isFallback, ActiveProfile: profile.ProfileName, Usage: usage, LogMessage: sb.ToString().TrimEnd()));
+    }
+
+    private static void EmitCompletionLog(
+        ChannelWriter<PromptExecutionProgress> writer,
+        StringBuilder responseBuilder,
+        Stopwatch sw,
+        int chunks,
+        TokenUsageInfo usage,
+        bool isFallback,
+        string profileName,
+        string correlationId)
+    {
+        var rawResponse = responseBuilder.ToString();
+        var logicSummary = LlmPayloadCondenser.CondenseResponse(rawResponse);
+
+        var log = $"[{DateTime.Now:HH:mm:ss.fff}] === API COMPLETED (ID: {correlationId}) ===\n" +
+                  $"Elapsed: {sw.Elapsed.TotalSeconds:F2}s | Chunks: {chunks} | Tokens: In={usage.InputTokens:N0}, Out={usage.OutputTokens:N0}, Cached={usage.CachedTokens:N0}\n" +
+                  $"--- LOGIC SUMMARY ---\n{logicSummary}\n" +
+                  $"========================";
+
+        Serilog.Log.Information(
+            "[LlmTransport] API Completed ({ProfileName}, ID: {CorrelationId}): Elapsed={Elapsed:F2}s, Chunks={Chunks}, Tokens: In={InTokens:N0}, Out={OutTokens:N0}, Cached={CachedTokens:N0}.\n--- LOGIC SUMMARY ---\n{Summary}",
+            profileName,
+            correlationId,
+            sw.Elapsed.TotalSeconds,
+            chunks,
+            usage.InputTokens,
+            usage.OutputTokens,
+            usage.CachedTokens,
+            logicSummary);
+
+        writer.TryWrite(new PromptExecutionProgress(rawResponse, IsFallback: isFallback, ActiveProfile: profileName, Usage: usage with { IsFinal = true }, LogMessage: log));
+    }
+}

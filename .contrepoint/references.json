@@ -1,0 +1,57 @@
+{
+  "rules": [
+    {
+      "id": "xaml-bindings",
+      "glob": "**/*.xaml",
+      "kind": "member",
+      "pattern": "\\{(?:Binding|x:Bind)\\s+(?:Path=)?([\\w.]+)",
+      "label": "vm"
+    },
+    {
+      "id": "xaml-types",
+      "glob": "**/*.xaml",
+      "kind": "type",
+      "pattern": "<\\w+:(\\w+)[\\s/>]",
+      "label": "views"
+    },
+    {
+      "id": "xaml-resources",
+      "glob": "**/*.xaml",
+      "kind": "file",
+      "pattern": "Source=\"([^\"]+\\.xaml)\"",
+      "label": "styles"
+    },
+    {
+      "id": "tscn-scripts",
+      "glob": "**/*.tscn",
+      "kind": "file",
+      "pattern": "\\[ext_resource[^\\]]*path=\"([^\"]+)\"",
+      "pathPrefix": {
+        "res://": ""
+      },
+      "label": "scripts"
+    },
+    {
+      "id": "tscn-node-paths",
+      "glob": "**/*.tscn",
+      "kind": "member",
+      "pattern": "node_paths=PackedStringArray\\(([^)]*)\\)",
+      "split": "\"([\\w]+)\"",
+      "label": "nodes"
+    },
+    {
+      "id": "vue-bindings",
+      "glob": "**/*.vue",
+      "kind": "member",
+      "pattern": "(?:v-model|v-bind:|:)([\\w.]+)",
+      "label": "props"
+    },
+    {
+      "id": "html-mustache",
+      "glob": "**/*.{html,htm}",
+      "kind": "member",
+      "pattern": "\\{\\{\\s*([\\w.]+)",
+      "label": "bindings"
+    }
+  ]
+}

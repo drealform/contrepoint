@@ -1,0 +1,465 @@
+# Contrepoint Practical Manual
+
+The [manifesto](manifesto.md) says why Contrepoint exists. This manual says how to work with it, and why each part
+works the way it does. It explains the ideas, with the limits that matter; the [reference](reference.md) lists every
+control, shortcut, setting and screen.
+
+## 1. Prerequisites and task sizing
+
+### What the tool assumes about you
+
+* You can read a change critically and spot architectural drift quickly.
+* You know your codebase and own its module boundaries.
+* You know what you want built, or what question you want answered, before you send a prompt.
+
+### Picking the right tool for the size of the job
+
+Contrepoint works best in the middle band: big enough that boilerplate drag is real, small enough to hold in working
+memory.
+
+| Scope | Right tool | Why |
+| :--- | :--- | :--- |
+| Two-line tweak | Type it in VS Code | Routing a ten-second edit through a model breaks flow. |
+| Question about the code | **Ask** or **Quick Ask** | A free-text answer with the context you pick; nothing is staged. |
+| One focused change or prototype | **Task** | Low ceremony, one short turn, straight to staging. |
+| A defect | **Bug** | A Task whose prompt aims at the root cause rather than the symptom. |
+| A designed feature, up to 8 tasks | **Plan** | Slices the feature into small steps you can revise before and during the run. |
+| Targeted tests | **Task** or **Plan** | Fine for tests of one feature; use a harness to sweep a whole suite. |
+| "Build the whole app", open ideation | Raw LLM chat | Break the design down before any code is touched. |
+| Mass refactoring, sweeping migrations | Autonomous agent harness | High-volume mechanical work where hands-on touch adds nothing. |
+
+### Writing a good task
+
+**Size the work, not the files.** A good Task is one behaviour that builds and runs on its own and that you can read
+in one sitting: usually a handful of changes across a few files, rarely more than four or five. You do not count files
+or changes; you judge the size of the work. When it is bigger than one such slice, use **Plan**, which cuts it into
+tasks of that size.
+
+**Lead with the intent.** Say what should work afterwards; discovery finds the files. Add pointers (a file, a class, a
+method) when the intent alone does not make the place clear, when the work is complex, or when you already know how it
+should be built.
+
+**Add what helps, when it helps.** None of these is required, and which are worth a line depends on the task:
+
+* **How you will know it is done:** what works afterwards, or which error goes away. The one most often worth writing.
+* **What must not change:** a public API, a file, a behaviour to leave alone.
+* **The design you want:** a pattern to follow or a class to extend, so the model does not invent its own.
+* **Errors and screenshots:** attach the editor's errors (the Errors pill) or paste a screenshot rather than describing
+  them.
+* **The file you are looking at:** the open file is never sent on its own. Click its chip (`+ File.cs`, next to the
+  attach button) to attach it as the editor has it, unsaved edits included; with text selected, only the selection.
+
+Rules that hold for every task (style, naming, architecture boundaries, what is never touched) do not belong in each
+prompt. Put them in the workspace knowledge files once (section 5).
+
+**When the result misses:**
+
+* **The design is mostly right:** push back on the challenge that matters and **Revise**.
+* **It misread the goal:** send a sharper new prompt rather than revising.
+* **It is off by a little:** fix the code while you paste it, or send a correction task once it is applied.
+
+### It takes a little getting used to
+
+Contrepoint is not a chat box: it has a few levers, and the first days are about learning which ones matter for your
+code. Expect a short ramp-up in four places.
+
+* **Model profiles.** Set them up once, and well. A fast model for everyday Task, Bug and Ask; for plans, a stronger
+  model whose *Discovery Profile* and *Synthesis Profile* point at the fast one; the **Request Preset** that matches
+  the endpoint. A profile that is slow or returns badly shaped answers makes the whole tool feel wrong (section 3).
+* **A feel for task size.** Start small: one behaviour per Task, read in one sitting. After a dozen runs you will know
+  what your models handle in one turn, when to reach for **Plan**, and when a change is quicker by hand. A turn that
+  drags on or a change that touches many files is the sign to split it. The table above is the starting point; your
+  own sense of it is what counts.
+* **Mapping and navigating the architecture map.** Level 0 is free and there from the start. Map the flows of the
+  projects you actually work in (**Map flow** shows its token estimate first), not the whole workspace at once. Learn
+  to move around: double-click a group to open it, the breadcrumb's ▾ to jump to a sibling, **Sort** when a view gets
+  untidy. Then use it to start work where it belongs (**Task here…**, **Plan here…**) and to see where the code has
+  left the design (section 5).
+* **Scopes and architecture pins, on bigger projects.** On a small repository you can ignore them. On a large one they
+  decide what the model sees, and so how fast and how right a run is. Learn when a folder scope is enough and when
+  **Pin as scope** on a project or step is better, the difference between *Look around* and *Only these*, and to read
+  the scope picker's last line before you send: it says what the next run will read. Keep the scope wide enough to
+  include the callers and the other side of what you change (section 5).
+
+---
+
+## 2. Modes and editable prompts
+
+* **Task:** one cohesive change. The model designs it as a *change set*, a handful of small edits with their order,
+  then writes the code for each.
+* **Bug:** the same pipeline as Task, with extra instructions to find and fix the root cause.
+* **Plan:** for a feature you have already thought through. The model writes no code here: it slices the goal into at
+  most 8 tasks, each a small vertical step that builds on its own. You edit and approve the plan, then it runs task by
+  task.
+* **Ask and Quick Ask:** free-text answers. You choose what the model sees: the workspace outline, the files a task
+  read, or files it picks for the question; with a local proxy profile, Ask can also continue a kept proxy chat, which
+  already holds the context. Quick Ask is a side window that leaves staging untouched and saves nothing.
+
+**Nothing the model is told is hidden.** The instructions for every mode are plain Markdown files in your prompts
+folder (Settings → Pipeline → *Open prompts folder*): `system.md`, `task.md`, `plan.md`, `ask.md` and `schema.md`.
+Edit them to match your style or stack, then press *Reload prompts*. *Reset prompts* backs up your copy first.
+
+---
+
+## 3. Which models to use
+
+Contrepoint is built around **quick models**. High-end reasoning is not required: the tool already does much of what a
+slow reasoning model would otherwise have to work out. It narrows the context, splits the work into small passes and
+fixes the shape of every answer. A fast model is also what keeps a turn short enough to stay in flow.
+
+* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Claude Haiku, or GPT-6 Luna/Terra. A
+  local Qwen on a fast GPU is suitable too.
+* **Plans and harder tasks:** a stronger model can pay off. Slicing a feature and designing a tricky change are where
+  extra reasoning helps most.
+* **Mixing them:** one profile can use a stronger model for planning and a faster, cheaper one for discovery
+  (hydration) and code synthesis. Make the strong model the profile's own, then point its *Discovery Profile* and
+  *Synthesis Profile* at the fast one (Settings → Agent Profiles). *Plan Thinking* sets the reasoning level for the
+  planning call alone.
+* **Prompt bar versus profile:** the prompt bar picks the active profile and a thinking level. The profile's own
+  per-phase settings win over that choice: its *Discovery Profile* and *Synthesis Profile* decide the model for those
+  passes, and the thinking levels set there for discovery, synthesis and planning replace the one in the prompt bar.
+  Leave a per-phase setting empty and the prompt bar's choice applies to that pass.
+* **Thinking None on Claude:** Claude 5 models think unless told not to. None turns thinking off on Haiku 5.5,
+  Sonnet 5 and Opus 5 (and *between tools only* on Sonnet 5.5); Opus 5.5 and Fable cannot turn it off, so there None
+  is the lowest effort, like Low.
+
+Each profile needs its model's API key: type it in Settings → Agent Profiles, or set the environment variable named
+under the key box (the [reference](reference.md) has the details).
+
+A profile can also point at any OpenAI-compatible endpoint through its *Custom Base URL*, such as a local server or a
+proxy of your own. Claude has its own provider, `anthropic`, which talks to Anthropic's API directly. Claude, Gemini's
+own API and OpenAI's own API support the prompt cache (section 5).
+
+### Request presets
+
+Endpoints differ in how they return structured answers. Pick the **Request Preset** that matches yours (Settings →
+Agent Profiles): *Tool calling* for most APIs, *JSON schema, no tools* for local models and most proxies, *Local
+proxy* for a local proxy that keeps chats, *Claude API (prompt cache)* for Claude. **Custom** lets you set each option yourself under
+*Advanced request options*. All presets: [reference](reference.md#request-presets).
+
+---
+
+## 4. The working loop
+
+Contrepoint has two parts: the app, where you plan and review changes, and the editor extension, which reads your
+workspace and applies them. They talk over a local named pipe.
+
+The split is the point. The app is where you think about the change; the editor is where the code lands, in front of
+you, in the file you already know.
+
+### A typical session
+
+1. **Send** (`ᛏ` Tiwaz) a Task, Bug or Plan prompt.
+2. **Review the plan** (Plan mode only). Read the ordered tasks. Edit a task, press **Re-plan** with a note, or open the
+   challenges and **Push back** on one to carry it into the next version. **Approve** to start; **Show changes** opens a
+   task's staged changes.
+3. **Read the change set.** Changes are grouped by file, each file's changes are chained in the order they apply, and
+   edges show which change needs which. Read the notes, the challenges and any alternative design before you touch code.
+4. **Apply the changes one by one** (next section).
+5. **Checkpoint and reset.** Commit from the timeline when a milestone lands; it shows as a marker you can later revert.
+   Start a fresh session when the feature is done, so the journal of earlier turns stays short.
+
+### Applying a change: by hand first
+
+**Manual apply is the default way to work, not a fallback.**
+
+1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the first open change, then `Space` (**Arm & Locate**).
+   The app puts the new code on the clipboard; VS Code opens the file and selects the code it replaces.
+2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like.
+3. **Save** (`Ctrl+S`). The change is marked applied, focus returns to the app, and the next change is ready.
+   Nothing is marked applied until you save.
+
+Why by hand? One paste costs a second, and for that second you see exactly which code leaves and which arrives, in its
+real surroundings. That is what keeps the map of the system in your head rather than in a diff you skim afterwards. It
+is also the difference between playing an instrument and approving a ticket.
+
+### Direct Apply: the shortcut, with a lock you control
+
+**Direct Apply** lets the extension write a change for you, with no paste. It is there for changes you do not need to
+watch land.
+
+* On Trivial and Low tasks it is one click.
+* On harder tasks you hold the button for two seconds. That pause is the whole warning.
+* The setting **Limit Direct Apply** (Settings → Pipeline, on by default) goes further: Direct Apply is off for Complex
+  tasks, and pauses for Moderate tasks once you have applied five of them within 30 minutes. Arm & Locate always stays
+  available.
+
+The lock is a seat belt you choose to wear. Complex work is where an unread change costs the most,
+so the default nudges you back to the paste. If that does not fit how you work, turn the setting off and Direct Apply
+is available everywhere.
+
+### Other things you can do with a change
+
+* **Reject** it, or **Mark done** when you made the edit yourself.
+* **Retry** it when its code failed to generate.
+* **Push back** on a challenge and **Revise**: the task runs again with your note and gives you a new change set.
+* Pick an **alternative** design when the model offered one.
+
+Every key and shortcut is in the [reference](reference.md#1-controls-in-the-working-loop).
+
+---
+
+## 5. Levers that shape the experience
+
+### Giving the model the right context
+
+What the model sees decides most of what it gets right, and how long and costly a turn is. Three things shape it:
+
+* **Exclusions** leave generated code, vendored libraries and build output out of the workspace outline. The model
+  never needs them, and a smaller outline means a shorter, cheaper discovery pass.
+* **Scopes** name parts of the repository (Core, UI, tests). Choose them for a task and the model sees and edits only
+  those parts (next section). On a large repository, exclusions and scopes do the most for speed and cost.
+* **Pins on the architecture map** aim a run at one project or step of your design, rather than at folders
+  ([The architecture map](#the-architecture-map-knowing-where-you-are)).
+* **Workspace knowledge:** `CONTREPOINT.md`, `AGENTS.md` and `PROJECT.md` at the repository root (in any case, so
+  `agents.md` too) are added to every prompt, as are the files you list in the extension setting `wb.knowledgeFiles`. This is where the standing rules go:
+  style, naming, architecture boundaries, what is never touched. Keep them short, as they are sent with every turn.
+  With none of these, the extension sends `CLAUDE.md` (or else `GEMINI.md`) and warn you once. Such a file is written for
+  an agent harness, and only its code conventions apply here, so the warning offers to copy it to a `CONTREPOINT.md`
+  for you to tune.
+* **Documents the knowledge names:** list a doc there with when to use it (`docs/billing.md — read for invoice
+  rules`), and discovery loads it, whole, when a request fits that description. Nothing is cut: a big doc costs its
+  full size on every turn that loads it, so keep big ones out or describe them precisely.
+
+Exclusions and scopes are set in Settings → Workspace ([reference](reference.md#3-app-settings)).
+
+### Scopes: what the model needs, and no more
+
+A model does its best work when it sees everything the task touches and nothing else. Every file in the workspace
+outline is listed with its types and members on every turn. Each one it does not need costs tokens, makes discovery
+slower, and gives the model one more place to go wrong: a class with a similar name in another layer, or a second copy
+of a helper. Most tasks live in one or two parts of a repository, so the rest is noise.
+
+A scope names one of those parts. With scopes chosen, discovery sees only their files, and the model can ask for and
+change only those (unless you turn off *Limit File Inventory to Scope*). The outline gets shorter, discovery gets
+faster, and the model chooses among the right files.
+
+**Make the scope wide enough.** A scope that is too narrow is worse than none. The model cannot see what it leaves
+out, so it can change a method's signature and leave the callers it never saw broken. Include everything the change
+reaches:
+
+* the code that calls what you change, including its tests;
+* the other side of an interface or message you change (the UI that binds a view model, the client of an endpoint);
+* the place where the change is wired up (registration, configuration).
+
+When in doubt, choose two scopes, or none. Exclusions do a different job: they leave out what no task ever needs
+(generated code, vendored libraries, build output), while scopes change from task to task.
+
+**Why there is a file limit.** The editor's language servers build the outline. Once a file's outline is built, it is
+kept until the file changes, so a turn's outline usually comes back in well under a second. The extension outlines files
+in the background when VS Code opens and when the app connects, the scopes you used last first, so the first task
+does not wait either. A workspace that is not warmed yet takes time in proportion to its size, so one outline holds
+at most 3,000 files. The extension still looks at every file and put the chosen scopes' files in first, so on a workspace
+of 10,000 files a scope of up to 3,000 is always complete. If the app warns that the outline was cut, choose a
+scope or a narrower one, or add exclusions. The numbers are in the [reference](reference.md#scopes).
+
+**Why the app keeps no copy of your code.** Between two turns you apply changes, edit by hand and switch branches. A
+copy of the outline or the files kept from an earlier turn would be out of date exactly when it matters, and a change
+written against an old version of a file does not apply. So each turn asks the editor for a fresh outline and reads
+the files fresh: the editor's cache makes that cheap, and it is always current.
+
+The same thinking applies to the provider's prompt cache. Keeping the whole repository there would not help: any
+edit or scope change breaks the cached part, cached tokens are still billed (at a lower price), and the model still
+has to read all of them. A scoped outline is smaller, cheaper and easier for the model to get right. What the cache
+is good for is the text a run sends more than once, which is what the next section covers.
+
+### The architecture map: knowing where you are
+
+The **Architecture** tab draws the workspace the way you think about it, not as a folder tree.
+
+* **Level 0** shows the projects and which depends on which, built from the code on every refresh (0 tokens). Related
+  projects fold into groups; double-click one to zoom in, and the breadcrumb's ▾ jumps to its siblings. **Group with…**
+  on a project groups it by hand: [reference](reference.md#architecture-map-tab).
+* **Level 1** shows one project's flow: its steps, each tied to the code that implements it. **Map flow** builds it
+  once with the model; from then on every refresh checks it against the code, for 0 tokens. **Remap flow** on a mapped
+  project maps it again from scratch, keeping your pinned steps and edited transitions. On a large project, **Map the
+  rest** maps the files no step covers yet as extra flows, round by round, without touching what is mapped.
+
+What it is good for:
+
+* **Aiming a run.** **Pin as scope** on a project or step, and the next Task or Plan run starts there. *Look around*
+  lets discovery search, with the pinned code always read in full; *Only these* skips the search and reads only the
+  pinned code, plus outlines of its neighbours. Pins and folder scopes share the scope picker, and its last line says
+  what the next run will read.
+* **Seeing where the code has left the design.** A step whose code changed shows *Edited*, a changed signature
+  *Drifted*, code that is gone *Stale*. If an edit kept the step's meaning, **Still correct** makes the code the new
+  baseline; if not, **Update steps** has the model redo just those steps. A new file in a mapped project counts too:
+  when it holds no step (a helper, a model), **New file not part of the flow** marks it as seen at no cost. Dependencies the map does not show, and ones
+  you marked **Avoid**, appear as hints: a nudge, never a block.
+* **Starting work where it belongs.** **Plan here…** or **Task here…** on a project or step switches the prompt bar to
+  that mode with the next run focused on that code ("In Core ▸ Engine: " is filled in when the prompt is empty); type
+  the request. While a plan is open, a project it creates that has no code yet shows as a dashed **New: src/Billing**
+  card; it turns into the real project once the code exists.
+* **Asking about one part.** **Ask about it** opens Quick Ask with that node's code and an outline of its neighbours,
+  not the whole workspace.
+* **Listening to the map.** **Read** in a card's or arrow's right-click menu reads aloud what the mapper wrote: a
+  card's name, description and note, a hop's label, or an arrow's two ends and condition. While it reads, the item
+  says **Stop Reading**.
+
+How it stays out of your way:
+
+* **Quiet where the code agrees.** Committed edits get a grey badge shown after every other status; your work in
+  progress (unsaved or not committed) stands out.
+* **Stale means the map is out of date, not that the code fails.** What to do about it is your call: **Still correct**,
+  **Update steps**, or leave it.
+* **Free until you ask.** Building Level 0 and checking a mapped flow against the code cost nothing. Only the actions
+  that call the model cost tokens, and each shows its estimate before you click.
+
+A step's kind shows in its shape and colour: a **Decision** branches the flow, a **Boundary** leaves the code (I/O,
+network, another process), an **Error handler** runs when something fails. The map is on for every workspace;
+Settings → General turns it off. Labels and states: [reference](reference.md#architecture-map-tab).
+
+### Prompt cache
+
+A run sends some text more than once: the outline from one task to the next, the files from Phase 1 to Phase 2. A
+provider that has it cached charges far less for it and answers sooner. Two profile settings, off by default, lay
+requests out for that:
+
+* **Cache the Phase 0 outline across tasks:** the next task's discovery reuses the outline. Pays off when you keep the
+  same scope and start the next task soon.
+* **Reuse the run context in Phase 2:** code generation reuses what Phase 1 read.
+
+**Where it works:** Claude (`anthropic`), Gemini's own API (`gemini`) and OpenAI's own API (`openai` without a base
+URL). With both settings on, the next task's discovery and each run's code generation mostly read from the cache.
+Leave them off for proxies, local servers and other providers. With both off, requests are sent as before the
+settings existed, except that Claude always caches the workspace knowledge.
+
+**Limits:**
+
+* The cache lasts minutes to an hour, depending on the provider: a task started later sends the outline in full again.
+* A different scope, or a large change to the workspace, starts the outline afresh. Small changes are added to the end of
+  the outline until it is sorted again.
+* Phase 2 reuses Phase 1's cache only on the same profile; while it does, it uses Phase 1's thinking level, whatever the
+  profile sets for Phase 2.
+* On Gemini, Phase 2 reuses Phase 1 only with the native `gemini` provider in tool mode; the `gemini-openai` route
+  reuses the outline across tasks only.
+
+A yellow note under the settings tells you when the profile's setup keeps the cache from working.
+
+**Local proxy:** a proxy chat has no prompt cache, but with the *Local proxy* preset Phase 2 continues the
+Phase 1 chat and sends only its new part; the context the chat already holds shows as cached tokens (the app's estimate).
+Set *Max Concurrent Requests* to 1 so that every Phase 2 call continues it; a yellow ⓘ warns when it is higher. Details: [reference](reference.md#prompt-cache).
+
+### Context folding: see the logic, not the boilerplate
+
+Not every change deserves the same attention. The model labels each change with a kind, ranked from **Boilerplate**
+through Config, Test, Helper, UI, Presentation and Integration up to **Core Logic**. Cards at or above a rank you choose
+open by themselves; the rest start collapsed. So the wiring stays out of your way and the business logic is what you
+read first.
+
+Set the rank with **Auto-Expand Changes** (Settings → Pipeline). Challenges fold the same way, by severity, with
+**Default Collapse Threshold**.
+
+### Challenge level: how hard the model thinks the task is
+
+Before it designs anything, the model rates the task from **Trivial** to **Complex**. The rating is shown on the task
+and has one practical effect: how much friction Direct Apply gets (see above). It never stops a task from running, and
+it never stops you from applying by hand.
+
+### Craftsman's Stub: write the core yourself
+
+Turn on **Craft Mode** (Settings → General, off by default) when you want to keep the interesting part of a task for
+yourself. Plan mode then marks up to two tasks whose core is a self-contained algorithm or domain rule with
+**[Craft]**, and a **Craft stub** toggle appears on pending plan tasks and in Task mode (there it resets after each
+completed run). A [Craft] task starts with the toggle ticked; untick it to have the task written in full, or tick it on any
+other task. With it on, the model writes the types, wiring and callers in full and leaves one method's body as a TODO with
+its contract, invariants and edge cases, plus a not-implemented stub, so the code compiles and you write the logic.
+It never stubs a method that runs at startup, so the app still runs until you fill it in. **Retry** on the stubbed
+change keeps the stub.
+
+### Starting the next plan task early
+
+By default a plan task starts generating as soon as the tasks it needs have *generated* their changes, and it is told
+about those changes. The wait for the model then hides behind the time you spend applying the previous task. If you
+later change or reject something that a waiting task relied on, that task is marked stale and shows why. Prefer strict
+order? Turn off *Start the next plan task before the previous one is applied*.
+
+### Seeing the prompt
+
+The **Prompt Composition** tab shows every layer of what was sent and how much room each takes. Stable layers come
+first so the provider can cache them, which keeps turns fast and cheap ([Prompt cache](#prompt-cache)). The parts you author are the prompt files and
+the workspace knowledge files in your repository (`CONTREPOINT.md`, `agents.md`, `project.md`).
+The [reference](reference.md#prompt-composition) lists every layer.
+
+### Keeping a session healthy
+
+Prefer a fresh session per finished feature. **Compact Journal** replaces older turns with a summary when a long
+exploratory session needs room; treat it as an escape valve.
+
+Fresh sessions pile up: **Manage sessions…** in the session menu deletes the ones you no longer need in one go
+([reference](reference.md#manage-sessions)).
+
+### Staying oriented without noise
+
+A cue sound, the taskbar flash or a desktop notification tells you a task is ready while you are in the editor; each
+can be turned off ([reference](reference.md#task-ready-cues)).
+
+---
+
+## 6. Under the hood: three passes per task
+
+A Task or Bug turn takes up to 30 seconds with the right models (section 3). It gets there without embeddings or
+wandering agent loops, in three passes:
+
+1. **Discovery.** The model sees a compact outline of the workspace and names the files it needs. They are read fresh
+   from the editor each turn, so edits you made by hand are always included. In a folder with no source files yet (a
+   new project), discovery is skipped and the task starts from your prompt alone.
+2. **Planning.** With those files, the model submits the change set: its notes, the challenges it sees, alternatives,
+   and the changes as a small dependency graph. No code yet.
+3. **Synthesis.** The code for each change is generated, in parallel or in batches, while you are already reading the
+   design.
+
+Plan mode adds one call *before* all this: goal in, up to 8 tasks out, no code. Each task then runs through the three
+passes.
+
+The model never answers a Task in prose. Every pass returns a fixed structure, which is what lets the app draw a
+graph you can act on instead of a wall of text to parse.
+
+---
+
+## 7. Sharp edges and escape hatches
+
+* **The selection is slightly off.** Fix it in VS Code and paste where it belongs. The next turn reads the file fresh.
+* **The file changed since the change was generated.** The extension refuses to apply over lines you have edited and report
+  a conflict. Merge the change in by hand and press **Mark done**, or **Revise** the task so it is generated again from
+  the current code. Mark done does not check the file, so later tasks assume the change is really there.
+* **New compile errors after applying.** The app compares editor errors before and after and offers one follow-up to
+  fix them. A running plan waits until the errors are gone or you choose to continue.
+* **The design gets murky.** Drop out to raw chat, sort it out, and come back with a clearer prompt.
+* **A tedious mechanical sweep shows up.** Hand it to an agent harness and return when it is done.
+* **You open another folder in VS Code.** The app stays open and asks whether to connect to the new folder. *Connect*
+  stops a running task (retry it from the old folder's session) and switches to the new folder's sessions; *Not now*
+  keeps it on the old one until you press `Ctrl+Alt+D` (Linux: `Ctrl+Alt+Shift+D`, macOS: `Cmd+Alt+D`) in the new
+  window.
+* **You open a subfolder of a repository.** It is a workspace of its own: its own sessions, map and scopes, and only
+  its own files are read. When the app connects, VS Code warns once. **Use repository knowledge files** also sends the
+  `CONTREPOINT.md`, `agents.md` and `project.md` at the repository root (nothing else there, and nothing in between);
+  **Open repository root** opens the whole repository instead. *Contrepoint: Reset Repository Knowledge Choice* undoes
+  the answer. A folder outside any git repository counts as the whole project and gets no warning.
+* **The editor goes away** (you close the folder or the window, or VS Code reloads). The app says *Connection lost*,
+  the session bar reads *Not connected*, and Task, Bug and Plan runs wait; Ask still works. When a window with a
+  folder is there again, the app asks before it reconnects, even to the same folder.
+
+---
+
+## 8. No warranty, no guaranteed support
+
+* **As is.** Contrepoint is provided as is, without warranty of any kind. You use it at your own risk.
+* **Data loss is possible.** Contrepoint changes, replaces and deletes files in your workspace. Keep your work in
+  version control, and commit before you start a task or plan.
+* **You stay the reviewer.** The model writes the changes and Contrepoint places them, but you decide what is applied
+  and committed. Review every change before you apply or commit it.
+* **No promise of fixes or support.** Bug fixes, updates and answers to questions come when they come, or not at all.
+* **Pay what you want (suggested $15; $0 is fine).** Any checkout, $0 included, gets you a licence key that registers your copy,
+  ends the trial reminders and unlocks a few extra themes; nothing in your work is ever locked. It supports development, but does not buy support or guaranteed fixes and updates. This does not affect
+  any rights you have by law as a consumer.
+* **Keys and builds.** API keys stay on your machine, in your OS's key store, and go only to the profile's provider;
+  nothing is sent to us. Release files are built by GitHub from the public source and published with their SHA-256
+  hashes. Use only files from the project's GitHub Releases page; the source repository's README explains both and
+  how to check a download.
+* **Model costs are yours.** Charges from your model provider are between you and that provider.
+* **The licence decides.** The [LICENSE](../LICENSE) file sets the full terms; this section only summarises them.
+
+---
+
+The [reference](reference.md) has the settings, the shortcuts and what each screen shows.

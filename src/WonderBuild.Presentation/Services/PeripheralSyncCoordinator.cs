@@ -1,0 +1,477 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Serilog;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Ipc.Contracts;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
+
+namespace WonderBuild.Presentation.Services;
+
+[GenViewModel]
+public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripheralSyncCoordinator, IHostSwitchTarget
+{
+    private static readonly int[] ReconnectDelaysMs = [1000, 2000, 4000, 8000, 15000, 30000];
+
+    private readonly IUiDispatcher _dispatcher;
+    private int _closeRequested;
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
+    private volatile bool _disposed;
+    private int _disposeStarted;
+    private volatile bool _hasConnected;
+    private int _reconnectLoopRunning;
+
+    // INVARIANT: while parked, the Brain does not reconnect on its own: the editor said it is leaving
+    // (window/hostDetaching), or an editor with another workspace waits for the user. A window then asks through the
+    // control pipe (HostAttachCoordinator), which calls SwitchHostAsync.
+    private volatile bool _parked;
+
+    // The window the user confirmed (SwitchHostAsync): its handshake is admitted when it still has that folder.
+    private volatile HostCandidate? _confirmed;
+
+    // SwitchHostAsync is leaving the old editor: that disconnect is not a lost connection.
+    private volatile bool _switching;
+    private readonly IMutationWorkflowEngine _workflowEngine;
+    private readonly IHostDockingService? _dockingService;
+    private readonly IDiagnosticsLogSink? _logSink;
+    private readonly IEditorPeripheral _peripheral;
+    public IEditorPeripheral Peripheral => _peripheral;
+
+    public event Action<MutationStatusEventPayload>? MutationStatusReceived;
+    public event Action<MutationDisarmedEventPayload>? MutationDisarmed;
+    public event Action? HostDisconnected;
+    public event Action<HostCandidate>? WorkspaceSwitchRequested;
+    public event Action? ConnectionLost;
+
+    public string? ConnectedPipeName => IsConnected && _peripheral is HandsBridgeClient client ? client.PipeName : null;
+
+    [GenProp]
+    private bool _isConnected;
+
+    // INVARIANT: true from an unexpected drop of a linked editor until the next link; meanwhile Task, Bug and Plan runs are
+    // refused and no editor is linked without the user's yes.
+    [GenProp]
+    private bool _isConnectionLost;
+
+    [GenProp]
+    private string _connectionStatus = "Disconnected";
+
+    [GenProp]
+    private string _activeFilePath = string.Empty;
+
+    [GenProp]
+    private int _activeFileVersion;
+
+    [GenProp]
+    private string? _workspaceRootPath;
+
+    [GenProp]
+    private string? _workspaceKey;
+
+    [GenProp]
+    private string? _workspaceName;
+
+    public PeripheralSyncCoordinator(
+        IEditorPeripheral peripheral,
+        IMutationWorkflowEngine workflowEngine,
+        IUiDispatcher dispatcher,
+        IHostDockingService? dockingService = null,
+        IDiagnosticsLogSink? logSink = null)
+    {
+        _peripheral = peripheral ?? throw new ArgumentNullException(nameof(peripheral));
+        _workflowEngine = workflowEngine ?? throw new ArgumentNullException(nameof(workflowEngine));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _dockingService = dockingService;
+        _logSink = logSink;
+
+        // Symmetric event subscriptions
+        _peripheral.ConnectionStatusChanged += OnConnectionStatusChanged;
+        _peripheral.ActiveFileChanged += OnActiveFileChanged;
+        _peripheral.MutationStatusChanged += OnMutationStatusChanged;
+        _peripheral.MutationDisarmed += OnMutationDisarmed;
+        _peripheral.FocusRequested += RequestFocus;
+        _peripheral.CloseRequested += RequestClose;
+        if (_peripheral is HandsBridgeClient bridge)
+        {
+            bridge.HostDetaching += OnHostDetaching;
+            bridge.AdmitWorkspace = AdmitWorkspace;
+        }
+    }
+
+    /// <summary>
+    /// The handshake's check: an editor with the workspace the Brain is on (or any, before the Brain has one, or the
+    /// one the user just confirmed) is linked; another workspace is refused and reported, so the user can confirm it.
+    /// </summary>
+    private bool AdmitWorkspace(WorkspaceInfoPayload? info)
+    {
+        string? key = info is { HasWorkspace: true } ? info.WorkspaceKey : null;
+        string pipe = _peripheral is HandsBridgeClient client ? client.PipeName : BrainLaunchOptions.DefaultHandsPipeName;
+        var candidate = new HostCandidate(pipe, info is { HasWorkspace: true } ? info.RootPath : null, info?.WorkspaceName, HostAttachReason.Reconnect);
+
+        if (_confirmed is { } confirmed)
+        {
+            _confirmed = null;
+            // A Hands that answers no workspace info cannot be checked: the user's yes stands.
+            if (info == null || string.Equals(confirmed.WorkspaceKey ?? string.Empty, key ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+            {
+                _parked = false;
+                return true;
+            }
+            return Refuse(candidate, "the window changed since the user confirmed it");
+        }
+
+        if (info == null)
+        {
+            _parked = false;
+            return true;
+        }
+
+        if (IsConnectionLost)
+        {
+            if (key == null)
+            {
+                _parked = true;
+                Log.Information("[PeripheralSyncCoordinator] A window without a folder on '{Pipe}' after the lost connection; not linked.", pipe);
+                return false;
+            }
+            return Refuse(candidate, "the connection was lost");
+        }
+
+        string? current = WorkspaceKey;
+        if (current == null || string.Equals(current, key, StringComparison.OrdinalIgnoreCase))
+        {
+            _parked = false;
+            return true;
+        }
+
+        return Refuse(candidate, "another folder");
+    }
+
+    /// <summary>Not linked: the Brain parks and the user is asked about <paramref name="candidate"/>.</summary>
+    private bool Refuse(HostCandidate candidate, string why)
+    {
+        _parked = true;
+        Log.Information("[PeripheralSyncCoordinator] Editor with '{Workspace}' found on '{Pipe}' ({Why}); waiting for the user.",
+            candidate.DisplayName, candidate.PipeName, why);
+        WorkspaceSwitchRequested?.Invoke(candidate);
+        return false;
+    }
+
+    private void OnHostDetaching()
+    {
+        _parked = true;
+        _dispatcher.Invoke(() => _logSink?.AppendLog("[Peripheral] The editor window is closing or switching folders; Contrepoint stays open and waits for an editor to connect."));
+    }
+
+    public async Task SwitchHostAsync(HostCandidate confirmed, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(confirmed);
+        ArgumentException.ThrowIfNullOrWhiteSpace(confirmed.PipeName);
+        if (_disposed || _peripheral is not HandsBridgeClient client) return;
+
+        // Parked while leaving the old window, so its disconnect starts no reconnect to it and is no lost connection.
+        _parked = true;
+        _switching = true;
+        try
+        {
+            await client.SwitchPipeAsync(confirmed.PipeName).ConfigureAwait(false);
+        }
+        finally
+        {
+            _switching = false;
+        }
+        _parked = false;
+        _confirmed = confirmed;
+        _hasConnected = true;
+        await StartAsync(timeoutMs: 2500, ct).ConfigureAwait(false);
+        // Not reached (the window closed meanwhile): the next window asks again; the reconnect loop keeps trying this one.
+        _confirmed = null;
+        // The old editor is gone and the new one did not link: treated as lost, so tasks are refused and the old folder
+        // is not shown as connected.
+        if (!client.IsConnected && !_disposed)
+        {
+            _dispatcher.Invoke(() => IsConnectionLost = true);
+        }
+    }
+
+    public async Task StartAsync(int timeoutMs = 2500, CancellationToken ct = default)
+    {
+        if (_disposed || ct.IsCancellationRequested) return;
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
+        try
+        {
+            await _connectLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_disposed || linkedCts.Token.IsCancellationRequested) return;
+
+            if (_peripheral is HandsBridgeClient client)
+            {
+                // Already linked (a reconnect attempt raced a switch): a second handshake would report it twice.
+                if (client.IsConnected && IsConnected) return;
+                await client.StartAsync(timeoutMs, linkedCts.Token);
+                if (client.IsConnected)
+                {
+                    _hasConnected = true;
+                    // A Hands that predates host/getInfo (protocol 0) names no editor: docking keeps the VS Code family.
+                    var host = client.HostInfo;
+                    string? hostKind = host.ProtocolVersion > 0 ? host.HostKind : null;
+                    _dispatcher.Invoke(() => _dockingService?.SetHostEditor(hostKind, host.Pid, host.WorkspaceName));
+                    await RefreshWorkspaceInfoAsync(linkedCts.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_disposed || linkedCts.Token.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[SessionSyncCoordinator] Failed to start brain session");
+            _dispatcher.Invoke(() =>
+            {
+                IsConnected = false;
+                ConnectionStatus = $"Connection Error: {ex.Message}";
+            });
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+
+    public async Task RefreshWorkspaceInfoAsync(CancellationToken ct = default)
+    {
+        if (!_peripheral.IsConnected) return;
+
+        try
+        {
+            var wsInfo = await _peripheral.GetWorkspaceInfoAsync(ct);
+            if (wsInfo != null && wsInfo.HasWorkspace)
+            {
+                _dispatcher.Invoke(() =>
+                {
+                    WorkspaceRootPath = wsInfo.RootPath;
+                    WorkspaceKey = wsInfo.WorkspaceKey;
+                    WorkspaceName = wsInfo.WorkspaceName;
+                    _dockingService?.SetHostWorkspace(WorkspaceName);
+                    _logSink?.AppendLog($"[Peripheral] Workspace linked: '{WorkspaceName}' ({WorkspaceKey?[..8]}...)");
+                });
+            }
+            else
+            {
+                _dispatcher.Invoke(() =>
+                {
+                    WorkspaceRootPath = null;
+                    WorkspaceKey = null;
+                    WorkspaceName = null;
+                });
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Log.Warning(ex, "[PeripheralSyncCoordinator] Failed to query workspace info from host.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Disposed by more than one owner on exit: the second call must not touch the disposed token source and lock.
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0) return;
+        _disposed = true;
+        try { _disposeCts.Cancel(); } catch (ObjectDisposedException) { }
+
+        _peripheral.ConnectionStatusChanged -= OnConnectionStatusChanged;
+        _peripheral.ActiveFileChanged -= OnActiveFileChanged;
+        _peripheral.MutationStatusChanged -= OnMutationStatusChanged;
+        _peripheral.MutationDisarmed -= OnMutationDisarmed;
+        _peripheral.FocusRequested -= RequestFocus;
+        _peripheral.CloseRequested -= RequestClose;
+        if (_peripheral is HandsBridgeClient bridge)
+        {
+            bridge.HostDetaching -= OnHostDetaching;
+            bridge.AdmitWorkspace = null;
+        }
+
+        if (_workflowEngine.CurrentlyArmedItem != null)
+        {
+            try
+            {
+                await _workflowEngine.DisarmAsync("Coordinator disposed");
+            }
+            catch { }
+        }
+
+        if (_peripheral is IAsyncDisposable asyncDisposable)
+        {
+            await asyncDisposable.DisposeAsync();
+        }
+
+        _disposeCts.Dispose();
+        _connectLock.Dispose();
+    }
+
+    private void OnConnectionStatusChanged(string statusMessage, bool isConnected)
+    {
+        if (isConnected)
+        {
+            _hasConnected = true;
+        }
+
+        // Read when the status arrives: a switch or a close may have ended by the time the dispatcher runs this.
+        bool expectedDrop = _switching || _disposed || Volatile.Read(ref _closeRequested) == 1;
+
+        _dispatcher.Invoke(async () =>
+        {
+            bool wasConnected = IsConnected;
+            // IsConnected first: listeners of ConnectionStatus (command states, the title) read it.
+            IsConnected = isConnected;
+            ConnectionStatus = statusMessage;
+            _logSink?.AppendLog($"[Peripheral] {statusMessage}");
+
+            if (isConnected)
+            {
+                IsConnectionLost = false;
+            }
+            else if (wasConnected && !expectedDrop && _hasConnected && !IsConnectionLost)
+            {
+                IsConnectionLost = true;
+                Log.Information("[PeripheralSyncCoordinator] The editor connection was lost; tasks wait and reconnecting needs the user's yes.");
+                ConnectionLost?.Invoke();
+            }
+
+            if (!isConnected)
+            {
+                HostDisconnected?.Invoke();
+                if (_workflowEngine.CurrentlyArmedItem != null)
+                {
+                    _logSink?.AppendLog("[Peripheral] Host disconnected. Armed state released.");
+                    // This lambda is async void on the dispatcher: a throw here would end the app, and skip the reconnect.
+                    try
+                    {
+                        await _workflowEngine.DisarmAsync("Host disconnected");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warning(ex, "[PeripheralSyncCoordinator] Releasing the armed item after the disconnect failed.");
+                    }
+                }
+
+                if (_hasConnected && !_parked && !_disposed && _peripheral is HandsBridgeClient)
+                {
+                    ScheduleReconnect();
+                }
+            }
+        });
+    }
+
+    private void ScheduleReconnect()
+    {
+        if (Interlocked.CompareExchange(ref _reconnectLoopRunning, 1, 0) != 0) return;
+        _ = Task.Run(RunReconnectLoopAsync);
+    }
+
+    private async Task RunReconnectLoopAsync()
+    {
+        int attempt = 0;
+
+        try
+        {
+            Log.Information("[PeripheralSyncCoordinator] Peripheral disconnected; starting background reconnect loop.");
+            while (!_disposed && !_parked && !_disposeCts.IsCancellationRequested && !_peripheral.IsConnected)
+            {
+                int delayMs = attempt < ReconnectDelaysMs.Length ? ReconnectDelaysMs[attempt] : ReconnectDelaysMs[^1];
+                attempt++;
+
+                try
+                {
+                    await Task.Delay(delayMs, _disposeCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                if (_disposed || _parked || _disposeCts.IsCancellationRequested || _peripheral.IsConnected) break;
+
+                Log.Debug("[PeripheralSyncCoordinator] Reconnect attempt #{Attempt}...", attempt);
+                await StartAsync(timeoutMs: 2000, _disposeCts.Token).ConfigureAwait(false);
+            }
+
+            if (_peripheral.IsConnected)
+            {
+                Log.Information("[PeripheralSyncCoordinator] Reconnected to peripheral after {Attempts} attempt(s).", attempt);
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _reconnectLoopRunning, 0);
+        }
+    }
+
+    private void OnActiveFileChanged(string filePath, int version)
+    {
+        _dispatcher.Invoke(() =>
+        {
+            ActiveFilePath = filePath;
+            ActiveFileVersion = version;
+
+            var fileName = Path.GetFileName(filePath);
+            _logSink?.AppendLog($"[Peripheral] Active document changed: {fileName} (v{version})");
+        });
+    }
+
+    private void OnMutationStatusChanged(MutationStatusEventPayload statusEvent)
+    {
+        ArgumentNullException.ThrowIfNull(statusEvent);
+
+        _dispatcher.Invoke(() =>
+        {
+            _workflowEngine.HandleStatusEvent(statusEvent);
+            MutationStatusReceived?.Invoke(statusEvent);
+
+            if (statusEvent.State == MutationState.Applied)
+            {
+                _dockingService?.RequestFocus();
+            }
+        });
+    }
+
+    private void OnMutationDisarmed(MutationDisarmedEventPayload disarmEvent)
+    {
+        ArgumentNullException.ThrowIfNull(disarmEvent);
+
+        _dispatcher.Invoke(() =>
+        {
+            _logSink?.AppendLog($"[Peripheral] Mutation '{disarmEvent.MutationId}' disarmed by editor (Reason: {disarmEvent.Reason})");
+            _workflowEngine.HandleDisarmEvent(disarmEvent);
+            MutationDisarmed?.Invoke(disarmEvent);
+        });
+    }
+
+    private void RequestFocus() => _dockingService?.RequestFocus();
+
+    private void RequestClose()
+    {
+        // Hands sends the close under its current and its legacy name (so an older Brain still closes), and both reach
+        // this handler. A close from the editor skips the confirmation and cannot be cancelled, so the first one is
+        // enough; a second Close() on a closing WPF window would throw.
+        if (Interlocked.Exchange(ref _closeRequested, 1) == 1) return;
+
+        _dispatcher.Invoke(() =>
+        {
+            _dockingService?.RequestClose();
+        });
+    }
+}

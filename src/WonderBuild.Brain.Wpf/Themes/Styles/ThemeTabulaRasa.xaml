@@ -1,0 +1,275 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- ================= LOGICAL BLOCK: TABULA RASA THEME PALETTE ================= -->
+    <Color x:Key="CanvasBackgroundColor">#F2F4F7</Color>
+    <Color x:Key="SurfaceBackgroundColor">#F8FAFC</Color>
+    <Color x:Key="PanelBackgroundColor">#F1F5F9</Color>
+    <Color x:Key="TitleBarBackgroundColor">#E5E7EB</Color>
+    <Color x:Key="ControlDarkBackgroundColor">#E2E8F0</Color>
+    <Color x:Key="InputBackgroundColor">#FFFFFF</Color>
+    <Color x:Key="ModalBackdropColor">#800F172A</Color>
+
+    <!-- Warm Brass & Daylight Ink Accents -->
+    <Color x:Key="CelestialBrassDarkColor">#785A28</Color>
+    <Color x:Key="CelestialBrassMutedColor">#8C6D37</Color>
+    <Color x:Key="CelestialBrassBrightColor">#A17A34</Color>
+    <Color x:Key="CelestialGoldSolarColor">#B45309</Color>
+    <Color x:Key="CelestialStarlightColor">#92400E</Color>
+
+    <!-- Structural Borders & Accents -->
+    <Color x:Key="BorderMutedColor">#CBD5E1</Color>
+    <Color x:Key="BorderDarkColor">#E2E8F0</Color>
+    <Color x:Key="BorderSubtleColor">#E2E8F0</Color>
+    <Color x:Key="BorderControlColor">#CBD5E1</Color>
+    <Color x:Key="AccentPrimaryColor">#007ACC</Color>
+    <Color x:Key="AccentLightColor">#0369A1</Color>
+    <Color x:Key="SuccessColor">#0F766E</Color>
+    <Color x:Key="AccentWarningColor">#EA580C</Color>
+    <Color x:Key="AccentDangerColor">#DC2626</Color>
+
+    <!-- Typography & Syntax Tokens (High-Contrast Daylight) -->
+    <Color x:Key="TextBrightColor">#0F172A</Color>
+    <Color x:Key="TextPrimaryColor">#1E293B</Color>
+    <Color x:Key="TextSecondaryColor">#475569</Color>
+    <Color x:Key="TextMutedColor">#566479</Color>
+    <Color x:Key="TextSubtleLabelColor">#64748B</Color>
+    <Color x:Key="ControlDarkDisabledColor">#F1F5F9</Color>
+    <Color x:Key="TextDisabledColor">#94A3B8</Color>
+    <Color x:Key="TextDisabledMutedColor">#CBD5E1</Color>
+    <Color x:Key="CodeIdentifierColor">#0451A5</Color>
+    <Color x:Key="CodeStringColor">#A31515</Color>
+    <Color x:Key="CodeCommentColor">#008000</Color>
+    <Color x:Key="CodeFunctionColor">#795E26</Color>
+
+    <!-- Context & Scope Cards -->
+    <Color x:Key="ContextBranchBackgroundColor">#EFF6FF</Color>
+    <Color x:Key="ContextBranchBorderColor">#93C5FD</Color>
+    <Color x:Key="ContextScopeBackgroundColor">#ECFDF5</Color>
+    <Color x:Key="ContextScopeBorderColor">#6EE7B7</Color>
+
+    <!-- Incomplete Plan Warning & Prerequisite Locks -->
+    <Color x:Key="AccentWarningBackgroundColor">#FEF3C7</Color>
+    <Color x:Key="WarningBadgeBackgroundColor">#FFEDD5</Color>
+    <Color x:Key="WarningBadgeBorderColor">#EA580C</Color>
+    <Color x:Key="WarningBadgeIconColor">#C2410C</Color>
+    <Color x:Key="WarningBadgeTextColor">#9A3412</Color>
+    <Color x:Key="PrerequisiteLockBackgroundColor">#FEF3C7</Color>
+
+    <!-- Hub & Sparring Palette -->
+    <Color x:Key="DefenseHubBackgroundColor">#FEF2F2</Color>
+    <Color x:Key="DefenseHubBorderColor">#DC2626</Color>
+    <Color x:Key="DefenseHubHeaderColor">#991B1B</Color>
+    <Color x:Key="DefenseHubBadgeColor">#FEE2E2</Color>
+    <Color x:Key="SparringNodeBackgroundColor">#FFF1F2</Color>
+    <Color x:Key="SparringNodeBorderColor">#E11D48</Color>
+    <Color x:Key="AlternativesHubBackgroundColor">#F0F9FF</Color>
+    <Color x:Key="AlternativesHubBorderColor">#0284C7</Color>
+    <Color x:Key="AlternativesHubHeaderColor">#0369A1</Color>
+    <Color x:Key="AlternativesHubBadgeColor">#E0F2FE</Color>
+    <Color x:Key="RecommendedBadgeBackgroundColor">#DCFCE7</Color>
+    <Color x:Key="SelectedBadgeBackgroundColor">#DBEAFE</Color>
+    <Color x:Key="SelectedBadgeBorderColor">#2563EB</Color>
+
+    <!-- Action Button Palette -->
+    <Color x:Key="PrimaryButtonBackgroundColor">#007ACC</Color>
+    <Color x:Key="PrimaryButtonForegroundColor">#FFFFFF</Color>
+    <Color x:Key="PrimaryButtonBorderColor">#005A9E</Color>
+    <Color x:Key="PrimaryButtonHoverColor">#006BB3</Color>
+    <Color x:Key="PrimaryButtonPressedColor">#004E8A</Color>
+    <Color x:Key="SecondaryButtonBackgroundColor">#F1F5F9</Color>
+    <Color x:Key="SecondaryButtonBorderColor">#CBD5E1</Color>
+    <Color x:Key="SecondaryButtonHoverColor">#E2E8F0</Color>
+    <Color x:Key="SecondaryButtonPressedColor">#CBD5E1</Color>
+    <Color x:Key="DangerButtonBackgroundColor">#DC2626</Color>
+    <Color x:Key="DangerButtonBorderColor">#B91C1C</Color>
+    <Color x:Key="DangerButtonHoverColor">#B91C1C</Color>
+    <Color x:Key="DangerButtonPressedColor">#991B1B</Color>
+
+    <!-- Code Editor, Anchors & Scope Badges -->
+    <Color x:Key="CodeEditorBackgroundColor">#F8FAFC</Color>
+    <Color x:Key="CodeEditorBorderColor">#CBD5E1</Color>
+    <Color x:Key="CodeReplacementTextColor">#1E293B</Color>
+    <Color x:Key="MutationAnchorBackgroundColor">#F1F5F9</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBackgroundColor">#CCFBF1</Color>
+    <Color x:Key="ScopeBadgeFullSymbolBorderColor">#0D9488</Color>
+    <Color x:Key="ScopeBadgeFullSymbolTextColor">#0F766E</Color>
+    <Color x:Key="ScopeBadgeSurgicalBackgroundColor">#FEF3C7</Color>
+    <Color x:Key="ScopeBadgeSurgicalBorderColor">#D97706</Color>
+    <Color x:Key="ScopeBadgeCreateBackgroundColor">#DCFCE7</Color>
+    <Color x:Key="ScopeBadgeCreateBorderColor">#16A34A</Color>
+    <Color x:Key="ScopeBadgeCreateTextColor">#15803D</Color>
+    <Color x:Key="ScopeBadgeDeleteBackgroundColor">#FEE2E2</Color>
+    <Color x:Key="ScopeBadgeDeleteBorderColor">#DC2626</Color>
+    <Color x:Key="ScopeBadgeDeleteTextColor">#B91C1C</Color>
+    <Color x:Key="RejectedBadgeBackgroundColor">#FEE2E2</Color>
+    <Color x:Key="RejectedBadgeBorderColor">#DC2626</Color>
+    <Color x:Key="RejectedBadgeTextColor">#B91C1C</Color>
+    <Color x:Key="RetryButtonBackgroundColor">#FEF3C7</Color>
+    <Color x:Key="OrbitalCoreBackgroundColor">#F8FAFC</Color>
+
+    <!-- Challenge & Sparring Category Badges -->
+    <Color x:Key="BadgeTrivialColor">#DCFCE7</Color>
+    <Color x:Key="BadgeLowColor">#D1FAE5</Color>
+    <Color x:Key="BadgeModerateColor">#DBEAFE</Color>
+    <Color x:Key="BadgeComplexColor">#FFEDD5</Color>
+    <Color x:Key="BadgeHighColor">#FEE2E2</Color>
+    <Color x:Key="BadgeTrivialForegroundColor">#166534</Color>
+    <Color x:Key="BadgeLowForegroundColor">#065F46</Color>
+    <Color x:Key="BadgeModerateForegroundColor">#1E40AF</Color>
+    <Color x:Key="BadgeComplexForegroundColor">#9A3412</Color>
+    <Color x:Key="BadgeHighForegroundColor">#991B1B</Color>
+    <Color x:Key="BadgeCategorySecurityColor">#FEE2E2</Color>
+    <Color x:Key="BadgeCategoryEdgeCaseColor">#FEF3C7</Color>
+    <Color x:Key="BadgeCategoryArchitectureColor">#DBEAFE</Color>
+    <Color x:Key="BadgeCategoryPerformanceColor">#DCFCE7</Color>
+    <Color x:Key="BadgeCategoryClarificationColor">#F3E8FF</Color>
+
+    <!-- Plan Feature Brushes -->
+    <Color x:Key="PlanAccentColor">#7E22CE</Color>
+    <Color x:Key="PlanAccentSoftColor">#9333EA</Color>
+    <Color x:Key="PlanAccentBackgroundColor">#F3E8FF</Color>
+    <Color x:Key="PlanTaskAccentColor">#4F46E5</Color>
+    <Color x:Key="PlanTaskBackgroundColor">#EEF2FF</Color>
+    <Color x:Key="PlanTaskNumberForegroundColor">#FFFFFF</Color>
+
+    <!-- Shadows & Conflict Borders -->
+    <Color x:Key="ShadowColor">#0F172A</Color>
+    <sys:Double x:Key="MenuShadowOpacity">0.18</sys:Double>
+    <Color x:Key="MutationConflictBorderColor">#DC2626</Color>
+
+    <!-- Sextant HUD Instrument Palette -->
+    <Color x:Key="SextantHudBackgroundColor">#F8FAFC</Color>
+    <Color x:Key="SextantHudBorderColor">#CBD5E1</Color>
+    <Color x:Key="SextantButtonBackgroundColor">#E2E8F0</Color>
+
+    <!-- Graph Edge Filaments & Dash -->
+    <sys:Boolean x:Key="UseThemeColorForGraphEdges" xmlns:sys="clr-namespace:System;assembly=mscorlib">False</sys:Boolean>
+    <Color x:Key="CelestialEdgeColor">#94A3B8</Color>
+    <DoubleCollection x:Key="CelestialEdgeDashArray">6 2 1.5 2</DoubleCollection>
+
+    <!-- Node Geometry, Plate Styling & Corner Ornament (Engraved Tabula Bevel & Philosophical Diamond) -->
+    <CornerRadius x:Key="NodeCornerRadius">2</CornerRadius>
+    <CornerRadius x:Key="NodeInnerCornerRadius">1.5</CornerRadius>
+    <Color x:Key="NodeHeaderBackgroundColor">#F1F5F9</Color>
+    <Color x:Key="NodePlateInnerBorderColor">#E2E8F0</Color>
+    <Color x:Key="NodePlateDividerColor">#CBD5E1</Color>
+    <Color x:Key="NodeCartoucheTextColor">#92400E</Color>
+    <Geometry x:Key="NodeCornerOrnamentGeometry">M 0,11 L 0,0 L 11,0 M 0,3.5 L 3.5,0 M 2.5,4.5 L 4.5,2.5 L 6.5,4.5 L 4.5,6.5 Z</Geometry>
+
+    <!-- ================= LOGICAL BLOCK: PROCEDURAL VECTOR TABULA RASA EUCLIDEAN GRID ================= -->
+    <DrawingBrush x:Key="CelestialCoordinateGridBrush"
+                  TileMode="Tile"
+                  Viewport="0,0,240,240"
+                  ViewportUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <!-- Clean Tabula Base Fill -->
+                <GeometryDrawing Brush="{DynamicResource CanvasBackgroundBrush}">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,240,240"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Faint 60px Ruled Tablet Guide Lines -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.4" Brush="#0D64748B"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,60" EndPoint="240,60"/>
+                            <LineGeometry StartPoint="0,180" EndPoint="240,180"/>
+                            <LineGeometry StartPoint="60,0" EndPoint="60,240"/>
+                            <LineGeometry StartPoint="180,0" EndPoint="180,240"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Dashed Diagonal Euclidean Construction Rays -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.45" Brush="#0E007ACC">
+                            <Pen.DashStyle>
+                                <DashStyle Dashes="5 5" Offset="0"/>
+                            </Pen.DashStyle>
+                        </Pen>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,0" EndPoint="240,240"/>
+                            <LineGeometry StartPoint="0,240" EndPoint="240,0"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Principal Axes & Graduation Ticks -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.65" Brush="#1A475569"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,120" EndPoint="240,120"/>
+                            <LineGeometry StartPoint="120,0" EndPoint="120,240"/>
+                            <LineGeometry StartPoint="30,118" EndPoint="30,122"/>
+                            <LineGeometry StartPoint="60,117" EndPoint="60,123"/>
+                            <LineGeometry StartPoint="90,118" EndPoint="90,122"/>
+                            <LineGeometry StartPoint="150,118" EndPoint="150,122"/>
+                            <LineGeometry StartPoint="180,117" EndPoint="180,123"/>
+                            <LineGeometry StartPoint="210,118" EndPoint="210,122"/>
+                            <LineGeometry StartPoint="118,30" EndPoint="122,30"/>
+                            <LineGeometry StartPoint="117,60" EndPoint="123,60"/>
+                            <LineGeometry StartPoint="118,90" EndPoint="122,90"/>
+                            <LineGeometry StartPoint="118,150" EndPoint="122,150"/>
+                            <LineGeometry StartPoint="117,180" EndPoint="123,180"/>
+                            <LineGeometry StartPoint="118,210" EndPoint="122,210"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Central Registration Crosshair (no circles: the tablet stays plain) -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Thickness="0.8" Brush="#24785A28"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="112,120" EndPoint="128,120"/>
+                            <LineGeometry StartPoint="120,112" EndPoint="120,128"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <!-- Health Telemetry & Metric Foreground Colors (High-Contrast Daylight) -->
+    <Color x:Key="MetricTokensInColor">#6D28D9</Color>
+    <Color x:Key="MetricTokensOutColor">#C2410C</Color>
+    <Color x:Key="MetricTokensCachedColor">#15803D</Color>
+    <Color x:Key="MetricInfoColor">#1D4ED8</Color>
+    <Color x:Key="MetricWarningColor">#B45309</Color>
+    <Color x:Key="MetricDangerColor">#DC2626</Color>
+
+    <!-- Task Timeline Strip -->
+    <Color x:Key="TaskStripAxisColor">#94A3B8</Color>
+    <Color x:Key="TaskStripAccentColor">#0284C7</Color>
+    <Color x:Key="TaskStripGlowColor">#0284C7</Color>
+    <Color x:Key="TaskStripFailedColor">#DC2626</Color>
+    <Color x:Key="TaskStripLabelColor">#64748B</Color>
+    <Color x:Key="TaskStripLabelSeparatorColor">#94A3B8</Color>
+    <Color x:Key="TaskStripLabelSelectedColor">#0F172A</Color>
+    <Color x:Key="TaskStripLabelHoverColor">#334155</Color>
+
+    <!-- Task Graph Cards: the task root's border and a ready (loaded) mutation's border -->
+    <Color x:Key="TaskRootBorderColor">#A16207</Color>
+    <Color x:Key="MutationReadyBorderColor">#BE185D</Color>
+    <Color x:Key="MutationReadyChipBackgroundColor">#FCE7F3</Color>
+
+    <!-- Graph Roles: file node and warnings (per theme) -->
+    <Color x:Key="FileNodeBorderColor">#475569</Color>
+    <Color x:Key="FileNodeTitleColor">#334155</Color>
+
+</ResourceDictionary>

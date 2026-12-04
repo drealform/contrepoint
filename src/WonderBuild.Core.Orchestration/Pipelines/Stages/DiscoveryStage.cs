@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using WonderBuild.Architecture;
+using WonderBuild.Architecture.Runs;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
+using WonderBuild.Core.Orchestration.PromptCache.Sources;
+using WonderBuild.Core.Prompts;
+
+namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
+
+/// <summary>
+/// Phase 0: collects the workspace symbol map, asks the model which files the task needs, loads them with reference
+/// excerpts, and composes the run context Phase 1 starts from.
+/// </summary>
+internal sealed class DiscoveryStage : IPipelineStage
+{
+    private readonly IEditorPeripheral? _peripheral;
+    private readonly WorkspaceSymbolContextSource _astSource;
+    private readonly WorkspaceDiscoveryPhase _discovery;
+    private readonly DiscoveryContextComposer _composer;
+    private readonly RunContextExpander _context;
+    private readonly ModelProviderConfig _profile;
+    private readonly TaskPromptSet _promptSet;
+
+    public DiscoveryStage(
+        IEditorPeripheral? peripheral,
+        WorkspaceSymbolContextSource astSource,
+        WorkspaceDiscoveryPhase discovery,
+        WorkspaceHydrationPhase hydration,
+        ReferenceExcerptPhase referenceExcerpts,
+        RunContextExpander context,
+        ModelProviderConfig profile,
+        TaskPromptSet? promptSet = null)
+    {
+        _peripheral = peripheral;
+        _astSource = astSource;
+        _discovery = discovery;
+        _composer = new DiscoveryContextComposer(astSource, hydration, referenceExcerpts);
+        _context = context;
+        _profile = profile;
+        _promptSet = promptSet ?? TaskPromptSet.Task;
+    }
+
+    public async IAsyncEnumerable<PromptExecutionProgress> RunAsync(PipelineRun run, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        string context = run.RawBaseContext;
+
+        if (_peripheral is { IsConnected: true })
+        {
+            run.SymbolMap = await WorkspaceSymbolMapCollector.CollectAsync(_peripheral, _astSource, ct, run.PrecomputedSymbolMap, run.ScopePatterns);
+            if (WorkspaceOutlineLimits.CutNotice(run.SymbolMap, WorkspaceSymbolMapCollector.MaxOutlineFiles, run.ScopePatterns) is { } cut)
+            {
+                yield return PipelineLog.Log("PHASE 0 WARNING", cut);
+            }
+        }
+
+        // Pinned Arch nodes are resolved here, against the map this run collected, so anchors are checked against the
+        // live workspace; Planning reads the result. Hard gate: ignored when EnableArchitectureDag is off.
+        run.ArchScope = run.Settings.EnableArchitectureDag ? ArchRunScopeBuilder.Resolve(run.ArchSelection, run.SymbolMap) : null;
+
+        if (run.SymbolMap is null)
+        {
+            yield return new PromptExecutionProgress(string.Empty, HydrationFiles: Array.Empty<string>());
+        }
+        else if (WorkspaceSymbolMapCollector.IsEmptyWorkspace(run.SymbolMap))
+        {
+            yield return new PromptExecutionProgress(
+                string.Empty, HydrationFiles: Array.Empty<string>(), LogMessage: WorkspaceSymbolMapCollector.EmptyWorkspaceLog);
+        }
+        else
+        {
+            var archScope = run.ArchScope;
+
+            List<string> loadPaths;
+            IReadOnlyList<string> usageSymbols = Array.Empty<string>();
+            IReadOnlyList<string>? outlineOnlyPaths = null;
+
+            if (archScope != null && archScope.WasDowngradedFromStrict)
+            {
+                yield return PipelineLog.Log("ARCH SCOPE", $"{ArchRunScope.OnlyTheseFallbackPrefix} {archScope.StrictNodeDowngradeReason}");
+            }
+
+            if (archScope is { TrimmedFileCount: > 0, EffectiveMode: ArchNodeScopeMode.StrictNode })
+            {
+                yield return PipelineLog.Log("ARCH SCOPE",
+                    $"Only these: {archScope.SeededFilePaths.Count + archScope.TrimmedFileCount} pinned files; {archScope.SeededFilePaths.Count} read in full, {archScope.TrimmedFileCount} as outlines only (pin and step order).");
+            }
+
+            if (archScope != null && archScope.EffectiveMode == ArchNodeScopeMode.StrictNode)
+            {
+                // Strict Node: skip Phase 0 LLM discovery; load the anchored files in full and show the 1-hop contracts as
+                // outlines only (R0's targeted outline; T0/L0/L1 are untouched).
+                loadPaths = DiscoveryContextComposer.ResolveLoadPaths(archScope.SeededFilePaths, run.SymbolMap);
+                outlineOnlyPaths = RunContextExpander.StrictContractOutlinePaths(archScope, run.SymbolMap)
+                    .Where(path => !loadPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+                if (archScope.TrimmedContractOutlineCount > 0)
+                {
+                    yield return PipelineLog.Log("ARCH SCOPE",
+                        $"Pinned nodes have {archScope.SafeContractOutlinePaths.Count + archScope.TrimmedContractOutlineCount} 1-hop contract file(s); outlining the first {archScope.SafeContractOutlinePaths.Count}.");
+                }
+
+                yield return PipelineLog.Log("ARCH SCOPE",
+                    $"Strict Node: hydrating {loadPaths.Count} anchored file(s) with {outlineOnlyPaths.Count} 1-hop contract outline(s); Phase 0 discovery skipped.");
+            }
+            else
+            {
+                var discovery = await _discovery.RequestFilesAsync(
+                    run.Ledger,
+                    run.UserPrompt,
+                    run.AttachmentsFor(AttachmentPhases.Discovery),
+                    await _composer.LeanOutlineAsync(run.PrecomputedPhase0Ast, run.ScopePatterns, ct),
+                    _profile,
+                    run.ReasoningEffort,
+                    run.InitialRunSegment.H0_ConversationJournal,
+                    run.Settings.AgentProfiles,
+                    ct,
+                    scopeExtraPromptIds: _promptSet.DiscoveryExtraIds,
+                    architecturalScope: archScope?.ArchitecturalScopeText);
+
+                if (discovery.CacheLog != null)
+                {
+                    yield return PipelineLog.Log("P0 CACHE", discovery.CacheLog);
+                }
+
+                if (!discovery.Succeeded)
+                {
+                    yield return new PromptExecutionProgress(string.Empty, Usage: discovery.Usage, StructuredPayload: discovery.Composition, LogMessage: discovery.LogMessage);
+                    throw new InvalidOperationException($"Phase 0 Workspace Discovery failed: {discovery.FailureReason}. Pipeline execution halted to prevent incomplete context.");
+                }
+
+                loadPaths = DiscoveryContextComposer.ResolveLoadPaths(discovery.FilesToLoad, run.SymbolMap);
+                usageSymbols = discovery.UsageSymbols;
+                // Seeded adds nothing here: the pins narrowed Phase 0's folder scope and named their files in its scope
+                // text, so Phase 0's pick is the run's (a pin works as a scope, not as a list of files to read).
+
+                yield return new PromptExecutionProgress(
+                    string.Empty,
+                    Usage: discovery.Usage,
+                    StructuredPayload: discovery.Composition,
+                    LogMessage: discovery.LogMessage);
+            }
+
+            var loaded = await _composer.LoadAsync(
+                run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
+                outlineOnlyPaths);
+            ct.ThrowIfCancellationRequested();
+            if (loaded.ExcerptsLog != null)
+            {
+                yield return new PromptExecutionProgress(string.Empty, LogMessage: loaded.ExcerptsLog);
+            }
+
+            run.HydratedContent = loaded.HydratedContent;
+            run.FileTexts.RecordAll(loaded.LoadedFiles);
+            run.HydratedFiles.AddRange(loaded.LoadedFiles.Select(file => file.FilePath).Distinct(StringComparer.OrdinalIgnoreCase));
+            yield return RunContextExpander.HydrationReport(run);
+            context = loaded.Context;
+        }
+
+        run.RunSegment = run.InitialRunSegment with { R0_BaseContext = context };
+        _context.Store(run);
+        run.Phase0Duration = stopwatch.Elapsed;
+    }
+}

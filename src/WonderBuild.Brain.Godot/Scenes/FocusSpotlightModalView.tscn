@@ -1,0 +1,632 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://Views/FocusSpotlightModalViewNode.cs" id="1_script"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_modal_card"]
+content_margin_left = 14.0
+content_margin_top = 12.0
+content_margin_right = 14.0
+content_margin_bottom = 12.0
+bg_color = Color(0.054902, 0.0705882, 0.101961, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.478431, 0.8, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+shadow_color = Color(0, 0, 0, 0.85)
+shadow_size = 14
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_scope_badge"]
+content_margin_left = 6.0
+content_margin_top = 1.0
+content_margin_right = 6.0
+content_margin_bottom = 1.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.772549, 0.627451, 0.34902, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_complexity_pill"]
+content_margin_left = 6.0
+content_margin_top = 1.0
+content_margin_right = 6.0
+content_margin_bottom = 1.0
+bg_color = Color(0.117647, 0.133333, 0.164706, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.243137, 0.313725, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_context_panel"]
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
+bg_color = Color(0.0784314, 0.0941176, 0.12549, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.168627, 0.203922, 0.27451, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_branch_panel"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0862745, 0.12549, 0.164706, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.121569, 0.294118, 0.431373, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_intent_panel"]
+content_margin_left = 8.0
+content_margin_top = 5.0
+content_margin_right = 8.0
+content_margin_bottom = 5.0
+bg_color = Color(0.109804, 0.141176, 0.12549, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.145098, 0.290196, 0.211765, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_prereq_panel"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.168627, 0.12549, 0.0705882, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.898039, 0.752941, 0.482353, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_discarded_panel"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.2, 0.101961, 0.101961, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.945098, 0.298039, 0.298039, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_code_diff_panel"]
+content_margin_left = 10.0
+content_margin_top = 10.0
+content_margin_right = 10.0
+content_margin_bottom = 10.0
+bg_color = Color(0.0352941, 0.0470588, 0.0705882, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.137255, 0.168627, 0.227451, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_anchor_panel"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.054902, 0.0705882, 0.101961, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.168627, 0.203922, 0.27451, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_info_badge"]
+bg_color = Color(0.0862745, 0.105882, 0.133333, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.168627, 0.203922, 0.27451, 1)
+corner_radius_top_left = 13
+corner_radius_top_right = 13
+corner_radius_bottom_right = 13
+corner_radius_bottom_left = 13
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_all_done_panel"]
+content_margin_left = 24.0
+content_margin_top = 20.0
+content_margin_right = 24.0
+content_margin_bottom = 20.0
+bg_color = Color(0.0196078, 0.027451, 0.0392157, 0.901961)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.478431, 0.8, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="FocusSpotlightModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_allDoneBanner", "_targetSymbolLabel", "_scopeBadgePanel", "_scopeBadgeLabel", "_complexityGlyphLabel", "_complexityLevelLabel", "_contextToggleBtn", "_stateBadgePanel", "_stateBadgeLabel", "_closeBtn", "_candleSlot", "_contextPanel", "_archOverviewLabel", "_branchContextLabel", "_intentPanel", "_intentLabel", "_prereqLockPanel", "_prereqLockLabel", "_discardedAlertPanel", "_discardedAlertLabel", "_filePrefixLabel", "_filePathLabel", "_anchorPanel", "_anchorPrefixLabel", "_anchorLabel", "_codePayloadBox", "_infoBadge", "_prevBtn", "_nextBtn", "_peekBtn", "_retryBtn", "_disarmBtn", "_locateAndCopyBtn", "_directApplyBtn", "_directApplyProgressFill", "_moreActionsBtn")]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_script")
+_backdrop = NodePath("Backdrop")
+_modalCard = NodePath("OuterMargin/ModalCard")
+_allDoneBanner = NodePath("OuterMargin/ModalCard/AllDoneOverlay/AllDoneBanner")
+_targetSymbolLabel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/TargetSymbolLabel")
+_scopeBadgePanel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ScopeBadgePanel")
+_scopeBadgeLabel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ScopeBadgePanel/ScopeBadgeLabel")
+_complexityGlyphLabel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ComplexityPanel/ComplexityRow/ComplexityGlyphLabel")
+_complexityLevelLabel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ComplexityPanel/ComplexityRow/ComplexityLevelLabel")
+_contextToggleBtn = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/ContextToggleButton")
+_stateBadgePanel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/StateBadgePanel")
+_stateBadgeLabel = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/StateBadgePanel/StateBadgeLabel")
+_candleSlot = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/CandleSlot")
+_closeBtn = NodePath("OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/CloseButton")
+_contextPanel = NodePath("OuterMargin/ModalCard/RootVBox/ContextPanel")
+_archOverviewLabel = NodePath("OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox/ArchOverviewLabel")
+_branchContextLabel = NodePath("OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox/BranchPanel/BranchRow/BranchContextLabel")
+_intentPanel = NodePath("OuterMargin/ModalCard/RootVBox/IntentPanel")
+_intentLabel = NodePath("OuterMargin/ModalCard/RootVBox/IntentPanel/IntentRow/IntentLabel")
+_prereqLockPanel = NodePath("OuterMargin/ModalCard/RootVBox/PrereqLockPanel")
+_prereqLockLabel = NodePath("OuterMargin/ModalCard/RootVBox/PrereqLockPanel/PrereqLockLabel")
+_discardedAlertPanel = NodePath("OuterMargin/ModalCard/RootVBox/DiscardedAlertPanel")
+_discardedAlertLabel = NodePath("OuterMargin/ModalCard/RootVBox/DiscardedAlertPanel/DiscardedAlertLabel")
+_filePrefixLabel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/FileHeaderRow/FilePrefixLabel")
+_filePathLabel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/FileHeaderRow/FilePathLabel")
+_anchorPanel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel")
+_anchorPrefixLabel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel/AnchorRow/AnchorPrefixLabel")
+_anchorLabel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel/AnchorRow/AnchorLabel")
+_codePayloadBox = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/CodePayloadBox")
+_infoBadge = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/InfoBadge")
+_prevBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/PrevButton")
+_nextBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/NextButton")
+_peekBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/PeekButton")
+_retryBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/RetryButton")
+_disarmBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/DisarmButton")
+_locateAndCopyBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/LocateAndCopyButton")
+_directApplyBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/DirectApplyButton")
+_directApplyProgressFill = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/DirectApplyButton/ProgressFill")
+_moreActionsBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/MoreActionsButton")
+metadata/automation_id = "InspectionFocus"
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="OuterMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 8
+
+[node name="ModalCard" type="PanelContainer" parent="OuterMargin"]
+custom_minimum_size = Vector2(340, 280)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_modal_card")
+
+[node name="RootVBox" type="VBoxContainer" parent="OuterMargin/ModalCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="HeaderRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="IdentityFlow" type="HFlowContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 2
+
+[node name="SymbolGlyphLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.478431, 0.8, 1)
+theme_override_font_sizes/font_size = 13
+text = "✧"
+vertical_alignment = 1
+
+[node name="TargetSymbolLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "--"
+vertical_alignment = 1
+
+[node name="ScopeBadgePanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_scope_badge")
+
+[node name="ScopeBadgeLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ScopeBadgePanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.772549, 0.627451, 0.34902, 1)
+theme_override_font_sizes/font_size = 10
+
+[node name="ComplexityPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow"]
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Mutation Complexity Level"
+theme_override_styles/panel = SubResource("StyleBoxFlat_complexity_pill")
+
+[node name="ComplexityRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ComplexityPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="ComplexityGlyphLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ComplexityPanel/ComplexityRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 9
+vertical_alignment = 1
+
+[node name="ComplexityLevelLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/IdentityFlow/ComplexityPanel/ComplexityRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.831373, 0.831373, 1)
+theme_override_font_sizes/font_size = 10
+vertical_alignment = 1
+
+[node name="RightCluster" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 8
+
+[node name="CandleSlot" type="CenterContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster"]
+layout_mode = 2
+
+[node name="ContextToggleButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster"]
+accessibility_name = "Toggle context"
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Show or hide Architectural Overview & Branch Context"
+toggle_mode = true
+metadata/automation_id = "InspectionFocus.ToggleContext"
+
+[node name="StateBadgePanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="StateBadgeLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster/StateBadgePanel"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "READY"
+
+[node name="CloseButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/HeaderRow/RightCluster"]
+accessibility_name = "Close Inspection Focus"
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Close Focus View (Esc)"
+text = "✕"
+metadata/automation_id = "InspectionFocus.Close"
+
+[node name="ContextPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_context_panel")
+
+[node name="ContextVBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/ContextPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="ContextHeaderLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.478431, 0.8, 1)
+theme_override_font_sizes/font_size = 10
+text = "ARCHITECTURAL OVERVIEW"
+
+[node name="ArchOverviewLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.831373, 0.831373, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="BranchPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_branch_panel")
+
+[node name="BranchRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox/BranchPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="BranchPrefixLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox/BranchPanel/BranchRow"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 11
+text = "Branch:"
+
+[node name="BranchContextLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/ContextPanel/ContextVBox/BranchPanel/BranchRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="IntentPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_intent_panel")
+
+[node name="IntentRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/IntentPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="IntentPrefixLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/IntentPanel/IntentRow"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 12
+text = "Intent:"
+
+[node name="IntentLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/IntentPanel/IntentRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.611765, 0.862745, 0.996078, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="PrereqLockPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_prereq_panel")
+
+[node name="PrereqLockLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/PrereqLockPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="DiscardedAlertPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_discarded_panel")
+
+[node name="DiscardedAlertLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/DiscardedAlertPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.956863, 0.529412, 0.443137, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="CodeDiffPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_code_diff_panel")
+
+[node name="CodeDiffVBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FileHeaderRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="FilePrefixLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/FileHeaderRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 12
+text = "File: "
+
+[node name="FilePathLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/FileHeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.807843, 0.568627, 0.470588, 1)
+theme_override_font_sizes/font_size = 12
+text = "--"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="AnchorPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_anchor_panel")
+
+[node name="AnchorRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="AnchorPrefixLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel/AnchorRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 12
+text = "Anchor: "
+
+[node name="AnchorLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/AnchorPanel/AnchorRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
+theme_override_font_sizes/font_size = 12
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="CodePayloadBox" type="CodeEdit" parent="OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox"]
+accessibility_name = "Change code"
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 13
+editable = false
+gutters_draw_line_numbers = true
+metadata/automation_id = "InspectionFocus.Code"
+
+[node name="FooterRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="InfoBadge" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_info_badge")
+
+[node name="InfoGlyphLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/FooterRow/InfoBadge"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.521569, 0.521569, 0.521569, 1)
+theme_override_font_sizes/font_size = 13
+text = "ⓘ"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PrevButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+accessibility_name = "Previous change"
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Navigate to previous mutation (← or A)"
+metadata/automation_id = "InspectionFocus.Previous"
+
+[node name="NextButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+accessibility_name = "Next change"
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Navigate to next mutation (→ or F)"
+metadata/automation_id = "InspectionFocus.Next"
+
+[node name="PeekButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+accessibility_name = "Peek in editor"
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Locate & highlight target in editor without arming or copying to clipboard (L)"
+metadata/automation_id = "InspectionFocus.Peek"
+
+[node name="Spacer" type="Control" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="RetryButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+visible = false
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Retry code synthesis or reload this mutation (R)"
+metadata/automation_id = "InspectionFocus.Retry"
+
+[node name="DisarmButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+visible = false
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Release VS Code anchor highlights and disarm listener (D)"
+text = "Disarm"
+metadata/automation_id = "InspectionFocus.Disarm"
+
+[node name="LocateAndCopyButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(140, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Stage snippet to clipboard and highlight anchor in editor (Space)"
+metadata/automation_id = "InspectionFocus.LocateAndCopy"
+
+[node name="DirectApplyButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_vertical = 4
+clip_contents = true
+text = "Apply"
+metadata/automation_id = "InspectionFocus.DirectApply"
+
+[node name="ProgressFill" type="ColorRect" parent="OuterMargin/ModalCard/RootVBox/FooterRow/DirectApplyButton"]
+visible = false
+layout_mode = 0
+mouse_filter = 2
+color = Color(0.305882, 0.788235, 0.690196, 0.333333)
+
+[node name="MoreActionsButton" type="MenuButton" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+accessibility_name = "More change actions"
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "More actions (Mark Done [M], Discard [Del])"
+text = "⋯"
+flat = false
+metadata/automation_id = "InspectionFocus.MoreActions"
+
+[node name="AllDoneOverlay" type="CenterContainer" parent="OuterMargin/ModalCard"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="AllDoneBanner" type="PanelContainer" parent="OuterMargin/ModalCard/AllDoneOverlay"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_all_done_panel")
+
+[node name="AllDoneLabel" type="Label" parent="OuterMargin/ModalCard/AllDoneOverlay/AllDoneBanner"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.478431, 0.8, 1)
+theme_override_font_sizes/font_size = 16
+text = "✓ ALL MUTATIONS APPLIED! Closing focus..."
+horizontal_alignment = 1
+vertical_alignment = 1

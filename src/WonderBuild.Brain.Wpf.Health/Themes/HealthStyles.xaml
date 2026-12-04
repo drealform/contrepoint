@@ -1,0 +1,236 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ================= LOGICAL BLOCK: CONVERTERS ================= -->
+    <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+    <!-- ================= LOGICAL BLOCK: IMPLICIT GRAY BUTTON STYLE (scoped to health views) ================= -->
+    <Style TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="10,3"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="border"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="3"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource CanvasBackgroundBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ControlDarkDisabledBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Dark secondary actions -->
+    <Style x:Key="HealthActionButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+
+    <!-- Context menu surface for the Health ledger -->
+    <Style x:Key="HealthTextContextMenuStyle" TargetType="{x:Type ContextMenu}">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.Default}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Text-only context menu entries -->
+    <Style x:Key="HealthTextMenuItemStyle" TargetType="{x:Type MenuItem}">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="Padding" Value="10,5"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="ItemSurface" Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: SHARED PILOT LAMP BRUSHES & EFFECTS ================= -->
+    <RadialGradientBrush x:Key="PilotLampNominalBrush" Center="0.35,0.35" GradientOrigin="0.35,0.35" RadiusX="0.6" RadiusY="0.6">
+        <GradientStop Color="#A4FFC8" Offset="0.0"/>
+        <GradientStop Color="#39FF88" Offset="0.4"/>
+        <GradientStop Color="#106B33" Offset="1.0"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="PilotLampDegradedBrush" Center="0.35,0.35" GradientOrigin="0.35,0.35" RadiusX="0.6" RadiusY="0.6">
+        <GradientStop Color="#FFE899" Offset="0.0"/>
+        <GradientStop Color="#FFB000" Offset="0.4"/>
+        <GradientStop Color="#704B00" Offset="1.0"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="PilotLampFaultBrush" Center="0.35,0.35" GradientOrigin="0.35,0.35" RadiusX="0.6" RadiusY="0.6">
+        <GradientStop Color="#FFA39E" Offset="0.0"/>
+        <GradientStop Color="#FF3B30" Offset="0.4"/>
+        <GradientStop Color="#660E0A" Offset="1.0"/>
+    </RadialGradientBrush>
+    <DropShadowEffect x:Key="PilotLampNominalEffect" Color="#39FF88" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
+    <DropShadowEffect x:Key="PilotLampDegradedEffect" Color="#FFB000" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
+    <DropShadowEffect x:Key="PilotLampFaultEffect" Color="#FF3B30" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
+
+    <!-- ================= LOGICAL BLOCK: PILOT LAMP JEWEL BASE STYLE ================= -->
+    <Style x:Key="PilotLampBaseStyle" TargetType="Ellipse">
+        <Setter Property="Width" Value="14"/>
+        <Setter Property="Height" Value="14"/>
+        <Setter Property="StrokeThickness" Value="1.5"/>
+        <Setter Property="Stroke" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: IPC PILOT LAMP TRIGGER ================= -->
+    <Style x:Key="IpcPilotLampStyle" BasedOn="{StaticResource PilotLampBaseStyle}" TargetType="Ellipse">
+        <Setter Property="Fill" Value="#FF3B30"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IpcLampStatus}" Value="Nominal">
+                <Setter Property="Fill" Value="{StaticResource PilotLampNominalBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampNominalEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IpcLampStatus}" Value="Degraded">
+                <Setter Property="Fill" Value="{StaticResource PilotLampDegradedBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampDegradedEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IpcLampStatus}" Value="Fault">
+                <Setter Property="Fill" Value="{StaticResource PilotLampFaultBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampFaultEffect}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: LITEDB PILOT LAMP TRIGGER ================= -->
+    <Style x:Key="DatabasePilotLampStyle" BasedOn="{StaticResource PilotLampBaseStyle}" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding DatabaseLampStatus}" Value="Nominal">
+                <Setter Property="Fill" Value="{StaticResource PilotLampNominalBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampNominalEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding DatabaseLampStatus}" Value="Degraded">
+                <Setter Property="Fill" Value="{StaticResource PilotLampDegradedBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampDegradedEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding DatabaseLampStatus}" Value="Fault">
+                <Setter Property="Fill" Value="{StaticResource PilotLampFaultBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampFaultEffect}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: LLM PILOT LAMP TRIGGER ================= -->
+    <Style x:Key="LlmPilotLampStyle" BasedOn="{StaticResource PilotLampBaseStyle}" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding LlmLampStatus}" Value="Nominal">
+                <Setter Property="Fill" Value="{StaticResource PilotLampNominalBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampNominalEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding LlmLampStatus}" Value="Degraded">
+                <Setter Property="Fill" Value="{StaticResource PilotLampDegradedBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampDegradedEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding LlmLampStatus}" Value="Fault">
+                <Setter Property="Fill" Value="{StaticResource PilotLampFaultBrush}"/>
+                <Setter Property="Effect" Value="{StaticResource PilotLampFaultEffect}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: SHARED DATAGRID CELL STYLE ================= -->
+    <Style x:Key="HealthDataGridCellStyle" TargetType="{x:Type DataGridCell}">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=Foreground}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Padding" Value="6,4"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type DataGridCell}">
+                    <Border Background="Transparent" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter SnapsToDevicePixels="True" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: SHARED DATAGRID COLUMN HEADER STYLE ================= -->
+    <Style x:Key="HealthDataGridColumnHeaderStyle" TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource CelestialBrassBright}"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.11}"/>
+        <Setter Property="Padding" Value="6,5"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="BorderThickness" Value="0,0,1,1"/>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: SHARED DATAGRID ROW STYLE ================= -->
+    <Style x:Key="HealthDataGridRowStyle" TargetType="{x:Type DataGridRow}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Style.Triggers>
+            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                <Setter Property="Background" Value="{DynamicResource CanvasBackgroundBrush}"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SelectedBadgeBorderBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+</ResourceDictionary>

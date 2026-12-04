@@ -1,0 +1,279 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://Views/LinearManuscriptViewNode.cs" id="1_script"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_header_panel"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.054902, 0.0705882, 0.101961, 1)
+border_width_bottom = 1
+border_color = Color(0.352941, 0.270588, 0.133333, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_nav_btn"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.117647, 0.14902, 0.211765, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.282353, 0.4, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_empty_panel"]
+content_margin_left = 24.0
+content_margin_top = 120.0
+content_margin_right = 24.0
+content_margin_bottom = 36.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_zoom_cluster"]
+content_margin_left = 3.0
+content_margin_top = 1.0
+content_margin_right = 3.0
+content_margin_bottom = 1.0
+bg_color = Color(0.101961, 0.133333, 0.196078, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.243137, 0.313726, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="LinearManuscriptView" type="VBoxContainer" node_paths=PackedStringArray("_navConsultationBtn", "_navPlanRootBtn", "_navDefenseBtn", "_navAlternativesBtn", "_navMutationsBtn", "_zoomOutBtn", "_zoomResetBtn", "_zoomInBtn", "_mutationPillsRow", "_scrollContainer", "_codexBody", "_secConsultation", "_secPlanRoot", "_secDefense", "_secAlternatives", "_secMutations", "_emptyStatePanel")]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 0
+script = ExtResource("1_script")
+_navConsultationBtn = NodePath("HeaderPanel/HeaderRow/NavConsultationButton")
+_navPlanRootBtn = NodePath("HeaderPanel/HeaderRow/NavPlanRootButton")
+_navDefenseBtn = NodePath("HeaderPanel/HeaderRow/NavDefenseButton")
+_navAlternativesBtn = NodePath("HeaderPanel/HeaderRow/NavAlternativesButton")
+_navMutationsBtn = NodePath("HeaderPanel/HeaderRow/NavMutationsButton")
+_zoomOutBtn = NodePath("HeaderPanel/HeaderRow/ZoomCluster/ZoomRow/ZoomOutButton")
+_zoomResetBtn = NodePath("HeaderPanel/HeaderRow/ZoomCluster/ZoomRow/ZoomResetButton")
+_zoomInBtn = NodePath("HeaderPanel/HeaderRow/ZoomCluster/ZoomRow/ZoomInButton")
+_mutationPillsRow = NodePath("HeaderPanel/HeaderRow/PillsScroll/MutationPillsRow")
+_scrollContainer = NodePath("ScrollContainer")
+_codexBody = NodePath("ScrollContainer/Margin/CodexBody")
+_secConsultation = NodePath("ScrollContainer/Margin/CodexBody/SecConsultation")
+_secPlanRoot = NodePath("ScrollContainer/Margin/CodexBody/SecPlanRoot")
+_secDefense = NodePath("ScrollContainer/Margin/CodexBody/SecDefense")
+_secAlternatives = NodePath("ScrollContainer/Margin/CodexBody/SecAlternatives")
+_secMutations = NodePath("ScrollContainer/Margin/CodexBody/SecMutations")
+_emptyStatePanel = NodePath("ScrollContainer/Margin/CodexBody/EmptyStatePanel")
+metadata/automation_id = "LinearCodex"
+
+[node name="HeaderPanel" type="PanelContainer" parent="."]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_header_panel")
+
+[node name="HeaderRow" type="HBoxContainer" parent="HeaderPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(96, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.772549, 0.627451, 0.34902, 1)
+theme_override_font_sizes/font_size = 12
+text = "LINEAR VIEW"
+vertical_alignment = 1
+
+[node name="NavConsultationButton" type="Button" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
+text = "🕮 Consultation Codex"
+metadata/automation_id = "LinearCodex.GoToAsk"
+
+[node name="NavPlanRootButton" type="Button" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
+text = "Plan Root"
+metadata/automation_id = "LinearCodex.GoToChangeSet"
+
+[node name="NavDefenseButton" type="Button" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
+text = "Defense"
+metadata/automation_id = "LinearCodex.GoToChallenges"
+
+[node name="NavAlternativesButton" type="Button" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
+text = "Alternatives"
+metadata/automation_id = "LinearCodex.GoToAlternatives"
+
+[node name="NavMutationsButton" type="Button" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
+text = "Mutations"
+metadata/automation_id = "LinearCodex.GoToChanges"
+
+[node name="PillsScroll" type="ScrollContainer" parent="HeaderPanel/HeaderRow"]
+custom_minimum_size = Vector2(220, 28)
+layout_mode = 2
+vertical_scroll_mode = 0
+
+[node name="MutationPillsRow" type="HBoxContainer" parent="HeaderPanel/HeaderRow/PillsScroll"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Spacer" type="Control" parent="HeaderPanel/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ZoomCluster" type="PanelContainer" parent="HeaderPanel/HeaderRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_zoom_cluster")
+
+[node name="ZoomRow" type="HBoxContainer" parent="HeaderPanel/HeaderRow/ZoomCluster"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="ZoomOutButton" type="Button" parent="HeaderPanel/HeaderRow/ZoomCluster/ZoomRow"]
+accessibility_name = "Zoom out"
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+tooltip_text = "Zoom Out Codex [Ctrl + - / WheelDown]"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_font_sizes/font_size = 12
+flat = true
+text = "-"
+metadata/automation_id = "LinearCodex.ZoomOut"
+
+[node name="ZoomResetButton" type="Button" parent="HeaderPanel/HeaderRow/ZoomCluster/ZoomRow"]
+accessibility_name = "Reset zoom"
+custom_minimum_size = Vector2(44, 20)
+layout_mode = 2
+tooltip_text = "Reset Zoom to 100% [Ctrl + 0]"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.772549, 0.627451, 0.34902, 1)
+theme_override_font_sizes/font_size = 11
+flat = true
+text = "100%"
+metadata/automation_id = "LinearCodex.ZoomReset"
+
+[node name="ZoomInButton" type="Button" parent="HeaderPanel/HeaderRow/ZoomCluster/ZoomRow"]
+accessibility_name = "Zoom in"
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+tooltip_text = "Zoom In Codex [Ctrl + = / WheelUp]"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_font_sizes/font_size = 12
+flat = true
+text = "+"
+metadata/automation_id = "LinearCodex.ZoomIn"
+
+[node name="ScrollContainer" type="ScrollContainer" parent="."]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Margin" type="MarginContainer" parent="ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 32
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 32
+theme_override_constants/margin_bottom = 48
+
+[node name="CodexBody" type="VBoxContainer" parent="ScrollContainer/Margin"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 28
+
+[node name="SecConsultation" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SecPlanRoot" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SecDefense" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SecAlternatives" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SecMutations" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="EmptyStatePanel" type="PanelContainer" parent="ScrollContainer/Margin/CodexBody"]
+modulate = Color(1, 1, 1, 0.6)
+custom_minimum_size = Vector2(0, 240)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_empty_panel")
+
+[node name="VBox" type="VBoxContainer" parent="ScrollContainer/Margin/CodexBody/EmptyStatePanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+alignment = 1
+
+[node name="Icon" type="Label" parent="ScrollContainer/Margin/CodexBody/EmptyStatePanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.772549, 0.627451, 0.34902, 1)
+theme_override_font_sizes/font_size = 28
+text = "◈"
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="ScrollContainer/Margin/CodexBody/EmptyStatePanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.490196, 0.54902, 0.623529, 1)
+theme_override_font_sizes/font_size = 12
+text = "AWAITING PLAN OR CONSULTATION"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="ScrollContainer/Margin/CodexBody/EmptyStatePanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.490196, 0.54902, 0.623529, 1)
+theme_override_font_sizes/font_size = 12
+text = "Execute a prompt or load a session task to populate the linear view."
+horizontal_alignment = 1

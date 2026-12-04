@@ -1,0 +1,62 @@
+import './setup';
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import { mockVscode } from './setup';
+import { stub, stubSettings } from './stubs';
+import { HANDS_PROTOCOL_VERSION, handleGetHostInfo, hostKindOf } from '../commands/hostInfo';
+import { createConfiguredRouter } from '../commands/dispatcher';
+
+describe('host/getInfo', () => {
+  it('tells VS Code and its forks apart by application name', () => {
+    assert.equal(hostKindOf('Visual Studio Code'), 'vscode');
+    assert.equal(hostKindOf('Visual Studio Code - Insiders'), 'vscode');
+    assert.equal(hostKindOf('Cursor'), 'cursor');
+    assert.equal(hostKindOf('Windsurf'), 'windsurf');
+    assert.equal(hostKindOf('VSCodium'), 'vscodium');
+  });
+
+  it('reports the editor, this process, the workspace and every VS Code feature', () => {
+    stub(mockVscode, 'env' as keyof typeof mockVscode, { appName: 'Cursor', clipboard: mockVscode.env.clipboard });
+    stub(mockVscode.extensions, 'getExtension', (id: string) =>
+      id === 'drealform.contrepoint' ? { packageJSON: { version: '9.9.9' } } : undefined);
+
+    const info = handleGetHostInfo(false);
+
+    assert.equal(info.hostKind, 'cursor');
+    assert.equal(info.hostName, 'Cursor');
+    assert.equal(info.handsVersion, '9.9.9');
+    assert.equal(info.protocolVersion, HANDS_PROTOCOL_VERSION);
+    assert.equal(info.pid, process.pid);
+    assert.deepEqual(info.workspaceRoots, ['/workspace']);
+    assert.deepEqual(info.capabilities, {
+      decorations: true,
+      diffView: true,
+      reliableSaveSignal: true,
+      problemsPush: true,
+      diagnosticsForUnopenedFiles: true,
+      windowReload: false,
+      clipboardPaste: true
+    });
+  });
+
+  it('offers window reload only in an automation window, matching the router', async () => {
+    stubSettings({ automationPipe: 'wb-test-driver' });
+    const router = createConfiguredRouter();
+    const res = await router.dispatch({ jsonrpc: '2.0', id: '1', method: 'host/getInfo' });
+    assert.equal(res.error, undefined);
+    assert.equal(res.result.capabilities.windowReload, true);
+  });
+
+  it('disables foreground activation in automation and rejects malformed tokens', async () => {
+    stubSettings({ automationPipe: 'wb-test-driver' });
+    const router = createConfiguredRouter();
+    const capability = await router.dispatch({ jsonrpc: '2.0', id: '1', method: 'editor/supportsWindowActivation' });
+    assert.equal(capability.result, false);
+
+    const request = { jsonrpc: '2.0' as const, id: '2', method: 'editor/activateWindow' };
+    const valid = await router.dispatch({ ...request, params: { activationToken: 'startup-id' } });
+    assert.equal(valid.result, false);
+    const invalid = await router.dispatch({ ...request, params: { activationToken: 'invalid\nvalue' } });
+    assert.equal(invalid.error?.code, -32602);
+  });
+});

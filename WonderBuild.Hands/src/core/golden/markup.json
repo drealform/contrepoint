@@ -1,0 +1,181 @@
+[
+  {
+    "name": "markup-element-by-opening-tag",
+    "from": "markupLocator.test.ts: finds the element by the replacement's own opening tag and ends at the matching close",
+    "mode": "direct",
+    "document": {
+      "path": "/Views/Graph.xaml",
+      "language": "xml",
+      "lines": [
+        "<ResourceDictionary xmlns:graph=\"clr-namespace:Graph\">",
+        "    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">",
+        "        <StackPanel>",
+        "            <Button Content=\"Run\" Command=\"{Binding Run}\"/>",
+        "            <Button Content=\"Stop\">",
+        "                <Button.ToolTip>Stops when a &gt; b</Button.ToolTip>",
+        "            </Button>",
+        "        </StackPanel>",
+        "    </DataTemplate>",
+        "    <DataTemplate DataType=\"{x:Type graph:LeafVertex}\">",
+        "        <Button Content=\"Open\"/>",
+        "    </DataTemplate>",
+        "</ResourceDictionary>"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceSymbol",
+      "targetSymbol": "DataTemplate",
+      "anchor": "<DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">",
+      "expectedReplacement": "<DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">\n    <TextBlock Text=\"Root\"/>\n</DataTemplate>",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "MARKUP",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [1, 0, 8, 19],
+      "editRange": [1, 0, 8, 19],
+      "text": "    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">\n        <TextBlock Text=\"Root\"/>\n    </DataTemplate>",
+      "nextBaselineText": "<ResourceDictionary xmlns:graph=\"clr-namespace:Graph\">\n    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">\n        <TextBlock Text=\"Root\"/>\n    </DataTemplate>\n    <DataTemplate DataType=\"{x:Type graph:LeafVertex}\">\n        <Button Content=\"Open\"/>\n    </DataTemplate>\n</ResourceDictionary>",
+      "resultLines": [
+        "<ResourceDictionary xmlns:graph=\"clr-namespace:Graph\">",
+        "    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">",
+        "        <TextBlock Text=\"Root\"/>",
+        "    </DataTemplate>",
+        "    <DataTemplate DataType=\"{x:Type graph:LeafVertex}\">",
+        "        <Button Content=\"Open\"/>",
+        "    </DataTemplate>",
+        "</ResourceDictionary>"
+      ]
+    }
+  },
+  {
+    "name": "markup-nested-same-tag-by-depth",
+    "from": "markupLocator.test.ts: tracks nesting of the same tag name, ignoring Button.ToolTip and self-closing Buttons",
+    "mode": "direct",
+    "document": {
+      "path": "/Views/Graph.xaml",
+      "language": "xml",
+      "lines": [
+        "<ResourceDictionary xmlns:graph=\"clr-namespace:Graph\">",
+        "    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">",
+        "        <StackPanel>",
+        "            <Button Content=\"Run\" Command=\"{Binding Run}\"/>",
+        "            <Button Content=\"Stop\">",
+        "                <Button.ToolTip>Stops when a &gt; b</Button.ToolTip>",
+        "            </Button>",
+        "        </StackPanel>",
+        "    </DataTemplate>",
+        "</ResourceDictionary>"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceSymbol",
+      "targetSymbol": "Button",
+      "anchor": "<Button Content=\"Stop\">",
+      "expectedReplacement": "<Button Content=\"Stop\">\n    <Button.ToolTip>Halts</Button.ToolTip>\n</Button>"
+    },
+    "expected": {
+      "ok": true,
+      "source": "MARKUP",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [4, 0, 6, 21],
+      "editRange": [4, 0, 6, 21],
+      "text": "            <Button Content=\"Stop\">\n                <Button.ToolTip>Halts</Button.ToolTip>\n            </Button>",
+      "nextBaselineText": null,
+      "resultLines": [
+        "<ResourceDictionary xmlns:graph=\"clr-namespace:Graph\">",
+        "    <DataTemplate DataType=\"{x:Type graph:PlanRootVertex}\">",
+        "        <StackPanel>",
+        "            <Button Content=\"Run\" Command=\"{Binding Run}\"/>",
+        "            <Button Content=\"Stop\">",
+        "                <Button.ToolTip>Halts</Button.ToolTip>",
+        "            </Button>",
+        "        </StackPanel>",
+        "    </DataTemplate>",
+        "</ResourceDictionary>"
+      ]
+    }
+  },
+  {
+    "name": "markup-insert-before-closing-tag",
+    "from": "additionInsert.test.ts: inserts before a XAML closing tag one level deeper than the tag",
+    "mode": "direct",
+    "document": {
+      "path": "/Views/Panel.xaml",
+      "language": "xml",
+      "lines": [
+        "<UserControl>",
+        "    <StackPanel>",
+        "        <Button Content=\"Run\"/>",
+        "    </StackPanel>",
+        "</UserControl>"
+      ]
+    },
+    "payload": {
+      "action": "InsertBefore",
+      "targetSymbol": "Panel.xaml",
+      "anchor": "</StackPanel>",
+      "expectedReplacement": "<Button Content=\"Stop\"/>"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [3, 0, 3, 17],
+      "editRange": [3, 0, 3, 17],
+      "text": "        <Button Content=\"Stop\"/>\n    </StackPanel>",
+      "nextBaselineText": null,
+      "resultLines": [
+        "<UserControl>",
+        "    <StackPanel>",
+        "        <Button Content=\"Run\"/>",
+        "        <Button Content=\"Stop\"/>",
+        "    </StackPanel>",
+        "</UserControl>"
+      ]
+    }
+  },
+  {
+    "name": "markup-partial-edit-by-unique-anchor",
+    "from": "markupLocator.test.ts: locates a partial edit named by a binding or x:Name through its unique anchor",
+    "mode": "direct",
+    "document": {
+      "path": "/Views/Panel.xaml",
+      "language": "xml",
+      "lines": [
+        "<UserControl>",
+        "    <StackPanel>",
+        "        <Button x:Name=\"RunButton\" Content=\"Run\"/>",
+        "    </StackPanel>",
+        "</UserControl>"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "RunButton",
+      "anchor": "<Button x:Name=\"RunButton\" Content=\"Run\"/>",
+      "expectedReplacement": "<Button x:Name=\"RunButton\" Content=\"Start\"/>"
+    },
+    "expected": {
+      "ok": true,
+      "source": "MARKUP",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [2, 0, 2, 50],
+      "editRange": [2, 0, 2, 50],
+      "text": "        <Button x:Name=\"RunButton\" Content=\"Start\"/>",
+      "nextBaselineText": null,
+      "resultLines": [
+        "<UserControl>",
+        "    <StackPanel>",
+        "        <Button x:Name=\"RunButton\" Content=\"Start\"/>",
+        "    </StackPanel>",
+        "</UserControl>"
+      ]
+    }
+  }
+]

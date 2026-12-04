@@ -1,0 +1,256 @@
+using System.Text.Json.Serialization;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Models;
+
+namespace WonderBuild.Core.Ipc;
+
+public record JsonRpcRequest<T>(
+    [property: JsonPropertyName("jsonrpc")] string JsonRpc,
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("method")] string Method,
+    [property: JsonPropertyName("params")] T? Params = default
+)
+{
+    public JsonRpcRequest(string id, string method, T? @params = default)
+        : this("2.0", id, method, @params) { }
+}
+
+public record JsonRpcNotification<T>(
+    [property: JsonPropertyName("jsonrpc")] string JsonRpc,
+    [property: JsonPropertyName("method")] string Method,
+    [property: JsonPropertyName("params")] T? Params = default
+)
+{
+    public JsonRpcNotification(string method, T? @params = default)
+        : this("2.0", method, @params) { }
+}
+
+public record JsonRpcError(
+    [property: JsonPropertyName("code")] int Code,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("data")] object? Data = null
+);
+
+public record JsonRpcResponse<T>(
+    [property: JsonPropertyName("jsonrpc")] string JsonRpc,
+    [property: JsonPropertyName("id")] string? Id,
+    [property: JsonPropertyName("result")] T? Result = default,
+    [property: JsonPropertyName("error")] JsonRpcError? Error = null
+)
+{
+    [JsonIgnore]
+    public bool IsSuccess => Error == null;
+
+    [JsonIgnore]
+    public bool Success => IsSuccess;
+
+    [JsonIgnore]
+    public T? Data => Result;
+}
+
+[GenerateTypeScript]
+public record ActiveFileData(
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("cursorLine")] int CursorLine,
+    [property: JsonPropertyName("cursorCharacter")] int CursorCharacter,
+    [property: JsonPropertyName("selectedText")] string SelectedText,
+    [property: JsonPropertyName("totalLines")] int TotalLines,
+    [property: JsonPropertyName("content")] string Content
+);
+
+public record NavigateAndSelectPayload(
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("searchAnchor")] string SearchAnchor,
+    [property: JsonPropertyName("targetSymbol")] string? TargetSymbol = null,
+    [property: JsonPropertyName("isFullSymbol")] bool IsFullSymbol = false,
+    [property: JsonPropertyName("action")] string? Action = "ReplaceBlock"
+);
+
+/// <summary>
+/// Sent to the peripheral (VS Code / Visual Studio) to focus the document,
+/// compute strict bounds, and highlight the mutation's target area.
+/// </summary>
+[GenerateTypeScript]
+public sealed record LocateMutationPayload(
+    [property: JsonPropertyName("mutationId")] string MutationId,
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("action")] MutationAction Action,
+    [property: JsonPropertyName("targetSymbol")] string? TargetSymbol = null,
+    [property: JsonPropertyName("anchor")] string Anchor = "",
+    [property: JsonPropertyName("expectedReplacement")] string? ExpectedReplacement = null,
+    [property: JsonPropertyName("armSessionToken")] Guid? ArmSessionToken = null,
+    [property: JsonPropertyName("baselineText")] string? BaselineText = null
+);
+
+/// <summary>
+/// Returned from the peripheral when a direct mutation apply is executed, verified against the AST, or reverted.
+/// </summary>
+[GenerateTypeScript]
+public sealed record ApplyMutationResultPayload(
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("wasReverted")] bool WasReverted = false,
+    [property: JsonPropertyName("failureStage")] string? FailureStage = null,
+    [property: JsonPropertyName("reason")] string? Reason = null,
+    [property: JsonPropertyName("nextBaselineText")] string? NextBaselineText = null
+);
+
+/// <summary>
+/// Received from the peripheral when a mutation paste is detected, skipped, or conflicts.
+/// </summary>
+[GenerateTypeScript]
+public sealed record MutationStatusEventPayload(
+    [property: JsonPropertyName("mutationId")] string MutationId,
+    [property: JsonPropertyName("state")] MutationState State,
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("appliedText")] string? AppliedText = null,
+    [property: JsonPropertyName("reason")] string? Reason = null,
+    [property: JsonPropertyName("armSessionToken")] Guid? ArmSessionToken = null,
+    [property: JsonPropertyName("nextBaselineText")] string? NextBaselineText = null
+);
+
+public sealed record WorkspaceKnowledgeFile(
+    [property: JsonPropertyName("relativePath")] string RelativePath,
+    [property: JsonPropertyName("content")] string Content
+);
+
+public sealed record WorkspaceKnowledgePayload(
+    [property: JsonPropertyName("files")] IReadOnlyList<WorkspaceKnowledgeFile> Files
+);
+
+/// <summary>Asks Hands for the usages of symbols that change (renames, signature changes) as short source excerpts.</summary>
+[GenerateTypeScript]
+public sealed record ReferenceExcerptsRequest(
+    [property: JsonPropertyName("symbols")] IReadOnlyList<string> Symbols,
+    [property: JsonPropertyName("contextLines")] int ContextLines,
+    [property: JsonPropertyName("maxPerSymbol")] int MaxPerSymbol
+);
+
+/// <summary>Verbatim lines around one or more references of a symbol (1-based, inclusive), with the enclosing member.</summary>
+[GenerateTypeScript]
+public sealed record ReferenceExcerpt(
+    [property: JsonPropertyName("symbol")] string Symbol,
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("startLine")] int StartLine,
+    [property: JsonPropertyName("endLine")] int EndLine,
+    [property: JsonPropertyName("enclosingSymbol")] string? EnclosingSymbol,
+    [property: JsonPropertyName("text")] string Text
+);
+
+[GenerateTypeScript]
+public sealed record ReferenceExcerptsPayload(
+    [property: JsonPropertyName("excerpts")] IReadOnlyList<ReferenceExcerpt> Excerpts,
+    [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols
+);
+
+/// <summary>Asks Hands for the error diagnostics of files (workspace-relative POSIX paths) once the language server settles.</summary>
+[GenerateTypeScript]
+public sealed record DiagnosticsRequest(
+    [property: JsonPropertyName("filePaths")] IReadOnlyList<string> FilePaths
+);
+
+/// <summary>
+/// One error-level diagnostic; Line is 1-based. DependsOnGeneratedCode: a name the message quotes is declared, in the
+/// error file's language, only in generated files, so the error may be stale until the next build regenerates them.
+/// </summary>
+[GenerateTypeScript]
+public sealed record WorkspaceDiagnostic(
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("code")] string? Code,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("dependsOnGeneratedCode")] bool DependsOnGeneratedCode = false
+);
+
+[GenerateTypeScript]
+public sealed record DiagnosticsPayload(
+    [property: JsonPropertyName("errors")] IReadOnlyList<WorkspaceDiagnostic> Errors
+);
+
+/// <summary>Counts of the editor's Problems list (language servers and build-task problem matchers), pushed when it changes.</summary>
+[GenerateTypeScript]
+public sealed record ProblemsSummaryPayload(
+    [property: JsonPropertyName("errorCount")] int ErrorCount,
+    [property: JsonPropertyName("warningCount")] int WarningCount
+);
+
+[GenerateTypeScript]
+public sealed record ProblemsRequest(
+    [property: JsonPropertyName("includeWarnings")] bool IncludeWarnings
+);
+
+/// <summary>One entry of the Problems list; Line and Column are 1-based, FilePath workspace-relative when inside the workspace.</summary>
+[GenerateTypeScript]
+public sealed record WorkspaceProblem(
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("column")] int Column,
+    [property: JsonPropertyName("isWarning")] bool IsWarning,
+    [property: JsonPropertyName("code")] string? Code,
+    [property: JsonPropertyName("message")] string Message
+);
+
+/// <summary>Problems ordered errors first, then by file, line and column; one entry per distinct problem.</summary>
+[GenerateTypeScript]
+public sealed record ProblemsPayload(
+    [property: JsonPropertyName("problems")] IReadOnlyList<WorkspaceProblem> Problems
+);
+
+[GenerateTypeScript]
+public sealed record WorkspaceInfoPayload(
+    [property: JsonPropertyName("hasWorkspace")] bool HasWorkspace,
+    [property: JsonPropertyName("rootPath")] string? RootPath,
+    [property: JsonPropertyName("workspaceName")] string? WorkspaceName
+)
+{
+    public static WorkspaceInfoPayload Empty => new(false, null, null);
+
+    /// <summary>
+    /// Computes a deterministic uppercase SHA-256 hash of the normalized workspace root path.
+    /// Returns null if no active workspace folder is open in the IDE.
+    /// </summary>
+    [JsonIgnore]
+    public string? WorkspaceKey => ComputeWorkspaceKey(RootPath);
+
+    public static string? ComputeWorkspaceKey(string? rootPath)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath)) return null;
+
+        var normalized = rootPath!.Trim().Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        byte[] hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(normalized));
+        // Uppercase hex without separators, as Convert.ToHexString wrote it (the key names stored workspaces).
+        return BitConverter.ToString(hash).Replace("-", string.Empty);
+    }
+}
+
+/// <summary>Files with unsaved edits in the editor (absolute paths; untitled documents are left out).</summary>
+[GenerateTypeScript]
+public sealed record DirtyFilesPayload(
+    [property: JsonPropertyName("files")] IReadOnlyList<string> Files
+);
+
+/// <summary>The outcome of saving every editor; <see cref="RemainingDirty"/> lists what could not be saved.</summary>
+[GenerateTypeScript]
+public sealed record SaveAllResultPayload(
+    [property: JsonPropertyName("saved")] bool Saved,
+    [property: JsonPropertyName("remainingDirty")] IReadOnlyList<string> RemainingDirty
+);
+
+/// <summary>One file of a commit; <see cref="Path"/> is relative to the repository root, with forward slashes.</summary>
+[GenerateTypeScript]
+public sealed record CommitFileChangePayload(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("path")] string Path
+);
+
+/// <summary>Asks Hands to show a commit's changes in the editor's diff view (docs/workspace-commits.md).</summary>
+[GenerateTypeScript]
+public sealed record ShowCommitChangesPayload(
+    [property: JsonPropertyName("repositoryRoot")] string RepositoryRoot,
+    [property: JsonPropertyName("sha")] string Sha,
+    [property: JsonPropertyName("parentSha")] string? ParentSha,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("files")] IReadOnlyList<CommitFileChangePayload> Files
+);
+

@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Models;
+
+namespace WonderBuild.Presentation.Abstractions;
+
+public interface IMutationWorkflowEngine
+{
+    /// <summary>
+    /// The mutation currently armed and tracked in the IDE, or null if none.
+    /// Exactly one mutation can be armed at any time.
+    /// </summary>
+    MutationItemState? CurrentlyArmedItem { get; }
+
+    /// <summary>
+    /// Ordered list of all staged mutations in the active task/plan.
+    /// </summary>
+    IReadOnlyList<MutationItemState> Items { get; }
+
+    /// <summary>
+    /// Triggered whenever an item's lifecycle state or payload updates.
+    /// </summary>
+    event Action<MutationItemState>? ItemStateChanged;
+
+    /// <summary>
+    /// Triggered when the active armed target changes (or becomes null).
+    /// </summary>
+    event Action<MutationItemState?>? ArmedItemChanged;
+
+    /// <summary>
+    /// Arms the target mutation: cancels any prior arming session, writes code to clipboard,
+    /// sets armSessionToken, and instructs VS Code Hands to navigate and decorate.
+    /// </summary>
+    Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Directly applies the target mutation into the IDE file and saves it without the copy-paste flow.
+    /// </summary>
+    Task<bool> DirectApplyAsync(ScopedMutationId id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Disarms the currently armed mutation gracefully and informs VS Code Hands.
+    /// </summary>
+    Task<bool> DisarmAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Disarms the currently armed mutation with an explicit state transition reason (e.g. host disconnect).
+    /// </summary>
+    Task<bool> DisarmAsync(string? reason, CancellationToken ct = default);
+
+    /// <summary>
+    /// Manually marks a mutation as Applied (Done), releasing any active editor locks
+    /// and unlocking downstream dependent items.
+    /// </summary>
+    Task MarkDoneAsync(ScopedMutationId id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Discards a mutation, marking it skipped and notifying downstream dependencies.
+    /// </summary>
+    Task DiscardAsync(ScopedMutationId id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Re-focuses the IDE and re-copies the snippet to clipboard if the user clicked away.
+    /// </summary>
+    Task LocateAgainAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Loads a set of mutations into the workflow engine from a materialized plan.
+    /// </summary>
+    void InitializeChangeSet(IEnumerable<MutationItemState> items);
+
+    /// <summary>
+    /// Processes incoming passive status/disarm events from the IDE peripheral.
+    /// </summary>
+    void HandleStatusEvent(MutationStatusEventPayload statusEvent);
+    void HandleDisarmEvent(MutationDisarmedEventPayload disarmEvent);
+}

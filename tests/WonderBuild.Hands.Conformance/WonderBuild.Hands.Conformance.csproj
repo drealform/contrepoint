@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Conformance suite for editor hosts (docs/hands-protocol.md). Runs against a live Hands; every test is skipped unless
+    WB_CONFORMANCE_PIPE and WB_CONFORMANCE_WORKSPACE are set (scripts/run-hands-conformance.ps1 sets them for VS Code).
+    References only the contracts, so it tests the wire protocol rather than the Brain's handling of it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WonderBuild.Contracts\WonderBuild.Contracts.csproj" />
+  </ItemGroup>
+
+  <!-- The fixture workspace is data for the host, not code for this project. -->
+  <ItemGroup>
+    <None Remove="Fixture\**" />
+    <Compile Remove="Fixture\**" />
+  </ItemGroup>
+
+</Project>

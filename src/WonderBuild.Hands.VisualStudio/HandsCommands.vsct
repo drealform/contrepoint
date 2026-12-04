@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tools > WonderBuild: start, focus and close the Brain. Ctrl+Alt+D focuses (or starts) it from the text editor. -->
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidHandsPackage">
+    <Menus>
+      <Menu guid="guidHandsCmdSet" id="WonderBuildMenu" priority="0x0700" type="Menu">
+        <Parent guid="guidHandsCmdSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>Contrepoint</ButtonText>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Groups>
+      <Group guid="guidHandsCmdSet" id="ToolsMenuGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+      <Group guid="guidHandsCmdSet" id="BrainGroup" priority="0x0100">
+        <Parent guid="guidHandsCmdSet" id="WonderBuildMenu" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidHandsCmdSet" id="FocusBrain" priority="0x0100" type="Button">
+        <Parent guid="guidHandsCmdSet" id="BrainGroup" />
+        <Strings>
+          <ButtonText>Show or Open Contrepoint App</ButtonText>
+          <CanonicalName>.WonderBuild.FocusBrain</CanonicalName>
+          <LocCanonicalName>.WonderBuild.FocusBrain</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidHandsCmdSet" id="LaunchBrain" priority="0x0200" type="Button">
+        <Parent guid="guidHandsCmdSet" id="BrainGroup" />
+        <Strings>
+          <ButtonText>Open Contrepoint App</ButtonText>
+          <CanonicalName>.WonderBuild.LaunchBrain</CanonicalName>
+          <LocCanonicalName>.WonderBuild.LaunchBrain</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidHandsCmdSet" id="CloseBrain" priority="0x0300" type="Button">
+        <Parent guid="guidHandsCmdSet" id="BrainGroup" />
+        <Strings>
+          <ButtonText>Close Contrepoint App...</ButtonText>
+          <CanonicalName>.WonderBuild.CloseBrain</CanonicalName>
+          <LocCanonicalName>.WonderBuild.CloseBrain</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <KeyBindings>
+    <!--
+      Text-editor scope: Visual Studio's own Ctrl+Alt+D (the Disassembly window, while debugging) is global, so it still
+      works everywhere else. Rebind under Tools > Options > Environment > Keyboard (WonderBuild.FocusBrain).
+    -->
+    <KeyBinding guid="guidHandsCmdSet" id="FocusBrain" editor="guidTextEditor" key1="D" mod1="Control Alt" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidHandsPackage" value="{ec864eac-e06a-4c67-a628-3143c1e9ebe8}" />
+    <GuidSymbol name="guidTextEditor" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
+    <GuidSymbol name="guidHandsCmdSet" value="{6a64d980-e395-4d72-a918-267c6cd6e459}">
+      <IDSymbol name="ToolsMenuGroup" value="0x1000" />
+      <IDSymbol name="WonderBuildMenu" value="0x1100" />
+      <IDSymbol name="BrainGroup" value="0x1200" />
+      <IDSymbol name="FocusBrain" value="0x0100" />
+      <IDSymbol name="LaunchBrain" value="0x0101" />
+      <IDSymbol name="CloseBrain" value="0x0102" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

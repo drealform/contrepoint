@@ -1,0 +1,930 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:graphControls="clr-namespace:GraphShape.Controls;assembly=GraphShape.Controls"
+                    xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+                    xmlns:graph="clr-namespace:WonderBuild.Presentation.Architecture.Graph;assembly=WonderBuild.Presentation.Architecture"
+                    xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common">
+
+    <!-- Slim Architecture cards: title, one meta line, one status badge. Everything else (actions, notes, anchors,
+         members) lives in the tab's inspector and right-click menu. Click selects, double-click opens; F2 or the
+         inspector's "Rename / edit note…" shows the inline editor (ArchCardEditing.IsEditing on the VertexControl). -->
+
+    <!-- ================= LOGICAL BLOCK: SHARED ARCHITECTURE GRAPH RESOURCES ================= -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Themes/Graph/GraphCoreStyles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- A room's dashed outline: its colour, darkened on a light theme (the room palette is pastel, made for dark) -->
+    <common:RoomOutlineBrushConverter x:Key="RoomOutlineBrushConverter"/>
+
+    <DropShadowEffect x:Key="ArchSelectedCardGlow"
+                      Color="{DynamicResource AccentLightColor}"
+                      BlurRadius="18"
+                      ShadowDepth="0"
+                      Opacity="0.75"/>
+
+    <!-- Step kind accents (ArchDecisionBrush, ArchBoundaryBrush, ArchErrorStepBrush and their ~7% Tint brushes), the
+         status brushes and the mapping glow come from ArchColorResources, built per theme from the shared constants. -->
+
+    <!-- ================= LOGICAL BLOCK: SLIM CARD PLATE ================= -->
+    <Style x:Key="ArchSlimCardStyle" TargetType="ContentControl" BasedOn="{StaticResource StagingNodeRootPlateStyle}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="BorderThickness" Value="1.5"/>
+        <Setter Property="MinWidth" Value="200"/>
+        <Setter Property="MaxWidth" Value="270"/>
+        <Setter Property="Padding" Value="12,9"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsScopePinned}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                <Setter Property="BorderThickness" Value="2"/>
+            </DataTrigger>
+            <!-- Map flow running for this subsystem: violet glowing border (and a "Mapping flow" row in the card) -->
+            <DataTrigger Binding="{Binding IsMapping, FallbackValue=False}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+                <Setter Property="BorderThickness" Value="2.5"/>
+                <Setter Property="Effect" Value="{DynamicResource ArchMappingGlowEffect}"/>
+            </DataTrigger>
+            <!-- Selected: declared last so it wins -->
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter Property="BorderThickness" Value="2.8"/>
+                <Setter Property="Effect" Value="{StaticResource ArchSelectedCardGlow}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ArchCardTitleStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.12.5}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <!-- Full names: up to two lines, then an ellipsis (the tooltip has the rest) -->
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="MaxHeight" Value="36"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- The card's one action (Open flow, Map flow, Bind to code, Code), right of the meta line -->
+    <Style x:Key="ArchCardActionButtonStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentLightBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.10.5}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Plate" Background="Transparent" BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="7,1">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                            <Setter TargetName="Plate" Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding CardAction}" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CardAction.IsPaid}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource PlanAccentBrush}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ArchCardMetaStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.10.5}"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="Margin" Value="0,3,0,0"/>
+    </Style>
+
+    <DataTemplate x:Key="ArchCardFooterTemplate">
+        <DockPanel LastChildFill="True" Margin="0,3,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource ArchCardActionButtonStyle}"
+                    AutomationProperties.AutomationId="Arch.CardAction"
+                    Command="{Binding CardAction.Command}" ToolTip="{Binding CardAction.ToolTip}"
+                    Content="{Binding CardAction.Label}"/>
+            <TextBlock Text="{Binding CardMetaText}" Style="{StaticResource ArchCardMetaStyle}" Margin="0" VerticalAlignment="Center"/>
+        </DockPanel>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: EXPAND IN PLACE (IArchExpandableVertex) ================= -->
+    <!-- The ▸ / ▾ before the glyph; a Button, so the canvas leaves its clicks alone (no select, no drag). -->
+    <DataTemplate x:Key="ArchCardExpandToggleTemplate">
+        <Button AutomationProperties.AutomationId="Arch.CardExpand"
+                Command="{Binding ToggleExpandCommand}"
+                ToolTip="{Binding ExpandToggleToolTip}"
+                Visibility="{Binding HasDetails, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Cursor="Hand" Focusable="False" Margin="0,0,4,0" VerticalAlignment="Center">
+            <Button.Template>
+                <!-- A real target (18 x 18, a faint plate that lights on hover and press): the glyph alone is a few pixels wide. -->
+                <ControlTemplate TargetType="Button">
+                    <!-- The plate is the theme's text colour, faint: white would vanish on a light theme. -->
+                    <Grid Width="18" Height="18">
+                        <Border x:Name="Plate" CornerRadius="4" Background="{DynamicResource TextPrimaryBrush}" Opacity="0.05"/>
+                        <TextBlock x:Name="Glyph" Text="{Binding ExpandToggleText}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.15}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Plate" Property="Opacity" Value="0.14"/>
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Plate" Property="Opacity" Value="0.2"/>
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+    </DataTemplate>
+
+    <!-- The expanded card's lines: the description, then "Label  text" rows, short (the full text is the tooltip). -->
+    <DataTemplate x:Key="ArchCardDetailsTemplate">
+        <StackPanel Margin="0,6,0,0" Visibility="{Binding IsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Height="1" Background="{DynamicResource BorderMutedBrush}" Opacity="0.5" Margin="0,0,0,4"/>
+            <ItemsControl ItemsSource="{Binding DetailLines}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type graph:ArchCardDetailLine}">
+                        <DockPanel Margin="0,1" ToolTip="{Binding ToolTip}" Background="Transparent">
+                            <TextBlock x:Name="Label" DockPanel.Dock="Left" Text="{Binding Label}" Width="50"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.9.5}"
+                                       FontWeight="SemiBold" Margin="0,1,0,0"/>
+                            <TextBlock x:Name="Text" Text="{Binding Text}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.10.5}"/>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasLabel}" Value="False">
+                                <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: CARD TOOLTIP (ArchCardToolTip) ================= -->
+    <!-- Every card's ToolTip is its CardTip: the title with its kind beside it, what it is, a rule, label / value rows and a
+         hint. Implicit, so it applies in the tooltip popup (this dictionary is merged at the application level); the
+         popup's plate (opaque, wrapped) is the app's ToolTip style. The Godot canvas builds the same layout. -->
+    <DataTemplate DataType="{x:Type graph:ArchCardToolTip}">
+        <StackPanel MaxWidth="{x:Static graph:ArchCardToolTip.MaxWidth}" Grid.IsSharedSizeScope="True">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Margin="14,1,0,0" VerticalAlignment="Top"
+                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                           Visibility="{Binding HasKind, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrightBrush}"/>
+            </DockPanel>
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Visibility="{Binding HasSummary, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <StackPanel Visibility="{Binding HasFacts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Height="1" Background="{DynamicResource BorderMutedBrush}" Margin="0,7,0,5"/>
+                <ItemsControl ItemsSource="{Binding SafeFacts}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type graph:ArchToolTipFact}">
+                            <Grid Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="ArchTipLabel"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" Margin="0,0,12,0"
+                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                                           VerticalAlignment="Top" Padding="0,1,0,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" FontStyle="Italic" Margin="0,7,0,0"
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                       Visibility="{Binding HasHint, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        </StackPanel>
+    </DataTemplate>
+
+    <Style x:Key="ArchCardGlyphStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.12.5}"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: ONE STATUS BADGE (StatusBadgeKind picks the colour) ================= -->
+    <Style x:Key="ArchStatusBadgeStyle" TargetType="Border" BasedOn="{StaticResource NodeMetaChipBorderStyle}">
+        <Setter Property="Visibility" Value="{Binding HasStatusBadge, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="Padding" Value="6,1"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Broken">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Drifted">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchStaleBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Edited">
+                <Setter Property="BorderBrush" Value="{DynamicResource TextMutedBrush}"/>
+            </DataTrigger>
+            <!-- Work in progress (ArchStatusColors.InProgress); the Godot canvas also fills the Unsaved chip. -->
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Unsaved">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchInProgressBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Uncommitted">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchInProgressBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Staged">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Planned">
+                <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+            </DataTrigger>
+            <!-- Facts that ask for no action: the secondary text colour, so amber means only "out of date" (ArchStatusColors). -->
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="BlastRadius">
+                <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="SplitScope">
+                <Setter Property="BorderBrush" Value="{DynamicResource TextSecondaryBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding StatusBadgeKind}" Value="StepCode">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A badge with a StatusBadgeCommand (Staged: Show in Staging Area) is a Button: "⇢" before the text, a faint
+         fill, filled on hover; being a Button, the canvas leaves its clicks alone (no select, no drag). -->
+    <DataTemplate x:Key="ArchStatusBadgeTemplate">
+        <Button AutomationProperties.AutomationId="Arch.CardStatusBadge"
+                Command="{Binding StatusBadgeCommand}"
+                ToolTip="{Binding StatusBadgeToolTip}"
+                Focusable="False" VerticalAlignment="Center">
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding StatusBadgeCommand}" Value="{x:Null}">
+                            <Setter Property="IsHitTestVisible" Value="False"/>
+                            <Setter Property="Cursor" Value="{x:Null}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Badge" Style="{StaticResource ArchStatusBadgeStyle}">
+                        <Grid>
+                            <Border x:Name="Fill" Background="{Binding BorderBrush, ElementName=Badge}" Opacity="0.14"
+                                    CornerRadius="{Binding CornerRadius, ElementName=Badge}" Margin="-6,-1"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="Arrow" Text="⇢ "
+                                           Foreground="{Binding BorderBrush, ElementName=Badge}"
+                                           FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="Text" Text="{Binding StatusBadgeText}"
+                                           Foreground="{Binding BorderBrush, ElementName=Badge}"
+                                           FontSize="{DynamicResource AppFontSize.9.5}"
+                                           FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding StatusBadgeCommand}" Value="{x:Null}">
+                            <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Fill" Property="Opacity" Value="0"/>
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Fill" Property="Opacity" Value="0.45"/>
+                            <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: INLINE EDITOR (shown while ArchCardEditing.IsEditing) ================= -->
+    <Style x:Key="ArchCardEditorPanelStyle" TargetType="StackPanel">
+        <Setter Property="Margin" Value="0,8,0,0"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="Visibility"
+                Value="{Binding (views:ArchCardEditing.IsEditing), RelativeSource={RelativeSource AncestorType={x:Type graphControls:VertexControl}}, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+    </Style>
+
+    <Style x:Key="ArchCardEditLabelStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.9.5}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Margin" Value="0,2,0,1"/>
+    </Style>
+
+    <Style x:Key="ArchCardEditBoxStyle" TargetType="TextBox" BasedOn="{StaticResource PlanInlineTextBox}">
+        <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="4,2"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.11}"/>
+        <Setter Property="Margin" Value="0,0,0,3"/>
+        <Setter Property="AcceptsReturn" Value="False"/>
+    </Style>
+
+    <!-- Busy cards' hidden links (ArchBusyLinks, IArchLinkBadgeVertex): a filled blue chip, unlike the outlined status
+         badges and the teal lines; hover or select the card to show them. -->
+    <DataTemplate x:Key="ArchHiddenLinksBadgeTemplate">
+        <Border AutomationProperties.AutomationId="Arch.CardHiddenLinks" ToolTip="{Binding HiddenLinksToolTip}"
+                Background="{DynamicResource ArchLinkBadgeBrush}"
+                CornerRadius="7" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                Visibility="{Binding HasHiddenLinks, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding HiddenLinksText}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.9.5}"
+                       Foreground="{DynamicResource ArchLinkBadgeTextBrush}"/>
+        </Border>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: LEVEL 0 SUBSYSTEM CARD ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchSubsystemVertex}">
+        <ContentControl Style="{StaticResource ArchSlimCardStyle}" Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchHiddenLinksBadgeTemplate}" Focusable="False"/>
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <ContentControl DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource ArchCardExpandToggleTemplate}" Focusable="False"/>
+                    <TextBlock Text="{Binding TierGlyph}" Style="{StaticResource ArchCardGlyphStyle}"/>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}"/>
+                </DockPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardDetailsTemplate}" Focusable="False"/>
+                <StackPanel Orientation="Horizontal" Margin="0,5,0,0"
+                            Visibility="{Binding IsMapping, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Path Data="M 8,1 A 7,7 0 0 1 15,8" Stroke="{DynamicResource PlanAccentBrush}" StrokeThickness="2"
+                          Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                          Style="{DynamicResource AgentWorkingSpinnerStyle}"/>
+                    <TextBlock Text="Mapping flow…" Foreground="{DynamicResource PlanAccentBrush}" VerticalAlignment="Center"
+                               FontSize="{DynamicResource AppFontSize.10.5}" FontWeight="SemiBold"/>
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource ArchCardEditorPanelStyle}">
+                    <TextBlock Text="Invariant note" Style="{StaticResource ArchCardEditLabelStyle}"/>
+                    <TextBox Text="{Binding InvariantNote, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             Style="{StaticResource ArchCardEditBoxStyle}"/>
+                </StackPanel>
+            </StackPanel>
+        </ContentControl>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: LEVEL 0 GROUP CARD (stacked look) ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchGroupVertex}">
+        <Grid Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}">
+            <Border Margin="8,8,0,0"
+                    Background="{DynamicResource PanelBackgroundBrush}"
+                    BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource NodeCornerRadius}"
+                    Opacity="0.45"/>
+            <Border Margin="4,4,4,4"
+                    Background="{DynamicResource PanelBackgroundBrush}"
+                    BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource NodeCornerRadius}"
+                    Opacity="0.7"/>
+            <ContentControl Margin="0,0,8,8" Style="{StaticResource ArchSlimCardStyle}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True">
+                        <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchHiddenLinksBadgeTemplate}" Focusable="False"/>
+                        <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                        <ContentControl DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource ArchCardExpandToggleTemplate}" Focusable="False"/>
+                        <TextBlock Text="▦" Style="{StaticResource ArchCardGlyphStyle}"/>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}"/>
+                    </DockPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardDetailsTemplate}" Focusable="False"/>
+
+                    <StackPanel Style="{StaticResource ArchCardEditorPanelStyle}">
+                        <TextBlock Text="Group name" Style="{StaticResource ArchCardEditLabelStyle}"/>
+                        <TextBox Text="{Binding Title, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                 Style="{StaticResource ArchCardEditBoxStyle}"/>
+                        <TextBlock Text="Note" Style="{StaticResource ArchCardEditLabelStyle}"/>
+                        <TextBox Text="{Binding Summary, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                 Style="{StaticResource ArchCardEditBoxStyle}"/>
+                    </StackPanel>
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+    </DataTemplate>
+
+    <!-- A Level 1 step card: the slim plate, its border and shape by kind (Boundary: thick "gate post" sides).
+         INVARIANT: selected, a Decision, Boundary or Error handler step keeps its kind's colour; the selection shows as
+         the thicker border and the glow (a plain step's border takes the accent). -->
+    <Style x:Key="ArchStepCardStyle" TargetType="ContentControl" BasedOn="{StaticResource ArchSlimCardStyle}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Kind}" Value="Decision">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchDecisionBrush}"/>
+                <Setter Property="BorderThickness" Value="2"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Boundary">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchBoundaryBrush}"/>
+                <Setter Property="BorderThickness" Value="5,1.5,5,1.5"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="ErrorHandler">
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchErrorStepBrush}"/>
+                <Setter Property="BorderThickness" Value="2"/>
+            </DataTrigger>
+            <!-- Expand into a room or a Remap of its room running: the mapping glow (after the kind colours, so it shows) -->
+            <DataTrigger Binding="{Binding IsMapping}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+                <Setter Property="BorderThickness" Value="2.5"/>
+                <Setter Property="Effect" Value="{DynamicResource ArchMappingGlowEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter Property="BorderThickness" Value="2.8"/>
+                <Setter Property="Effect" Value="{StaticResource ArchSelectedCardGlow}"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected}" Value="True"/>
+                    <Condition Binding="{Binding Kind}" Value="Decision"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchDecisionBrush}"/>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected}" Value="True"/>
+                    <Condition Binding="{Binding Kind}" Value="Boundary"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchBoundaryBrush}"/>
+                <Setter Property="BorderThickness" Value="5,2.8,5,2.8"/>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected}" Value="True"/>
+                    <Condition Binding="{Binding Kind}" Value="ErrorHandler"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchErrorStepBrush}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: LEVEL 1 STEP CARD ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchStepVertex}">
+        <!-- Tag: the panel brush, for the room outline's converter to follow theme switches -->
+        <Grid x:Name="StepRoot" Opacity="{Binding CardOpacity}" Tag="{DynamicResource PanelBackgroundBrush}">
+        <ContentControl Style="{StaticResource ArchStepCardStyle}" ToolTip="{Binding CardTip}">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource ArchCardExpandToggleTemplate}" Focusable="False"/>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}"/>
+                </DockPanel>
+                <!-- The kind chip and the status badge ("1 staged") lead the meta line, so the name above keeps the card's full width -->
+                <DockPanel LastChildFill="True">
+                    <!-- Leading the line: the badge's own gap before it (ArchStatusBadgeStyle) is taken back, and none is left without a badge -->
+                    <ContentControl DockPanel.Dock="Left" Margin="-8,3,6,0" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"
+                                    Visibility="{Binding HasStatusBadge, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <!-- Where the shown flow or room starts (ArchStepVertex.IsStart) -->
+                    <Border DockPanel.Dock="Left"
+                            Style="{StaticResource NodeMetaChipBorderStyle}"
+                            BorderBrush="{DynamicResource AccentLightBrush}"
+                            Padding="5,0"
+                            Margin="0,3,6,0"
+                            VerticalAlignment="Top"
+                            ToolTip="{x:Static graph:ArchStepVertex.StartBadgeToolTip}"
+                            Visibility="{Binding IsStart, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{x:Static graph:ArchStepVertex.StartBadgeText}"
+                                   Foreground="{DynamicResource AccentLightBrush}"
+                                   FontWeight="SemiBold"
+                                   FontSize="{DynamicResource AppFontSize.9.5}"/>
+                    </Border>
+                    <Border x:Name="KindChip"
+                            DockPanel.Dock="Left"
+                            Style="{StaticResource NodeMetaChipBorderStyle}"
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            Padding="5,0"
+                            Margin="0,3,6,0"
+                            VerticalAlignment="Top">
+                        <TextBlock x:Name="KindText"
+                                   Text="{Binding KindBadgeText}"
+                                   Foreground="{DynamicResource AccentLightBrush}"
+                                   FontSize="{DynamicResource AppFontSize.9.5}"/>
+                    </Border>
+                    <!-- Pinned into the prompt scope, itself or through its room (a project pinned whole marks no step) -->
+                    <TextBlock DockPanel.Dock="Left" Text="☌" Margin="0,3,6,0" VerticalAlignment="Top"
+                               FontSize="{DynamicResource AppFontSize.9.5}" Foreground="{DynamicResource TextMutedBrush}"
+                               ToolTip="Pinned into the prompt scope (itself or through its room)"
+                               Visibility="{Binding IsScopePinned, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+                </DockPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardDetailsTemplate}" Focusable="False"/>
+
+                <StackPanel Style="{StaticResource ArchCardEditorPanelStyle}">
+                    <TextBlock Text="Invariant note" Style="{StaticResource ArchCardEditLabelStyle}"/>
+                    <TextBox Text="{Binding InvariantNote, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             Style="{StaticResource ArchCardEditBoxStyle}"/>
+                </StackPanel>
+            </StackPanel>
+        </ContentControl>
+        <!-- A faint wash of the kind's color over the card (no hit-testing) -->
+        <Border x:Name="KindTint" CornerRadius="{DynamicResource NodeCornerRadius}" IsHitTestVisible="False" Background="Transparent"/>
+        <!-- Expanded into a room: the step is the room seen from outside, so it wears a room card's dashed outline -->
+        <Rectangle Margin="-6" RadiusX="13" RadiusY="13" StrokeThickness="6" Opacity="0.2" IsHitTestVisible="False"
+                   Stroke="{Binding RoomColorHex, FallbackValue={x:Null}}"
+                   Visibility="{Binding HasRoom, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <Rectangle Margin="-6" RadiusX="13" RadiusY="13" StrokeThickness="2.4" StrokeDashArray="3 2" IsHitTestVisible="False"
+                   Visibility="{Binding HasRoom, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <!-- Darkened on a light panel; recomputed when the theme changes the panel's brush (StepRoot's Tag) -->
+            <Rectangle.Stroke>
+                <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Path="RoomColorHex"/><Binding ElementName="StepRoot" Path="Tag"/></MultiBinding>
+            </Rectangle.Stroke>
+        </Rectangle>
+        <!-- The flow's colour on a big multi-flow graph: a stripe along the top -->
+        <Border Height="3" VerticalAlignment="Top" Margin="12,1,12,0" CornerRadius="0,0,2,2" IsHitTestVisible="False"
+                Background="{Binding FlowColorHex}"
+                Visibility="{Binding HasFlowColor, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <!-- Decision: the flowchart diamond, as two notches on the card's sides -->
+        <Rectangle x:Name="NotchLeft" Width="9" Height="9" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4.5,0,0,0"
+                   Fill="{DynamicResource SurfaceBackgroundBrush}" Stroke="{DynamicResource ArchDecisionBrush}" StrokeThickness="1.5"
+                   RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False" Visibility="Collapsed">
+            <Rectangle.RenderTransform><RotateTransform Angle="45"/></Rectangle.RenderTransform>
+        </Rectangle>
+        <Rectangle x:Name="NotchRight" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-4.5,0"
+                   Fill="{DynamicResource SurfaceBackgroundBrush}" Stroke="{DynamicResource ArchDecisionBrush}" StrokeThickness="1.5"
+                   RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False" Visibility="Collapsed">
+            <Rectangle.RenderTransform><RotateTransform Angle="45"/></Rectangle.RenderTransform>
+        </Rectangle>
+        </Grid>
+        <DataTemplate.Triggers>
+            <!-- Plain steps need no kind chip -->
+            <DataTrigger Binding="{Binding Kind}" Value="Step">
+                <Setter TargetName="KindChip" Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Decision">
+                <Setter TargetName="KindChip" Property="BorderBrush" Value="{DynamicResource ArchDecisionBrush}"/>
+                <Setter TargetName="KindText" Property="Foreground" Value="{DynamicResource ArchDecisionBrush}"/>
+                <Setter TargetName="KindTint" Property="Background" Value="{DynamicResource ArchDecisionTintBrush}"/>
+                <Setter TargetName="NotchLeft" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="NotchRight" Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Boundary">
+                <Setter TargetName="KindChip" Property="BorderBrush" Value="{DynamicResource ArchBoundaryBrush}"/>
+                <Setter TargetName="KindText" Property="Foreground" Value="{DynamicResource ArchBoundaryBrush}"/>
+                <Setter TargetName="KindTint" Property="Background" Value="{DynamicResource ArchBoundaryTintBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="ErrorHandler">
+                <Setter TargetName="KindChip" Property="BorderBrush" Value="{DynamicResource ArchErrorStepBrush}"/>
+                <Setter TargetName="KindText" Property="Foreground" Value="{DynamicResource ArchErrorStepBrush}"/>
+                <Setter TargetName="KindTint" Property="Background" Value="{DynamicResource ArchErrorStepTintBrush}"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: PORTAL PILL (a hop elsewhere; double-click goes there) ================= -->
+    <!-- A hop to another project: square corners and a thick side stripe in the hop colour (ArchPortalVertex.HopColorHex),
+         the project as the title and what is done there under it; never a capsule (that is a jump card). -->
+    <DataTemplate DataType="{x:Type graph:ArchPortalVertex}">
+        <Border x:Name="Pill"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderThickness="6,1.2,1.2,1.2"
+                CornerRadius="4"
+                Padding="11,6"
+                MaxWidth="270"
+                Cursor="Hand"
+                ToolTip="{Binding CardTip}"
+                Opacity="{Binding CardOpacity}">
+            <!-- The hop colour, darkened on a light panel; recomputed when the theme changes the panel's brush -->
+            <Border.BorderBrush>
+                <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}" ConverterParameter="CC"><Binding Source="{x:Static graph:ArchPortalVertex.HopColorHex}"/><Binding ElementName="Pill" Path="Background"/></MultiBinding>
+            </Border.BorderBrush>
+            <StackPanel VerticalAlignment="Center">
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchHiddenLinksBadgeTemplate}" Focusable="False"/>
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <TextBlock Text="{Binding PortalGlyph}" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center">
+                        <TextBlock.Foreground>
+                            <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Source="{x:Static graph:ArchPortalVertex.HopColorHex}"/><Binding ElementName="Pill" Path="Background"/></MultiBinding>
+                        </TextBlock.Foreground>
+                    </TextBlock>
+                    <TextBlock Text="{Binding ProjectTitle}" Style="{StaticResource ArchCardTitleStyle}"/>
+                </DockPanel>
+                <DockPanel x:Name="PillFooter" LastChildFill="True" Margin="0,3,0,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ArchCardActionButtonStyle}"
+                            AutomationProperties.AutomationId="Arch.CardAction"
+                            Command="{Binding CardAction.Command}" ToolTip="{Binding CardAction.ToolTip}"
+                            Content="{Binding CardAction.Label}"/>
+                    <TextBlock Text="{Binding PortalMetaText}" Style="{StaticResource ArchCardMetaStyle}" Margin="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsOutOfScope}" Value="True">
+                <Setter TargetName="Pill" Property="BorderBrush">
+                    <Setter.Value>
+                        <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}" ConverterParameter="73"><Binding Source="{x:Static graph:ArchPortalVertex.HopColorHex}"/><Binding ElementName="Pill" Path="Background"/></MultiBinding>
+                    </Setter.Value>
+                </Setter>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter TargetName="Pill" Property="BorderThickness" Value="6,2.4,2.4,2.4"/>
+            </DataTrigger>
+            <!-- No meta and no action: one line (Godot draws the footer only when it has something). -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding CardAction}" Value="{x:Null}"/>
+                    <Condition Binding="{Binding PortalMetaText}" Value=""/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="PillFooter" Property="Visibility" Value="Collapsed"/>
+            </MultiDataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: GHOST CARD (a project the active plan creates; no code yet) ================= -->
+    <!-- A dashed plate, never a solid border, so it never reads as a real project; the planned badge says which tasks. -->
+    <DataTemplate DataType="{x:Type graph:ArchGhostVertex}">
+        <Grid MinWidth="200" MaxWidth="270" Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}" Cursor="Hand">
+            <Border Background="{DynamicResource PanelBackgroundBrush}" CornerRadius="10"/>
+            <Rectangle x:Name="Dash" Stroke="{DynamicResource PlanAccentBrush}" StrokeThickness="1.5" StrokeDashArray="4 3"
+                       RadiusX="10" RadiusY="10" IsHitTestVisible="False"/>
+            <StackPanel Margin="12,9">
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <TextBlock Text="✚" Margin="0,0,6,0" Foreground="{DynamicResource PlanAccentBrush}" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}"/>
+                </DockPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Dash" Property="Stroke" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter TargetName="Dash" Property="StrokeThickness" Value="2.4"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: LANE TITLE (a flow's name over its steps in All flows) ================= -->
+    <!-- A Button, so the canvas leaves its clicks alone (no select, no drag); a click narrows the view to the flow. -->
+    <DataTemplate DataType="{x:Type graph:ArchLaneTitleVertex}">
+        <Button AutomationProperties.AutomationId="Arch.LaneTitle" Command="{Binding OpenCommand}" ToolTip="{Binding CardTip}"
+                Cursor="Hand" Focusable="False" Opacity="{Binding CardOpacity}" HorizontalAlignment="Left">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <!-- The fill is the theme's text colour, faint: white would vanish on a light theme. -->
+                        <Border x:Name="Fill" CornerRadius="5" Background="{DynamicResource TextPrimaryBrush}" Opacity="0.05"/>
+                        <Border x:Name="Plate" CornerRadius="5" Padding="8,3"
+                                BorderBrush="{DynamicResource BorderMutedBrush}" BorderThickness="0,0,0,2">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding FlowTitle}" Foreground="{DynamicResource TextBrightBrush}"
+                                           FontSize="{DynamicResource AppFontSize.13}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CountText, StringFormat=' · {0}'}" Foreground="{DynamicResource TextMutedBrush}"
+                                           FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding DirtyText, StringFormat=' · {0}'}" Foreground="{DynamicResource AccentWarningBrush}"
+                                           FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"
+                                           Visibility="{Binding HasDirtySteps, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasFlowColor}" Value="True">
+                            <Setter TargetName="Plate" Property="BorderBrush" Value="{Binding FlowColorHex}"/>
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Fill" Property="Opacity" Value="0.12"/>
+                            <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: FLOW CARD (one flow in the Flows overview of a big graph) ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchFlowCardVertex}">
+        <Grid x:Name="FlowRoot" MinWidth="200" MaxWidth="270" Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}">
+            <Border x:Name="Plate" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1.5" CornerRadius="10"/>
+            <Border Height="4" VerticalAlignment="Top" Margin="12,1.5,12,0" CornerRadius="0,0,2,2" IsHitTestVisible="False"
+                    Background="{Binding FlowColorHex}"
+                    Visibility="{Binding HasFlowColor, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <StackPanel Margin="12,10,12,9">
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <TextBlock Text="≋" Margin="0,0,6,0" Foreground="{DynamicResource AccentLightBrush}" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}"/>
+                </DockPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <!-- Remap of this room running: the mapping glow (Selected, declared after it, wins) -->
+            <DataTrigger Binding="{Binding IsMapping}" Value="True">
+                <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="2.5"/>
+                <Setter TargetName="FlowRoot" Property="Effect" Value="{DynamicResource ArchMappingGlowEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="2.4"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: ROOM LINK (a door / back link / other room of a map seen as rooms) ================= -->
+    <!-- A dashed outline marks it as a way to another room, not a step; a door's outline takes the room's colour. -->
+    <DataTemplate DataType="{x:Type graph:ArchRoomLinkVertex}">
+        <!-- Tag: the panel brush the step kind colours are drawn against (darkened on a light theme). -->
+        <Grid x:Name="Root" Width="250" Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}" Tag="{DynamicResource PanelBackgroundBrush}">
+            <Border x:Name="Plate" Background="{DynamicResource PanelBackgroundBrush}" CornerRadius="10"/>
+            <!-- A connected room's card is a place: its plate tinted with the room's colour (Door, Other) -->
+            <Border x:Name="Tint" CornerRadius="10" Opacity="0.12" IsHitTestVisible="False" Visibility="Collapsed"
+                    Background="{Binding FlowColorHex, FallbackValue={x:Null}}"/>
+            <!-- A soft band of the room's colour under the dashes, so the way into another room reads on every theme -->
+            <Rectangle x:Name="DashBand" RadiusX="10" RadiusY="10" StrokeThickness="6" Opacity="0.2" IsHitTestVisible="False"
+                       Stroke="{DynamicResource BorderMutedBrush}" Visibility="{Binding Visibility, ElementName=Dash}"/>
+            <Rectangle x:Name="Dash" RadiusX="10" RadiusY="10" StrokeThickness="2.4" StrokeDashArray="3 2"
+                       Stroke="{DynamicResource BorderMutedBrush}" IsHitTestVisible="False"/>
+            <StackPanel Margin="12,9,12,8">
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <TextBlock x:Name="LinkGlyph" Text="{Binding Glyph}" Margin="0,0,6,0" Foreground="{DynamicResource AccentLightBrush}" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <!-- Two lines at any font size (step titles keep the style's fixed limit) -->
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ArchCardTitleStyle}" MaxHeight="{DynamicResource ArchCardTitleMaxHeight}"/>
+                </DockPanel>
+                <ContentControl x:Name="Footer" Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+                <!-- A map call running for this card (an area being mapped, a room being remapped), as on a project card -->
+                <StackPanel Orientation="Horizontal" Margin="0,5,0,0"
+                            Visibility="{Binding IsMapping, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Path Data="M 8,1 A 7,7 0 0 1 15,8" Stroke="{DynamicResource PlanAccentBrush}" StrokeThickness="2"
+                          Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                          Style="{DynamicResource AgentWorkingSpinnerStyle}"/>
+                    <TextBlock Text="Mapping…" Foreground="{DynamicResource PlanAccentBrush}" VerticalAlignment="Center"
+                               FontSize="{DynamicResource AppFontSize.10.5}" FontWeight="SemiBold"/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding HasFlowColor}" Value="True">
+                <!-- Darkened on a light panel; recomputed when the theme changes the panel's brush -->
+                <Setter TargetName="Dash" Property="Stroke">
+                    <Setter.Value>
+                        <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Path="FlowColorHex"/><Binding ElementName="Root" Path="Tag"/></MultiBinding>
+                    </Setter.Value>
+                </Setter>
+                <Setter TargetName="DashBand" Property="Stroke" Value="{Binding FlowColorHex}"/>
+            </DataTrigger>
+            <!-- A ghost step of another room: a slim faded card (its opacity) with the room's dashed outline -->
+            <!-- A ghost step is a see-through copy of a step in another room: no plate (the canvas shows through) and a
+                 thin dotted outline with no band, fainter than a room card's bold dashes (its opacity fades it too) -->
+            <DataTrigger Binding="{Binding Kind}" Value="Ghost">
+                <Setter TargetName="Root" Property="Width" Value="220"/>
+                <Setter TargetName="Plate" Property="Background" Value="Transparent"/>
+                <Setter TargetName="DashBand" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Dash" Property="StrokeThickness" Value="1.4"/>
+                <Setter TargetName="Dash" Property="StrokeDashArray" Value="0.1 1.8"/>
+                <Setter TargetName="Dash" Property="StrokeDashCap" Value="Round"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Door"/>
+                    <Condition Binding="{Binding HasFlowColor}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Tint" Property="Visibility" Value="Visible"/>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Other"/>
+                    <Condition Binding="{Binding HasFlowColor}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Tint" Property="Visibility" Value="Visible"/>
+            </MultiDataTrigger>
+            <!-- The file open in the editor is in this room: a bolder outline -->
+            <DataTrigger Binding="{Binding IsHere}" Value="True">
+                <Setter TargetName="Dash" Property="StrokeThickness" Value="3.2"/>
+            </DataTrigger>
+            <!-- A ghost's arrow and symbol in its step kind's colour, as on the Godot canvas -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Ghost"/>
+                    <Condition Binding="{Binding HasJumpKindColor}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="LinkGlyph" Property="Foreground">
+                    <Setter.Value>
+                        <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Path="JumpKindColorHex"/><Binding ElementName="Root" Path="Tag"/></MultiBinding>
+                    </Setter.Value>
+                </Setter>
+            </MultiDataTrigger>
+            <!-- A jump stands in for a long edge: a small pill. It shows what it leads to: a step, a solid outline in
+                 its kind's colour (muted for a plain step); another room, the dashed outline of a door. -->
+            <DataTrigger Binding="{Binding Kind}" Value="Jump">
+                <Setter TargetName="Root" Property="Width" Value="190"/>
+                <Setter TargetName="Dash" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Dash" Property="RadiusX" Value="26"/>
+                <Setter TargetName="Dash" Property="RadiusY" Value="26"/>
+                <Setter TargetName="DashBand" Property="RadiusX" Value="26"/>
+                <Setter TargetName="DashBand" Property="RadiusY" Value="26"/>
+                <Setter TargetName="Plate" Property="CornerRadius" Value="26"/>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="1"/>
+                <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Jump"/>
+                    <Condition Binding="{Binding HasJumpKindColor}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Plate" Property="BorderBrush">
+                    <Setter.Value>
+                        <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Path="JumpKindColorHex"/><Binding ElementName="Root" Path="Tag"/></MultiBinding>
+                    </Setter.Value>
+                </Setter>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="1.5"/>
+                <!-- The arrow and symbol in the step kind's colour, as on the Godot canvas -->
+                <Setter TargetName="LinkGlyph" Property="Foreground">
+                    <Setter.Value>
+                        <MultiBinding Converter="{StaticResource RoomOutlineBrushConverter}"><Binding Path="JumpKindColorHex"/><Binding ElementName="Root" Path="Tag"/></MultiBinding>
+                    </Setter.Value>
+                </Setter>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Jump"/>
+                    <Condition Binding="{Binding JumpToRoom}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Dash" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="0"/>
+            </MultiDataTrigger>
+            <!-- A selected jump to a step: its solid outline lights up (a room jump's dashes do, as on a door). -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Kind}" Value="Jump"/>
+                    <Condition Binding="{Binding JumpToRoom}" Value="False"/>
+                    <Condition Binding="{Binding IsSelected}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter TargetName="Plate" Property="BorderThickness" Value="2.4"/>
+            </MultiDataTrigger>
+            <!-- A map call running for this card: the violet glowing outline of a mapping project card (after the room
+                 colour, so it shows; before Selected, which still wins, as on a project card) -->
+            <DataTrigger Binding="{Binding IsMapping}" Value="True">
+                <Setter TargetName="Dash" Property="Stroke" Value="{DynamicResource PlanAccentBrush}"/>
+                <Setter TargetName="Dash" Property="StrokeThickness" Value="2.8"/>
+                <Setter TargetName="Root" Property="Effect" Value="{DynamicResource ArchMappingGlowEffect}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Dash" Property="Stroke" Value="{DynamicResource AccentLightBrush}"/>
+                <Setter TargetName="Dash" Property="StrokeThickness" Value="3.2"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: FOLDER HEADING (the Files view's grid by folder) ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchFolderLabelVertex}">
+        <StackPanel Orientation="Horizontal" MinWidth="240" Background="Transparent" ToolTip="{Binding CardTip}">
+            <TextBlock Text="▸" Margin="0,0,6,0" Foreground="{DynamicResource TextMutedBrush}"
+                       FontSize="{DynamicResource AppFontSize.12}" FontWeight="Bold"/>
+            <TextBlock Text="{Binding Label}" Foreground="{DynamicResource TextSecondaryBrush}"
+                       FontSize="{DynamicResource AppFontSize.12}" FontWeight="SemiBold"/>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: 0-TOKEN STRUCTURAL FILE CARD ================= -->
+    <DataTemplate DataType="{x:Type graph:ArchStructuralFileVertex}">
+        <ContentControl Opacity="{Binding CardOpacity}" ToolTip="{Binding CardTip}">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl" BasedOn="{StaticResource ArchSlimCardStyle}">
+                    <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource FileNodeBorderBrush}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                            <Setter Property="BorderThickness" Value="2.8"/>
+                            <Setter Property="Effect" Value="{StaticResource ArchSelectedCardGlow}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContentControl.Style>
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
+                    <TextBlock Text="{Binding FileName}"
+                               Style="{StaticResource ArchCardTitleStyle}"
+                               Foreground="{DynamicResource FileNodeTitleBrush}"/>
+                </DockPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchCardFooterTemplate}" Focusable="False"/>
+            </StackPanel>
+        </ContentControl>
+    </DataTemplate>
+
+</ResourceDictionary>

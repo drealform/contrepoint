@@ -1,0 +1,105 @@
+﻿<Application x:Class="WonderBuild.Brain.Wpf.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:WonderBuild.Brain.Wpf"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             xmlns:helpers="clr-namespace:WonderBuild.Brain.Wpf.Common">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Themes/Colors.xaml"/>
+                <ResourceDictionary Source="/Themes/Brushes.xaml"/>
+                <ResourceDictionary Source="/Themes/DarkTheme.xaml"/>
+                <ResourceDictionary Source="/Themes/GraphNodeTemplates.xaml"/>
+                <!-- Loaded once here, not per prompt-bar view (it was parsed 4 times). Uses only DynamicResource,
+                     so theme switches still repaint it. -->
+                <ResourceDictionary Source="/Themes/PromptBarStyles.xaml"/>
+                <!-- The dark context menu: the implicit ContextMenu style below is based on it, so every menu uses it. -->
+                <ResourceDictionary Source="/Themes/DarkContextMenuStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Global Context Menu for any TextBlock across Main, Graph, or Focus View -->
+            <ContextMenu x:Key="GlobalTextBlockCopyMenu">
+                <MenuItem Header="Copy" Click="OnCopyTextBlockMenuItem_Click">
+                    <MenuItem.Icon>
+                        <Path Data="{x:Static helpers:LineIconGeometry.Folios}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"
+                              StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Width="16" Height="16" Stretch="None" VerticalAlignment="Center"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+
+                <Separator Margin="0,2"/>
+
+                <!-- Tag lets GlobalReadAloudMenu switch this item to "Stop Reading" while the narrator speaks -->
+                <MenuItem Header="Read" Tag="ReadAloud" Click="OnReadTextBlockMenuItem_Click">
+                    <MenuItem.Icon>
+                        <Path Data="{x:Static helpers:LineIconGeometry.Lyre}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"
+                              StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Width="16" Height="16" Stretch="None" VerticalAlignment="Center"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
+            <!-- Implicit Style for TextBlocks -->
+            <Style TargetType="{x:Type TextBlock}">
+                <Setter Property="ContextMenu" Value="{StaticResource GlobalTextBlockCopyMenu}"/>
+            </Style>
+
+            <!-- Window typography is inherited by text without an explicit base size. -->
+            <Style TargetType="{x:Type Window}">
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.Default}"/>
+            </Style>
+
+            <!-- Menus and tooltips open in separate popup trees. Every context menu without a style of its own (the
+                 TextBlock and text box menus, menus built in code) is the dark menu, which also sets the font size. -->
+            <Style TargetType="{x:Type ContextMenu}" BasedOn="{StaticResource TaskStripContextMenuStyle}"/>
+            <!-- Every tooltip: an opaque plate in the theme's panel colour with a border, padded, and plain text wrapped at
+                 a readable width (no system light-yellow box, no one long line). Structured card tooltips bring their
+                 own layout (ArchCardToolTip's template). -->
+            <Style TargetType="{x:Type ToolTip}">
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.Default}"/>
+                <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="10,7"/>
+                <Setter Property="HasDropShadow" Value="False"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type ToolTip}">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"
+                                    CornerRadius="4" SnapsToDevicePixels="True">
+                                <ContentPresenter MaxWidth="420">
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Shared application icon for the main and tool windows. -->
+            <Style x:Key="BaseAppWindowStyle" TargetType="{x:Type Window}" BasedOn="{StaticResource {x:Type Window}}">
+                <Setter Property="Icon" Value="pack://application:,,,/Contrepoint.Wpf;component/Assets/wb.ico" />
+            </Style>
+
+            <!-- 2. Implicit styles matching the exact runtime classes -->
+            <Style TargetType="{x:Type local:MainWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type local:SettingsWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:ChoiceDialog}" BasedOn="{StaticResource {x:Type Window}}" />
+            <Style TargetType="{x:Type views:HydrationFilesWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:LogAnalysisWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:InstanceConflictDialog}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:CommitDialogWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:SessionManagerWindow}" BasedOn="{StaticResource BaseAppWindowStyle}" />
+            <Style TargetType="{x:Type views:QuickAskWindow}" BasedOn="{StaticResource {x:Type Window}}" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

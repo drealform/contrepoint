@@ -1,0 +1,51 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using WonderBuild.Core.Llm.PromptCache;
+using WonderBuild.Core.Models;
+
+namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
+
+/// <summary>The model, client and effort Phase 2 generates code with (the code-generation profile when one is set).</summary>
+internal sealed record SynthesisModel(ModelProviderConfig Profile, ILlmClient Client, string? Effort, bool IsFallback);
+
+/// <summary>
+/// What Phase 2 produced, per target: the code, the anchor the synthesizer settled on, and the files it said it was
+/// missing. Later passes overwrite earlier ones (a rebound's answer wins).
+/// </summary>
+internal sealed class SynthesisOutcome
+{
+    public SynthesisOutcome(SynthesisModel synthesisModel, RunSegment segment, Stopwatch duration)
+    {
+        SynthesisModel = synthesisModel;
+        Segment = segment;
+        Duration = duration;
+    }
+
+    public SynthesisModel SynthesisModel { get; }
+
+    /// <summary>The run context Phase 2 was sent (narrowed when "Smaller Phase 2 Context" is on).</summary>
+    public RunSegment Segment { get; set; }
+
+    public Dictionary<string, string> Code { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> Anchors { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, IReadOnlyList<string>> MissingFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Phase 2's running time, from the start of the stage.</summary>
+    public Stopwatch Duration { get; }
+
+    /// <summary>Notes the anchor and missing files a synthesis result reports.</summary>
+    public void Record(PromptExecutionProgress progress)
+    {
+        if (progress.StructuredPayload is not MutationCodeResult result || string.IsNullOrWhiteSpace(result.TargetId)) return;
+
+        if (result.MissingFiles is { Count: > 0 } missing)
+        {
+            MissingFiles[result.TargetId] = missing;
+        }
+
+        if (result.Succeeded && !string.IsNullOrWhiteSpace(result.SearchAnchor))
+        {
+            Anchors[result.TargetId] = result.SearchAnchor.Trim();
+        }
+    }
+}

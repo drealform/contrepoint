@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WonderBuild.Presentation.Common\WonderBuild.Presentation.Common.csproj" />
+    <ProjectReference Include="..\WonderBuild.Core\WonderBuild.Core.csproj" />
+    <ProjectReference Include="..\WonderBuild.Architecture\WonderBuild.Architecture.csproj" />
+    <ProjectReference Include="..\WonderBuild.Benchmarking\WonderBuild.Benchmarking.csproj" />
+    <ProjectReference Include="..\WonderBuild.Core.Llm\WonderBuild.Core.Llm.csproj" />
+    <ProjectReference Include="..\WonderBuild.Core.Orchestration\WonderBuild.Core.Orchestration.csproj" />
+    <ProjectReference Include="..\WonderBuild.SourceGenerators\WonderBuild.SourceGenerators.csproj" 
+                      OutputItemType="Analyzer" 
+                      ReferenceOutputAssembly="false" />    
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ColorCode.Core" Version="2.0.15" />
+    <PackageReference Include="Serilog" Version="4.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WonderBuild.Presentation.Tests" />
+  </ItemGroup>
+
+  <!-- Shipped documents: every app bin gets <bin>\Docs\manifesto.md, manual.md and reference.md (see Common\AppDocuments.cs). -->
+  <ItemGroup>
+    <Content Include="..\..\docs\manifesto.md;..\..\docs\manual.md;..\..\docs\reference.md" Link="Docs\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

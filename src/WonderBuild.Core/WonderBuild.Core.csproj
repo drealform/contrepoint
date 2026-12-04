@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageReference Include="Riok.Mapperly" Version="4.3.1" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+
+    <!-- Serilog Logging Infrastructure -->
+    <PackageReference Include="Serilog" Version="3.1.1" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="5.0.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <PackageReference Include="Serilog.Sinks.Async" Version="1.5.0" />
+
+  <ProjectReference   Include="..\WonderBuild.SourceGenerators\WonderBuild.SourceGenerators.csproj" 
+                      OutputItemType="Analyzer" 
+                      ReferenceOutputAssembly="false" />    
+    <ProjectReference Include="..\WonderBuild.Contracts\WonderBuild.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="**\*_old.cs" />
+    <None Include="**\*_old.cs" />
+  </ItemGroup>
+
+  <!-- Default LLM prompts: every app and test bin gets <bin>\Prompts\*.md (see Prompts\PromptCatalogService.cs). -->
+  <ItemGroup>
+    <None Remove="Prompts\Defaults\*.md" />
+    <Content Include="Prompts\Defaults\*.md" Link="Prompts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WonderBuild.Core.Tests" />
+    <InternalsVisibleTo Include="WonderBuild.Core.Orchestration.Tests" />
+  </ItemGroup>
+</Project>

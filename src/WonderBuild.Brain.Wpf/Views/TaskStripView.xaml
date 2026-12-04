@@ -1,0 +1,776 @@
+<UserControl AutomationProperties.AutomationId="TaskStrip" x:Class="WonderBuild.Brain.Wpf.Views.TaskStripView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
+             xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=vm:SessionHistoryViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Contrepoint.Wpf;component/Themes/TaskStripStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- ================= LOGICAL BLOCK: ROOT OVERLAY HOST ================= -->
+    <Grid>
+        <!-- ================= LOGICAL BLOCK: SCI-FI TIMELINE HUD CONTAINER ================= -->
+        <Border x:Name="HudContainer"
+                Background="{DynamicResource SurfaceBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderDarkBrush}"
+                BorderThickness="0,0,0,1">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="MinHeight" Value="186"/>
+                    <Setter Property="Padding" Value="8,6"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                            <Setter Property="MinHeight" Value="66"/>
+                            <Setter Property="Padding" Value="8,4"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
+            <!-- Timeline axis and virtualized scrolling surface -->
+            <Grid>
+                <!-- Axis stays aligned with the fixed-height row as its items scroll -->
+                <Grid VerticalAlignment="Top" IsHitTestVisible="False">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Height" Value="172"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                                    <Setter Property="Height" Value="58"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <!-- Single Continuous Background Timeline Axis Track -->
+                    <Rectangle Fill="{DynamicResource TaskStripAxisBrush}" Height="1" HorizontalAlignment="Stretch" SnapsToDevicePixels="True">
+                        <Rectangle.Style>
+                            <Style TargetType="Rectangle">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Margin" Value="0"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                                        <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                        <Setter Property="Margin" Value="0,0,0,5.5"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Rectangle.Style>
+                    </Rectangle>
+
+                </Grid>
+
+                <!-- Workspace commits before the first task share the task timeline's scroll extent -->
+                <ListBox x:Name="Timeline" AutomationProperties.AutomationId="TaskStrip.Tasks"
+                         SelectedItem="{Binding SelectedTaskTab, Mode=TwoWay}"
+                         Background="Transparent" BorderThickness="0"
+                         ScrollViewer.CanContentScroll="True"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.ScrollUnit="Pixel">
+                    <!-- The panel receives a finite viewport and can recycle task containers -->
+                    <ListBox.Template>
+                        <ControlTemplate TargetType="ListBox">
+                            <ScrollViewer x:Name="PART_ScrollViewer" Focusable="False"
+                                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <ItemsPresenter/>
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ListBox.Template>
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <!-- INVARIANT: the row's height is pinned per mode, like the axis: a task slot kept at the expanded
+                                 height after a collapse (seen live, cause not found) can no longer stretch the strip. -->
+                            <VirtualizingStackPanel Orientation="Horizontal" Margin="0,0,32,0">
+                                <VirtualizingStackPanel.Style>
+                                    <Style TargetType="VirtualizingStackPanel">
+                                        <Setter Property="Height" Value="172"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                                                <Setter Property="Height" Value="58"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </VirtualizingStackPanel.Style>
+                            </VirtualizingStackPanel>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+
+                    <!-- Task and leading commit containers -->
+                    <ListBox.Resources>
+                        <Style x:Key="LeadingCommitsContainerStyle" TargetType="ListBoxItem">
+                            <Setter Property="Focusable" Value="False"/>
+                            <Setter Property="IsTabStop" Value="False"/>
+                            <Setter Property="VerticalAlignment" Value="Top"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding LeadingCommits.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                        <DataTemplate DataType="{x:Type vm:SessionHistoryViewModel}">
+                            <ItemsControl AutomationProperties.AutomationId="TaskStrip.LeadingCommits" ItemsSource="{Binding LeadingCommits}"
+                                          ItemTemplate="{StaticResource CommitMarkerTemplate}" Focusable="False">
+                                <ItemsControl.Style>
+                                    <Style TargetType="ItemsControl">
+                                        <Setter Property="Height" Value="172"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTimelineCollapsed}" Value="True">
+                                                <Setter Property="Height" Value="58"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ItemsControl.Style>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </DataTemplate>
+                        <!-- Item Container Style -->
+                            <Style x:Key="TaskContainerStyle" TargetType="ListBoxItem">
+                                <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, StringFormat='TaskStrip.Task.{0}'}"/>
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="3,0"/>
+                                <Setter Property="VerticalAlignment" Value="Top"/>
+                                <!-- Tooltip: stale causes (a plan task), then profile, model, thinking level, duration and tokens -->
+                                <Setter Property="ToolTip" Value="{Binding HoverText}"/>
+                                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnTaskTabItemPreviewMouseLeftButtonDown"/>
+                                <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnTaskTabItemPreviewMouseRightButtonDown"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter SnapsToDevicePixels="True"/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HoverText}" Value="">
+                                        <Setter Property="ToolTip" Value="{x:Null}"/>
+                                    </DataTrigger>
+                                    <!-- A plan task run replaced by a later one: muted -->
+                                    <DataTrigger Binding="{Binding IsReplacedRun}" Value="True">
+                                        <Setter Property="Opacity" Value="0.55"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+
+                            <DataTemplate DataType="{x:Type vm:TaskTabViewModel}">
+                                <!-- The task node, then the workspace commits made after it (docs/workspace-commits.md) -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                                <Grid x:Name="ItemRoot"
+                                      Width="160"
+                                      VerticalAlignment="Top"
+                                      Background="Transparent"
+                                      Cursor="Hand"
+                                      ClipToBounds="False"
+                                      Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Height" Value="172"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DataContext.IsTimelineCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                    <Setter Property="Height" Value="58"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+
+                                    <!-- Reusable Dark Context Menu -->
+                                    <Grid.ContextMenu>
+                                        <ContextMenu Style="{StaticResource TaskStripContextMenuStyle}">
+                                            <MenuItem AutomationProperties.AutomationId="TaskStrip.SelectTask" Header="Select"
+                                                      Command="{Binding PlacementTarget.Tag.SelectTaskTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"
+                                                      Style="{StaticResource TaskStripMenuItemStyle}">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="▶" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource AccentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem AutomationProperties.AutomationId="TaskStrip.OpenPlan" Header="Open Its Plan"
+                                                      Command="{Binding PlacementTarget.Tag.OpenPlanOfTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"
+                                                      Style="{StaticResource TaskStripMenuItemStyle}">
+                                                <MenuItem.Visibility>
+                                                    <Binding Path="IsPlanMember">
+                                                        <Binding.Converter>
+                                                            <BooleanToVisibilityConverter/>
+                                                        </Binding.Converter>
+                                                    </Binding>
+                                                </MenuItem.Visibility>
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="⬢" FontSize="{DynamicResource AppFontSize.13}" Foreground="{DynamicResource PlanAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem AutomationProperties.AutomationId="TaskStrip.CommitAllChanges.Menu" Header="Commit All Changes…"
+                                                      Command="{Binding PlacementTarget.Tag.CommitAllChangesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      Style="{StaticResource TaskStripMenuItemStyle}">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="◆" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource AccentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <Rectangle Height="1" Fill="{DynamicResource BorderDarkBrush}" Margin="4,2"/>
+                                            <MenuItem AutomationProperties.AutomationId="TaskStrip.DeleteTask" Header="Delete Task"
+                                                      Command="{Binding PlacementTarget.Tag.DeleteTaskCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"
+                                                      Style="{StaticResource TaskStripMenuItemStyle}">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="✕" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource AccentDangerBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem AutomationProperties.AutomationId="TaskStrip.DeleteAllTasks" Header="Delete All Tasks"
+                                                      Command="{Binding PlacementTarget.Tag.DeleteAllTasksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      Style="{StaticResource TaskStripMenuItemStyle}">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="🝎" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource AccentDangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
+
+                                    <!-- ================= PLAN GROUP (docs/plan-feature.md, step 1.9f) =================
+                                         A plan's tab and its tasks share one continuous purple band along the bottom: it
+                                         reaches across the 6px gap to the next tab of the group (-6 right margin), and a short
+                                         upright tick closes it at the group's first tab (left) and last tab (right). -->
+                                    <Border x:Name="PlanGroupBand" VerticalAlignment="Bottom" Height="3" Background="{DynamicResource PlanAccentBrush}" Opacity="0.85" IsHitTestVisible="False">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Setter Property="Margin" Value="10,0,-6,0"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsInPlan}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ContinuesPlanGroup}" Value="True">
+                                                        <Setter Property="Margin" Value="0,0,-6,0"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding BridgesPlanGroupOverCommits}" Value="True">
+                                                        <Setter Property="Margin" Value="10,0,0,0"/>
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding ContinuesPlanGroup}" Value="True"/>
+                                                            <Condition Binding="{Binding BridgesPlanGroupOverCommits}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Margin" Value="0,0,0,0"/>
+                                                    </MultiDataTrigger>
+                                                    <DataTrigger Binding="{Binding EndsPlanGroup}" Value="True">
+                                                        <Setter Property="Margin" Value="10,0,10,0"/>
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding ContinuesPlanGroup}" Value="True"/>
+                                                            <Condition Binding="{Binding EndsPlanGroup}" Value="True"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Margin" Value="0,0,10,0"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
+                                    <Rectangle x:Name="PlanGroupStartTick" Width="2" Height="9" Fill="{DynamicResource PlanAccentBrush}" Opacity="0.85" IsHitTestVisible="False"
+                                               HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="9,0,0,0">
+                                        <Rectangle.Style>
+                                            <Style TargetType="Rectangle">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsInPlan}" Value="True"/>
+                                                            <Condition Binding="{Binding ContinuesPlanGroup}" Value="False"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Rectangle.Style>
+                                    </Rectangle>
+                                    <Rectangle x:Name="PlanGroupEndTick" Width="2" Height="9" Fill="{DynamicResource PlanAccentBrush}" Opacity="0.85" IsHitTestVisible="False"
+                                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,9,0">
+                                        <Rectangle.Style>
+                                            <Style TargetType="Rectangle">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding EndsPlanGroup}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Rectangle.Style>
+                                    </Rectangle>
+
+                                    <!-- A plan task's link back to its plan (click: open the plan): a small filled hexagon, the shape of
+                                         the plan's own node in the timeline -->
+                                    <TextBlock x:Name="PlanLinkGlyph" Text="⬢" FontSize="{DynamicResource AppFontSize.15}" Foreground="{DynamicResource PlanAccentSoftBrush}"
+                                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,6,0" Cursor="Hand"
+                                               Panel.ZIndex="10" ToolTip="Part of a plan: open the plan">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsPlanMember}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <!-- ================= SUB-BLOCK: EXPANDED MODE TIMELINE NODE (ALTERNATING WITH BIG CIRCLES/RECTS) ================= -->
+                                    <Grid x:Name="ExpandedNodeGrid" Visibility="Visible">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="76"/>
+                                            <RowDefinition Height="20"/>
+                                            <RowDefinition Height="76"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- ROW 1: CENTRAL TIMELINE INTERSECTION DOT -->
+                                        <Grid Grid.Row="1">
+                                            <Control Style="{StaticResource TaskIntersectionDotStyle}"/>
+                                        </Grid>
+
+                                        <!-- CASE A: TOP TASK (IsTop == True) -->
+                                        <Grid Grid.Row="0" x:Name="TopTaskGroup" Visibility="Collapsed">
+                                            <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center">
+                                                <!-- Circular Node (Task) -->
+                                                <Control x:Name="TopCircleNode" Style="{StaticResource TaskCircleNodeStyle}"/>
+                                                <!-- Rounded Rectangle Node (Ask / Non-Task) -->
+                                                <Control x:Name="TopRectNode" Style="{StaticResource TaskAskRectNodeStyle}" Visibility="Collapsed"/>
+                                                <!-- Hexagon Node (Plan) -->
+                                                <Control x:Name="TopHexNode" Style="{StaticResource TaskPlanHexNodeStyle}" Visibility="Collapsed"/>
+                                                <!-- Butterfly Node (Bug) -->
+                                                <Control x:Name="TopButterflyNode" Style="{StaticResource TaskBugButterflyNodeStyle}" Visibility="Collapsed"/>
+                                                <Rectangle Width="1.5" Height="12"
+                                                           Fill="{Binding ComplexityColorHex}"
+                                                           HorizontalAlignment="Center"
+                                                           Opacity="0.8"
+                                                           SnapsToDevicePixels="True"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Grid.Row="2" x:Name="BottomSignGroup" Visibility="Collapsed">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+
+                                            <Rectangle Grid.Row="0"
+                                                       Width="1.5" Height="10"
+                                                       Fill="{Binding StatusColorHex}"
+                                                       HorizontalAlignment="Center"
+                                                       Opacity="0.5"/>
+
+                                            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,1,0,3">
+                                                    <TextBlock Text="{Binding StatusGlyph}"
+                                                               Foreground="{Binding StatusColorHex}"
+                                                               FontSize="{DynamicResource AppFontSize.15}"
+                                                               FontWeight="Bold"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,6,0"/>
+
+                                                    <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                                            BorderBrush="{Binding StatusColorHex}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Padding="6,1"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ProgressText}"
+                                                                   Foreground="{DynamicResource TextBrightBrush}"
+                                                                   FontSize="{DynamicResource AppFontSize.13.5}"
+                                                                   FontFamily="Consolas"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <TextBlock Text="{Binding TelemetryTitle}"
+                                                           Foreground="{DynamicResource TaskStripLabelBrush}"
+                                                           FontSize="{DynamicResource AppFontSize.11}"
+                                                           FontFamily="Consolas"
+                                                           FontWeight="SemiBold"
+                                                           TextAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           LineHeight="14.5"
+                                                           MaxHeight="30"
+                                                           MaxWidth="155"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- CASE B: BOTTOM TASK (IsTop == False) -->
+                                        <Grid Grid.Row="0" x:Name="TopSignGroup" Visibility="Collapsed">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="*"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+
+                                            <StackPanel Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                                                <TextBlock Text="{Binding TelemetryTitle}"
+                                                           Foreground="{DynamicResource TaskStripLabelBrush}"
+                                                           FontSize="{DynamicResource AppFontSize.11}"
+                                                           FontFamily="Consolas"
+                                                           FontWeight="SemiBold"
+                                                           TextAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           LineHeight="14.5"
+                                                           MaxHeight="30"
+                                                           MaxWidth="155"
+                                                           Margin="0,0,0,3"/>
+
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusGlyph}"
+                                                               Foreground="{Binding StatusColorHex}"
+                                                               FontSize="{DynamicResource AppFontSize.15}"
+                                                               FontWeight="Bold"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,6,0"/>
+
+                                                    <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                                            BorderBrush="{Binding StatusColorHex}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Padding="6,1"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ProgressText}"
+                                                                   Foreground="{DynamicResource TextBrightBrush}"
+                                                                   FontSize="{DynamicResource AppFontSize.13.5}"
+                                                                   FontFamily="Consolas"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <Rectangle Grid.Row="1"
+                                                       Width="1.5" Height="10"
+                                                       Fill="{Binding StatusColorHex}"
+                                                       HorizontalAlignment="Center"
+                                                       Opacity="0.5"/>
+                                        </Grid>
+
+                                        <Grid Grid.Row="2" x:Name="BottomTaskGroup" Visibility="Collapsed">
+                                            <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center">
+                                                <Rectangle Width="1.5" Height="12"
+                                                           Fill="{Binding ComplexityColorHex}"
+                                                           HorizontalAlignment="Center"
+                                                           Opacity="0.8"
+                                                           SnapsToDevicePixels="True"/>
+                                                <!-- Circular Node (Task) -->
+                                                <Control x:Name="BottomCircleNode" Style="{StaticResource TaskCircleNodeStyle}"/>
+                                                <!-- Rounded Rectangle Node (Ask / Non-Task) -->
+                                                <Control x:Name="BottomRectNode" Style="{StaticResource TaskAskRectNodeStyle}" Visibility="Collapsed"/>
+                                                <!-- Hexagon Node (Plan) -->
+                                                <Control x:Name="BottomHexNode" Style="{StaticResource TaskPlanHexNodeStyle}" Visibility="Collapsed"/>
+                                                <!-- Butterfly Node (Bug) -->
+                                                <Control x:Name="BottomButterflyNode" Style="{StaticResource TaskBugButterflyNodeStyle}" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- ================= SUB-BLOCK: COLLAPSED MODE COMPACT NODE (TOP-ONLY, NO BIG CIRCLES) ================= -->
+                                    <Grid x:Name="CollapsedNodeGrid" Visibility="Collapsed">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="46"/>
+                                            <RowDefinition Height="12"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Top Content: Sequence & Status Pill, Title, Stem -->
+                                        <StackPanel Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center">
+                                            <!-- Dynamic Sequence + Status + Progress Pill -->
+                                            <Border x:Name="CompactPillBorder"
+                                                    CornerRadius="4"
+                                                    Padding="7,2"
+                                                    HorizontalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <!-- Default Unselected State -->
+                                                        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+
+                                                        <Style.Triggers>
+                                                            <!-- Hover Effect -->
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                                <Setter Property="BorderThickness" Value="1.5"/>
+                                                            </DataTrigger>
+
+                                                            <!-- Selected State (takes priority) -->
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                                                                <Setter Property="BorderBrush" Value="{Binding ComplexityColorHex}"/>
+                                                                <Setter Property="BorderThickness" Value="2"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <!-- Sequence Number (Increased font) -->
+                                                    <TextBlock Text="{Binding Sequence, StringFormat='{}{0:D2}'}"
+                                                               Foreground="{DynamicResource TextBrightBrush}"
+                                                               FontSize="{DynamicResource AppFontSize.12.5}"
+                                                               FontFamily="Consolas"
+                                                               FontWeight="Bold"
+                                                               VerticalAlignment="Center"/>
+
+                                                    <!-- Bullet Separator -->
+                                                    <TextBlock Text="•"
+                                                               Foreground="{DynamicResource TaskStripLabelSeparatorBrush}"
+                                                               FontSize="{DynamicResource AppFontSize.10}"
+                                                               Margin="5,0"
+                                                               VerticalAlignment="Center"/>
+
+                                                    <!-- CASE A: PromptType == Task (Shows StatusGlyph + ProgressText) -->
+                                                    <StackPanel x:Name="TaskCompactProgressPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <!-- A task: a small circle in its complexity colour, as the expanded task node (as in Godot) -->
+                                                        <Ellipse x:Name="CompactTaskCircle"
+                                                                 Width="10"
+                                                                 Height="10"
+                                                                 Stroke="{Binding ComplexityColorHex}"
+                                                                 StrokeThickness="1.2"
+                                                                 VerticalAlignment="Center"
+                                                                 Margin="0,0,4,0"/>
+                                                        <!-- A bug: a small butterfly before its status (from ButterflyGeometry, as in Godot) -->
+                                                        <Canvas x:Name="CompactMiniButterfly"
+                                                                Width="{x:Static common:ButterflyNodeGeometry.MiniWidth}"
+                                                                Height="{x:Static common:ButterflyNodeGeometry.MiniHeight}"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,4,0"
+                                                                Visibility="Collapsed">
+                                                            <Path Data="{x:Static common:ButterflyNodeGeometry.MiniWings}"
+                                                                  Stroke="{Binding ComplexityColorHex}"
+                                                                  StrokeThickness="1.2"/>
+                                                            <Path Data="{x:Static common:ButterflyNodeGeometry.MiniBody}"
+                                                                  Stroke="{Binding ComplexityColorHex}"
+                                                                  StrokeThickness="1.5"
+                                                                  StrokeStartLineCap="Round"
+                                                                  StrokeEndLineCap="Round"/>
+                                                        </Canvas>
+                                                        <TextBlock Text="{Binding StatusGlyph}"
+                                                                   Foreground="{Binding StatusColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.13}"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,5,0"/>
+                                                        <TextBlock Text="{Binding ProgressText}"
+                                                                   Foreground="{DynamicResource TextBrightBrush}"
+                                                                   FontSize="{DynamicResource AppFontSize.12}"
+                                                                   FontFamily="Consolas"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+
+                                                    <!-- CASE B: PromptType != Task (Shows Consultation Glyph + Type Badge + Status Glyph) -->
+                                                    <StackPanel x:Name="ConsultationCompactBadgePanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                                                        <TextBlock Text="{Binding PromptTypeGlyph}"
+                                                                   Foreground="{Binding ComplexityColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.11}"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,4,0"/>
+                                                        <TextBlock Text="{Binding PromptTypeBadge}"
+                                                                   Foreground="{Binding ComplexityColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.10}"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,4,0"/>
+                                                        <TextBlock Text="{Binding StatusGlyph}"
+                                                                   Foreground="{Binding StatusColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.12}"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+
+                                                    <!-- CASE C: a plan's own tab (no label): its hexagon, its state glyph, then done / total tasks -->
+                                                    <StackPanel x:Name="PlanCompactProgressPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                                                        <TextBlock Text="{Binding PromptTypeGlyph}"
+                                                                   Foreground="{Binding ComplexityColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.12}"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,4,0"/>
+                                                        <TextBlock Text="{Binding StatusGlyph}"
+                                                                   Foreground="{Binding StatusColorHex}"
+                                                                   FontSize="{DynamicResource AppFontSize.13}"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,5,0"/>
+                                                        <TextBlock Text="{Binding ProgressText}"
+                                                                   Foreground="{DynamicResource TextBrightBrush}"
+                                                                   FontSize="{DynamicResource AppFontSize.12}"
+                                                                   FontFamily="Consolas"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Compact Telemetry Title (Increased font & dynamic selection highlight) -->
+                                            <TextBlock Text="{Binding TelemetryTitle}"
+                                                       FontSize="{DynamicResource AppFontSize.10.5}"
+                                                       FontFamily="Consolas"
+                                                       FontWeight="SemiBold"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="155"
+                                                       Margin="0,2,0,1">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TaskStripLabelBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TaskStripLabelSelectedBrush}"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsMouseOver}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TaskStripLabelHoverBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+
+                                            <!-- Connecting Stem Flush to Dot -->
+                                            <Rectangle Width="1.5" Height="4"
+                                                       Fill="{Binding ComplexityColorHex}"
+                                                       HorizontalAlignment="Center"
+                                                       Opacity="0.8"
+                                                       SnapsToDevicePixels="True"/>
+                                        </StackPanel>
+
+                                        <!-- Bottom Compact Timeline Intersection Dot -->
+                                        <Grid Grid.Row="1">
+                                            <Control x:Name="CompactAxisDot" Style="{StaticResource TaskCompactIntersectionDotStyle}"/>
+                                            <Control x:Name="CompactBugAxisMarker" Style="{StaticResource TaskCompactBugIntersectionStyle}" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Grid>
+                                </Grid>
+
+                                <!-- Commit markers after this task (bridged by the plan group band when inside a plan) -->
+                                <Grid>
+                                    <ItemsControl ItemsSource="{Binding CommitsAfter}" ItemTemplate="{StaticResource CommitMarkerTemplate}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                    <!-- Bridges the bottom plan group band across the commit markers and the 6px gap to the next tab -->
+                                    <Border VerticalAlignment="Bottom" Height="3" Background="{DynamicResource PlanAccentBrush}" Opacity="0.85"
+                                            Margin="0,0,-6,0" IsHitTestVisible="False"
+                                            Visibility="{Binding BridgesPlanGroupOverCommits, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                </Grid>
+                                </StackPanel>
+
+                                <!-- ================= LOGICAL BLOCK: TOPOLOGY TRIGGERS ================= -->
+                                <DataTemplate.Triggers>
+                                    <!-- Expanded Mode Alternating Topology -->
+                                    <DataTrigger Binding="{Binding IsTop}" Value="True">
+                                        <Setter TargetName="TopTaskGroup" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="BottomSignGroup" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="TopSignGroup" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="BottomTaskGroup" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+
+                                    <DataTrigger Binding="{Binding IsTop}" Value="False">
+                                        <Setter TargetName="TopTaskGroup" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="BottomSignGroup" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="TopSignGroup" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="BottomTaskGroup" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+
+                                    <!-- Switch from Circle to Rounded Rect for Ask, to the Hexagon for Plan, and to the Butterfly for Bug -->
+                                    <DataTrigger Binding="{Binding PromptType}" Value="Ask">
+                                        <Setter TargetName="TopCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="TopRectNode" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="BottomCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="BottomRectNode" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PromptType}" Value="Plan">
+                                        <Setter TargetName="TopCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="TopHexNode" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="BottomCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="BottomHexNode" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PromptType}" Value="Bug">
+                                        <Setter TargetName="TopCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="TopButterflyNode" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="BottomCircleNode" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="BottomButterflyNode" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+
+                                    <!-- Collapsed Mode Consultation Pill Styling (Distinct Colored Border, Icon & Badge) -->
+                                    <DataTrigger Binding="{Binding IsTask}" Value="False">
+                                        <Setter TargetName="TaskCompactProgressPanel" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="ConsultationCompactBadgePanel" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="CompactPillBorder" Property="BorderBrush" Value="{Binding ComplexityColorHex}"/>
+                                    </DataTrigger>
+                                    <!-- A bug: the task pill (Case A) led by a small butterfly, with the coloured border, and the two-dot axis
+                                         marker (after the trigger above, so it wins) -->
+                                    <DataTrigger Binding="{Binding PromptType}" Value="Bug">
+                                        <Setter TargetName="TaskCompactProgressPanel" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="ConsultationCompactBadgePanel" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="CompactMiniButterfly" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="CompactTaskCircle" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="CompactPillBorder" Property="BorderBrush" Value="{Binding ComplexityColorHex}"/>
+                                        <Setter TargetName="CompactAxisDot" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="CompactBugAxisMarker" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <!-- A plan's own tab: the plan pill instead of the type badge (after the triggers above, so it wins) -->
+                                    <DataTrigger Binding="{Binding IsPlanHead}" Value="True">
+                                        <Setter TargetName="ConsultationCompactBadgePanel" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="PlanCompactProgressPanel" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+
+                                    <!-- View Mode Trigger: Collapsed Mode (Top-only, no big circles) -->
+                                    <DataTrigger Binding="{Binding DataContext.IsTimelineCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                        <Setter TargetName="ExpandedNodeGrid" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="CollapsedNodeGrid" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                    </ListBox.Resources>
+                    <ListBox.ItemContainerStyleSelector>
+                        <views:TaskStripContainerStyleSelector TaskStyle="{StaticResource TaskContainerStyle}"
+                                                              LeadingCommitsStyle="{StaticResource LeadingCommitsContainerStyle}"/>
+                    </ListBox.ItemContainerStyleSelector>
+                </ListBox>
+            </Grid>
+        </Border>
+
+        <!-- ================= LOGICAL BLOCK: COLLAPSE / EXPAND OVERLAY TOGGLE BUTTON ================= -->
+        <Button AutomationProperties.AutomationId="TaskStrip.ToggleTimeline" x:Name="CollapseExpandOverlayButton"
+                Panel.ZIndex="100"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,4,8,0"
+                Command="{Binding ToggleTimelineCollapseCommand}"
+                Style="{StaticResource TimelineOverlayToggleButtonStyle}"/>
+    </Grid>
+</UserControl>

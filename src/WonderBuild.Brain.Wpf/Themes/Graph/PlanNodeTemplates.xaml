@@ -1,0 +1,340 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:graph="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Graph;assembly=WonderBuild.Presentation.Staging"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- ================= LOGICAL BLOCK: SHARED PLAN NODE RESOURCES ================= -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Themes/Graph/GraphCoreStyles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Plan accent (the Plan prompt mode's purple) -->
+    <!-- Card sizes in the graph. The Linear Codex overrides them (LinearManuscriptView.xaml) to show the cards expanded:
+         full width, and the whole task prompt without a scrollbar. -->
+    <sys:Double x:Key="PlanGoalCardMinWidth">380</sys:Double>
+    <sys:Double x:Key="PlanGoalCardMaxWidth">460</sys:Double>
+    <sys:Double x:Key="PlanTaskCardWidth">340</sys:Double>
+    <sys:Double x:Key="PlanTaskPromptMaxHeight">96</sys:Double>
+    <!-- Needs edges are drawn in the graph; the Linear Codex overrides this to Visible to show "After: 1, 2" inline. -->
+    <Visibility x:Key="PlanTaskNeedsVisibility">Collapsed</Visibility>
+
+    <!-- Colours: the Plan block of Themes/Colors.xaml (PlanAccentBrush, PlanTaskAccentBrush, ...) -->
+
+    <!-- A planned task's plate: a ticket (round top-left and bottom-right corners) with a thick stripe on its left in the
+         border colour, unlike the root's engraved plate -->
+    <Style x:Key="PlanTaskPlateStyle" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Background" Value="{DynamicResource PlanTaskBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource PlanTaskAccentBrush}"/>
+        <Setter Property="BorderThickness" Value="1.5"/>
+        <Setter Property="Padding" Value="16,10,10,10"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18,4,18,4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <Border HorizontalAlignment="Left" Width="6" Background="{TemplateBinding BorderBrush}" CornerRadius="18,0,0,4"
+                                IsHitTestVisible="False"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- PlanInlineTextBox: GraphCoreStyles.xaml (shared with the change set's revision note) -->
+
+    <!-- Small action button on a plan node -->
+    <Style x:Key="PlanNodeButton" TargetType="Button">
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="Padding" Value="8,2"/>
+        <Setter Property="FontSize" Value="{DynamicResource AppFontSize.10.5}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+
+    <!-- Main action on a plan node (Approve and run, Continue, Re-plan) -->
+    <Style x:Key="PlanNodePrimaryButton" TargetType="Button" BasedOn="{StaticResource PlanNodeButton}">
+        <Setter Property="Background" Value="{DynamicResource PlanAccentBackgroundBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <!-- ================= LOGICAL BLOCK: PLAN ROOT VERTEX (goal, approach, actions) ================= -->
+    <DataTemplate DataType="{x:Type graph:PlanGoalVertex}">
+        <ContentControl Background="{DynamicResource SurfaceBackgroundBrush}" Padding="12"
+                        MinWidth="{DynamicResource PlanGoalCardMinWidth}" MaxWidth="{DynamicResource PlanGoalCardMaxWidth}">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl" BasedOn="{StaticResource StagingNodeRootPlateStyle}">
+                    <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </Style>
+            </ContentControl.Style>
+            <StackPanel>
+                <!-- Header: Plan badge, difficulty and state -->
+                <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                    <Border DockPanel.Dock="Left" Background="{DynamicResource PlanAccentBackgroundBrush}" BorderBrush="{DynamicResource PlanAccentBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="⬡ PLAN" Foreground="{DynamicResource PlanAccentBrush}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="Bold"/>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Plan.ChallengeLevel}" Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="{DynamicResource AppFontSize.10.5}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Plan.StateText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <!-- Goal and approach -->
+                <TextBlock Text="{Binding Plan.Goal}" Foreground="{DynamicResource TextBrightBrush}" FontSize="{DynamicResource AppFontSize.13.5}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding Plan.Approach, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Plan.IsReadOnly}"
+                         AcceptsReturn="True" Margin="0,6,0,0" FontSize="{DynamicResource AppFontSize.11.5}" Style="{StaticResource PlanInlineTextBox}"
+                         Foreground="{DynamicResource TextMutedBrush}"/>
+                <TextBlock Text="{Binding Plan.ErrorMessage}" Foreground="{DynamicResource AccentDangerBrush}" FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <!-- Where the plan lands on the architecture map (Architecture DAG on and mapped only): one chip per
+                     subsystem; hovering one fades the tasks that do not touch it, clicking opens the map on it -->
+                <WrapPanel Margin="0,4,0,0" ToolTip="{Binding ArchImpactText}"
+                           Visibility="{Binding HasArchImpact, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="Touches" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ItemsControl ItemsSource="{Binding ArchImpactChips}" Focusable="False" ItemTemplate="{StaticResource ArchImpactChipTemplate}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding ArchImpactTail}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                               VerticalAlignment="Center" Margin="2,0,0,0"
+                               Visibility="{Binding HasArchImpactTail, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </WrapPanel>
+
+                <!-- Refused goal (too big for one plan) -->
+                <Border Visibility="{Binding Plan.IsRefused, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Background="{DynamicResource WarningBadgeBackgroundBrush}" BorderBrush="{DynamicResource AccentWarningBrush}"
+                        BorderThickness="1.5" CornerRadius="{DynamicResource NodeInnerCornerRadius}" Padding="8,4" Margin="0,6,0,0">
+                    <TextBlock Text="The goal is too big for one plan (at most 8 tasks). See the Clarification challenge and ask for a narrower goal."
+                               Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Re-plan with a note (task notes live in each task's editor) -->
+                <DockPanel LastChildFill="True" Margin="0,8,0,0"
+                           Visibility="{Binding Plan.Revision.CanPrepareRevision, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button AutomationProperties.AutomationId="Graph.Plan.Replan" DockPanel.Dock="Right" Content="Re-plan" Command="{Binding Plan.Revision.ReviseCommand}" Style="{StaticResource PlanNodePrimaryButton}" Margin="6,0,0,0"/>
+                    <TextBox Text="{Binding Plan.Revision.Note, UpdateSourceTrigger=PropertyChanged}" FontSize="{DynamicResource AppFontSize.11}" Style="{StaticResource PlanInlineTextBox}"
+                             BorderBrush="{DynamicResource BorderSubtleBrush}" ToolTip="Note for a re-plan: what should change"/>
+                </DockPanel>
+                <TextBlock Text="Re-planning…" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                           Visibility="{Binding Plan.Revision.IsRevising, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                <!-- Plan actions -->
+                <WrapPanel Margin="0,8,0,0">
+                    <Button AutomationProperties.AutomationId="Graph.Plan.Approve" Content="Approve and run" Command="{Binding Plan.ApproveCommand}" Style="{StaticResource PlanNodePrimaryButton}"
+                            Visibility="{Binding Plan.IsDraft, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Button AutomationProperties.AutomationId="Graph.Plan.AddTask" Content="+ Add task" Command="{Binding Plan.AddTaskCommand}" Style="{StaticResource PlanNodeButton}"
+                            Visibility="{Binding Plan.IsDraft, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Button AutomationProperties.AutomationId="Graph.Plan.Resume" Content="Continue" Command="{Binding Plan.ResumeCommand}" Style="{StaticResource PlanNodePrimaryButton}"
+                            Visibility="{Binding Plan.CanResume, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Button AutomationProperties.AutomationId="Graph.Plan.Cancel" Content="Cancel plan" Command="{Binding Plan.CancelPlanCommand}" Style="{StaticResource PlanNodeButton}"
+                            Visibility="{Binding Plan.CanCancelPlan, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Button AutomationProperties.AutomationId="Graph.Plan.DiscardDraft" Content="Discard draft" Command="{Binding Plan.DiscardDraftCommand}" Style="{StaticResource PlanNodeButton}"
+                            ToolTip="Keeps the draft in history as discarded (read-only)"
+                            Visibility="{Binding Plan.IsDraft, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </WrapPanel>
+
+                <!-- Why Approve is disabled (nothing shown when it can run) -->
+                <TextBlock Text="{Binding Plan.ApproveBlockedReason}" FontSize="{DynamicResource AppFontSize.10.5}" TextWrapping="Wrap" Margin="0,4,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Plan.ApproveBlockedReason}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+        </ContentControl>
+    </DataTemplate>
+
+    <!-- ================= LOGICAL BLOCK: PLAN TASK VERTEX (one planned task) ================= -->
+    <DataTemplate DataType="{x:Type graph:PlanTaskVertex}">
+        <Grid>
+            <!-- Fades while a subsystem chip of the plan's impact line is hovered and this task does not touch it -->
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsArchDimmed}" Value="True">
+                            <Setter Property="Opacity" Value="0.3"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+        <ContentControl Width="{DynamicResource PlanTaskCardWidth}">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl" BasedOn="{StaticResource PlanTaskPlateStyle}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Task.IsActive}" Value="True">
+                            <Setter Property="BorderThickness" Value="2.5"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Task.Status}" Value="Applied">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Task.Status}" Value="Failed">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Task.HoldsPlan}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentWarningBrush}"/>
+                        </DataTrigger>
+                        <!-- Stale (decision 43): loud, over every other state -->
+                        <DataTrigger Binding="{Binding Task.IsStale}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContentControl.Style>
+            <StackPanel>
+                <!-- Header: number, title (inline edit), status -->
+                <DockPanel LastChildFill="True">
+                    <Border DockPanel.Dock="Left" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource PlanTaskAccentBrush}"
+                            Margin="0,0,8,0" VerticalAlignment="Top">
+                        <TextBlock Text="{Binding Task.Number}" Foreground="{DynamicResource PlanTaskNumberForegroundBrush}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.11.5}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Task.StatusText}" Foreground="{Binding Task.StatusColorHex}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold"
+                               Margin="6,3,0,0" MaxWidth="110" TextTrimming="CharacterEllipsis"/>
+                    <TextBox Text="{Binding Task.Title, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Task.IsReadOnly}"
+                             FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.12.5}" Style="{StaticResource PlanInlineTextBox}"/>
+                </DockPanel>
+
+                <!-- Prompt (inline edit) -->
+                <TextBox Text="{Binding Task.Prompt, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Task.IsReadOnly}"
+                         AcceptsReturn="True" MaxHeight="{DynamicResource PlanTaskPromptMaxHeight}" VerticalScrollBarVisibility="Auto" FontSize="{DynamicResource AppFontSize.11}" Margin="0,4,0,0"
+                         Foreground="{DynamicResource TextMutedBrush}" Style="{StaticResource PlanInlineTextBox}"/>
+
+                <!-- Level, profile, Craft radar badge, inline needs (Codex) and the stronger-profile hint -->
+                <WrapPanel Margin="0,6,0,0">
+                    <!-- Craft radar badge (shown only when Craft Mode is enabled and the planner flagged [Craft]) -->
+                    <Border Background="{DynamicResource WarningBadgeBackgroundBrush}" BorderBrush="{DynamicResource AccentWarningBrush}"
+                            BorderThickness="1" CornerRadius="3" Padding="5,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                            ToolTip="Craft radar: self-contained algorithm candidate"
+                            Visibility="{Binding Task.ShowCraftBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="[Craft]" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold"/>
+                    </Border>
+                    <TextBlock Text="{Binding Task.ChallengeLevel}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Task.ProfileLabel, StringFormat=Profile: {0}}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <!-- Inline task dependencies shown when PlanTaskNeedsVisibility is Visible (Linear Codex) -->
+                    <Border Visibility="{DynamicResource PlanTaskNeedsVisibility}" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Task.NeedsSummary}" Foreground="{DynamicResource PlanTaskAccentBrush}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold" Margin="0,0,8,0"
+                                   Visibility="{Binding Task.HasSelectedNeeds, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    </Border>
+                    <TextBlock Text="⚠ consider a stronger profile" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.10}" VerticalAlignment="Center"
+                               Visibility="{Binding Task.SuggestsStrongerProfile, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </WrapPanel>
+
+                <!-- Craftsman's Stub toggle (shown when Craft Mode is enabled on pending tasks, or read-only when used) -->
+                <CheckBox AutomationProperties.AutomationId="Graph.PlannedTask.CraftStub"
+                          Content="Craft stub"
+                          IsChecked="{Binding Task.UseCraftStub, Mode=TwoWay}"
+                          IsEnabled="{Binding Task.CanToggleCraftStub}"
+                          Visibility="{Binding Task.ShowCraftStubToggle, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          Foreground="{DynamicResource TextBrightBrush}"
+                          FontSize="{DynamicResource AppFontSize.10.5}"
+                          Margin="0,4,0,0"
+                          ToolTip="Craftsman's Stub: scaffolds surrounding types and wiring while leaving the core algorithmic method body stubbed for you to write."/>
+
+                <!-- Architecture Context Chips (populated only when Architecture DAG is enabled) -->
+                <!-- Plan-time architecture hint (outside the pinned scope, or both sides of an avoid rule): muted, never a stopper -->
+                <Border Margin="0,4,0,0" Padding="6,1" CornerRadius="4" BorderThickness="1" HorizontalAlignment="Left"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        Visibility="{Binding HasArchCheck, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        ToolTip="{Binding ArchCheckText}">
+                    <TextBlock Text="{Binding ArchCheckText}" Foreground="{DynamicResource TextSecondaryBrush}" FontStyle="Italic"
+                               FontSize="{DynamicResource AppFontSize.10.5}" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+                </Border>
+                <!-- Invariant notes of the parts of the map this task touches (all of them in the tooltip) -->
+                <TextBlock Text="{Binding ArchInvariantsText}" ToolTip="{Binding ArchInvariantsToolTip}"
+                           Visibility="{Binding HasArchInvariants, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                           TextTrimming="CharacterEllipsis" MaxWidth="320" HorizontalAlignment="Left" Margin="0,3,0,0"/>
+                <ItemsControl ItemsSource="{Binding ArchContextChips}" ItemTemplate="{StaticResource ArchContextChipTemplate}"
+                              Visibility="{Binding HasArchContextChips, Converter={StaticResource BooleanToVisibilityConverter}}"
+                              Margin="0,4,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
+                <!-- Stale causes (decision 43): which change of which needed task changed after this task used it -->
+                <ItemsControl ItemsSource="{Binding Task.StaleCauses}" Margin="0,4,0,0"
+                              Visibility="{Binding Task.IsStale, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding StringFormat=☍ {0}}" Foreground="{DynamicResource AccentDangerBrush}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Warnings (validator notes, new errors after applying) -->
+                <ItemsControl ItemsSource="{Binding Task.Warnings}" Margin="0,4,0,0"
+                              Visibility="{Binding Task.HasWarnings, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding StringFormat=⚠ {0}}" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.10}" TextWrapping="Wrap"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- "Kept" when the user chose to keep it through a re-plan (set in the task editor), and the task's change set -->
+                <DockPanel LastChildFill="False" Margin="0,6,0,0">
+                    <TextBlock DockPanel.Dock="Left" Text="✶ Kept as is by a re-plan" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}"
+                               VerticalAlignment="Center" ToolTip="A re-plan restores this task exactly; change it in the task's editor"
+                               Visibility="{Binding Task.IsKeptByUser, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <!-- The task's editor: files, needs, profile, re-plan note, move and remove -->
+                    <Button AutomationProperties.AutomationId="Graph.PlannedTask.Open" DockPanel.Dock="Right" Command="{Binding OpenCommand}" Margin="0"
+                            ToolTip="Open the task's editor: files, needs, profile, re-plan note, move and remove">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource PlanNodeButton}">
+                                <Setter Property="Content" Value="Open…"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Task.IsEditable}" Value="True">
+                                        <Setter Property="Content" Value="Edit…"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button AutomationProperties.AutomationId="Graph.PlannedTask.ToggleChanges" DockPanel.Dock="Right" Content="{Binding ToggleChangesText}" Command="{Binding ToggleChangesCommand}" Style="{StaticResource PlanNodeButton}" Margin="0,0,6,0"
+                            Visibility="{Binding HasChanges, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </DockPanel>
+
+                <!-- Run actions offered by the task's state (the task's own list: PlanTaskItemViewModel.RunActions) -->
+                <ItemsControl ItemsSource="{Binding Task.RunActions}" Margin="0,6,0,0" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}" Style="{StaticResource PlanNodeButton}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ContentControl>
+            <!-- Subsystem colour stripe (Architecture DAG): only when the card has ▣ chips -->
+            <Rectangle HorizontalAlignment="Left" Width="4" Margin="1,7" RadiusX="2" RadiusY="2" IsHitTestVisible="False"
+                       Fill="{Binding ArchStripeColor}"
+                       Visibility="{Binding HasArchStripe, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>

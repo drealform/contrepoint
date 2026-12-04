@@ -1,0 +1,595 @@
+<UserControl AutomationProperties.AutomationId="ArchitectureTabView"
+             x:Class="WonderBuild.Brain.Wpf.Views.ArchitectureTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.Architecture;assembly=WonderBuild.Presentation.Architecture"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:ArchTabViewModel}"
+             Focusable="True"
+             FocusVisualStyle="{x:Null}"
+             PreviewKeyDown="OnPreviewKeyDown"
+             KeyDown="OnKeyDown">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Views/Architecture/ArchTabResources.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Hints chip: one quiet, neutral style (suggestions about the map, never alarms) -->
+            <Style x:Key="ArchIssuesChipStyle" TargetType="Button">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Height" Value="24"/>
+                <Setter Property="Padding" Value="10,0"/>
+                <Setter Property="Margin" Value="0,0,8,0"/>
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.11}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="ℹ " VerticalAlignment="Center"/>
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                    <TextBlock Text=" ▾" Opacity="0.7" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <!-- A failed model call turns the chip red (its hint is first in the list) -->
+                    <DataTrigger Binding="{Binding HasLlmFailure}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentDangerBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- One issue: kind dot, text (selects its node), actions -->
+            <DataTemplate x:Key="ArchIssueRowTemplate" DataType="{x:Type vm:ArchIssueItem}">
+                <DockPanel Margin="0,3">
+                    <Ellipse x:Name="Dot" DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,8,0"
+                             VerticalAlignment="Center" Fill="{DynamicResource ArchStaleBrush}"/>
+                    <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" Focusable="False"
+                                  ItemTemplate="{StaticResource ArchSmallActionButtonTemplate}" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <!-- INVARIANT: IsEnabled and ToolTip come from the style, not local values: the link style disables a
+                         button with no Command (this one uses Click), and an issue with no card (NodeId null) must be disabled,
+                         which a local value would override (a dead click would only close the popup). -->
+                    <Button x:Name="IssueText" Tag="{Binding NodeId}" Click="OnIssueTextClick">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ArchLinkButtonStyle}">
+                                <Setter Property="ToolTip" Value="Select it on the canvas"/>
+                                <!-- Triggers apply in order, the base style's first: this one undoes its Command-null
+                                     disable, the next disables an issue with no card. -->
+                                <Style.Triggers>
+                                    <Trigger Property="Command" Value="{x:Null}">
+                                        <Setter Property="IsEnabled" Value="True"/>
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding NodeId}" Value="{x:Null}">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                        <Setter Property="ToolTip" Value="{x:Null}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxWidth="400"
+                                   FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </Button>
+                </DockPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Kind}" Value="ForbiddenViolation">
+                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ArchEdgeAvoidBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="ForbiddenRule">
+                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="MultiRoot">
+                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="NewDependency">
+                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AccentPrimaryBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="LlmFailure">
+                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AccentDangerBrush}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- A foundation / test-suite chip below the Level 0 canvas: click selects, double-click opens, right-click menu -->
+            <DataTemplate x:Key="ArchStripChipTemplate">
+                <Border x:Name="Chip" Tag="{Binding NodeId}" ToolTip="{Binding CardMetaText}" Cursor="Hand"
+                        Background="{DynamicResource ControlDarkBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                        BorderThickness="1" CornerRadius="9" Padding="8,1" Margin="0,1,5,1"
+                        MouseLeftButtonDown="OnStripChipMouseDown" MouseRightButtonUp="OnStripChipRightClick">
+                    <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextPrimaryBrush}"
+                               FontSize="{DynamicResource AppFontSize.11.5}"/>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentLightBrush}"/>
+                        <Setter TargetName="Chip" Property="BorderThickness" Value="2"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Background="{DynamicResource CelestialCoordinateGridBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>  <!-- Header: where am I, issues, actions -->
+            <RowDefinition Height="Auto"/>  <!-- Sub-header: caption and view switches -->
+            <RowDefinition Height="Auto"/>  <!-- Pick mode -->
+            <RowDefinition Height="Auto"/>  <!-- Git baseline notice -->
+            <RowDefinition Height="*"/>     <!-- Canvas or list, inspector -->
+            <RowDefinition Height="Auto"/>  <!-- Foundations / tests, status -->
+        </Grid.RowDefinitions>
+
+        <!-- ================= HEADER: breadcrumb · level · issues · primary action · menu ================= -->
+        <Border Grid.Row="0" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                BorderThickness="0,0,0,1" Padding="12,7">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Working indicator: the blue spinner only for a paid call (what it does, on which model);
+                         a refresh (the editor's files, 0 tok) is a muted label without one -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0"
+                                AutomationProperties.AutomationId="Arch.Busy"
+                                Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Path Data="M 8,1 A 7,7 0 0 1 15,8" Stroke="{DynamicResource AccentLightBrush}" StrokeThickness="2"
+                              Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"
+                              Style="{DynamicResource AgentWorkingSpinnerStyle}"
+                              Visibility="{Binding IsModelBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <TextBlock Text="{Binding BusyText, TargetNullValue='Working…'}" VerticalAlignment="Center"
+                                   FontSize="{DynamicResource AppFontSize.11}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsModelBusy}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentLightBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                    <Button x:Name="IssuesChip" AutomationProperties.AutomationId="Arch.IssuesChip"
+                            Style="{StaticResource ArchIssuesChipStyle}" Content="{Binding IssuesChipText}"
+                            Visibility="{Binding HasIssues, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            ToolTip="Show the hints about this map" Click="OnIssuesChipClick"/>
+                    <Popup x:Name="IssuesPopup" PlacementTarget="{Binding ElementName=IssuesChip}" Placement="Bottom"
+                           StaysOpen="False" AllowsTransparency="True" VerticalOffset="4" Closed="OnIssuesPopupClosed">
+                        <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,8" MinWidth="320" MaxWidth="620"
+                                ButtonBase.Click="OnIssuesPopupButtonClick">
+                            <StackPanel>
+                                <TextBlock Text="HINTS" Style="{StaticResource ArchSectionHeaderStyle}" Margin="0,0,0,4"/>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
+                                    <ItemsControl ItemsSource="{Binding Issues}" ItemTemplate="{StaticResource ArchIssueRowTemplate}" Focusable="False"/>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Button AutomationProperties.AutomationId="Arch.PrimaryAction"
+                            Style="{DynamicResource PrimaryDarkButtonStyle}" Height="26" Padding="12,0"
+                            Content="{Binding PrimaryAction}" ContentTemplate="{StaticResource ArchActionLabelTemplate}"
+                            Command="{Binding PrimaryAction.Command}" ToolTip="{Binding PrimaryAction.ToolTip}"
+                            ToolTipService.ShowOnDisabled="True"
+                            Visibility="{Binding PrimaryAction, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                    <!-- The primary action's follow-ups (paid redos, Refine names): "▾" beside it, "Map ▾" alone -->
+                    <Button x:Name="FollowUpButton" AutomationProperties.AutomationId="Arch.FollowUps"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}" Content="{Binding FollowUpButtonText}" Height="26" Padding="8,0"
+                            Margin="2,0,0,0" ToolTip="More next steps" Click="OnFollowUpsClick"
+                            Visibility="{Binding HasFollowUpActions, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Button x:Name="MoreButton" AutomationProperties.AutomationId="Arch.MoreMenu"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}" Content="⋯" Width="30" Height="26" Padding="0"
+                            Margin="6,0,0,0" ToolTip="More actions" Click="OnMoreMenuClick"
+                            Visibility="{Binding MenuActions, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Back is the crumbs themselves, plus Backspace, the mouse back button, or double-click empty canvas -->
+                    <ItemsControl AutomationProperties.AutomationId="Arch.Breadcrumb" ItemsSource="{Binding Breadcrumb}"
+                                  Focusable="False" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ArchBreadcrumbItem}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="›" Margin="7,0" Foreground="{DynamicResource TextMutedBrush}"
+                                               FontSize="{DynamicResource AppFontSize.13}" VerticalAlignment="Center"
+                                               Visibility="{Binding RelativeSource={RelativeSource PreviousData}, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                                    <Button x:Name="Crumb" Style="{StaticResource ArchLinkButtonStyle}" Command="{Binding NavigateCommand}"
+                                            ToolTip="Go to this level">
+                                        <TextBlock Text="{Binding Label}" FontSize="{DynamicResource AppFontSize.12.5}"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                    </Button>
+                                    <TextBlock x:Name="Current" Text="{Binding Label}" Visibility="Collapsed"
+                                               Foreground="{DynamicResource TextBrightBrush}" FontWeight="Bold"
+                                               FontSize="{DynamicResource AppFontSize.12.5}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="260"/>
+                                    <!-- ▾: the other places at this crumb's depth (other groups, projects, rooms or steps); on the root, every project.
+                                         INVARIANT: IsEnabled is set here because the link style disables a button with no Command, and this one uses Click. -->
+                                    <Button AutomationProperties.AutomationId="Arch.CrumbSiblings" Content="▾" IsEnabled="True"
+                                            Style="{StaticResource ArchLinkButtonStyle}" Margin="3,0,0,0" Padding="2,0"
+                                            FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"
+                                            ToolTip="{Binding MenuButtonToolTip}" Click="OnCrumbSiblingsClick"
+                                            Visibility="{Binding HasSiblings, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                        <Setter TargetName="Crumb" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="Current" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- Only when it reports something: Dependencies · DAG, or the loops / cycles (amber). -->
+                    <Border AutomationProperties.AutomationId="Arch.GraphKind" Margin="12,0,0,0" Padding="9,1" CornerRadius="10"
+                            BorderThickness="1" VerticalAlignment="Center" Background="{DynamicResource ControlDarkBackgroundBrush}"
+                            ToolTip="{Binding GraphKindToolTip}" ToolTipService.InitialShowDelay="200"
+                            MouseEnter="OnGraphKindMouseEnter" MouseLeave="OnGraphKindMouseLeave"
+                            Visibility="{Binding GraphKindText, Converter={StaticResource ArchEmptyToCollapsedConverter}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding GraphKindHasLoops}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentWarningBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding GraphKindText}" FontSize="{DynamicResource AppFontSize.10.5}" FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding GraphKindHasLoops}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ================= SUB-HEADER: caption · Graph|List · All|Scope|Task · Flow|Files · inspector ================= -->
+        <Border Grid.Row="1" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                BorderThickness="0,0,0,1" Padding="12,4">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource ArchSegmentGroupStyle}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button AutomationProperties.AutomationId="Arch.ShowGraph" Content="Graph" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsGraphMode}" Command="{Binding ShowGraphCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.Graph}"/>
+                            <Button AutomationProperties.AutomationId="Arch.ShowList" Content="List" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsLinearSpecMode}" Command="{Binding ShowListCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.List}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource ArchSegmentGroupStyle}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button AutomationProperties.AutomationId="Arch.FilterAll" Content="All" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsFilterAll}" Command="{Binding SetFilterAllCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.FilterAll}"/>
+                            <Button AutomationProperties.AutomationId="Arch.FilterScope" Content="Scope" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsFilterScope}" Command="{Binding SetFilterScopeCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.FilterScope}"/>
+                            <Button AutomationProperties.AutomationId="Arch.FilterTask" Content="Task" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsFilterTask}" Command="{Binding SetFilterTaskCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.FilterTask}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border>
+                        <Border.Style>
+                            <Style TargetType="Border" BasedOn="{StaticResource ArchSegmentGroupStyle}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLevel1}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsStructuralView}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <Button AutomationProperties.AutomationId="Arch.ShowFlow" Content="Flow" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsLevel1}" Command="{Binding ShowFlowCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.Flow}"/>
+                            <Button AutomationProperties.AutomationId="Arch.ShowFiles" Content="Files" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsStructuralView}" Command="{Binding ShowFilesCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.Files}"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Links: Level 0 and an opened group (ArchBusyLinks) -->
+                    <Border Style="{StaticResource ArchSegmentGroupStyle}"
+                            Visibility="{Binding ShowsLinksToggle, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button AutomationProperties.AutomationId="Arch.LinksAll" Content="All links" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding IsLinksAll}" Command="{Binding ShowAllLinksCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.LinksAll}"/>
+                            <Button AutomationProperties.AutomationId="Arch.LinksBusyHidden" Content="Busy hidden" Style="{StaticResource ArchSegmentButtonStyle}"
+                                    Tag="{Binding HideBusyLinks}" Command="{Binding HideBusyLinksCommand}" ToolTip="{x:Static vm:ArchHeaderToolTips.LinksBusyHidden}"/>
+                        </StackPanel>
+                    </Border>
+                    <ToggleButton x:Name="InspectorToggle" AutomationProperties.AutomationId="Arch.InspectorToggle"
+                                  Content="◨" IsChecked="True" Focusable="False" Width="26" Height="24" Padding="0" Margin="10,0,0,0"
+                                  Style="{DynamicResource SecondaryDarkToggleButtonStyle}" ToolTip="Show or hide the inspector"/>
+                </StackPanel>
+                <TextBlock AutomationProperties.AutomationId="Arch.ViewCaption" Text="{Binding ViewCaptionText}"
+                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding ViewCaptionText}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- ================= PICK MODE (Connect / Forbid waits for its target) ================= -->
+        <Border Grid.Row="2" Background="{DynamicResource PlanAccentBackgroundBrush}" BorderBrush="{DynamicResource PlanAccentBrush}"
+                BorderThickness="0,0,0,1" Padding="12,4"
+                Visibility="{Binding IsPickMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelPickCommand}"
+                        Style="{StaticResource ArchSmallActionButtonStyle}"/>
+                <TextBlock AutomationProperties.AutomationId="Arch.PickModeText" Text="{Binding PickModeText}"
+                           Foreground="{DynamicResource PlanAccentBrush}" FontSize="{DynamicResource AppFontSize.11}"
+                           FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <!-- ================= GIT BASELINE NOTICE · TASK LENS ================= -->
+        <StackPanel Grid.Row="3">
+            <Border Background="{DynamicResource WarningBadgeBackgroundBrush}" BorderBrush="{DynamicResource WarningBadgeBorderBrush}"
+                    BorderThickness="0,0,0,1" Padding="12,3"
+                    Visibility="{Binding HasGitBaselineNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding GitBaselineNotice, StringFormat='⚠ {0}'}" Foreground="{DynamicResource WarningBadgeTextBrush}"
+                           FontSize="{DynamicResource AppFontSize.10.5}" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding GitBaselineNotice}"/>
+            </Border>
+            <!-- Task lens: one plan task's footprint lit (opened from a ▣ chip on a task card) -->
+            <Border Background="{DynamicResource PlanAccentBackgroundBrush}" BorderBrush="{DynamicResource PlanAccentBrush}"
+                    BorderThickness="0,0,0,1" Padding="12,3" AutomationProperties.AutomationId="Arch.TaskLens"
+                    Visibility="{Binding HasTaskLens, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Clear" Command="{Binding ClearTaskLensCommand}"
+                            Style="{StaticResource ArchSmallActionButtonStyle}"/>
+                    <TextBlock Text="{Binding TaskLensText}" ToolTip="{Binding TaskLensText}" Foreground="{DynamicResource PlanAccentBrush}" FontWeight="SemiBold"
+                               FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- ================= BODY: canvas or list · inspector ================= -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="CanvasHost" Grid.Column="0">
+                <!-- Graph -->
+                <Grid Visibility="{Binding IsGraphMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ScrollViewer x:Name="ArchScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                                  PreviewMouseWheel="OnArchPreviewMouseWheel" PreviewMouseDown="OnArchPreviewMouseDown"
+                                  PreviewMouseMove="OnArchPreviewMouseMove" PreviewMouseUp="OnArchPreviewMouseUp"
+                                  MouseLeave="OnArchMouseLeave">
+                        <views:StagingGraphLayout x:Name="ArchGraphLayoutControl" Graph="{Binding ArchitectureGraph}"
+                                                  HighlightAlgorithmType="Simple" AnimationLength="00:00:00.200" Margin="24">
+                            <views:StagingGraphLayout.LayoutTransform>
+                                <ScaleTransform x:Name="ArchScaleTransform" ScaleX="1.0" ScaleY="1.0"/>
+                            </views:StagingGraphLayout.LayoutTransform>
+                        </views:StagingGraphLayout>
+                    </ScrollViewer>
+
+                    <!-- Legend (bottom-left) -->
+                    <Border AutomationProperties.AutomationId="Arch.Legend" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Margin="12" Padding="9,6" CornerRadius="6"
+                            Background="{DynamicResource SextantHudBackgroundBrush}" BorderBrush="{DynamicResource SextantHudBorderBrush}"
+                            BorderThickness="1" Opacity="0.92"
+                            Visibility="{Binding Legend, Converter={StaticResource ArchEmptyToCollapsedConverter}}">
+                        <StackPanel>
+                            <ToggleButton x:Name="ArchLegendToggle" AutomationProperties.AutomationId="Arch.LegendToggle"
+                                          Style="{StaticResource ArchLegendToggleStyle}"/>
+                            <ItemsControl ItemsSource="{Binding Legend}" ItemTemplate="{StaticResource ArchLegendItemTemplate}"
+                                          Focusable="False" IsHitTestVisible="False" Margin="0,3,0,0"
+                                          Visibility="{Binding IsChecked, ElementName=ArchLegendToggle, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Zoom HUD (bottom-right) -->
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Padding="6,3"
+                            Background="{DynamicResource SextantHudBackgroundBrush}" BorderBrush="{DynamicResource SextantHudBorderBrush}"
+                            BorderThickness="1" CornerRadius="{DynamicResource NodeCornerRadius}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ArchZoomPercentLabel" Text="100%" Foreground="{DynamicResource CelestialBrassBright}"
+                                       FontSize="{DynamicResource AppFontSize.11}" Margin="6,0" VerticalAlignment="Center"
+                                       Cursor="Hand" ToolTip="Reset scale to 100%" MouseLeftButtonDown="OnResetZoomClick"/>
+                            <Border Width="1" Background="{DynamicResource SextantHudBorderBrush}" Margin="5,2"/>
+                            <Button Content="Fit" Width="40" Height="22" Focusable="False" Cursor="Hand" Click="OnFitClick"
+                                    Background="{DynamicResource SextantButtonBackgroundBrush}" Foreground="{DynamicResource CelestialStarlight}"
+                                    BorderBrush="{DynamicResource SextantHudBorderBrush}" ToolTip="Fit the map to the window"/>
+                            <Button Content="Sort" Width="40" Height="22" Margin="4,0,0,0" Focusable="False" Cursor="Hand" Click="OnSortClick"
+                                    Background="{DynamicResource SextantButtonBackgroundBrush}" Foreground="{DynamicResource CelestialStarlight}"
+                                    BorderBrush="{DynamicResource SextantHudBorderBrush}" ToolTip="{x:Static vm:ArchHeaderToolTips.Sort}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- List (reading order) -->
+                <ScrollViewer Visibility="{Binding IsLinearSpecMode, Converter={StaticResource BooleanToVisibilityConverter}}"
+                              VerticalScrollBarVisibility="Auto" Padding="20,14">
+                    <ItemsControl ItemsSource="{Binding LinearSpecItems}" MaxWidth="880" HorizontalAlignment="Left" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="12,9" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,3">
+                                            <Button DockPanel.Dock="Right" Content="Show" Command="{Binding FocusCommand}"
+                                                    Style="{StaticResource ArchSmallActionButtonStyle}" ToolTip="Select it on the canvas"/>
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding KindLabel, Converter={StaticResource ArchUpperCaseConverter}}"
+                                                       Foreground="{DynamicResource AccentLightBrush}" FontSize="{DynamicResource AppFontSize.9.5}"
+                                                       FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextBrightBrush}"
+                                                       FontSize="{DynamicResource AppFontSize.12.5}" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap"
+                                                   Visibility="{Binding Summary, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                                        <TextBlock Text="{Binding InvariantNote, StringFormat='Invariant: {0}'}" Foreground="{DynamicResource AccentPrimaryBrush}"
+                                                   FontSize="{DynamicResource AppFontSize.10.5}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                   Visibility="{Binding InvariantNote, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                                        <TextBlock Text="{Binding AnchorsSummary}" Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas"
+                                                   FontSize="{DynamicResource AppFontSize.10}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                   Visibility="{Binding AnchorsSummary, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                                        <TextBlock Text="{Binding OutgoingSummary}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   FontSize="{DynamicResource AppFontSize.10.5}" Margin="0,3,0,0"
+                                                   Visibility="{Binding OutgoingSummary, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Empty state (centered over the canvas) -->
+                <Border AutomationProperties.AutomationId="Arch.EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        MaxWidth="460" Margin="24" Padding="26,20" CornerRadius="8" BorderThickness="1"
+                        Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                        Visibility="{Binding HasEmptyState, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding EmptyStateTitle}" Foreground="{DynamicResource TextBrightBrush}"
+                                   FontSize="{DynamicResource AppFontSize.13}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" TextAlignment="Center"/>
+                        <TextBlock Text="{Binding EmptyStateText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.11.5}" TextWrapping="Wrap" TextAlignment="Center"
+                                   Margin="0,6,0,0"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                            <Button AutomationProperties.AutomationId="Arch.EmptyStateAction"
+                                    Style="{DynamicResource PrimaryDarkButtonStyle}" Height="28" Padding="14,0"
+                                    Content="{Binding EmptyStateAction}" ContentTemplate="{StaticResource ArchActionLabelTemplate}"
+                                    Command="{Binding EmptyStateAction.Command}" ToolTip="{Binding EmptyStateAction.ToolTip}"
+                                    Visibility="{Binding EmptyStateAction, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                            <Button Style="{DynamicResource SecondaryDarkButtonStyle}" Height="28" Padding="14,0" Margin="8,0,0,0"
+                                    Content="{Binding EmptyStateSecondaryAction}" ContentTemplate="{StaticResource ArchActionLabelTemplate}"
+                                    Command="{Binding EmptyStateSecondaryAction.Command}" ToolTip="{Binding EmptyStateSecondaryAction.ToolTip}"
+                                    Visibility="{Binding EmptyStateSecondaryAction, Converter={StaticResource ArchEmptyToCollapsedConverter}}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Rename a group that is not drawn as a card (the opened group itself) -->
+                <Popup x:Name="RenamePopup" PlacementTarget="{Binding ElementName=CanvasHost}" Placement="Center"
+                       StaysOpen="False" AllowsTransparency="True">
+                    <Border x:Name="RenamePanel" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="14,10" Width="320" PreviewKeyDown="OnRenamePopupKeyDown">
+                        <StackPanel>
+                            <TextBlock x:Name="RenameHeader" Text="RENAME GROUP" Style="{StaticResource ArchSectionHeaderStyle}" Margin="0,0,0,6"/>
+                            <TextBox x:Name="RenameTitleBox" Style="{StaticResource PlanInlineTextBox}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                                     Background="{DynamicResource ControlDarkBackgroundBrush}" Padding="4,2" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="RenameNoteCaption" Text="Note" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10}" TextWrapping="Wrap"/>
+                            <TextBox x:Name="RenameNoteBox" Style="{StaticResource PlanInlineTextBox}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                                     Background="{DynamicResource ControlDarkBackgroundBrush}" Padding="4,2" Margin="0,2,0,10"/>
+                            <!-- A project's or room's map focus: several lines (Enter adds a line, Ctrl+Enter saves). -->
+                            <TextBox x:Name="RenameFocusBox" Style="{StaticResource PlanInlineTextBox}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                                     Background="{DynamicResource ControlDarkBackgroundBrush}" Padding="4,2" Margin="0,2,0,10"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="76" MaxHeight="200"
+                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Visibility="Collapsed"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Cancel" Style="{StaticResource ArchActionButtonStyle}" Click="OnRenameCancelClick"/>
+                                <Button Content="Save" Style="{DynamicResource PrimaryDarkButtonStyle}" Height="24" Padding="12,0"
+                                        Margin="6,0,0,0" Click="OnRenameSaveClick"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </Grid>
+
+            <!-- Inspector -->
+            <Grid x:Name="ArchInspectorHost" Grid.Column="1" Width="340"
+                  Visibility="{Binding IsChecked, ElementName=InspectorToggle, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Background="{DynamicResource PanelBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderMutedBrush}" BorderThickness="1,0,0,0">
+                    <views:ArchInspectorPanel DataContext="{Binding Inspector}"/>
+                </Border>
+                <!-- Drag the left edge to widen or narrow the inspector (the Godot shell's split bar). -->
+                <Thumb AutomationProperties.AutomationId="Arch.InspectorResize" HorizontalAlignment="Left" Width="6"
+                       Cursor="SizeWE" Focusable="False" ToolTip="Drag to resize the inspector" DragDelta="OnInspectorResizeDrag">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="Transparent"/>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+            </Grid>
+        </Grid>
+
+        <!-- ================= FOOTER: compact Level 0 foundations / tests strip and the status line ================= -->
+        <Border Grid.Row="5" Background="{DynamicResource SurfaceBackgroundBrush}" BorderBrush="{DynamicResource BorderDarkBrush}"
+                BorderThickness="0,1,0,0" Padding="12,3">
+            <StackPanel>
+                <WrapPanel Visibility="{Binding ShowsProjectStrip, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="Foundations" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.12}"
+                               FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"
+                               Visibility="{Binding HasFoundations, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <ItemsControl ItemsSource="{Binding FoundationSubsystems}" ItemTemplate="{StaticResource ArchStripChipTemplate}"
+                                  Focusable="False" VerticalAlignment="Center" Margin="0,0,10,0"
+                                  Visibility="{Binding HasFoundations, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <ToggleButton Content="{Binding TestsPillText}" IsChecked="{Binding IsTestsExpanded, Mode=TwoWay}" Focusable="False"
+                                  Style="{DynamicResource SecondaryDarkToggleButtonStyle}" Height="22" Padding="8,0" Margin="0,1,6,1"
+                                  FontSize="{DynamicResource AppFontSize.11.5}" VerticalAlignment="Center"
+                                  Visibility="{Binding HasTestSuites, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <ItemsControl ItemsSource="{Binding TestSuiteSubsystems}" ItemTemplate="{StaticResource ArchStripChipTemplate}"
+                                  Focusable="False" VerticalAlignment="Center"
+                                  Visibility="{Binding IsTestsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </WrapPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="Verifying exact call edges…" Foreground="{DynamicResource AccentLightBrush}"
+                               FontSize="{DynamicResource AppFontSize.12}" VerticalAlignment="Center"
+                               Visibility="{Binding IsRunningExactCheck, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <TextBlock Text="{Binding StatusMessage}" ToolTip="{Binding StatusMessage}"
+                               FontSize="{DynamicResource AppFontSize.12}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentDangerBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

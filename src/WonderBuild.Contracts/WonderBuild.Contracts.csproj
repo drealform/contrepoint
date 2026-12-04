@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Hands IPC contracts. netstandard2.0 so editor hosts on .NET Framework (a Visual
+    Studio extension) can reference the same records the Brain uses. Only records, enums and constants belong here:
+    behaviour stays in WonderBuild.Core. Namespaces stay WonderBuild.Core.* so moving a contract here changes no caller.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WonderBuild.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <ProjectReference Include="..\WonderBuild.BuildTasks\WonderBuild.BuildTasks.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- The contracts generate WonderBuild.Hands/src/ipc/types.generated.ts and the JSON Schema next to it. -->
+  <PropertyGroup>
+    <BuildTasksOriginalDll>$(MSBuildThisFileDirectory)..\WonderBuild.BuildTasks\bin\$(Configuration)\netstandard2.0\WonderBuild.BuildTasks.dll</BuildTasksOriginalDll>
+    <BuildTasksShadowDir>$(MSBuildProjectDirectory)\obj\TaskShadow\</BuildTasksShadowDir>
+    <BuildTasksShadowDll>$(BuildTasksShadowDir)WonderBuild.BuildTasks.dll</BuildTasksShadowDll>
+    <ContractsTypeScriptOutput>$(MSBuildThisFileDirectory)..\..\WonderBuild.Hands\src\ipc\types.generated.ts</ContractsTypeScriptOutput>
+    <ContractsJsonSchemaOutput>$(MSBuildThisFileDirectory)..\..\WonderBuild.Hands\src\ipc\contracts.schema.json</ContractsJsonSchemaOutput>
+  </PropertyGroup>
+
+  <Target Name="PrepareBuildTasksShadowCopy" BeforeTargets="GenerateTypeScriptContracts" Condition="Exists('$(BuildTasksOriginalDll)')">
+    <Copy SourceFiles="$(BuildTasksOriginalDll)"
+          DestinationFiles="$(BuildTasksShadowDll)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <UsingTask TaskName="WonderBuild.BuildTasks.GenerateTypeScriptContractsTask"
+             AssemblyFile="$(BuildTasksShadowDll)" />
+
+  <!--
+    Generation runs in dotnet builds only. Visual Studio's MSBuild runs on .NET Framework, where the task cannot load
+    Roslyn (the Hands VSIX builds there); the generated files are committed, so that build only reads them.
+  -->
+  <Target Name="GenerateTypeScriptContracts"
+          AfterTargets="Build"
+          DependsOnTargets="PrepareBuildTasksShadowCopy"
+          Condition="Exists('$(BuildTasksOriginalDll)') And '$(MSBuildRuntimeType)' != 'Full'"
+          Inputs="@(Compile);$(BuildTasksOriginalDll)"
+          Outputs="$(ContractsTypeScriptOutput);$(ContractsJsonSchemaOutput)">
+    <GenerateTypeScriptContractsTask
+      SourceFiles="@(Compile)"
+      OutputPath="$(ContractsTypeScriptOutput)"
+      JsonSchemaOutputPath="$(ContractsJsonSchemaOutput)" />
+  </Target>
+
+</Project>

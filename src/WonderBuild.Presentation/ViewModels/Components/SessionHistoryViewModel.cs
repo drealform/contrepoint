@@ -1,0 +1,267 @@
+using System.Collections.ObjectModel;
+using System.Windows.Input;
+using Microsoft.Extensions.Logging;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.History;
+using WonderBuild.Presentation.Services;
+
+namespace WonderBuild.Presentation.ViewModels.Components;
+
+[GenViewModel]
+public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable, IAsyncDisposable
+{
+    private readonly TaskSnapshotCoordinator _historyBridge;
+    private readonly IPeripheralSyncCoordinator _peripheralSync;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly IPlanTabDeletion _planTabs;
+    private readonly WorkspaceCommitCoordinator _commits;
+    private readonly IClipboardService _clipboard;
+    private readonly ISessionManagerDialogService _sessionManagerDialog;
+    private readonly IDiagnosticsLogSink? _logSink;
+
+    // The latest tab refresh; an older one that finishes later does not apply its tabs.
+    private int _tabsRefresh;
+
+    // The latest commit-marker refresh, likewise.
+    private int _commitsRefresh;
+    private readonly object _tabsLock = new();
+    private readonly ILogger<SessionHistoryViewModel>? _logger;
+    private readonly IUserConfirmationService? _confirmationService;
+
+    public ObservableCollection<SessionRecord> AvailableSessions { get; } = new();
+    public ObservableCollection<TaskTabViewModel> TaskTabs { get; } = new();
+
+    /// <summary>Workspace commits drawn before the first tab: made before any task, or after a task since deleted.</summary>
+    public ObservableCollection<CommitMarkerViewModel> LeadingCommits { get; } = new();
+
+    public Func<SessionRecord, bool>? ConfirmDeleteSessionFunc { get; set; }
+    public Func<TaskTabViewModel, bool>? ConfirmDeleteTaskFunc { get; set; }    
+    public Func<bool>? ConfirmDeleteAllTasksFunc { get; set; }    
+
+    [GenProp]
+    private bool _isRenamingSession;
+
+    partial void OnIsRenamingSessionChanged(bool value) => RaiseCommandStates();
+
+    [GenProp]
+    private string _editingSessionTitle = string.Empty;
+
+    [GenProp]
+    private SessionRecord? _selectedSession;
+
+    partial void OnSelectedSessionChanged(SessionRecord? value)
+    {
+        if (value != null && value.Id != _historyBridge.Service.ActiveSession?.Id)
+        {
+            IsRenamingSession = false;
+            SafeFireAndForget(SwitchSessionCommandAsync(value.Id));
+        }
+    }
+
+    [GenProp]
+    private TaskTabViewModel? _selectedTaskTab;
+
+    partial void OnSelectedTaskTabChanged(TaskTabViewModel? value)
+    {
+        RaiseCommandStates();
+        if (value != null && value.Id != _historyBridge.CurrentViewingTaskId) SafeFireAndForget(SwitchTaskCommandAsync(value.Id));
+    }
+
+    [GenProp]
+    private bool _filterByWorkspace = true;
+    private bool _historyInitialized;
+    private bool _workspaceFollowPending;
+    private readonly SessionSwitchState? _switchState;
+
+    [GenProp]
+    private bool _isTimelineCollapsed;
+
+    partial void OnFilterByWorkspaceChanged(bool value) => _ = RefreshSessionListAsync();
+
+    public bool IsViewingHistoricalTask => _historyBridge.IsViewingHistoricalTask;
+    /// <summary>The session bar's workspace: "Not connected" after a lost editor; "Standalone Workspace" only before any.</summary>
+    public string? WorkspaceName => _peripheralSync.IsConnectionLost ? NotConnectedLabel : _peripheralSync.WorkspaceName ?? "Standalone Workspace";
+
+    public const string NotConnectedLabel = "Not connected";
+    public bool HasWorkspace => !string.IsNullOrEmpty(_peripheralSync.WorkspaceRootPath);
+
+    public bool CanSwitchSession => _historyBridge.Gate.CanSwitchSession;
+    public bool CanCreateSession => _historyBridge.Gate.CanCreateSession;
+    public bool CanDeleteCurrentSession => _historyBridge.Gate.CanDeleteSession && SelectedSession != null;
+    public bool CanManageSessions => _historyBridge.Gate.CanDeleteSession;
+    public bool CanDeleteAllTasks => _historyBridge.Gate.CanSwitchTask && TaskTabs.Count > 0;
+    public bool CanStartRenameSession => SelectedSession != null && !IsRenamingSession;
+    public bool CanCommitRenameSession => SelectedSession != null && IsRenamingSession;
+    public bool CanOpenTaskFromHistory => _historyBridge.Gate.CanSwitchTask;
+    public bool CanReturnToLatestTask => CanOpenTaskFromHistory;
+    public bool CanSelectPreviousTask => TaskTabs.Count > 1 && SelectedTaskTab != null && TaskTabs.IndexOf(SelectedTaskTab) > 0;
+    public bool CanSelectNextTask => TaskTabs.Count > 1 && SelectedTaskTab != null && TaskTabs.IndexOf(SelectedTaskTab) < TaskTabs.Count - 1;
+
+    public bool IsEphemeralFallback => _historyBridge.Service.IsEphemeralFallback;
+    public string? FallbackReason => _historyBridge.Service.FallbackReason;
+
+    public SessionHistoryViewModel(
+        TaskSnapshotCoordinator historyBridge,
+        IPeripheralSyncCoordinator peripheralSync,
+        IUiDispatcher dispatcher,
+        IPlanTabDeletion planTabs,
+        WorkspaceCommitCoordinator commits,
+        IClipboardService clipboard,
+        ISessionManagerDialogService sessionManagerDialog,
+        IDiagnosticsLogSink? logSink = null,
+        ILogger<SessionHistoryViewModel>? logger = null,
+        IUserConfirmationService? confirmationService = null,
+        SessionSwitchState? switchState = null)
+    {
+        _switchState = switchState;
+        _historyBridge = historyBridge ?? throw new ArgumentNullException(nameof(historyBridge));
+        _planTabs = planTabs ?? throw new ArgumentNullException(nameof(planTabs));
+        _commits = commits ?? throw new ArgumentNullException(nameof(commits));
+        _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
+        _sessionManagerDialog = sessionManagerDialog ?? throw new ArgumentNullException(nameof(sessionManagerDialog));
+        _peripheralSync = peripheralSync ?? throw new ArgumentNullException(nameof(peripheralSync));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _logSink = logSink;
+        _logger = logger;
+        _confirmationService = confirmationService;
+
+        TaskTabs.CollectionChanged += (_, _) => GroupPlans(TaskTabs);
+        _historyBridge.Gate.GateStateChanged += OnGateStateChanged;
+        _historyBridge.Service.ActiveSessionChanged += OnActiveSessionChanged;
+        _historyBridge.Service.ActiveTaskChanged += OnActiveTaskChanged;
+        _historyBridge.Service.TaskRecordUpdated += OnActiveTaskChanged;
+        _historyBridge.Service.TaskDeleted += OnTaskDeleted;
+        _historyBridge.PropertyChanged += OnCoordinatorPropertyChanged;
+        _peripheralSync.PropertyChanged += OnPeripheralPropertyChanged;
+        _commits.CommitsChanged += OnCommitsChanged;
+        _commits.BusyStateChanged += OnCommitsBusyChanged;
+
+        _isTimelineCollapsed = UserSettingsManager.Instance.Current.IsTimelineCollapsed;
+        UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+    }
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            string? wsKey = _filterByWorkspace ? _peripheralSync.WorkspaceKey : null;
+            string? wsRoot = _peripheralSync.WorkspaceRootPath;
+
+            await _historyBridge.Service.InitializeAsync(wsKey, wsRoot, ct);
+            await _historyBridge.RestoreInitialSessionStateAsync(ct);
+            await RefreshSessionListAsync(ct);
+            await RefreshTaskTabsAsync(ct);
+            _historyInitialized = true;
+
+            _logSink?.AppendLog($"[Session] Initialized active session '{_historyBridge.Service.ActiveSession?.Title ?? "None"}'");
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "[SessionHistoryViewModel] Initialization failed.");
+            _logSink?.AppendLog($"[Session Error] Initialization failed: {ex.Message}");
+        }
+    }
+
+    public async Task RefreshSessionListAsync(CancellationToken ct = default)
+    {
+        string? key = _filterByWorkspace ? _peripheralSync.WorkspaceKey : null;
+        var sessions = await _historyBridge.ListSessionsAsync(key, ct);
+
+        _dispatcher.Invoke(() =>
+        {
+            AvailableSessions.Clear();
+            foreach (var s in sessions)
+            {
+                AvailableSessions.Add(s);
+            }
+
+            var currentActive = _historyBridge.Service.ActiveSession;
+            _selectedSession = currentActive != null
+                ? AvailableSessions.FirstOrDefault(s => s.Id == currentActive.Id)
+                : AvailableSessions.FirstOrDefault();
+
+            OnPropertyChanged(nameof(SelectedSession));
+            RaiseCommandStates();
+        });
+    }
+
+    /// <summary>
+    /// Reloads the tabs of the active session. Refreshes may overlap (start-up, a session switch, a settings change):
+    /// only the latest one applies its tabs, and one at a time, so tabs are never listed twice or from an older read.
+    /// </summary>
+    public async Task RefreshTaskTabsAsync(CancellationToken ct = default)
+    {
+        int refresh = Interlocked.Increment(ref _tabsRefresh);
+        var activeSession = _historyBridge.Service.ActiveSession;
+        if (activeSession == null)
+        {
+            Interlocked.Increment(ref _commitsRefresh);
+            _dispatcher.Invoke(() =>
+            {
+                lock (_tabsLock)
+                {
+                    if (refresh != Volatile.Read(ref _tabsRefresh)) return;
+                    TaskTabs.Clear();
+                    LeadingCommits.Clear();
+                    _selectedTaskTab = null;
+                    OnPropertyChanged(nameof(SelectedTaskTab));
+                    OnPropertyChanged(nameof(CanCommitAllChanges));
+                    RaiseCommandStates();
+                }
+            });
+            return;
+        }
+
+        var headers = await _historyBridge.ListTaskHeadersAsync(activeSession.Id, ct);
+
+        _dispatcher.Invoke(() =>
+        {
+            lock (_tabsLock)
+            {
+                if (refresh == Volatile.Read(ref _tabsRefresh)) ApplyTaskTabs(activeSession, headers);
+            }
+        });
+
+        await RefreshCommitMarkersAsync(activeSession.Id, ct);
+    }
+
+    private void ApplyTaskTabs(SessionRecord activeSession, IReadOnlyList<TaskHeaderRecord> headers)
+    {
+        var viewingId = _historyBridge.CurrentViewingTaskId ?? activeSession.LatestTaskId;
+        var theme = UserSettingsManager.Instance.Current.GraphTheme;
+        TaskTabs.Clear();
+        foreach (var h in headers)
+        {
+            var tab = new TaskTabViewModel(h)
+            {
+                IsSelected = h.Id == viewingId,
+                TimelineTheme = theme
+            };
+            TaskTabs.Add(tab);
+        }
+
+        _selectedTaskTab = TaskTabs.FirstOrDefault(t => t.Id == viewingId);
+        OnPropertyChanged(nameof(SelectedTaskTab));
+        OnPropertyChanged(nameof(CanCommitAllChanges));
+        RaiseCommandStates();
+    }
+
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public async ValueTask DisposeAsync()
+    {
+        UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
+        _historyBridge.Gate.GateStateChanged -= OnGateStateChanged;
+        _historyBridge.Service.ActiveSessionChanged -= OnActiveSessionChanged;
+        _historyBridge.Service.ActiveTaskChanged -= OnActiveTaskChanged;
+        _historyBridge.Service.TaskRecordUpdated -= OnActiveTaskChanged;
+        _historyBridge.Service.TaskDeleted -= OnTaskDeleted;
+        _historyBridge.PropertyChanged -= OnCoordinatorPropertyChanged;
+        _peripheralSync.PropertyChanged -= OnPeripheralPropertyChanged;
+        _commits.CommitsChanged -= OnCommitsChanged;
+        _commits.BusyStateChanged -= OnCommitsBusyChanged;
+
+        await _historyBridge.DisposeAsync();
+    }    
+}

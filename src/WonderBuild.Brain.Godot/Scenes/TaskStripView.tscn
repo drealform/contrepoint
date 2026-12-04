@@ -1,0 +1,86 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Views/TaskStripViewNode.cs" id="1_script"]
+[ext_resource type="Script" path="res://Views/TimelineTrackRow.cs" id="2_track_script"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 8.0
+content_margin_top = 6.0
+content_margin_right = 8.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0470588, 0.054902, 0.0784314, 1)
+border_width_bottom = 1
+border_color = Color(0.117647, 0.137255, 0.188235, 1)
+
+[node name="TaskStripView" type="PanelContainer" node_paths=PackedStringArray("_overlayHost", "_timelineScroll", "_timelineRow", "_collapseOverlayButton", "_contextMenu")]
+anchors_preset = 10
+anchor_right = 1.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+script = ExtResource("1_script")
+_overlayHost = NodePath("OverlayHost")
+_timelineScroll = NodePath("OverlayHost/TimelineScroll")
+_timelineRow = NodePath("OverlayHost/TimelineScroll/TimelineRow")
+_collapseOverlayButton = NodePath("OverlayHost/CollapseOverlayButton")
+_contextMenu = NodePath("ContextMenu")
+metadata/automation_id = "TaskStrip"
+
+[node name="OverlayHost" type="Control" parent="."]
+custom_minimum_size = Vector2(0, 182)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="TimelineScroll" type="ScrollContainer" parent="OverlayHost"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 1
+vertical_scroll_mode = 0
+
+[node name="TimelineRow" type="Control" parent="OverlayHost/TimelineScroll"]
+custom_minimum_size = Vector2(0, 172)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+script = ExtResource("2_track_script")
+metadata/automation_id = "TaskStrip.Tasks"
+
+[node name="CollapseOverlayButton" type="Button" parent="OverlayHost"]
+accessibility_name = "Toggle timeline"
+custom_minimum_size = Vector2(24, 18)
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = -28.0
+offset_top = 4.0
+offset_right = -4.0
+offset_bottom = 22.0
+grow_horizontal = 0
+grow_vertical = 1
+tooltip_text = "Collapse Timeline (Compact View)"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 11
+text = ""
+metadata/automation_id = "TaskStrip.ToggleTimeline"
+
+[node name="ContextMenu" type="PopupMenu" parent="."]
+item_count = 4
+item_0/text = "▶ Select"
+item_0/id = 1
+item_1/text = ""
+item_1/id = 0
+item_1/separator = true
+item_2/text = "✕ Delete Task"
+item_2/id = 2
+item_3/text = "🝎 Delete All Tasks"
+item_3/id = 3

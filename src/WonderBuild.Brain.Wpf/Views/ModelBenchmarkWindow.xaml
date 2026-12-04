@@ -1,0 +1,729 @@
+<Window AutomationProperties.AutomationId="ModelBenchmark"
+        x:Class="WonderBuild.Brain.Wpf.Views.ModelBenchmarkWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+        xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
+        mc:Ignorable="d"
+        Title="Model Benchmark"
+        Height="760" Width="1060"
+        MinWidth="820" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource CanvasBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        d:DataContext="{d:DesignInstance vm:ModelBenchmarkViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES & CONVERTERS ================= -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+            <Style x:Key="NonEmptyStringToVisibilityStyle" TargetType="FrameworkElement">
+                <Setter Property="Visibility" Value="Visible"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding ErrorMessage}" Value="">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- Read-only tables (cases, scores by group): column headers, a row per item, no OS selection colours. -->
+            <Style x:Key="BenchHeader" TargetType="DataGridColumnHeader">
+                <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.11}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Padding" Value="8,5"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            </Style>
+            <Style x:Key="BenchCell" TargetType="DataGridCell">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="DataGridCell">
+                            <Border Background="Transparent" Padding="8,0">
+                                <ContentPresenter VerticalAlignment="Center" SnapsToDevicePixels="True"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="BenchRow" TargetType="DataGridRow">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource SelectedBadgeBackgroundBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="BenchGrid" TargetType="DataGrid">
+                <Setter Property="AutoGenerateColumns" Value="False"/>
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="SelectionMode" Value="Single"/>
+                <Setter Property="SelectionUnit" Value="FullRow"/>
+                <Setter Property="HeadersVisibility" Value="Column"/>
+                <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+                <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderDarkBrush}"/>
+                <Setter Property="CanUserResizeRows" Value="False"/>
+                <Setter Property="CanUserReorderColumns" Value="False"/>
+                <Setter Property="CanUserSortColumns" Value="False"/>
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+                <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                <Setter Property="RowBackground" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.12}"/>
+                <Setter Property="RowHeight" Value="26"/>
+                <Setter Property="CellStyle" Value="{StaticResource BenchCell}"/>
+                <Setter Property="ColumnHeaderStyle" Value="{StaticResource BenchHeader}"/>
+                <Setter Property="RowStyle" Value="{StaticResource BenchRow}"/>
+            </Style>
+
+            <!-- A BenchmarkTone in Tag picks the text colour (the Godot shell's ScoreColor and warning/danger colours). -->
+            <Style x:Key="BenchToneText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Style.Triggers>
+                    <Trigger Property="Tag" Value="{x:Static vm:BenchmarkTone.Muted}">
+                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                    </Trigger>
+                    <Trigger Property="Tag" Value="{x:Static vm:BenchmarkTone.Good}">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentSuccessBrush}"/>
+                    </Trigger>
+                    <Trigger Property="Tag" Value="{x:Static vm:BenchmarkTone.Warn}">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                    </Trigger>
+                    <Trigger Property="Tag" Value="{x:Static vm:BenchmarkTone.Bad}">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentDangerBrush}"/>
+                    </Trigger>
+                    <Trigger Property="Tag" Value="{x:Static vm:BenchmarkTone.Accent}">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="BenchToneNumber" TargetType="TextBlock" BasedOn="{StaticResource BenchToneText}">
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="FontFamily" Value="Consolas"/>
+            </Style>
+            <Style x:Key="BenchHeaderRight" TargetType="DataGridColumnHeader" BasedOn="{StaticResource BenchHeader}">
+                <Setter Property="HorizontalContentAlignment" Value="Right"/>
+            </Style>
+
+            <Style x:Key="BenchCaption" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.10}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+            </Style>
+
+            <Style x:Key="ComparisonVisibilityStyle" TargetType="FrameworkElement">
+                <Setter Property="Visibility" Value="Visible"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding ComparisonSummary}" Value="">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <!-- ================= LOGICAL BLOCK: ROOT LAYOUT ================= -->
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <!-- Config & Run Controls -->
+            <RowDefinition Height="Auto"/>
+            <!-- Progress & Status Bar -->
+            <RowDefinition Height="Auto"/>
+            <!-- Scorecard Summary Banner -->
+            <RowDefinition Height="Auto"/>
+            <!-- Main Results + Inspector Tabs -->
+            <RowDefinition Height="*"/>
+            <!-- Footer Actions -->
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================= LOGICAL BLOCK: CONFIGURATION BAR ================= -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderMutedBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12"
+                Margin="0,0,0,10">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.25*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="0.75*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="0.8*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="1.05*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="0.75*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Subject Profile -->
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Subject Profile" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.SubjectProfile"
+                                  ItemsSource="{Binding AvailableProfileNames}"
+                                  SelectedItem="{Binding SelectedSubjectProfile, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Reasoning Effort -->
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.Thinking"
+                                  ItemsSource="{Binding AvailableReasoningLevels}"
+                                  SelectedItem="{Binding SelectedReasoningEffort, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Category Filter -->
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="Suite Filter" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.Filter"
+                                  ItemsSource="{Binding AvailableCategoryFilters}"
+                                  SelectedItem="{Binding SelectedCategoryFilter, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Judge Mode -->
+                    <StackPanel Grid.Column="6">
+                        <TextBlock Text="Judge Mode" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.JudgeMode"
+                                  ItemsSource="{Binding AvailableJudgeModes}"
+                                  SelectedItem="{Binding SelectedJudgeMode, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Judge Profile -->
+                    <StackPanel Grid.Column="8"
+                                Visibility="{Binding ShowJudgeProfilePicker, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="Judge Profile" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.JudgeProfile"
+                                  ItemsSource="{Binding AvailableProfileNames}"
+                                  SelectedItem="{Binding SelectedJudgeProfile, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Judge Thinking -->
+                    <StackPanel Grid.Column="10"
+                                Visibility="{Binding ShowJudgeThinkingPicker, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="Judge Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Benchmark.JudgeThinking"
+                                  ItemsSource="{Binding AvailableReasoningLevels}"
+                                  SelectedItem="{Binding SelectedJudgeReasoningEffort, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsIdle}"
+                                  Height="28"/>
+                    </StackPanel>
+
+                    <!-- Run / Cancel Buttons -->
+                    <StackPanel Grid.Column="12" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <Button AutomationProperties.AutomationId="Benchmark.Run"
+                                Content="{Binding RunButtonText}"
+                                Command="{Binding RunBenchmarkCommand}"
+                                Padding="12,5"
+                                Height="28"
+                                Margin="0,0,6,0"/>
+                        <Button AutomationProperties.AutomationId="Benchmark.Cancel"
+                                Content="Cancel"
+                                Command="{Binding CancelBenchmarkCommand}"
+                                Padding="10,5"
+                                Height="28"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Self-Judge Advisory Banner -->
+                <TextBlock Text="Self-judged mode: using a different trusted profile as Judge gives more objective, cross-model comparable scores."
+                           Visibility="{Binding IsSelfJudgeWarningVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           Foreground="{DynamicResource AccentWarningBrush}"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- ================= LOGICAL BLOCK: PROGRESS & ERROR STRIP ================= -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           ToolTip="{Binding StatusMessage}"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           FontSize="{DynamicResource AppFontSize.12}"
+                           VerticalAlignment="Center"/>
+                <!-- One segment per case, shown only while a run is in progress (as in the Godot shell). -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"
+                            Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <common:SegmentedProgressStrip AutomationProperties.AutomationId="Benchmark.Progress"
+                                                   Width="280" Height="8" VerticalAlignment="Center"
+                                                   Completed="{Binding ProgressCompleted}" Total="{Binding ProgressTotal}"
+                                                   IsRunning="{Binding IsRunning}"
+                                                   Fill="{DynamicResource AccentPrimaryBrush}"/>
+                    <TextBlock x:Name="ProgressCountText" MinWidth="44" Margin="8,0,0,0" TextAlignment="Right" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}"/>
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="{Binding ErrorMessage}"
+                       Style="{StaticResource NonEmptyStringToVisibilityStyle}"
+                       Foreground="{DynamicResource AccentDangerBrush}"
+                       FontSize="{DynamicResource AppFontSize.12}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <!-- ================= LOGICAL BLOCK: SCORECARD BANNER ================= -->
+        <Border Grid.Row="2"
+                Visibility="{Binding HasResult, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderMutedBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12"
+                Margin="0,0,0,10">
+            <StackPanel>
+                <!-- Six stat tiles (3 x 2) beside the scores-by-group table, as in the Godot shell. -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <ItemsControl x:Name="StatTilesList" Grid.Column="0" AutomationProperties.AutomationId="Benchmark.StatTiles"
+                                  VerticalAlignment="Top" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="3"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:BenchmarkStatTile}">
+                                <Border Width="124" Margin="0,0,6,6" Padding="10,6" CornerRadius="5"
+                                        Background="{DynamicResource ControlDarkBackgroundBrush}"
+                                        BorderBrush="{DynamicResource BorderDarkBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Caption}" Style="{StaticResource BenchCaption}"/>
+                                        <TextBlock Text="{Binding Value}" Tag="{Binding Tone}" Style="{StaticResource BenchToneText}"
+                                                   FontSize="{DynamicResource AppFontSize.18}" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <DataGrid x:Name="CategoryGrid" Grid.Column="2" AutomationProperties.AutomationId="Benchmark.Categories"
+                              Style="{StaticResource BenchGrid}" MinWidth="380" VerticalAlignment="Top"
+                              IsHitTestVisible="False" Focusable="False"
+                              ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Group" Width="*" MinWidth="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Group}" Style="{StaticResource BenchToneText}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Cases" Width="62" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Cases}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Clean" Width="62" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Clean}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Quality" Width="84" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Quality}" Tag="{Binding QualityTone}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Speed" Width="62" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Speed}" Tag="{Binding SpeedTone}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Median" Width="84" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Median}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <TextBlock Text="{Binding RoleFitAdvisory}"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           FontSize="{DynamicResource AppFontSize.12}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
+                <TextBlock Text="{Binding RunIssuesText}"
+                           Foreground="{DynamicResource AccentWarningBrush}"
+                           FontSize="{DynamicResource AppFontSize.12}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RunIssuesText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}" Margin="0,4,0,0">
+                    <Run Text="Tokens ·"/>
+                    <Run Text="{Binding TokensSummaryText, Mode=OneWay}"/>
+                </TextBlock>
+            </StackPanel>
+        </Border>
+
+        <!-- ================= LOGICAL BLOCK: MAIN TABBED RESULTS & HISTORY ================= -->
+        <TabControl Grid.Row="3" Background="{DynamicResource CanvasBackgroundBrush}" Margin="0,0,0,10">
+            <!-- Tab 1: Per-Case Scorecard & Inspector -->
+            <TabItem Header="Cases &amp; Inspector">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.25*" MinWidth="320"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="1*" MinWidth="260"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Cases toolbar: grading again (the selected case, or every flagged one), as in the Godot shell. -->
+                    <DockPanel Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6" LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="CASES" Style="{StaticResource BenchCaption}" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Benchmark.RejudgeFlagged"
+                                Content="{Binding RejudgeFlaggedText}" Command="{Binding RejudgeFlaggedCommand}"
+                                ToolTip="{Binding RejudgeHint}" ToolTipService.ShowOnDisabled="True" Padding="12,4"/>
+                        <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="Benchmark.RejudgeCase"
+                                Content="Rejudge case" Command="{Binding RejudgeSelectedCaseCommand}"
+                                ToolTip="{Binding RejudgeHint}" ToolTipService.ShowOnDisabled="True" Padding="12,4" Margin="0,0,6,0"/>
+                    </DockPanel>
+
+                    <!-- Cases table: one aligned row per case plus the case in progress. -->
+                    <DataGrid x:Name="CasesGrid" Grid.Row="1" Grid.Column="0" AutomationProperties.AutomationId="Benchmark.Cases"
+                              Style="{StaticResource BenchGrid}" SelectionChanged="OnCaseRowSelectionChanged"
+                              VerticalScrollBarVisibility="Auto">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Group" Width="92">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Group}" Tag="{x:Static vm:BenchmarkTone.Muted}" Style="{StaticResource BenchToneText}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Case" Width="*" MinWidth="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Title}" Tag="{Binding TitleTone}" ToolTip="{Binding TitleTooltip}" Style="{StaticResource BenchToneText}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Quality" Width="84" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Quality}" Tag="{Binding QualityTone}" ToolTip="{Binding QualityTooltip}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Mech" Width="62" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Mech}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Judge" Width="70" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Judge}" Tag="{Binding JudgeTone}" ToolTip="{Binding JudgeTooltip}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Speed" Width="62" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Speed}" Tag="{Binding SpeedTone}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Time" Width="68" HeaderStyle="{StaticResource BenchHeaderRight}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Time}" Style="{StaticResource BenchToneNumber}"/></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <!-- Drag to share the width between the cases table and the case details. -->
+                    <GridSplitter Grid.Row="1" Grid.Column="1" Width="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  Background="Transparent" ResizeBehavior="PreviousAndNext" Cursor="SizeWE" Focusable="False"/>
+
+                    <!-- Selected Case Detail Tabs -->
+                    <TabControl Grid.Row="1" Grid.Column="2" DataContext="{Binding SelectedCase}" Background="{DynamicResource PanelBackgroundBrush}">
+                        <TabItem Header="Checks &amp; Rubric">
+                            <TextBox Text="{Binding DetailsText, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas"
+                                     FontSize="{DynamicResource AppFontSize.11}"
+                                     Background="{DynamicResource CodeEditorBackgroundBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     BorderThickness="0"
+                                     Padding="8"/>
+                        </TabItem>
+                        <TabItem Header="Model Answer">
+                            <TextBox Text="{Binding RawResponse, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas"
+                                     FontSize="{DynamicResource AppFontSize.11}"
+                                     Background="{DynamicResource CodeEditorBackgroundBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     BorderThickness="0"
+                                     Padding="8"/>
+                        </TabItem>
+                        <TabItem Header="Golden Answer">
+                            <TextBox Text="{Binding GoldenAnswer, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas"
+                                     FontSize="{DynamicResource AppFontSize.11}"
+                                     Background="{DynamicResource CodeEditorBackgroundBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     BorderThickness="0"
+                                     Padding="8"/>
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </TabItem>
+
+            <!-- Tab 2: Saved History & Run Comparison -->
+            <TabItem Header="History &amp; Compare">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Selected Run" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                            <!-- Locked while a run or rejudge is in progress: a pick then would not show (as in Godot). -->
+                            <ComboBox ItemsSource="{Binding SavedRuns}" SelectedItem="{Binding SelectedHistoryRun, Mode=TwoWay}" DisplayMemberPath="DisplayLabel" IsEnabled="{Binding IsIdle}" Height="28"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Compare Against Baseline" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
+                            <ComboBox ItemsSource="{Binding SavedRuns}" SelectedItem="{Binding BaselineHistoryRun, Mode=TwoWay}" DisplayMemberPath="DisplayLabel" Height="28"/>
+                        </StackPanel>
+
+                        <Button Grid.Column="4"
+                                Content="Delete Run"
+                                Command="{Binding DeleteSelectedRunCommand}"
+                                VerticalAlignment="Bottom"
+                                Padding="12,5"
+                                Height="28"/>
+                    </Grid>
+
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource CodeEditorBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="8">
+                        <TextBox Text="{Binding ComparisonSummary, Mode=OneWay}"
+                                 Style="{StaticResource ComparisonVisibilityStyle}"
+                                 IsReadOnly="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas"
+                                 FontSize="{DynamicResource AppFontSize.12}"
+                                 Background="Transparent"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 BorderThickness="0"/>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- Tab 3: Leaderboard (profiles per thinking level, averaged over saved runs) -->
+            <TabItem Header="Leaderboard" AutomationProperties.AutomationId="Benchmark.Leaderboard">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="Cases" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}"/>
+                        <ComboBox ItemsSource="{Binding AvailableCategoryFilters}" SelectedItem="{Binding LeaderboardGroup, Mode=TwoWay}" Width="120" Height="28"/>
+                        <TextBlock Text="Thinking" VerticalAlignment="Center" Margin="14,0,6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}"/>
+                        <ComboBox ItemsSource="{Binding AvailableLeaderboardLevels}" SelectedItem="{Binding LeaderboardLevel, Mode=TwoWay}" Width="100" Height="28"/>
+                        <TextBlock Text="Rank by" VerticalAlignment="Center" Margin="14,0,6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}"/>
+                        <ComboBox ItemsSource="{Binding AvailableLeaderboardMetrics}" SelectedItem="{Binding LeaderboardMetric, Mode=TwoWay}" Width="100" Height="28"/>
+                        <TextBlock VerticalAlignment="Center" Margin="18,0,0,0" FontSize="{DynamicResource AppFontSize.11}">
+                            <Run Text="■ None" Foreground="#7C8799"/>
+                            <Run Text="  ■ Low" Foreground="#22A699"/>
+                            <Run Text="  ■ Medium" Foreground="#3B82F6"/>
+                            <Run Text="  ■ High" Foreground="#8B5CF6"/>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="1" Text="{Binding LeaderboardTitle}" FontWeight="SemiBold" Margin="0,0,0,6"
+                               Foreground="{DynamicResource TextBrightBrush}" FontSize="{DynamicResource AppFontSize.12}"/>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource PanelBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="8">
+                        <Grid>
+                            <TextBlock Text="No ranked runs for these filters." HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextMutedBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasLeaderboardRows}" Value="False">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl ItemsSource="{Binding LeaderboardRows}"
+                                          AutomationProperties.AutomationId="Benchmark.Leaderboard.Chart"
+                                          Visibility="{Binding HasLeaderboardRows, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ItemsControl.Template>
+                                    <ControlTemplate TargetType="ItemsControl">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Height="40" ToolTip="{Binding Tooltip}" Background="Transparent">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="190"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="48"/>
+                                                <ColumnDefinition Width="170"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextBrightBrush}"/>
+                                                <TextBlock Text="{Binding Detail}" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                                           FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"/>
+                                            </StackPanel>
+                                            <Grid Grid.Column="1" Height="22" VerticalAlignment="Center">
+                                                <Border CornerRadius="0,3,3,0" RenderTransformOrigin="0,0.5">
+                                                    <Border.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding ValueFraction}"/>
+                                                    </Border.RenderTransform>
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#7C8799"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Low">
+                                                                    <Setter Property="Background" Value="#22A699"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Medium">
+                                                                    <Setter Property="Background" Value="#3B82F6"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="High">
+                                                                    <Setter Property="Background" Value="#8B5CF6"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                </Border>
+                                                <!-- The weakest run, a lighter bar inside the average (0 width with one run). -->
+                                                <Border Background="White" Opacity="0.3" CornerRadius="0,3,3,0" RenderTransformOrigin="0,0.5">
+                                                    <Border.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding LowFraction}"/>
+                                                    </Border.RenderTransform>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Grid.Column="2" Text="{Binding ValueText}" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource TextBrightBrush}"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Note}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                       FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Row="3" Text="{Binding LeaderboardNote}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- ================= LOGICAL BLOCK: FOOTER ACTIONS ================= -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       Text="Benchmarks run in memory against self-contained fixtures without modifying your workspace or session history."
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       FontSize="{DynamicResource AppFontSize.11}"
+                       VerticalAlignment="Center"/>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button AutomationProperties.AutomationId="Benchmark.CopyReport"
+                        Content="Copy Markdown Report"
+                        Command="{Binding CopyReportCommand}"
+                        Padding="14,6"
+                        Margin="0,0,8,0"/>
+                <Button AutomationProperties.AutomationId="Benchmark.Close"
+                        Content="Close"
+                        Command="{Binding CloseCommand}"
+                        Padding="18,6"
+                        IsCancel="True"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

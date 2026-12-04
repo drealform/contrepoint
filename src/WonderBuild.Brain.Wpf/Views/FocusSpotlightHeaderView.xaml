@@ -1,0 +1,423 @@
+<UserControl x:Class="WonderBuild.Brain.Wpf.Views.FocusSpotlightHeaderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             mc:Ignorable="d" 
+             x:Name="Root"
+             d:DataContext="{d:DesignInstance Type=vm:MainWindowViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- ================= LOGICAL BLOCK: COMPACT RESPONSIVE HEADER & COLLAPSIBLE CONTEXT ================= -->
+    <StackPanel Margin="0,0,0,8">
+        <!-- Top Row: Target Symbol, Complexity, Context Toggle, State Badge & Close Button -->
+        <Grid Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Cluster: Symbol Identity & Scope/Complexity Pills -->
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="✧ "
+                           Foreground="{DynamicResource AccentPrimaryBrush}"
+                           FontSize="{DynamicResource AppFontSize.13}"
+                           FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding InspectionFocusMutation.TargetSymbol}"
+                           Foreground="{DynamicResource TextBrightBrush}"
+                           FontSize="{DynamicResource AppFontSize.14}"
+                           FontWeight="Bold"
+                           FontFamily="Consolas"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"/>
+
+                <!-- The change's one badge ("☉ Replace symbol"); red for every delete -->
+                <Border CornerRadius="8"
+                        Padding="6,1"
+                        Margin="0,1,6,1"
+                        BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource ScopeBadgeSurgicalBorderBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding InspectionFocusMutation.IsDeleteAction}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource ScopeBadgeDeleteBorderBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding InspectionFocusMutation.ScopeBadgeText}"
+                               FontSize="{DynamicResource AppFontSize.9.5}"
+                               FontWeight="Bold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource ScopeBadgeSurgicalBorderBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InspectionFocusMutation.IsDeleteAction}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource ScopeBadgeDeleteTextBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Border>
+
+                <!-- Complexity Pill -->
+                <Border Background="{DynamicResource ControlDarkBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderMutedBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="6,1"
+                        Margin="0,1,6,1"
+                        VerticalAlignment="Center"
+                        ToolTip="Mutation Complexity Level">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding InspectionFocusMutation.ComplexityGlyph}"
+                                   Foreground="{Binding InspectionFocusMutation.ComplexityColorHex}"
+                                   FontSize="{DynamicResource AppFontSize.9}"
+                                   Margin="0,0,4,0"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding InspectionFocusMutation.ChallengeLevel}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.9.5}"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Mutation Kind Pill (compact icon + first letter, full info in tooltip) -->
+                <Border Background="{DynamicResource ControlDarkBackgroundBrush}"
+                        BorderBrush="{Binding InspectionFocusMutation.KindColorHex}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="6,1"
+                        Margin="0,1,6,1"
+                        VerticalAlignment="Center"
+                        ToolTip="{Binding InspectionFocusMutation.KindToolTip}"
+                        Visibility="{Binding InspectionFocusMutation.HasKind, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding InspectionFocusMutation.KindBadgeText}"
+                               Foreground="{Binding InspectionFocusMutation.KindColorHex}"
+                               FontSize="{DynamicResource AppFontSize.9.5}"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </WrapPanel>
+
+            <!-- Right Cluster: Focus Candle, Context Expander Toggle, State Badge & Close Button -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Focus Candle (lit while the app has focus, snuffed out when it does not) -->
+                <Canvas Width="16" Height="28"
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center"
+                        Background="Transparent">
+                    <Canvas.Style>
+                        <Style TargetType="Canvas">
+                            <Setter Property="ToolTip" Value="The app is not focused: the candle is out"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsAppFocused, ElementName=Root}" Value="True">
+                                    <Setter Property="ToolTip" Value="The app is focused: the candle is lit"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Canvas.Style>
+
+                    <!-- Holder, wax body (shade + highlight + lip) and wick -->
+                    <Rectangle Canvas.Left="2" Canvas.Top="26" Width="12" Height="2" RadiusX="1" RadiusY="1" Fill="#5A4A32"/>
+                    <Rectangle Canvas.Left="4.5" Canvas.Top="14" Width="7" Height="12" Fill="#B9AB8C"/>
+                    <Rectangle Canvas.Left="6" Canvas.Top="14" Width="3" Height="12" Fill="#F3EBD8"/>
+                    <Rectangle Canvas.Left="4.5" Canvas.Top="14" Width="7" Height="1" Fill="#FFF8E8"/>
+
+                    <!-- Shade over the wax body: darker while the candle is out -->
+                    <Rectangle Canvas.Left="4.5" Canvas.Top="14" Width="7" Height="12" Fill="Black" IsHitTestVisible="False">
+                        <Rectangle.Style>
+                            <Style TargetType="Rectangle">
+                                <Setter Property="Opacity" Value="0.42"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAppFocused, ElementName=Root}" Value="True">
+                                        <Setter Property="Opacity" Value="0"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Rectangle.Style>
+                    </Rectangle>
+                    <Rectangle Canvas.Left="7.5" Canvas.Top="12" Width="1" Height="2" Fill="#2A2A2A"/>
+
+                    <!-- Smoke wisp + ember: puff once when the flame goes out -->
+                    <Canvas Opacity="0" IsHitTestVisible="False">
+                        <Canvas.RenderTransform>
+                            <TranslateTransform/>
+                        </Canvas.RenderTransform>
+                        <Canvas.Style>
+                            <Style TargetType="Canvas">
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsAppFocused, ElementName=Root}" Value="False"/>
+                                            <Condition Binding="{Binding AreVisualEffectsEnabled}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <MultiDataTrigger.EnterActions>
+                                            <BeginStoryboard x:Name="SmokeStory">
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.8" To="0" Duration="0:0:1.6"/>
+                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)" From="0" To="-6" Duration="0:0:1.6"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </MultiDataTrigger.EnterActions>
+                                        <MultiDataTrigger.ExitActions>
+                                            <StopStoryboard BeginStoryboardName="SmokeStory"/>
+                                        </MultiDataTrigger.ExitActions>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Canvas.Style>
+                        <Ellipse Canvas.Left="7.1" Canvas.Top="11.1" Width="1.8" Height="1.8" Fill="#FF5A1F"/>
+                        <Path Data="M 8,11.5 C 6.5,9.5 9.5,7.5 8,5.5 C 6.5,3.5 9.5,2 8,0.5"
+                              Stroke="#8090A0" StrokeThickness="1"/>
+                    </Canvas>
+
+                    <!-- Flame + glow: shown while the app is focused; flickering only while also on screen. The modal
+                         stays in the window collapsed, and a flicker there would keep WPF drawing every frame. -->
+                    <Canvas Width="16" Height="14" RenderTransformOrigin="0.5,0.95" IsHitTestVisible="False">
+                        <Canvas.RenderTransform>
+                            <ScaleTransform/>
+                        </Canvas.RenderTransform>
+                        <Canvas.Style>
+                            <Style TargetType="Canvas">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAppFocused, ElementName=Root}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsAppFocused, ElementName=Root}" Value="True"/>
+                                            <Condition Binding="{Binding AreVisualEffectsEnabled}" Value="True"/>
+                                            <Condition Binding="{Binding IsVisible, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <MultiDataTrigger.EnterActions>
+                                            <BeginStoryboard x:Name="FlickerStory">
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)"
+                                                                     From="0.9" To="1.08" Duration="0:0:0.37" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)"
+                                                                     From="1.04" To="0.94" Duration="0:0:0.53" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                     From="1" To="0.85" Duration="0:0:0.29" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </MultiDataTrigger.EnterActions>
+                                        <MultiDataTrigger.ExitActions>
+                                            <StopStoryboard BeginStoryboardName="FlickerStory"/>
+                                        </MultiDataTrigger.ExitActions>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Canvas.Style>
+                        <Ellipse Canvas.Left="-11" Canvas.Top="-11" Width="38" Height="38">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="#A0FFB347" Offset="0"/>
+                                    <GradientStop Color="#55FFB347" Offset="0.3"/>
+                                    <GradientStop Color="#20FFB347" Offset="0.65"/>
+                                    <GradientStop Color="#00FFB347" Offset="1"/>
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+                        <Path Data="M 8,2 C 10.6,5.5 11.4,8 11.4,9.6 A 3.4,3.4 0 0 1 4.6,9.6 C 4.6,8 5.4,5.5 8,2 Z" Fill="#FF8A1F"/>
+                        <Path Data="M 8,5 C 9.7,7.2 10.3,8.8 10.3,10 A 2.3,2.3 0 0 1 5.7,10 C 5.7,8.8 6.3,7.2 8,5 Z" Fill="#FFD15C"/>
+                        <Ellipse Canvas.Left="7" Canvas.Top="8.6" Width="2" Height="3" Fill="#FFF8E0"/>
+                    </Canvas>
+                </Canvas>
+
+                <!-- Toggle Button for Architectural Overview & Branch Context -->
+                <ToggleButton AutomationProperties.AutomationId="InspectionFocus.ToggleContext" x:Name="ContextExpanderToggle"
+                              IsChecked="{Binding InspectionFocusMutation.IsContextExpanded, Mode=TwoWay}"
+                              Background="{DynamicResource SecondaryButtonBackgroundBrush}"
+                              BorderBrush="{DynamicResource BorderSubtleBrush}"
+                              BorderThickness="1"
+                              Padding="8,3"
+                              Margin="0,0,8,0"
+                              Cursor="Hand"
+                              ToolTip="Show or hide Architectural Overview &amp; Branch Context">
+                    <ToggleButton.Template>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"
+                                    Padding="{TemplateBinding Padding}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="⌖ Context "
+                                               Foreground="{DynamicResource AccentLightBrush}"
+                                               FontSize="{DynamicResource AppFontSize.10.5}"
+                                               FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ChevronText"
+                                               Text="▾"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               FontSize="{DynamicResource AppFontSize.10}"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="ChevronText" Property="Text" Value="▴"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </ToggleButton.Template>
+                </ToggleButton>
+
+                <!-- Dynamic State Badge -->
+                <Border Background="{Binding InspectionFocusMutation.StateBadgeBackgroundHex}" 
+                        BorderBrush="{Binding InspectionFocusMutation.StateBadgeBorderHex}" 
+                        BorderThickness="1" 
+                        CornerRadius="4"
+                        Padding="8,2"
+                        VerticalAlignment="Center"
+                        ToolTip="{Binding InspectionFocusMutation.StateToolTip}">
+                    <TextBlock Text="{Binding InspectionFocusMutation.StateText}"
+                               Foreground="{Binding InspectionFocusMutation.StateBadgeForegroundHex}" 
+                               FontSize="{DynamicResource AppFontSize.10.5}"
+                               FontWeight="Bold"/>
+                </Border>
+
+                <!-- [X] Close Button -->
+                <Button AutomationProperties.AutomationId="InspectionFocus.Close" Command="{Binding ExitFocusModeCommand}"
+                        Width="26" Height="26"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        ToolTip="Close Focus View (Esc)"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="4">
+                                            <TextBlock Text="✕" 
+                                                       FontSize="{DynamicResource AppFontSize.13}"
+                                                       FontWeight="Bold" 
+                                                       HorizontalAlignment="Center" 
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{TemplateBinding Foreground}"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentDangerBrush}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Collapsible Architectural Overview & Branch Context Panel -->
+        <Border Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="10,8"
+                Margin="0,0,0,6"
+                Visibility="{Binding IsChecked, ElementName=ContextExpanderToggle, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Text="ARCHITECTURAL OVERVIEW"
+                           Foreground="{DynamicResource AccentPrimaryBrush}"
+                           FontSize="{DynamicResource AppFontSize.10}"
+                           FontWeight="Bold"
+                           Margin="0,0,0,3"/>
+                <TextBlock Text="{Binding InspectionFocusMutation.ArchitectureDescription}" 
+                           Foreground="{DynamicResource TextPrimaryBrush}" 
+                           FontSize="{DynamicResource AppFontSize.12}"
+                           TextWrapping="Wrap" 
+                           Margin="0,0,0,6"/>
+
+                <Border Background="{DynamicResource ContextBranchBackgroundBrush}" 
+                        BorderBrush="{DynamicResource ContextBranchBorderBrush}" 
+                        BorderThickness="1" 
+                        CornerRadius="3" 
+                        Padding="8,4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Branch:" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}" Margin="0,0,6,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding InspectionFocusMutation.AlternativeDescription}" Foreground="{DynamicResource AccentSuccessBrush}" FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Concise Mutation Intent Banner (Always visible if present) -->
+        <Border Background="{DynamicResource ContextScopeBackgroundBrush}" 
+                BorderBrush="{DynamicResource ContextScopeBorderBrush}" 
+                BorderThickness="1" 
+                CornerRadius="4" 
+                Padding="8,5"
+                Margin="0,0,0,4"
+                Visibility="{Binding InspectionFocusMutation.HasDescription, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Intent:" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11.5}" Margin="0,0,6,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectionFocusMutation.Description}" Foreground="{DynamicResource CodeIdentifierBrush}" FontSize="{DynamicResource AppFontSize.11.5}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </Grid>
+        </Border>
+
+        <!-- Prerequisite Lock Alert -->
+        <Border Background="{DynamicResource PrerequisiteLockBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentWarningBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,4"
+                Margin="0,0,0,4"
+                Visibility="{Binding InspectionFocusMutation.IsLockedByPrerequisite, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- The lock message already starts with the lock glyph; only the fallback adds it. -->
+                <TextBlock Text="{Binding InspectionFocusMutation.PrerequisiteLockMessage, FallbackValue='♄ Locked: Complete prerequisite mutations before staging.', TargetNullValue='♄ Locked: Complete prerequisite mutations before staging.'}"
+                           Foreground="{DynamicResource AccentWarningBrush}"
+                           FontWeight="SemiBold"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Discarded Prerequisite Alert -->
+        <Border Background="{DynamicResource RejectedBadgeBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentDangerBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,4"
+                Margin="0,0,0,4"
+                Visibility="{Binding InspectionFocusMutation.ShowDiscardedPrerequisiteAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="⚠ " Foreground="{DynamicResource AccentDangerBrush}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.11.5}" Margin="0,0,4,0"/>
+                <TextBlock Text="{Binding InspectionFocusMutation.DiscardedPrerequisiteWarning, FallbackValue='Prerequisite mutation was discarded. Verify anchor location before pasting.'}"
+                           Foreground="{DynamicResource RejectedBadgeTextBrush}"
+                           FontWeight="SemiBold"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>                    
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,90 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "compile-hands",
+      "type": "shell",
+      "command": "if (-not (Test-Path 'node_modules')) { npm.cmd install }; npm.cmd run compile",
+      "options": {
+        "cwd": "${workspaceFolder}/WonderBuild.Hands"
+      },
+      "problemMatcher": "$tsc"
+    },
+    {
+      "label": "stop-wpf",
+      "type": "shell",
+      "command": "taskkill /IM Contrepoint.Wpf.exe /IM WonderBuild.Brain.Wpf.exe /F; exit 0",
+      "presentation": {
+        "reveal": "silent",
+        "close": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "build-wpf",
+      "dependsOn": ["stop-wpf"],
+      "dependsOrder": "sequence",
+      "command": "dotnet",
+      "type": "process",
+      "args": [
+        "build",
+        "${workspaceFolder}/src/WonderBuild.Brain.Wpf/WonderBuild.Brain.Wpf.csproj",
+        "/property:GenerateFullPaths=true",
+        "/consoleloggerparameters:NoSummary"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "stop-godot",
+      "detail": "Stops Godot Brains (exported, or run by the Godot editor binary) so their build output is not locked; the Godot editor itself is left alone.",
+      "type": "shell",
+      "command": "Get-CimInstance Win32_Process -Filter \"Name='Contrepoint.Godot.exe' OR Name='WonderBuild.Brain.Godot.exe' OR (Name LIKE 'Godot%' AND CommandLine LIKE '%WonderBuild.Brain.Godot%' AND NOT CommandLine LIKE '%--editor%' AND NOT CommandLine LIKE '% -e %')\" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; exit 0",
+      "presentation": {
+        "reveal": "silent",
+        "close": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "build-godot",
+      "detail": "Builds the Godot Brain's C# into src/WonderBuild.Brain.Godot/.godot/mono/temp/bin/Debug, the assemblies the Godot editor runs.",
+      "dependsOn": ["stop-godot"],
+      "dependsOrder": "sequence",
+      "command": "dotnet",
+      "type": "process",
+      "args": [
+        "build",
+        "${workspaceFolder}/src/WonderBuild.Brain.Godot/WonderBuild.Brain.Godot.csproj",
+        "/property:GenerateFullPaths=true",
+        "/consoleloggerparameters:NoSummary"
+      ],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "export-godot",
+      "detail": "Exports the Godot Brain to artifacts/godot/Contrepoint.Godot.exe (needs the GODOT environment variable and Godot's export templates).",
+      "type": "shell",
+      "command": "& '${workspaceFolder}/scripts/export-godot.ps1'",
+      "problemMatcher": []
+    },
+    {
+      "label": "build-godot-for-launch",
+      "dependsOn": [
+        "build-godot",
+        "compile-hands"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "build-all-for-launch",
+      "dependsOn": [
+        "build-wpf",
+        "compile-hands"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}

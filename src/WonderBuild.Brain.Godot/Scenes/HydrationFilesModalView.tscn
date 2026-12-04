@@ -1,0 +1,241 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://Views/HydrationFilesModalViewNode.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/HydrationFileRowItem.tscn" id="2_row_item"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_modal_card"]
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+bg_color = Color(0.0705882, 0.0901961, 0.133333, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.305882, 0.788235, 0.690196, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_count_badge"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0666667, 0.0862745, 0.129412, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.164706, 0.219608, 0.298039, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_content"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0666667, 0.0862745, 0.129412, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.164706, 0.219608, 0.298039, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_copy_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.105882, 0.141176, 0.203922, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.305882, 0.788235, 0.690196, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_close_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.145098, 0.160784, 0.196078, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.431373, 0.462745, 0.505882, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="HydrationFilesModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_headerTitleLabel", "_headerSubtitleLabel", "_fileCountBadge", "_fileCountLabel", "_contentPanel", "_filesScroll", "_filesStack", "_emptyStateRoot", "_emptyMessageLabel", "_copyAllBtn", "_closeBtn")]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_script")
+_rowItemScene = ExtResource("2_row_item")
+_backdrop = NodePath("Backdrop")
+_modalCard = NodePath("Center/ModalCard")
+_headerTitleLabel = NodePath("Center/ModalCard/VBox/HeaderRow/TitleBox/TitleRow/HeaderTitleLabel")
+_headerSubtitleLabel = NodePath("Center/ModalCard/VBox/HeaderRow/TitleBox/HeaderSubtitleLabel")
+_fileCountBadge = NodePath("Center/ModalCard/VBox/HeaderRow/FileCountBadge")
+_fileCountLabel = NodePath("Center/ModalCard/VBox/HeaderRow/FileCountBadge/FileCountLabel")
+_contentPanel = NodePath("Center/ModalCard/VBox/ContentPanel")
+_filesScroll = NodePath("Center/ModalCard/VBox/ContentPanel/Scroll")
+_filesStack = NodePath("Center/ModalCard/VBox/ContentPanel/Scroll/FilesStack")
+_emptyStateRoot = NodePath("Center/ModalCard/VBox/ContentPanel/EmptyState")
+_emptyMessageLabel = NodePath("Center/ModalCard/VBox/ContentPanel/EmptyState/EmptyVBox/EmptyMessageLabel")
+_copyAllBtn = NodePath("Center/ModalCard/VBox/Footer/CopyAllButton")
+_closeBtn = NodePath("Center/ModalCard/VBox/Footer/CloseButton")
+metadata/automation_id = "HydratedFiles"
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ModalCard" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(640, 460)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_modal_card")
+
+[node name="VBox" type="VBoxContainer" parent="Center/ModalCard"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="HeaderRow" type="HBoxContainer" parent="Center/ModalCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleBox" type="VBoxContainer" parent="Center/ModalCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="TitleRow" type="HBoxContainer" parent="Center/ModalCard/VBox/HeaderRow/TitleBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="IconLabel" type="Label" parent="Center/ModalCard/VBox/HeaderRow/TitleBox/TitleRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "⚱︎"
+
+[node name="HeaderTitleLabel" type="Label" parent="Center/ModalCard/VBox/HeaderRow/TitleBox/TitleRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 16
+text = "Phase 0 Hydration Files"
+
+[node name="HeaderSubtitleLabel" type="Label" parent="Center/ModalCard/VBox/HeaderRow/TitleBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.431373, 0.462745, 0.505882, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="FileCountBadge" type="PanelContainer" parent="Center/ModalCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_count_badge")
+
+[node name="FileCountLabel" type="Label" parent="Center/ModalCard/VBox/HeaderRow/FileCountBadge"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+text = "0 files"
+
+[node name="ContentPanel" type="PanelContainer" parent="Center/ModalCard/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_content")
+
+[node name="Scroll" type="ScrollContainer" parent="Center/ModalCard/VBox/ContentPanel"]
+layout_mode = 2
+
+[node name="FilesStack" type="VBoxContainer" parent="Center/ModalCard/VBox/ContentPanel/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="EmptyState" type="CenterContainer" parent="Center/ModalCard/VBox/ContentPanel"]
+visible = false
+layout_mode = 2
+
+[node name="EmptyVBox" type="VBoxContainer" parent="Center/ModalCard/VBox/ContentPanel/EmptyState"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="EmptyIcon" type="TextureRect" parent="Center/ModalCard/VBox/ContentPanel/EmptyState/EmptyVBox"]
+modulate = Color(1, 1, 1, 0.5)
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="EmptyMessageLabel" type="Label" parent="Center/ModalCard/VBox/ContentPanel/EmptyState/EmptyVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.431373, 0.462745, 0.505882, 1)
+theme_override_font_sizes/font_size = 13
+horizontal_alignment = 1
+
+[node name="Footer" type="HBoxContainer" parent="Center/ModalCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CopyAllButton" type="Button" parent="Center/ModalCard/VBox/Footer"]
+custom_minimum_size = Vector2(130, 30)
+layout_mode = 2
+tooltip_text = "Copy all file paths to clipboard"
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_copy_btn")
+text = "Copy All Paths"
+metadata/automation_id = "HydratedFiles.CopyAll"
+
+[node name="Spacer" type="Control" parent="Center/ModalCard/VBox/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CloseButton" type="Button" parent="Center/ModalCard/VBox/Footer"]
+custom_minimum_size = Vector2(86, 30)
+layout_mode = 2
+tooltip_text = "Close (Esc / Enter)"
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_close_btn")
+text = "Close"
+metadata/automation_id = "HydratedFiles.Close"

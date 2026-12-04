@@ -1,0 +1,84 @@
+<UserControl AutomationProperties.AutomationId="InspectionFocus" x:Class="WonderBuild.Brain.Wpf.Views.FocusSpotlightModalView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=vm:MainWindowViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- ================= LOGICAL BLOCK: MODAL BACKDROP OVERLAY ================= -->
+    <Grid x:Name="Backdrop" Background="{DynamicResource ModalBackdropBrush}"
+              Margin="0,32,0,0"
+              Visibility="{Binding IsFocusModeActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+        <!-- Fluid Responsive Modal Container: stretches smoothly in small/docked windows and caps cleanly on large screens -->
+        <Border Background="{DynamicResource SurfaceBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                BorderThickness="1.5"
+                CornerRadius="8"
+                Margin="16,8,16,8"
+                MinWidth="340"
+                MinHeight="280"
+                MaxWidth="1480"
+                MaxHeight="1040"
+                VerticalAlignment="Stretch" 
+                HorizontalAlignment="Stretch">
+            
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" Color="{DynamicResource ShadowColor}" Opacity="0.85" ShadowDepth="0"/>
+            </Border.Effect>
+
+            <!-- Zoomed with Ctrl + wheel / Ctrl + plus, minus, 0 (DialogZoom) -->
+            <Grid x:Name="CardContent" Margin="14,12">
+                <Grid.RowDefinitions>
+                    <!-- Header: Target Symbol, Compact Context Expander & Close -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Body: File, Search Anchor & Replacement Code Diff -->
+                    <RowDefinition Height="*"/>
+                    <!-- Footer: Shortcuts, Stepper & Decluttered Action Cluster -->
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Plan Completion Overlay Banner -->
+                <Border Visibility="{Binding FocusModal.IsAllDone, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Background="{DynamicResource ModalBackdropBrush}"
+                        Grid.RowSpan="3"
+                        Panel.ZIndex="10"
+                        Margin="12"
+                        Padding="24,20"
+                        VerticalAlignment="Center" 
+                        HorizontalAlignment="Center"
+                        BorderThickness="2"
+                        CornerRadius="8"
+                        BorderBrush="{DynamicResource AccentPrimaryBrush}">
+                    <TextBlock Text="✓ ALL MUTATIONS APPLIED! Closing focus..."
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource AccentPrimaryBrush}"  
+                               FontSize="{DynamicResource AppFontSize.16}"/>
+                </Border>
+
+                <!-- ================= LOGICAL BLOCK: HEADER ================= -->
+                <views:FocusSpotlightHeaderView Grid.Row="0"/>
+
+                <!-- ================= LOGICAL BLOCK: BODY (CODE DIFF & DETAILS) ================= -->
+                <views:FocusSpotlightCodeDiffView Grid.Row="1"/>
+
+                <!-- ================= LOGICAL BLOCK: FOOTER (STEPPING & ACTIONS) ================= -->
+                <views:FocusSpotlightFooterView x:Name="Footer" Grid.Row="2"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

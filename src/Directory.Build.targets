@@ -1,0 +1,27 @@
+<Project>
+
+  <!--
+    Whisper.net.Runtime copies its native libraries for every platform into runtimes/<platform>/ (~17 MB). A published
+    build (WPF publish profiles, a Godot export) keeps only the platform it is built for.
+    INVARIANT: runs only while publishing for a RuntimeIdentifier. Normal builds, debugging and tests keep every
+    platform, so local dictation always finds its library.
+    Whisper.net names its macOS folders macos-x64 and macos-arm64; both stay for a macOS build (universal app).
+  -->
+  <Target Name="KeepOnlyTargetWhisperRuntime"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(_IsPublishing)' == 'true' And '$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <_WhisperKeep>runtimes/$(RuntimeIdentifier)/</_WhisperKeep>
+      <_WhisperKeep Condition="$(RuntimeIdentifier.StartsWith('osx'))">runtimes/macos-</_WhisperKeep>
+    </PropertyGroup>
+    <ItemGroup>
+      <_WhisperOtherPlatform Include="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.Identity)').ToLowerInvariant().Contains('whisper.net.runtime'))
+                                        And $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('runtimes/'))
+                                        And !$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('$(_WhisperKeep)'))" />
+      <ResolvedFileToPublish Remove="@(_WhisperOtherPlatform)" />
+    </ItemGroup>
+    <Message Importance="normal" Text="Whisper: kept $(_WhisperKeep)*, left out @(_WhisperOtherPlatform->Count()) files for other platforms." />
+  </Target>
+
+</Project>

@@ -1,0 +1,480 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using WonderBuild.Core.Attributes;
+using WonderBuild.Core.History;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
+
+namespace WonderBuild.Presentation.ViewModels.Components;
+
+/// <summary>What a task row asks of the plan it belongs to.</summary>
+internal interface IPlanTaskItemHost
+{
+    void OnTaskEdited(PlanTaskItemViewModel item);
+    void Remove(PlanTaskItemViewModel item);
+    void Move(PlanTaskItemViewModel item, int offset);
+    bool CanMove(PlanTaskItemViewModel item, int offset);
+    Task RetryAsync(PlanTaskItemViewModel item);
+    Task SettleAsync(PlanTaskItemViewModel item, bool applied);
+    Task CompleteAsync(PlanTaskItemViewModel item);
+    Task RejectTaskAsync(PlanTaskItemViewModel item);
+    Task ReopenAsync(PlanTaskItemViewModel item);
+    Task ResolvePausedAsync(PlanTaskItemViewModel item, bool regenerate);
+    Task RegenerateStaleAsync(PlanTaskItemViewModel item);
+    Task ContinuePastErrorsAsync(PlanTaskItemViewModel item);
+    bool IsRunning(PlanTaskItemViewModel item);
+
+    /// <summary>The plan waits for the error check of a task it just applied: no task offers Continue meanwhile.</summary>
+    bool IsCheckingForErrors { get; }
+    void CancelRunningTask(PlanTaskItemViewModel item);
+    void OnNoteChanged();
+    bool IsCraftModeEnabled { get; }
+    bool CanToggleCraftStub(PlanTaskItemViewModel item);
+    void OnCraftStubChanged(PlanTaskItemViewModel item, bool useCraftStub);
+}
+
+/// <summary>One button a task offers: its text and what it runs. Every view draws a task's actions from these.</summary>
+public sealed record PlanTaskAction(string Label, System.Windows.Input.ICommand Command, string? Hint = null);
+
+/// <summary>An earlier task this task may build on; selected means it is in the task's <c>needs</c>.</summary>
+[GenViewModel]
+public sealed partial class PlanNeedOptionViewModel : ViewModelBase
+{
+    private readonly Action _changed;
+
+    public PlanNeedOptionViewModel(Guid taskId, int number, string label, bool isSelected, Action changed)
+    {
+        TaskId = taskId;
+        Number = number;
+        _label = label;
+        _isSelected = isSelected;
+        _changed = changed ?? throw new ArgumentNullException(nameof(changed));
+    }
+
+    public Guid TaskId { get; }
+
+    public int Number { get; }
+
+    /// <summary>The earlier task's number and title; follows that task's title as it is edited.</summary>
+    [GenProp]
+    private string _label;
+
+    [GenProp]
+    private bool _isSelected;
+
+    partial void OnIsSelectedChanged(bool value) => _changed();
+}
+
+/// <summary>
+/// One task of the plan view: editable while the plan is a draft (title, prompt, files, needs, profile), then a row
+/// that shows its run and offers what the user can do in its state.
+/// </summary>
+[GenViewModel]
+public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
+{
+    private readonly IPlanTaskItemHost _host;
+    private PlannedTask _task;
+    private bool _suppressCraftStubCallback;
+
+    internal PlanTaskItemViewModel(IPlanTaskItemHost host, PlannedTask task, bool isEditable)
+    {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _task = task ?? throw new ArgumentNullException(nameof(task));
+        _title = task.Title ?? string.Empty;
+        _prompt = task.Prompt;
+        _filesText = string.Join(Environment.NewLine, task.ExpectedFiles ?? Array.Empty<string>());
+        _profileName = task.ProfileName;
+        _status = task.Status;
+        _isEditable = isEditable;
+        _isPinned = task.IsPinned;
+        _useCraftStub = task.UseCraftStub;
+    }
+
+    public Guid Id => _task.Id;
+    public string? DraftId => _task.DraftId;
+    public Guid? TaskRecordId => _task.TaskRecordId;
+    public bool CanRunInParallel => _task.CanRunInParallel;
+    public string? ChallengeLevel => _task.ChallengeLevel;
+    public bool IsCraftCandidate => _task.IsCraftCandidate;
+    public bool IsCraftModeEnabled => _host.IsCraftModeEnabled;
+    public bool ShowCraftBadge => IsCraftModeEnabled && IsCraftCandidate;
+    public bool CanToggleCraftStub => IsCraftModeEnabled && _host.CanToggleCraftStub(this);
+    public bool ShowCraftStubToggle => IsCraftModeEnabled && (CanToggleCraftStub || UseCraftStub);
+    public IReadOnlyList<string> Warnings => _task.Warnings ?? Array.Empty<string>();
+    public bool HasWarnings => Warnings.Count > 0;
+    public IReadOnlyList<string> ActualFiles => _task.ActualFiles ?? Array.Empty<string>();
+
+    /// <summary>A hint only (decision 24): the user picks the profile, nothing switches automatically.</summary>
+    public bool SuggestsStrongerProfile => ChallengeLevel is "High" or "Complex";
+
+    /// <summary>The earlier tasks, each selectable as one this task needs.</summary>
+    public ObservableCollection<PlanNeedOptionViewModel> Needs { get; } = new();
+
+    public bool HasSelectedNeeds => Needs.Any(n => n.IsSelected);
+
+    /// <summary>One-line summary of the earlier tasks this task builds on (e.g. "After: 1, 2"); empty when none.</summary>
+    public string NeedsSummary
+    {
+        get
+        {
+            var numbers = Needs.Where(n => n.IsSelected).Select(n => n.Number).ToList();
+            return numbers.Count == 0 ? string.Empty : $"After: {string.Join(", ", numbers)}";
+        }
+    }
+
+    internal void NotifyNeedsChanged()
+    {
+        OnPropertyChanged(nameof(HasSelectedNeeds));
+        OnPropertyChanged(nameof(NeedsSummary));
+    }
+
+    [GenProp]
+    private int _number;
+
+    [GenProp]
+    private string _title;
+
+    [GenProp]
+    private string _prompt;
+
+    /// <summary>The expected files, one path per line (an estimate; the run finds the real ones).</summary>
+    [GenProp]
+    [AlsoNotify(nameof(NewFiles))]
+    [AlsoNotify(nameof(HasNewFiles))]
+    [AlsoNotify(nameof(NewFilesText))]
+    private string _filesText;
+
+    /// <summary>The expected files the planner said the task creates, as long as they are still listed.</summary>
+    public IReadOnlyList<string> NewFiles
+    {
+        get
+        {
+            var expected = ExpectedFiles;
+            return (_task.NewFiles ?? Array.Empty<string>()).Where(n => expected.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    public bool HasNewFiles => NewFiles.Count > 0;
+
+    /// <summary>The new files in one line for the task editor, e.g. "New (the task creates them): a.cs, b.cs".</summary>
+    public string NewFilesText => HasNewFiles ? $"New (the task creates them): {string.Join(", ", NewFiles.Select(System.IO.Path.GetFileName))}" : string.Empty;
+
+    /// <summary>What a re-plan should change about this task (sent with its id; not saved on the plan).</summary>
+    [GenProp]
+    [AlsoNotify(nameof(KeptHint))]
+    private string _note = string.Empty;
+
+    /// <summary>Kept exactly as it is by a re-plan (restored in code). A task that already ran is always kept.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(IsKept))]
+    [AlsoNotify(nameof(IsKeptByUser))]
+    [AlsoNotify(nameof(KeptHint))]
+    private bool _isPinned;
+
+    /// <summary>When enabled, this task runs with Craftsman's Stub (scaffold types and wiring; stub the core algorithm).</summary>
+    [GenProp]
+    [AlsoNotify(nameof(ShowCraftStubToggle))]
+    private bool _useCraftStub;
+
+    /// <summary>
+    /// The user chose to keep this pending task through a re-plan. Cards show it as a note; a task that ran is always
+    /// kept, so saying so would only repeat its status.
+    /// </summary>
+    public bool IsKeptByUser => IsPinned && !HasRun;
+
+    /// <summary>Whether a re-plan keeps this task: pinned by the user, or already run (then always kept).</summary>
+    public bool IsKept
+    {
+        get => IsPinned || HasRun;
+        set
+        {
+            if (CanChangeKept) IsPinned = value;
+        }
+    }
+
+    /// <summary>The user decides only for a pending task of a draft; a task that ran is always kept.</summary>
+    public bool CanChangeKept => IsEditable && !HasRun;
+
+    private bool HasRun => Status != PlanTaskStatus.Pending;
+
+    /// <summary>
+    /// What Keep as is does for this task, shown under it in the task editor. It only matters to a re-plan, which restores
+    /// a kept task in code (<see cref="Services.PlanRevision.Apply"/>): its title, prompt, files and profile come back as
+    /// they were, while its place and needs follow the new plan. A note on a kept task cannot change it, so that is said.
+    /// </summary>
+    public string KeptHint
+    {
+        get
+        {
+            const string Restores = "a re-plan restores its title, prompt, files and profile exactly; only its place and needs may change";
+            bool hasNote = !string.IsNullOrWhiteSpace(Note);
+            if (HasRun) return hasNote ? "It already ran, so a re-plan keeps it as is: the note can't change it." : $"It already ran, so {Restores}.";
+            if (IsPinned) return hasNote ? "Kept as is, so the note can't change it: untick Keep as is to let the re-plan act on the note." : $"Kept as is: {Restores}.";
+            return CanChangeKept ? "A re-plan may rewrite or remove this task. Tick Keep as is to have it restored exactly." : string.Empty;
+        }
+    }
+
+    /// <summary>The task's own profile; null runs it on the plan's default.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(ProfileLabel))]
+    [AlsoNotify(nameof(ProfileChoice))]
+    private string? _profileName;
+
+    /// <summary>The picker's entry for "no profile of its own": the task runs on the plan's default.</summary>
+    public const string PlanDefaultProfile = "Plan default";
+
+    /// <summary>The profile as one of <see cref="PlanViewModel.ProfileChoices"/>: its own, or "Plan default".</summary>
+    public string ProfileChoice
+    {
+        get => ProfileLabel;
+        set
+        {
+            if (value == null) return; // a picker clearing its selection while its items change
+            ProfileName = value == PlanDefaultProfile ? null : value;
+        }
+    }
+
+    [GenProp]
+    [AlsoNotify(nameof(StatusText))]
+    [AlsoNotify(nameof(IsActive))]
+    [AlsoNotify(nameof(HasSettledRun))]
+    [AlsoNotify(nameof(IsKept))]
+    [AlsoNotify(nameof(IsKeptByUser))]
+    [AlsoNotify(nameof(CanChangeKept))]
+    [AlsoNotify(nameof(StatusColorHex))]
+    [AlsoNotify(nameof(KeptHint))]
+    [AlsoNotify(nameof(IsGenerating))]
+    [AlsoNotify(nameof(CanStop))]
+    [AlsoNotify(nameof(IsStaged))]
+    [AlsoNotify(nameof(IsGeneratedNotSettled))]
+    [AlsoNotify(nameof(IsPaused))]
+    [AlsoNotify(nameof(CanRetry))]
+    [AlsoNotify(nameof(CanReopen))]
+    [AlsoNotify(nameof(CanToggleCraftStub))]
+    [AlsoNotify(nameof(ShowCraftStubToggle))]
+    [AlsoNotify(nameof(RunActions))]
+    private PlanTaskStatus _status;
+
+    [GenProp]
+    [AlsoNotify(nameof(IsReadOnly))]
+    [AlsoNotify(nameof(CanChangeKept))]
+    [AlsoNotify(nameof(CanToggleCraftStub))]
+    [AlsoNotify(nameof(ShowCraftStubToggle))]
+    [AlsoNotify(nameof(KeptHint))]
+    [AlsoNotify(nameof(DraftActions))]
+    private bool _isEditable;
+
+    public bool IsReadOnly => !IsEditable;
+
+    /// <summary>The profile the task runs on, as shown: its own, or the plan's default.</summary>
+    public string ProfileLabel => string.IsNullOrWhiteSpace(ProfileName) ? PlanDefaultProfile : ProfileName!;
+
+    /// <summary>Applied, but its changes left new errors: the plan waits (fix them, or Continue on this task or the plan).</summary>
+    public bool HoldsPlan => _task.HoldsForErrors;
+
+    /// <summary>
+    /// Decision 43: a task it needs changed after this task used its changes. It may still be applied; Regenerate runs it
+    /// again on the current changes, and no task builds on it meanwhile.
+    /// </summary>
+    public bool IsStale => Core.Plans.PlanRunState.IsStale(_task);
+
+    /// <summary>Why it is stale, one cause per line (each names the task and change); empty when it is not.</summary>
+    public IReadOnlyList<string> StaleCauses => IsStale ? _task.StaleReason!.Split('\n') : Array.Empty<string>();
+
+    public string StatusText => HoldsPlan ? "Applied, with new errors: the plan waits (fix them, or Continue)"
+        : IsStale ? "Stale: a task it needs changed after it ran; Regenerate, or apply its changes from its tab anyway"
+        : Status switch
+    {
+        PlanTaskStatus.Pending => "Pending",
+        PlanTaskStatus.Generating => "Generating…",
+        PlanTaskStatus.Staged => "Staged: its changes are in its tab; apply or discard them",
+        PlanTaskStatus.Completed => "Completed: its change set is final and in its tab; apply or discard its changes",
+        PlanTaskStatus.Applied => "Applied",
+        PlanTaskStatus.Rejected => "Rejected",
+        PlanTaskStatus.Failed => "Failed",
+        PlanTaskStatus.Cancelled => "Cancelled",
+        PlanTaskStatus.Dropped => "Dropped",
+        PlanTaskStatus.Paused => "Paused: a task it needs was rejected or dropped",
+        _ => Status.ToString()
+    };
+
+    /// <summary>The colour of <see cref="StatusText"/> (applied green, failed red, waiting amber); every view uses it.</summary>
+    public string StatusColorHex => PlanColors.StatusText(Status, HoldsPlan, IsStale);
+
+    /// <summary>Generating, staged or completed: its change set is live in a staging session.</summary>
+    public bool IsActive => Status == PlanTaskStatus.Generating || IsGeneratedNotSettled;
+
+    /// <summary>It ran and was settled, so its saved change set can be shown read-only.</summary>
+    public bool HasSettledRun => TaskRecordId != null && Status is PlanTaskStatus.Applied or PlanTaskStatus.Rejected;
+
+    IReadOnlyList<Guid> IPlanTaskNode.NeedIds => SelectedNeeds;
+
+    public bool IsGenerating => Status == PlanTaskStatus.Generating;
+
+    /// <summary>Generating, and the run is really going on: a task left Generating by a crash, on a plan not running, cannot be stopped.</summary>
+    public bool CanStop => IsGenerating && _host.IsRunning(this);
+    public bool IsStaged => Status == PlanTaskStatus.Staged;
+
+    /// <summary>Staged or completed: its changes wait to be applied or discarded (Mark applied, Reject task).</summary>
+    public bool IsGeneratedNotSettled => Core.Plans.PlanRunState.IsGeneratedNotSettled(Status);
+    public bool IsPaused => Status == PlanTaskStatus.Paused;
+    public bool CanRetry => Status is PlanTaskStatus.Failed or PlanTaskStatus.Cancelled or PlanTaskStatus.Dropped;
+
+    /// <summary>Rejected after it ran: its changes can be taken up again (the plan refuses while another task is staged).</summary>
+    public bool CanReopen => Status == PlanTaskStatus.Rejected && TaskRecordId != null;
+    /// <summary>
+    /// What the user can do with the task in its run state, in the order shown. The one list every view draws (graph
+    /// card and task editor, in both shells): a new state or action is added here only.
+    /// </summary>
+    public IReadOnlyList<PlanTaskAction> RunActions => HoldsPlan ? (CanContinue ? new[] { new PlanTaskAction("Continue", ContinueCommand) } : Array.Empty<PlanTaskAction>())
+        : IsStale ? new[] { new PlanTaskAction("Regenerate", RegenerateCommand, "Run it again on the current changes of the tasks it needs; its own changes are dropped") }.Concat(StatusActions).ToList()
+        : StatusActions;
+
+    private IReadOnlyList<PlanTaskAction> StatusActions => Status switch
+    {
+        PlanTaskStatus.Staged => new[] { CompleteAction, new PlanTaskAction("Mark applied", MarkAppliedCommand), new PlanTaskAction("Reject task", RejectTaskCommand) },
+        PlanTaskStatus.Completed => new[] { new PlanTaskAction("Mark applied", MarkAppliedCommand), new PlanTaskAction("Reject task", RejectTaskCommand) },
+        PlanTaskStatus.Rejected => new[] { new PlanTaskAction("Reopen", ReopenCommand) },
+        PlanTaskStatus.Paused => new[] { new PlanTaskAction("Regenerate", RegenerateCommand), new PlanTaskAction("Drop", DropCommand) },
+        PlanTaskStatus.Failed or PlanTaskStatus.Cancelled or PlanTaskStatus.Dropped => new[] { new PlanTaskAction("Retry", RetryCommand) },
+        PlanTaskStatus.Generating when CanStop => new[] { new PlanTaskAction("Stop", StopCommand) },
+        _ => Array.Empty<PlanTaskAction>()
+    };
+
+    /// <summary>What the user can do with the task's place in a draft; shown in the task editor.</summary>
+    public IReadOnlyList<PlanTaskAction> DraftActions => !IsEditable
+        ? Array.Empty<PlanTaskAction>()
+        : new[] { new PlanTaskAction("▲ Move up", MoveUpCommand), new PlanTaskAction("▼ Move down", MoveDownCommand), new PlanTaskAction("✕ Remove task", RemoveCommand) };
+
+    public bool CanMoveUp => IsEditable && _host.CanMove(this, -1);
+    public bool CanMoveDown => IsEditable && _host.CanMove(this, 1);
+
+    partial void OnTitleChanged(string value) => _host.OnTaskEdited(this);
+    partial void OnPromptChanged(string value) => _host.OnTaskEdited(this);
+    partial void OnFilesTextChanged(string value) => _host.OnTaskEdited(this);
+    partial void OnProfileNameChanged(string? value) => _host.OnTaskEdited(this);
+    partial void OnIsPinnedChanged(bool value) => _host.OnTaskEdited(this);
+    partial void OnUseCraftStubChanged(bool value)
+    {
+        if (!_suppressCraftStubCallback) _host.OnCraftStubChanged(this, value);
+    }
+    partial void OnNoteChanged(string value) => _host.OnNoteChanged();
+    partial void OnIsEditableChanged(bool value) => RefreshCommands();
+
+    [GenCommand(nameof(IsEditable), Name = "RemoveCommand")]
+    public void Remove() => _host.Remove(this);
+
+    [GenCommand(nameof(CanMoveUp), Name = "MoveUpCommand")]
+    public void MoveUp() => _host.Move(this, -1);
+
+    [GenCommand(nameof(CanMoveDown), Name = "MoveDownCommand")]
+    public void MoveDown() => _host.Move(this, 1);
+
+    [GenCommand(nameof(CanRetry), Name = "RetryCommand")]
+    public Task RetryAsync() => _host.RetryAsync(this);
+
+    private PlanTaskAction CompleteAction => new("Complete", CompleteCommand, "The change set is final; you can go on applying it");
+
+    /// <summary>Declares the change set final (decision 42); applying goes on and the task settles as before.</summary>
+    [GenCommand(nameof(IsStaged), Name = "CompleteCommand")]
+    public Task CompleteAsync() => _host.CompleteAsync(this);
+
+    [GenCommand(nameof(IsGeneratedNotSettled), Name = "MarkAppliedCommand")]
+    public Task MarkAppliedAsync() => _host.SettleAsync(this, applied: true);
+
+    /// <summary>Rejects every change of the task not applied yet; the plan asks first.</summary>
+    [GenCommand(nameof(IsGeneratedNotSettled), Name = "RejectTaskCommand")]
+    public Task RejectTaskAsync() => _host.RejectTaskAsync(this);
+
+    [GenCommand(nameof(CanReopen), Name = "ReopenCommand")]
+    public Task ReopenAsync() => _host.ReopenAsync(this);
+
+    public bool CanRegenerate => IsPaused || IsStale;
+
+    /// <summary>A paused task runs again against the original files; a stale one on the current changes of the tasks it needs.</summary>
+    [GenCommand(nameof(CanRegenerate), Name = "RegenerateCommand")]
+    public Task RegenerateAsync() => IsStale ? _host.RegenerateStaleAsync(this) : _host.ResolvePausedAsync(this, regenerate: true);
+
+    [GenCommand(nameof(IsPaused), Name = "DropCommand")]
+    public Task DropAsync() => _host.ResolvePausedAsync(this, regenerate: false);
+
+    /// <summary>Goes on past the new errors this task left and runs the next task (the same as Continue on the plan).</summary>
+    public bool CanContinue => HoldsPlan && !_host.IsCheckingForErrors;
+
+    [GenCommand(nameof(CanContinue), Name = "ContinueCommand")]
+    public Task ContinueAsync() => _host.ContinuePastErrorsAsync(this);
+
+    [GenCommand(nameof(CanStop), Name = "StopCommand")]
+    public void Stop() => _host.CancelRunningTask(this);
+
+    /// <summary>Takes the run's view of the task (status, files, history record) without touching the user's text.</summary>
+    internal void ApplyRun(PlannedTask task)
+    {
+        _task = _task with
+        {
+            Status = task.Status, ActualFiles = task.ActualFiles, TaskRecordId = task.TaskRecordId, Warnings = task.Warnings,
+            HoldsForErrors = task.HoldsForErrors, StaleReason = task.StaleReason, UseCraftStub = task.UseCraftStub
+        };
+        _suppressCraftStubCallback = true;
+        try
+        {
+            UseCraftStub = task.UseCraftStub;
+        }
+        finally
+        {
+            _suppressCraftStubCallback = false;
+        }
+        Status = task.Status;
+        OnPropertyChanged(nameof(HoldsPlan));
+        OnPropertyChanged(nameof(IsStale));
+        OnPropertyChanged(nameof(StaleCauses));
+        OnPropertyChanged(nameof(RunActions)); // a hold changes the actions while the status stays Applied
+        OnPropertyChanged(nameof(StatusColorHex));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(ActualFiles));
+        OnPropertyChanged(nameof(TaskRecordId));
+        OnPropertyChanged(nameof(HasSettledRun));
+        OnPropertyChanged(nameof(Warnings));
+        OnPropertyChanged(nameof(HasWarnings));
+        OnPropertyChanged(nameof(CanToggleCraftStub));
+        OnPropertyChanged(nameof(ShowCraftStubToggle));
+        RefreshCommands();
+    }
+
+    internal void RefreshCraftMode()
+    {
+        OnPropertyChanged(nameof(IsCraftModeEnabled));
+        OnPropertyChanged(nameof(ShowCraftBadge));
+        OnPropertyChanged(nameof(CanToggleCraftStub));
+        OnPropertyChanged(nameof(ShowCraftStubToggle));
+    }
+
+    internal void RefreshCommands()
+    {
+        OnPropertyChanged(nameof(CanMoveUp));
+        OnPropertyChanged(nameof(CanMoveDown));
+        RaiseCommandStates();
+    }
+
+    /// <summary>The ids of the selected earlier tasks.</summary>
+    internal IReadOnlyList<Guid> SelectedNeeds => Needs.Where(n => n.IsSelected).Select(n => n.TaskId).ToList();
+
+    internal IReadOnlyList<string> ExpectedFiles =>
+        FilesText.Split('\n').Select(f => f.Trim()).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    internal PlannedTask ToPlannedTask(int order) => _task with
+    {
+        Order = order,
+        Title = Title.Trim(),
+        Prompt = Prompt.Trim(),
+        ExpectedFiles = ExpectedFiles,
+        NewFiles = NewFiles is { Count: > 0 } created ? created : null,
+        DependsOn = SelectedNeeds,
+        ProfileName = string.IsNullOrWhiteSpace(ProfileName) ? null : ProfileName,
+        IsPinned = IsPinned,
+        UseCraftStub = UseCraftStub
+    };
+}

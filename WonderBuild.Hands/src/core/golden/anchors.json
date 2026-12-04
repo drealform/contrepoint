@@ -1,0 +1,339 @@
+[
+  {
+    "name": "anchor-single-line-replace-arm",
+    "from": "anchorMatcher.test.ts: bounds single-line surgical replacements from column 0",
+    "mode": "arm",
+    "document": {
+      "path": "/test.ts",
+      "language": "typescript",
+      "lines": [
+        "function handle() {",
+        "    const oldVar = 1;",
+        "    replaceMe();",
+        "    keepThis();",
+        "}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "anchor": "const oldVar = 1;",
+      "expectedReplacement": "const newVar = 2;"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [1, 0, 1, 21],
+      "editRange": [1, 0, 1, 21],
+      "text": "    const newVar = 2;",
+      "nextBaselineText": null,
+      "resultLines": [
+        "function handle() {",
+        "    const newVar = 2;",
+        "    replaceMe();",
+        "    keepThis();",
+        "}"
+      ]
+    }
+  },
+  {
+    "name": "anchor-multi-line-replace-direct",
+    "from": "anchorMatcher.test.ts: bounds multi-line block replacements from column 0",
+    "mode": "direct",
+    "document": {
+      "path": "/test.ts",
+      "language": "typescript",
+      "lines": [
+        "function handle() {",
+        "    const oldVar = 1;",
+        "    replaceMe();",
+        "    keepThis();",
+        "}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "anchor": "const oldVar = 1;\nreplaceMe();",
+      "expectedReplacement": "const oldVar = 1;\nreplaced();",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [1, 0, 2, 16],
+      "editRange": [1, 0, 2, 16],
+      "text": "    const oldVar = 1;\n    replaced();",
+      "nextBaselineText": "function handle() {\n    const oldVar = 1;\n    replaced();\n    keepThis();\n}",
+      "resultLines": [
+        "function handle() {",
+        "    const oldVar = 1;",
+        "    replaced();",
+        "    keepThis();",
+        "}"
+      ]
+    }
+  },
+  {
+    "name": "anchor-ambiguous-direct-refused",
+    "from": "anchorMatcher strict mode: an anchor matching several places is refused for direct apply",
+    "mode": "direct",
+    "document": {
+      "path": "/test.ts",
+      "language": "typescript",
+      "lines": [
+        "function a() {",
+        "    log();",
+        "}",
+        "function b() {",
+        "    log();",
+        "}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "anchor": "log();",
+      "expectedReplacement": "trace();"
+    },
+    "expected": {
+      "ok": false,
+      "stage": "Locator",
+      "reason": "Ambiguous surgical anchor: matched 2 locations inside 'test.ts'. Use Arm & Locate to verify manually."
+    }
+  },
+  {
+    "name": "anchor-missing-direct-refused",
+    "from": "anchorMatcher strict mode: an anchor that is not in the file is refused",
+    "mode": "direct",
+    "document": {
+      "path": "/test.ts",
+      "language": "typescript",
+      "lines": [
+        "function a() {",
+        "    log();",
+        "}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "anchor": "notInTheFile();",
+      "expectedReplacement": "x();"
+    },
+    "expected": {
+      "ok": false,
+      "stage": "Locator",
+      "reason": "Surgical anchor could not be located in 'test.ts'."
+    }
+  },
+  {
+    "name": "file-level-usings-replace",
+    "from": "anchorMatcher.test.ts: locates file-scope code by its anchor",
+    "mode": "direct",
+    "document": {
+      "path": "/test/CryptoAnalysis.cs",
+      "language": "csharp",
+      "lines": [
+        "using System;",
+        "using System.Collections.Generic;",
+        "",
+        "namespace Demo;",
+        "public class Test {}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "CryptoAnalysis.cs",
+      "anchor": "using System;\nusing System.Collections.Generic;",
+      "expectedReplacement": "using System;\nusing System.Linq;",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [0, 0, 1, 33],
+      "editRange": [0, 0, 1, 33],
+      "text": "using System;\nusing System.Linq;",
+      "nextBaselineText": "using System;\nusing System.Linq;\n\nnamespace Demo;\npublic class Test {}",
+      "resultLines": [
+        "using System;",
+        "using System.Linq;",
+        "",
+        "namespace Demo;",
+        "public class Test {}"
+      ]
+    }
+  },
+  {
+    "name": "replace-file-whole-document",
+    "from": "anchorMatcher.test.ts: resolves the whole document only for ReplaceFile",
+    "mode": "direct",
+    "document": {
+      "path": "/test/CryptoAnalysis.cs",
+      "language": "csharp",
+      "lines": [
+        "using System;",
+        "",
+        "namespace Demo;",
+        "public class Test {}",
+        ""
+      ]
+    },
+    "payload": {
+      "action": "ReplaceFile",
+      "targetSymbol": "CryptoAnalysis.cs",
+      "expectedReplacement": "namespace Demo;\npublic class Test { }\n",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [0, 0, 4, 0],
+      "editRange": [0, 0, 4, 0],
+      "text": "namespace Demo;\npublic class Test { }\n",
+      "nextBaselineText": "namespace Demo;\npublic class Test { }\n",
+      "resultLines": [
+        "namespace Demo;",
+        "public class Test { }",
+        ""
+      ]
+    }
+  },
+  {
+    "name": "replace-file-changed-since-baseline-direct-refused",
+    "from": "editPlan.test.ts: direct apply checks a whole-file replacement against its baseline",
+    "mode": "direct",
+    "document": {
+      "path": "/test/CryptoAnalysis.cs",
+      "language": "csharp",
+      "lines": [
+        "using System;",
+        "",
+        "namespace Demo;",
+        "public class Test {}",
+        ""
+      ]
+    },
+    "payload": {
+      "action": "ReplaceFile",
+      "targetSymbol": "CryptoAnalysis.cs",
+      "expectedReplacement": "namespace Demo;\n",
+      "baselineText": "using System;\nnamespace Demo;\n"
+    },
+    "expected": {
+      "ok": false,
+      "stage": "Drift",
+      "reason": "Conflict: '/test/CryptoAnalysis.cs' was edited after this change was generated; it is left as it is."
+    }
+  },
+  {
+    "name": "drift-target-lines-edited-refused",
+    "from": "textMatcherAndDrift.test.ts: refuses a change whose target lines were edited after it was generated",
+    "mode": "arm",
+    "document": {
+      "path": "/test.ts",
+      "language": "typescript",
+      "lines": [
+        "export const limit = 10;",
+        "export const label = 'limit';"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "test.ts",
+      "anchor": "export const limit = 10;",
+      "expectedReplacement": "export const limit = 20;",
+      "baselineText": "export const limit = 5;\nexport const label = 'limit';"
+    },
+    "expected": {
+      "ok": false,
+      "stage": "Drift",
+      "reason": "Conflict: 'test.ts' was edited after this change was generated (line 1). Applying it would overwrite those edits; ask again so the change is made from the current code."
+    }
+  },
+  {
+    "name": "anchor-crlf-document",
+    "from": "TextSnapshot: CRLF documents keep their line ending in the edit's ranges and next baseline",
+    "mode": "direct",
+    "document": {
+      "path": "/Crlf.cs",
+      "language": "csharp",
+      "eol": "\r\n",
+      "lines": [
+        "using System;",
+        "",
+        "namespace Demo;",
+        "public class Test {}"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "Crlf.cs",
+      "anchor": "namespace Demo;",
+      "expectedReplacement": "namespace Demo.Core;",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [2, 0, 2, 15],
+      "editRange": [2, 0, 2, 15],
+      "text": "namespace Demo.Core;",
+      "nextBaselineText": "using System;\n\nnamespace Demo.Core;\npublic class Test {}",
+      "resultLines": [
+        "using System;",
+        "",
+        "namespace Demo.Core;",
+        "public class Test {}"
+      ]
+    }
+  },
+  {
+    "name": "symbol-free-file-kind-located-by-unique-anchor",
+    "from": "symbolLocator.ts: a file kind that never returns symbols is located by its anchor when it matches once",
+    "mode": "direct",
+    "document": {
+      "path": "/scenes/Main.tscn",
+      "language": "plaintext",
+      "lines": [
+        "[gd_scene format=3]",
+        "",
+        "[node name=\"Player\" type=\"CharacterBody2D\"]",
+        "speed = 100",
+        "",
+        "[node name=\"Camera\" type=\"Camera2D\" parent=\"Player\"]"
+      ]
+    },
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "Player",
+      "anchor": "speed = 100",
+      "expectedReplacement": "speed = 140"
+    },
+    "expected": {
+      "ok": true,
+      "source": "ANCHOR",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [3, 0, 3, 11],
+      "editRange": [3, 0, 3, 11],
+      "text": "speed = 140",
+      "nextBaselineText": null,
+      "resultLines": [
+        "[gd_scene format=3]",
+        "",
+        "[node name=\"Player\" type=\"CharacterBody2D\"]",
+        "speed = 140",
+        "",
+        "[node name=\"Camera\" type=\"Camera2D\" parent=\"Player\"]"
+      ]
+    }
+  }
+]

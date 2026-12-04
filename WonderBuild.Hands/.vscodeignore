@@ -1,0 +1,13 @@
+.vscode/**
+src/**
+tsconfig.json
+**/*.map
+.gitignore
+node_modules/**
+
+# Allow the published standalone executable
+!bin/**
+!bin/Contrepoint.Wpf.exe
+
+# Compiled tests are not shipped
+out/test/**

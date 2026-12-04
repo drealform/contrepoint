@@ -1,0 +1,1055 @@
+using WonderBuild.Architecture;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Llm;
+using WonderBuild.Architecture.Llm;
+using WonderBuild.Architecture.Anchors;
+using WonderBuild.Architecture.Level0;
+using WonderBuild.Core.Prompts;
+using WonderBuild.Core.Vcs;
+using WonderBuild.Presentation.Staging.ViewModels.Components;
+using WonderBuild.Presentation.Staging.ViewModels.Graph;
+using WonderBuild.Presentation.Architecture;
+using WonderBuild.Presentation.Architecture.Graph;
+
+namespace WonderBuild.Architecture.Tests.Presentation;
+
+/// <summary>The shell-facing layer of the Architecture tab: where am I, actions, issues, inspector, pick mode, empty states.</summary>
+public sealed partial class ArchTabViewModelTests
+{
+    private static readonly ModelProviderConfig TestProfile = new()
+    {
+        ProfileName = "TestProfile",
+        ProviderId = "openai",
+        ModelName = "gpt-4o",
+        ApiKey = "test-key"
+    };
+
+    private static string[] Labels(IEnumerable<ArchActionItem> actions) => actions.Select(a => a.Label).ToArray();
+
+    [Fact]
+    public async Task Breadcrumb_level_badge_and_caption_follow_the_view_and_GoUp_returns_with_the_node_selected()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap()); // auto-grouped on this first load
+
+        Assert.Equal("3 groups · 1 project · arrows = code dependencies", vm.ViewCaptionText);
+        // The badge after the breadcrumb: project dependencies here, with no loop between these projects.
+        Assert.Equal("Dependencies · DAG", vm.GraphKindText);
+        Assert.False(vm.GraphKindHasLoops);
+        var root = Assert.Single(vm.Breadcrumb);
+        Assert.Equal("FakeRepo", root.Label);
+        Assert.True(root.IsCurrent);
+        Assert.Null(root.NavigateCommand);
+        // The root's ▾ lists every group with its projects indented under it, then the loose project.
+        var rootMenu = root.Siblings!.Select(a => a.Label).ToList();
+        int coreGroup = rootMenu.IndexOf("Core · 3 projects");
+        Assert.True(coreGroup >= 0);
+        Assert.Equal("  Acme.Core.A · not mapped", rootMenu[coreGroup + 1]);
+        Assert.Equal("Open a project's flow, or a group", root.MenuButtonToolTip);
+        Assert.False(vm.CanGoUp);
+        Assert.False(vm.GoUpCommand.CanExecute(null));
+
+        vm.OpenNode("grp:core");
+        Assert.True(vm.IsGroupView);
+        // A group is a zoom inside Level 0, not a level: the group is a crumb.
+        Assert.Equal(new[] { "FakeRepo", "Core" }, vm.Breadcrumb.Select(c => c.Label));
+        // Its ▾ lists the other Level 0 cards (the other groups, then the loose project), not itself.
+        var groupSiblings = vm.Breadcrumb[1].Siblings!.Select(a => a.Label).ToList();
+        Assert.Equal(3, groupSiblings.Count);
+        Assert.DoesNotContain(groupSiblings, l => l.StartsWith("Core ", StringComparison.Ordinal));
+        Assert.NotNull(vm.Breadcrumb[0].NavigateCommand);
+        Assert.True(vm.Breadcrumb[1].IsCurrent);
+        Assert.Equal("3 projects · arrows = code dependencies · pills = links outside the group", vm.ViewCaptionText);
+
+        // An unmapped subsystem opens on its files.
+        var memberA = vm.CurrentArchitecture!.Subsystems.Single(s => s.Title == "Acme.Core.A");
+        vm.OpenNode(memberA.Id);
+        Assert.True(vm.IsStructuralView);
+        Assert.Equal(new[] { "FakeRepo", "Core", "Acme.Core.A" }, vm.Breadcrumb.Select(c => c.Label));
+        // A grouped project's ▾ lists the group's other projects; picking one goes there.
+        Assert.Equal(new[] { "Acme.Core.B", "Acme.Core.C" }, vm.Breadcrumb[2].Siblings!.Select(a => a.Label));
+        vm.Breadcrumb[2].Siblings![0].Command.Execute(null);
+        Assert.Equal("Acme.Core.B", vm.Breadcrumb[^1].Label);
+        vm.OpenNode(memberA.Id);
+        Assert.Equal("1 file · arrows = references", vm.ViewCaptionText);
+        // File references often loop: the Files view has no badge (the caption says what the arrows are).
+        Assert.Equal(string.Empty, vm.GraphKindText);
+        // A file card's one action opens the file, with a label as short as a step's "Editor ↗".
+        var fileCard = Assert.Single(vm.ArchitectureGraph!.Vertices.OfType<ArchStructuralFileVertex>());
+        Assert.Equal("Editor ↗", fileCard.CardAction?.Label);
+        Assert.Same(fileCard.LocateFileCommand, fileCard.CardAction!.Command);
+        Assert.True(vm.ShowFlowCommand.CanExecute(null));
+
+        // The group crumb goes back into the group.
+        vm.Breadcrumb[1].NavigateCommand!.Execute(null);
+        Assert.True(vm.IsGroupView);
+        vm.OpenNode(memberA.Id);
+
+        Assert.True(vm.GoUpCommand.CanExecute(null));
+        vm.GoUpCommand.Execute(null);
+        Assert.True(vm.IsGroupView);
+        Assert.Equal(memberA.Id, vm.SelectedNodeId);
+        Assert.True(vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.NodeId == memberA.Id).IsSelected);
+
+        vm.GoUp();
+        Assert.True(vm.IsLevel0);
+        Assert.Equal("grp:core", vm.SelectedNodeId);
+        Assert.Equal("Group", vm.Inspector.KindLabel);
+
+        // List / graph switches.
+        Assert.True(vm.ShowListCommand.CanExecute(null));
+        vm.ShowListCommand.Execute(null);
+        Assert.True(vm.IsLinearSpecMode);
+        Assert.False(vm.ShowListCommand.CanExecute(null));
+        vm.ShowGraphCommand.Execute(null);
+        Assert.True(vm.IsGraphMode);
+    }
+
+    [Fact]
+    public async Task Level1_shows_its_level_caption_legend_and_menu_and_Files_has_no_menu()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+
+        // ⋯ holds only actions on the view as drawn; Auto-group drops down from the primary button ("Groups ▾" with no
+        // primary) and is in the overview inspector.
+        Assert.Equal(new[] { "Show uncommitted changes", "Copy as Markdown", "Sort" }, Labels(vm.MenuActions));
+        Assert.Equal(new[] { "Auto-group" }, Labels(vm.FollowUpActions));
+        Assert.Equal("Groups ▾", vm.FollowUpButtonText);
+        Assert.Contains(vm.Inspector.Actions, a => a.Label == "Auto-group");
+        Assert.DoesNotContain(vm.MenuActions, a => a.Label.Contains("Refresh", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.ForbiddenArrow);
+        Assert.Null(vm.PrimaryAction);
+
+        string coreTitle = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Title;
+        vm.OpenNode(coreId); // mapped: opens the flow
+        Assert.True(vm.IsLevel1);
+        Assert.Equal("1 step · arrows = calls · dashed = error path", vm.ViewCaptionText);
+        // A flow with no loop has no badge: the caption already says what the arrows are.
+        Assert.Equal(string.Empty, vm.GraphKindText);
+        Assert.Equal(new[] { "FakeRepo", coreTitle }, vm.Breadcrumb.Select(c => c.Label));
+        Assert.Equal(new[] { "Show uncommitted changes", "Copy as Markdown", "Sort" }, Labels(vm.MenuActions));
+        // The shown flow's own actions are in the overview inspector, destructive last.
+        Assert.Equal("Remove flow map", vm.Inspector.Actions[^1].Label);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.DashedErrorArrow);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.DashedLinkArrow);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.ParallelArrow);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.StartChip);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.DecisionStep);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.BoundaryStep);
+        Assert.Contains(vm.Legend, l => l.Swatch == ArchLegendSwatch.ErrorHandlerStep);
+        Assert.Null(vm.PrimaryAction); // clean flow
+        Assert.Null(vm.EmptyStateTitle);
+
+        vm.ShowFilesCommand.Execute(null);
+        Assert.True(vm.IsStructuralView);
+        Assert.Empty(vm.MenuActions);
+        vm.GoUp();
+        Assert.True(vm.IsLevel0);
+        Assert.Equal(coreId, vm.SelectedNodeId);
+    }
+
+    [Fact]
+    public async Task Group_view_menu_offers_rename_ungroup_rebaseline_and_reset_layout()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+        ArchEditRequest? editRequested = null;
+        vm.EditRequested += r => editRequested = r;
+
+        vm.OpenGroup("grp:core");
+        // ⋯ acts on the view as drawn; the shown group's own actions are in the overview inspector.
+        Assert.Equal(new[] { "Show uncommitted changes", "Copy as Markdown", "Sort" }, Labels(vm.MenuActions));
+        Assert.Equal(new[] { "Rename group…", "Ungroup" }, vm.Inspector.Actions.Select(a => a.Label).TakeLast(2));
+        Assert.True(vm.Inspector.Actions.Single(a => a.Label == "Ungroup").IsDestructive);
+        vm.Inspector.Actions.Single(a => a.Label == "Rename group…").Command.Execute(null);
+        // The opened group is no card: a popup or dialog edits it, and its save renames the group.
+        Assert.Equal(("Rename group", (string?)null), (editRequested!.Heading, editRequested.InlineNodeId));
+        editRequested.Commit("  Core group  ", "the core");
+        Assert.Equal(("Core group", "the core"), (vm.CurrentArchitecture!.SubsystemGroups!.Single(g => g.Id == "grp:core").Title,
+            vm.CurrentArchitecture.SubsystemGroups!.Single(g => g.Id == "grp:core").Summary));
+
+        vm.Inspector.Actions.Single(a => a.Label == "Ungroup").Command.Execute(null);
+        Assert.True(vm.IsLevel0);
+        Assert.Equal(2, vm.CurrentArchitecture!.SubsystemGroups!.Count);
+    }
+
+    [Fact]
+    public async Task Primary_action_on_a_crowded_Level0_is_Group_projects_and_disappears_once_grouped()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+        Assert.Null(vm.PrimaryAction); // the first load grouped them
+
+        foreach (var g in vm.CurrentArchitecture!.SubsystemGroups!.ToList()) vm.Ungroup(g.Id);
+
+        var action = vm.PrimaryAction!;
+        Assert.Equal("Auto-group", action.Label);
+        Assert.False(action.IsPaid);
+        Assert.StartsWith("Next: Auto-group", vm.Inspector.Details.Last());
+
+        action.Command.Execute(null);
+        Assert.Equal(3, vm.CurrentArchitecture!.SubsystemGroups!.Count);
+        Assert.Null(vm.PrimaryAction);
+    }
+
+    [Fact]
+    public async Task Paid_primary_actions_name_the_estimate_and_the_prompt_bar_profile_and_send_nothing_until_clicked()
+    {
+        var calls = new List<string>();
+        var map = CreateSampleSymbolMap();
+
+        // An unmapped flow: Map flow, as the primary action and the empty state's action, next to the free Files view.
+        var harness = CreateHarness(enableArchDag: true, extraction: ExtractionReplying(calls, ClassAnchoredCoreFlow), profile: TestProfile);
+        using (var vm = harness.ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(map);
+            string coreId = ArchSubsystemMembership.For(vm.CurrentArchitecture!, map).OwnerOf("src/Core/Engine.cs")!;
+
+            vm.OpenFlow(coreId);
+            Assert.True(vm.IsLevel1);
+            Assert.Equal("Flow not mapped yet", vm.ViewCaptionText);
+            var map1 = vm.PrimaryAction!;
+            Assert.Matches(@"^Map flow \(~[\d.]+k? tok\)$", map1.Label);
+            // The model is named once, in the tooltip, with the estimate in full.
+            Assert.Matches(@"About [\d,]+ tokens, sent to TestProfile\.$", map1.ToolTip);
+            Assert.True(map1.IsPaid);
+            Assert.Equal("This project's flow isn't mapped yet", vm.EmptyStateTitle);
+            Assert.Equal(map1.Label, vm.EmptyStateAction!.Label);
+            Assert.Equal("Files view", vm.EmptyStateSecondaryAction!.Label);
+            Assert.Contains(Labels(vm.GetNodeActions(coreId)), l => l.StartsWith("Map flow (~", StringComparison.Ordinal));
+
+            vm.EmptyStateSecondaryAction.Command.Execute(null);
+            Assert.True(vm.IsStructuralView);
+            Assert.Equal(map1.Label, vm.PrimaryAction!.Label); // Files view of an unmapped subsystem: same offer
+            Assert.Empty(calls);
+        }
+
+        // A drifted flow: Update N steps.
+        var (repo, coreSeed) = await SeedAsync(map, (record, coreId) => WithLevel1(record, coreId, new ArchLevel1Graph(
+            coreId,
+            new[]
+            {
+                new ArchStepNode("step:gone", coreId, "Gone", "Calls a method that was deleted.", ArchStepKind.Step,
+                    new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Gone", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
+            },
+            Array.Empty<ArchStepEdge>())));
+        var drifted = CreateHarness(enableArchDag: true, repo: repo, extraction: ExtractionReplying(calls, ClassAnchoredCoreFlow), profile: TestProfile);
+        using (var vm = drifted.ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(map);
+
+            // Slim cards: one status badge.
+            var coreCard = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.NodeId == coreSeed);
+            Assert.Equal(ArchStatusBadgeKind.Broken, coreCard.StatusBadgeKind);
+            Assert.Equal("1 stale", coreCard.StatusBadgeText);
+            Assert.Equal("1 file · 1 step", coreCard.CardMetaText);
+
+            vm.ZoomInSubsystem(coreSeed);
+            var update = vm.PrimaryAction!;
+            Assert.Matches(@"^Update 1 step \(~[\d.]+k? tok\)$", update.Label);
+            Assert.True(update.IsPaid);
+            var drift = Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.Drift);
+            Assert.Equal(update.Label, Assert.Single(drift.Actions).Label);
+
+            var step = Assert.Single(vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>());
+            Assert.Equal(ArchStatusBadgeKind.Broken, step.StatusBadgeKind);
+            // The card shows the step's weight; anchors and files are in its tooltip.
+            Assert.Equal("8 lines", step.CardMetaText);
+            Assert.Contains(step.CardTip.SafeFacts, f => f.Label == "Size" && f.Value == "1 anchor · 1 file · 8 lines");
+            vm.SelectNode(step.NodeId);
+            Assert.Contains(vm.Inspector.Actions, a => a.Label == update.Label && a.IsPaid);
+            Assert.Empty(calls);
+        }
+    }
+
+    [Fact]
+    public async Task Issues_fold_the_old_banners_and_only_git_notices_offer_Re_sync()
+    {
+        var map = CreateSampleSymbolMap();
+        string? orchId = null;
+        var (repo, coreId) = await SeedAsync(map, (record, core) =>
+        {
+            orchId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Orchestration/Runner.cs");
+            var mapped = WithLevel1(record, core, new ArchLevel1Graph(
+                core,
+                new[]
+                {
+                    new ArchStepNode("step:gone", core, "Gone", "Deleted.", ArchStepKind.Step,
+                        new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Gone", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
+                },
+                Array.Empty<ArchStepEdge>(),
+                SyncedBranch: "feature"));
+            // An avoid rule the code breaks: Orchestration → Core.
+            return mapped with { ForbiddenLevel0Edges = new[] { ArchForbiddenEdges.Key(orchId!, core) } };
+        });
+
+        var harness = CreateHarness(enableArchDag: true, git: new GatedGit(), repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        var git = Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.GitBaseline);
+        Assert.Contains("'feature'", git.Text);
+        Assert.Equal("Refresh", Assert.Single(git.Actions).Label);
+
+        // Every other dependency is allowed, so the ruled one is the only Level 0 hint: nothing to allow, only lift the rule.
+        Assert.DoesNotContain(vm.Issues, i => i.Kind == ArchIssueKind.Divergence);
+        var violation = Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.ForbiddenViolation);
+        Assert.Equal(orchId, violation.NodeId);
+        Assert.Equal(new[] { "Remove rule", "Open in editor" }, Labels(violation.Actions));
+
+        var drift = Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.Drift);
+        Assert.Contains("1 stale", drift.Text);
+        Assert.Equal("Open flow", Assert.Single(drift.Actions).Label);
+
+        Assert.All(vm.Issues.Where(i => i.Kind != ArchIssueKind.GitBaseline),
+            i => Assert.DoesNotContain(i.Actions, a => a.Label == "Refresh"));
+        Assert.Equal(3, vm.IssueCount);
+        Assert.Equal("3 hints", vm.IssuesChipText);
+        Assert.Contains(vm.Inspector.Details, d => d.StartsWith("3 hints:", StringComparison.Ordinal));
+
+        // A rule nothing violates is listed with Remove rule, which removes it.
+        vm.ForbidEdge(coreId, orchId!);
+        await vm.RefreshWithSymbolMapAsync(map);
+        var rule = Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.ForbiddenRule);
+        Assert.Contains("should not depend on", rule.Text);
+        Assert.Equal("Remove rule", Assert.Single(rule.Actions).Label);
+        rule.Actions[0].Command.Execute(null);
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.DoesNotContain(vm.Issues, i => i.Kind == ArchIssueKind.ForbiddenRule);
+
+        // The old banner properties keep working.
+        Assert.True(vm.HasGitBaselineNotice);
+        Assert.True(vm.CanResyncBaseline);
+        Assert.True(vm.HasDivergences);
+    }
+
+    [Fact]
+    public async Task Selection_drives_the_inspector_for_groups_subsystems_steps_and_the_overview()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+
+        vm.SelectNode("grp:core");
+        var inspector = vm.Inspector;
+        Assert.Equal("Group", inspector.KindLabel);
+        Assert.Equal("Core", inspector.Title);
+        Assert.Equal("3 projects · auto-grouped", inspector.Subtitle);
+        Assert.Equal(new[] { "Open group", "Pin as scope", "Rename / edit note…", "Ungroup" }, Labels(inspector.Actions));
+        Assert.Equal(Labels(inspector.Actions), Labels(vm.GetNodeActions("grp:core")));
+        Assert.Equal(new[] { "Acme.Core.A", "Acme.Core.B", "Acme.Core.C" }, inspector.Members.Select(m => m.Label).ToArray());
+        Assert.True(vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:core").IsSelected);
+        Assert.Equal("3 projects", vm.ArchitectureGraph.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:core").CardMetaText);
+
+        // A redraw keeps the selection on the new card.
+        vm.RefreshOverlaysAndStagingChips();
+        Assert.Equal("grp:core", vm.SelectedNodeId);
+        Assert.True(vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:core").IsSelected);
+
+        // Pin from the inspector; the label flips.
+        inspector.Actions.Single(a => a.Label == "Pin as scope").Command.Execute(null);
+        Assert.Equal(3, vm.CurrentArchitecture!.SelectedNodeIds!.Count);
+        Assert.Contains(vm.Inspector.Actions, a => a.Label == "Unpin scope");
+
+        // A member link opens it; the group is not drawn there, so the inspector shows the overview.
+        vm.Inspector.Members[0].Command!.Execute(null);
+        Assert.True(vm.IsStructuralView);
+        Assert.Null(vm.SelectedNodeId);
+        Assert.Equal("Overview", vm.Inspector.KindLabel);
+        Assert.Equal("Acme.Core.A", vm.Inspector.Title);
+        Assert.StartsWith("Next:", vm.Inspector.Details.Last());
+
+        // A file of the Files view.
+        var file = Assert.Single(vm.ArchitectureGraph!.Vertices.OfType<ArchStructuralFileVertex>());
+        vm.SelectNode(file.NodeId);
+        Assert.Equal("File", vm.Inspector.KindLabel);
+        Assert.Equal("Open in editor", Assert.Single(vm.Inspector.Actions).Label);
+        vm.SelectNode(null);
+        Assert.Equal("Overview", vm.Inspector.KindLabel);
+    }
+
+    [Fact]
+    public async Task Subsystem_and_step_inspectors_list_only_the_actions_that_apply()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        var map = CreateSampleSymbolMap();
+        await vm.RefreshWithSymbolMapAsync(map);
+        string orchId = ArchSubsystemMembership.For(vm.CurrentArchitecture!, map).OwnerOf("src/Orchestration/Runner.cs")!;
+        string? asked = null;
+        vm.QuickAskNodeRequested += id => asked = id;
+
+        // Overview first.
+        Assert.Equal("Overview", vm.Inspector.KindLabel);
+        Assert.Equal("FakeRepo", vm.Inspector.Title);
+        Assert.Contains("2 projects · 1 foundation · 1 test suite", vm.Inspector.Details);
+        Assert.Contains("No hints", vm.Inspector.Details);
+
+        // An unmapped project on Level 0.
+        vm.SelectNode(orchId);
+        var sub = vm.Inspector;
+        Assert.Equal("Project", sub.KindLabel);
+        Assert.StartsWith("Project · 1 file", sub.Subtitle);
+        Assert.Contains("Flow: not mapped yet", sub.Details);
+        Assert.Equal(
+            new[] { "Open files", "Pin as scope", "Plan here…", "Task here…", "Ask about it", "Map focus…", "Edit note…", "Group with…", "Move to Foundations" },
+            Labels(sub.Actions)); // no Map flow without an extraction service, no Open flow while unmapped, no Connect; Avoid… is in Rules
+        // By section, in one order for every inspector; editing, Avoid… and the rarely used Map focus… fold under More.
+        Assert.Equal(new[] { "Go", "Next run" }, sub.ActionGroups.Select(g => g.Title));
+        Assert.Equal(new[] { "Map focus…", "Edit note…", "Group with…", "Move to Foundations", "Avoid…" }, Labels(sub.MoreActions));
+        Assert.NotNull(sub.AddRuleAction);
+        Assert.Empty(sub.Rules);
+        Assert.False(sub.HasRules); // no "Dependencies to avoid" heading without a rule
+        // The right-click menu keeps every action in its section, Avoid… included.
+        Assert.Contains(vm.GetNodeActions(orchId), a => a.Label == "Edit note…" && a.EffectiveSection == ArchActionSection.Edit);
+
+        // The mapped project offers its flow.
+        vm.SelectNode(coreId);
+        Assert.Equal("Open flow", vm.Inspector.Actions[0].Label);
+        Assert.Contains(vm.Inspector.Details, d => d.StartsWith("Flow: 1 step", StringComparison.Ordinal));
+
+        // A step: anchors to locate, no Update while clean, no Connect.
+        vm.ZoomInSubsystem(coreId);
+        vm.SelectNode("step:engine");
+        var step = vm.Inspector;
+        Assert.Equal("Step", step.KindLabel);
+        Assert.EndsWith(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Title, step.Subtitle);
+        Assert.Equal("Engine.cs : Engine.Run", Assert.Single(step.Members).Label);
+        Assert.Equal(new[] { "Open in editor", "Open its files", "Pin as scope", "Plan here…", "Task here…", "Ask about it", "Edit note…" }, Labels(step.Actions));
+        step.Actions.Single(a => a.Label == "Ask about it").Command.Execute(null);
+        Assert.Equal("step:engine", asked);
+        Assert.Empty(vm.Inspector.Rules);
+    }
+
+    [Fact]
+    public async Task Pick_mode_completes_on_select_cancels_on_Esc_and_picking_the_source_ends_it()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        var map = CreateSampleSymbolMap();
+        await vm.RefreshWithSymbolMapAsync(map);
+        var membership = ArchSubsystemMembership.For(vm.CurrentArchitecture!, map);
+        string coreId = membership.OwnerOf("src/Core/Engine.cs")!;
+        string orchId = membership.OwnerOf("src/Orchestration/Runner.cs")!;
+        string orchTitle = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == orchId).Title;
+
+        // Forbid… from the inspector, completed by selecting the target.
+        vm.SelectNode(orchId);
+        // Avoid… shows once, in the Rules section (not also in the action list).
+        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == "Avoid…");
+        Assert.Equal("Avoid…", vm.Inspector.AddRuleAction?.Label);
+        Assert.Contains(vm.GetNodeActions(orchId), a => a.Label == "Avoid…");
+        vm.Inspector.AddRuleAction!.Command.Execute(null);
+        Assert.True(vm.IsPickMode);
+        Assert.Equal($"Pick the project {orchTitle} should not depend on · Esc to cancel", vm.PickModeText);
+        Assert.True(vm.CancelPickCommand.CanExecute(null));
+
+        vm.SelectNode(coreId);
+        Assert.False(vm.IsPickMode);
+        Assert.Equal(string.Empty, vm.PickModeText);
+        Assert.True(ArchForbiddenEdges.IsForbidden(vm.CurrentArchitecture, orchId, coreId));
+        Assert.Equal(coreId, vm.SelectedNodeId);
+        var rule = Assert.Single(vm.Inspector.Rules);
+        Assert.Equal("Remove rule", rule.RemoveAction.Label);
+
+        // Connect… is gone: a project's dependencies come from the code.
+        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == "Connect…");
+
+        // Group with… then Esc: nothing changes.
+        var before = vm.CurrentArchitecture;
+        vm.Inspector.Actions.Single(a => a.Label == "Group with…").Command.Execute(null);
+        Assert.True(vm.IsPickMode);
+        vm.CancelPickCommand.Execute(null);
+        Assert.False(vm.IsPickMode);
+        Assert.Equal(string.Empty, vm.PickModeText);
+        Assert.Same(before, vm.CurrentArchitecture);
+
+        // Picking the source itself ends the pick and adds nothing.
+        vm.BeginForbid(coreId);
+        Assert.True(vm.IsPickMode);
+        vm.SelectNode(coreId);
+        Assert.False(vm.IsPickMode);
+        Assert.Same(before, vm.CurrentArchitecture);
+    }
+
+    [Fact]
+    public async Task First_load_auto_groups_once_and_never_again_for_that_record()
+    {
+        var repo = new SpyArchRepo();
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using (var vm = harness.ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+            Assert.Equal(3, vm.CurrentArchitecture!.SubsystemGroups!.Count);
+            Assert.True(vm.CurrentArchitecture.AutoGroupDone);
+            Assert.Equal("Grouped 9 projects into 3 groups · Ungroup any group to undo", vm.StatusMessage);
+
+            foreach (var g in vm.CurrentArchitecture.SubsystemGroups!.ToList()) vm.Ungroup(g.Id);
+            await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+            Assert.Empty(vm.CurrentArchitecture!.SubsystemGroups!);
+            Assert.True(vm.CurrentArchitecture.AutoGroupDone);
+            await vm.FlushPendingSavesAsync();
+        }
+
+        // A new tab on the saved record does not group it again; it offers Group projects instead.
+        var reopened = CreateHarness(enableArchDag: true, repo: repo);
+        using (var vm = reopened.ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+            Assert.Empty(vm.CurrentArchitecture!.SubsystemGroups!);
+            Assert.Equal("Auto-group", vm.PrimaryAction!.Label);
+        }
+
+        // A small workspace is left alone.
+        var small = CreateHarness(enableArchDag: true);
+        using (var vm = small.ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+            Assert.Null(vm.CurrentArchitecture!.SubsystemGroups);
+            Assert.False(vm.CurrentArchitecture.AutoGroupDone);
+        }
+    }
+
+    [Fact]
+    public async Task Empty_states_cover_a_tab_that_never_loaded_and_the_feature_off()
+    {
+        using (var vm = CreateHarness(enableArchDag: true).ViewModel)
+        {
+            Assert.Equal("No map yet", vm.EmptyStateTitle);
+            Assert.Equal("Build map", vm.EmptyStateAction!.Label);
+            Assert.Equal("Overview", vm.Inspector.KindLabel);
+            Assert.Empty(vm.Issues);
+            Assert.Empty(vm.MenuActions);
+        }
+
+        using (var off = CreateHarness(enableArchDag: false).ViewModel)
+        {
+            await off.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+            Assert.Equal("Architecture map is off", off.EmptyStateTitle);
+            Assert.Null(off.EmptyStateAction);
+            Assert.Empty(off.Breadcrumb);
+            off.SelectNode("anything");
+            Assert.Null(off.SelectedNodeId);
+            Assert.Empty(off.GetNodeActions("anything"));
+        }
+
+        // A filter that hides everything offers Show all.
+        using (var vm = CreateHarness(enableArchDag: true).ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+            vm.SetFilterTask();
+            Assert.Equal("Nothing to show with this filter", vm.EmptyStateTitle);
+            vm.EmptyStateAction!.Command.Execute(null);
+            Assert.True(vm.IsFilterAll);
+            Assert.Null(vm.EmptyStateTitle);
+        }
+    }
+
+    // ------------------------------------------------------------------ The three review fixes
+
+    [Fact]
+    public async Task A_refresh_cancelled_by_a_newer_one_does_not_clear_the_busy_flag()
+    {
+        var git = new SequencedGit();
+        var harness = CreateHarness(enableArchDag: true, git: git);
+        using var vm = harness.ViewModel;
+        var map = CreateSampleSymbolMap();
+
+        var first = vm.RefreshWithSymbolMapAsync(map);
+        await git.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = vm.RefreshWithSymbolMapAsync(map); // cancels the first
+        await git.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(vm.IsBusy);
+
+        git.First.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(vm.IsBusy); // the newer refresh still runs
+
+        git.Second.SetResult();
+        await second.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(vm.IsBusy);
+        Assert.NotNull(vm.CurrentArchitecture);
+    }
+
+    [Fact]
+    public async Task Map_flow_evicts_the_old_exact_edges_while_a_layout_edit_keeps_them()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var calls = new List<string>();
+        var harness = CreateHarness(enableArchDag: true, repo: repo, extraction: ExtractionReplying(calls, ClassAnchoredCoreFlow), profile: TestProfile);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+
+        var edge = new ArchSymbolCallEdge("src/Core/Engine.cs", "Engine.Run", "src/Core/Engine.cs", "Engine.Run", 4);
+        vm.CacheExactCallEdges(coreId, new[] { edge });
+        vm.SaveNodePosition("step:engine", 10, 20);
+        Assert.True(vm.CollectCachedExactEdges().ContainsKey(coreId));
+
+        await vm.MapLevel1Async(coreId);
+
+        Assert.Single(calls);
+        var anchors = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps
+            .SelectMany(s => s.SafeAnchors).Select(a => a.SymbolPath).ToList();
+        Assert.Contains("Engine", anchors);
+        Assert.False(vm.CollectCachedExactEdges().ContainsKey(coreId));
+    }
+
+    [Fact]
+    public async Task A_stored_map_missing_a_code_dependency_draws_it_on_load_without_a_hint()
+    {
+        // A record saved under the old approved-snapshot rules, whose edges miss what the code references now.
+        var map = CreateSampleSymbolMap();
+        var (repo, coreId) = await SeedAsync(map, (record, _) => record with { SubsystemEdges = Array.Empty<ArchSubsystemEdge>() });
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        string orchId = ArchSubsystemMembership.For(vm.CurrentArchitecture!, map).OwnerOf("src/Orchestration/Runner.cs")!;
+
+        Assert.Contains(vm.CurrentArchitecture!.SubsystemEdges, e => e.SourceId == orchId && e.TargetId == coreId);
+        Assert.Empty(vm.ActiveDivergences);
+        Assert.DoesNotContain(vm.Issues, i => i.Kind is ArchIssueKind.Divergence or ArchIssueKind.NewDependency);
+    }
+
+    // ------------------------------------------------------------------ Helpers
+
+    /// <summary>A Core flow anchored on the Engine class (not its Run method), so the anchors differ from the seeded flow.</summary>
+    private const string ClassAnchoredCoreFlow = """
+        {"steps":[{"id":"step:engine-type","title":"Engine","behaviorSummary":"Holds the engine.","kind":"Step",
+          "anchors":[{"relativeFilePath":"src/Core/Engine.cs","symbolPath":"Engine"}]}],"edges":[],"portals":[]}
+        """;
+
+    [Fact]
+    public async Task Level1_unmapped_call_edges_show_only_for_the_selected_step()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Map/MapGraph.cs", new[]
+            {
+                new OutlineSymbol("MapGraph", "class", 1, 40, new[] { new OutlineSymbol("Weave()", "method", 3, 20) })
+            }),
+            new FileSymbolOutline("src/Core/Run/RunManager.cs", new[]
+            {
+                new OutlineSymbol("RunManager", "class", 1, 60, new[]
+                {
+                    new OutlineSymbol("Start()", "method", 3, 10),
+                    new OutlineSymbol("Rebuild(MapGraph graph)", "method", 12, 30)
+                })
+            })
+        });
+        ArchStepNode Step(string id, string core, string file, string symbol) =>
+            new(id, core, id, "b", ArchStepKind.Step, new[] { new ArchAnchor(file, symbol, "method", string.Empty) });
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                Step("weave", core, "src/Core/Map/MapGraph.cs", "MapGraph.Weave"),
+                Step("rebuild", core, "src/Core/Run/RunManager.cs", "RunManager.Rebuild"),
+                Step("start", core, "src/Core/Run/RunManager.cs", "RunManager.Start")
+            },
+            new[] { new ArchStepEdge("e1", "start", "rebuild") })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        // Map flow running for Core: its card is flagged (Godot draws the spell, WPF the mapping row).
+        var coreCard = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.NodeId == coreId);
+        vm.MappingSubsystemId = coreId;
+        Assert.True(coreCard.IsMapping);
+        vm.MappingSubsystemId = null;
+        Assert.False(coreCard.IsMapping);
+
+        vm.ZoomInSubsystem(coreId);
+        // The flow is laid out on first open (the canvas Sort layout) and every step has a position to keep.
+        Assert.All(vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>(), v => Assert.True(v.SavedX.HasValue && v.SavedY.HasValue));
+        var divergence = vm.ArchitectureGraph!.Edges.OfType<StagingEdge>().Single(e => e.Kind == StagingEdgeKind.Divergence);
+        Assert.True(divergence.IsHidden);
+        Assert.Contains(vm.Issues, i => i.Kind == ArchIssueKind.Divergence && i.NodeId == "rebuild");
+
+        vm.SelectNode("weave");   // the target end shows it too
+        Assert.False(divergence.IsHidden);
+        vm.SelectNode("start");   // a step it does not touch
+        Assert.True(divergence.IsHidden);
+        vm.SelectNode(null);
+        Assert.True(divergence.IsHidden);
+
+        // Level 2: the Inspector lists what the step's code uses, and double-click zooms into its files.
+        vm.SelectNode("rebuild");
+        var uses = Assert.Single(vm.Inspector.Sections, s => s.Title == "Uses");
+        Assert.Equal("MapGraph", Assert.Single(uses.Links).Label);
+
+        vm.OpenNode("rebuild");
+        Assert.True(vm.IsStructuralView);
+        Assert.Equal("rebuild", vm.Breadcrumb[^1].Label);
+        var files = vm.ArchitectureGraph!.Vertices.OfType<ArchStructuralFileVertex>().ToDictionary(f => f.RelativeFilePath);
+        Assert.Equal(ArchStatusBadgeKind.StepCode, files["src/Core/Run/RunManager.cs"].StatusBadgeKind);
+        Assert.Equal(0.6, files["src/Core/Map/MapGraph.cs"].CardOpacity);   // a neighbour, dimmed
+
+        vm.GoUp();
+        Assert.True(vm.IsLevel1);
+        Assert.Equal("rebuild", vm.SelectedNodeId);
+    }
+
+    [Fact]
+    public async Task An_empty_file_list_from_the_editor_keeps_the_stored_map_and_saves_nothing()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
+        });
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core, new[] { new ArchStepNode("step:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>())));
+        int savesBefore = repo.SaveCalls;
+
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>()));
+        await vm.FlushPendingSavesAsync();
+
+        var core = Assert.Single(vm.CurrentArchitecture!.Subsystems, s => s.Id == coreId);
+        Assert.NotNull(core.Level1Graph);                 // the stored map is shown
+        Assert.Equal(savesBefore, repo.SaveCalls);         // and nothing was saved over it
+        Assert.StartsWith("Waiting for the editor", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task A_flow_saved_under_older_layout_rules_is_laid_out_again_once_then_keeps_drags()
+    {
+        var map = CreateSampleSymbolMap();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:a", core, "A", "a", SavedX: 0, SavedY: 0),
+                new ArchStepNode("step:b", core, "B", "b", SavedX: 1000, SavedY: 0)   // the old, wide spacing
+            },
+            new[] { new ArchStepEdge(Id: "edge:a->b", SourceStepId: "step:a", TargetStepId: "step:b") })));
+
+        using (var vm = CreateHarness(enableArchDag: true, repo: repo).ViewModel)
+        {
+            await vm.RefreshWithSymbolMapAsync(map);
+            vm.ZoomInSubsystem(coreId);
+            await vm.FlushPendingSavesAsync();
+
+            var flow = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
+            Assert.Equal(1, flow.LayoutVersion);
+            double gap = flow.Steps.Single(s => s.Id == "step:b").SavedX!.Value - flow.Steps.Single(s => s.Id == "step:a").SavedX!.Value;
+            Assert.Equal(ArchLevel1Layout.StepCardWidth + WonderBuild.Presentation.Staging.Common.StagingDagLayoutCalculator.LeftToRightLayerGap, gap, 1);
+
+            vm.SaveNodePosition("step:b", 2000, 0);   // a drag after the re-layout
+            await vm.FlushPendingSavesAsync();
+        }
+
+        using var reopened = CreateHarness(enableArchDag: true, repo: repo).ViewModel;
+        await reopened.RefreshWithSymbolMapAsync(map);
+        reopened.ZoomInSubsystem(coreId);
+        Assert.Equal(2000, reopened.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:b").SavedX);
+    }
+
+    [Fact]
+    public async Task With_no_saved_map_an_empty_file_list_waits_without_offering_a_button()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+
+        await vm.RefreshWithSymbolMapAsync(new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>()));
+
+        Assert.Equal("Waiting for the editor…", vm.EmptyStateTitle);
+        Assert.Null(vm.EmptyStateAction);                  // nothing to click while the editor is starting
+
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+        Assert.False(vm.HasEmptyState && vm.EmptyStateTitle == "Waiting for the editor…");
+    }
+
+    [Fact]
+    public async Task Before_the_editor_names_the_workspace_the_saved_map_is_found_by_its_root()
+    {
+        const string root = "C:/Repo";
+        string key = WorkspaceInfoPayload.ComputeWorkspaceKey(root)!;
+        var repo = new SpyArchRepo();
+        await repo.SaveArchitectureAsync(new WorkspaceArchitectureRecord(key, root, new[]
+        {
+            new ArchSubsystemNode("sub:core", "Core", "Domain", new[] { "src/Core/**" }, "src/Core",
+                Level1Graph: new ArchLevel1Graph("sub:core", new[] { new ArchStepNode("step:run", "sub:core", "Run", "Runs.") }, Array.Empty<ArchStepEdge>()))
+        }, Array.Empty<ArchSubsystemEdge>()));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        harness.Bridge.WorkspaceKey = null;                // the host has not said which workspace is open yet
+        using var vm = harness.ViewModel;
+
+        await vm.RefreshWithSymbolMapAsync(new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
+        }, root));
+        await vm.FlushPendingSavesAsync();
+
+        Assert.Equal(key, vm.CurrentArchitecture!.WorkspaceKey);
+        Assert.NotNull(Assert.Single(vm.CurrentArchitecture.Subsystems, s => s.Id == "sub:core").Level1Graph);
+    }
+
+    private static ArchLevel1ExtractionService ExtractionReplying(List<string> calls, string reply) =>
+        new((profile, _, _, _, _) =>
+        {
+            lock (calls) calls.Add(profile.ProfileName ?? string.Empty);
+            return Task.FromResult<(string, TokenUsageInfo?)>((reply, null));
+        }, new FakePromptCatalog());
+
+    private static WorkspaceArchitectureRecord WithLevel1(WorkspaceArchitectureRecord record, string subsystemId, ArchLevel1Graph graph) =>
+        record with
+        {
+            Subsystems = record.Subsystems
+                .Select(s => string.Equals(s.Id, subsystemId, StringComparison.OrdinalIgnoreCase) ? s with { Level1Graph = graph } : s)
+                .ToList()
+        };
+
+    /// <summary>Builds the map's record once, edits it (with the Core subsystem's id) and stores it in a fresh repository.</summary>
+    private async Task<(SpyArchRepo Repo, string CoreId)> SeedAsync(
+        WorkspaceSymbolMapPayload map,
+        Func<WorkspaceArchitectureRecord, string, WorkspaceArchitectureRecord> edit)
+    {
+        var repo = new SpyArchRepo();
+        WorkspaceArchitectureRecord record;
+        using (var seed = CreateHarness(enableArchDag: true, repo: repo).ViewModel)
+        {
+            await seed.RefreshWithSymbolMapAsync(map);
+            record = seed.CurrentArchitecture!;
+        }
+
+        string coreId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Core/Engine.cs")!;
+        await repo.SaveArchitectureAsync(edit(record, coreId));
+        return (repo, coreId);
+    }
+
+    /// <summary>Prompts that are their own ids: enough to build and estimate a request.</summary>
+    private sealed class FakePromptCatalog : IPromptCatalog
+    {
+        public bool IsLoaded => true;
+        public string Get(string id) => id;
+        public string Format(string id, params (string Name, string Value)[] values) =>
+            id + " " + string.Join(" ", values.Select(v => v.Value));
+        public event EventHandler? Reloaded { add { } remove { } }
+    }
+
+    [Fact]
+    public async Task A_mapped_subsystem_lists_its_files_no_step_covers()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) }),
+            new FileSymbolOutline("src/Core/Extra/Helper.cs", new[] { new OutlineSymbol("Helper", "class", 1, 10) })
+        });
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core, new[] { new ArchStepNode("step:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>(),
+            MappedFiles: new[] { "src/Core/Engine.cs" })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        vm.SelectNode(coreId);
+
+        var link = Assert.Single(CoverageGroup(vm.Inspector, ArchInspectorBuilder.NewFilesGroup));
+        Assert.Equal("Helper.cs", link.Label);
+        Assert.Equal("Extra", link.Detail);
+        Assert.NotNull(link.Command);
+    }
+
+    [Fact]
+    public void Hovering_an_impact_chip_fades_the_tasks_that_do_not_touch_its_subsystem()
+    {
+        var tasks = Enumerable.Range(1, 3).Select(n => new PlanTaskVertex(new TaskNodeStub(n))).ToList();
+        var chip = new ArchImpactChipViewModel("sub:core", "▣ Core (2)", "tip", "#4EC9B0", null, tasks, new[] { tasks[0], tasks[2] });
+
+        chip.SetHovered(true);
+        Assert.Equal(new[] { false, true, false }, tasks.Select(t => t.IsArchDimmed));
+
+        chip.HoverCommand.Execute(false);
+        Assert.All(tasks, t => Assert.False(t.IsArchDimmed));
+    }
+
+    [Fact]
+    public async Task A_task_root_names_the_subsystems_its_files_touch_and_its_chips_fade_the_other_files()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+
+        var graph = new StagingGraph();
+        var root = new ChangeSetRootVertex();
+        var engine = new FileGroupVertex { FilePath = "src/Core/Engine.cs" };
+        var helper = new FileGroupVertex { FilePath = "src/Core/Helper.cs" };
+        var runner = new FileGroupVertex { FilePath = "src/Orchestration/Runner.cs" };
+        graph.AddVertex(root);
+        foreach (var file in new[] { engine, helper, runner })
+        {
+            graph.AddVertex(file);
+            graph.AddEdge(new StagingEdge(root, file, "#ffffff"));
+        }
+
+        vm.PopulateStagingArchChips(graph);
+
+        Assert.StartsWith("Touches ▣ ", root.ArchImpactText);
+        Assert.Contains("(2 files)", root.ArchImpactText);
+        var core = root.ArchImpactChips[0];                           // most files first
+        Assert.EndsWith("(2)", core.Label);
+
+        core.SetHovered(true);
+        Assert.Equal(new[] { false, false, true }, new[] { engine, helper, runner }.Select(f => f.IsArchDimmed));
+        core.SetHovered(false);
+        Assert.False(runner.IsArchDimmed);
+    }
+
+    [Fact]
+    public void Opening_an_impact_chip_restores_the_faded_tasks_first()
+    {
+        var tasks = Enumerable.Range(1, 2).Select(n => new PlanTaskVertex(new TaskNodeStub(n))).ToList();
+        bool opened = false;
+        var chip = new ArchImpactChipViewModel("sub:core", "▣ Core (1)", "tip", null, new WonderBuild.Presentation.Common.RelayCommand(() => opened = true), tasks, new[] { tasks[0] });
+
+        chip.SetHovered(true);
+        chip.OpenCommand!.Execute(null);   // the tab switch may never deliver a mouse leave
+
+        Assert.True(opened);
+        Assert.All(tasks, t => Assert.False(t.IsArchDimmed));
+    }
+
+    [Fact]
+    public void A_chip_with_the_same_label_but_other_touching_tasks_replaces_the_old_one()
+    {
+        var tasks = Enumerable.Range(1, 2).Select(n => new PlanTaskVertex(new TaskNodeStub(n))).ToList();
+        var goal = new PlanGoalVertex(new PlanStub());
+        var first = new ArchImpactChipViewModel("sub:core", "▣ Core (1)", "tip", null, null, tasks, new[] { tasks[0] });
+        var second = new ArchImpactChipViewModel("sub:core", "▣ Core (1)", "tip", null, null, tasks, new[] { tasks[1] });
+
+        goal.SetArchImpact("Touches Core", new[] { first });
+        goal.SetArchImpact("Touches Core", new[] { second });
+        Assert.Same(second, Assert.Single(goal.ArchImpactChips));
+
+        goal.SetArchImpact("Touches Core", new[] { new ArchImpactChipViewModel("sub:core", "▣ Core (1)", "tip", null, null, tasks, new[] { tasks[1] }) });
+        Assert.Same(second, Assert.Single(goal.ArchImpactChips)); // nothing changed: the chips are kept
+    }
+
+    private sealed class PlanStub : WonderBuild.Presentation.Abstractions.IPlanGraphSource
+    {
+        public Guid? PlanId => null;
+        public IReadOnlyList<WonderBuild.Presentation.Abstractions.IPlanTaskNode> TaskNodes => Array.Empty<WonderBuild.Presentation.Abstractions.IPlanTaskNode>();
+        public IReadOnlyList<WonderBuild.Core.Models.PlanChallenge> RootChallenges => Array.Empty<WonderBuild.Core.Models.PlanChallenge>();
+        public void OnChallengeChosen(WonderBuild.Core.Models.PlanChallenge challenge) { }
+        public event Action? StructureChanged { add { } remove { } }
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    }
+
+    private sealed class TaskNodeStub(int number) : WonderBuild.Presentation.Abstractions.IPlanTaskNode
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public int Number => number;
+        public string Title => $"Task {number}";
+        public IReadOnlyList<Guid> NeedIds => Array.Empty<Guid>();
+        public Guid? TaskRecordId => null;
+        public bool IsActive => false;
+        public bool HasSettledRun => false;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    }
+
+    [Fact]
+    public async Task In_a_flow_with_nothing_lit_the_lens_bar_names_the_projects_files_that_are_in_no_step()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var git = new ChangedFilesGit { Changed = new[] { "src/Core/Helper.cs" } };
+        var harness = CreateHarness(enableArchDag: true, git: git, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+        vm.OpenNode(coreId);
+
+        await vm.ShowUncommittedChangesAsync();
+
+        Assert.Equal("1 uncommitted file: none in this flow's steps · 1 is in this project but in no step (Helper.cs)", vm.TaskLensText);
+    }
+
+    [Fact]
+    public async Task Show_uncommitted_changes_lights_the_changed_parts_of_the_map()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var git = new ChangedFilesGit { Changed = new[] { "src/Core/Engine.cs" } };
+        var harness = CreateHarness(enableArchDag: true, git: git, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+
+        await vm.ShowUncommittedChangesAsync();
+
+        Assert.True(vm.HasTaskLens);
+        // The bar counts what is lit in the shown view: the project on the map, its step in the flow.
+        Assert.Equal("1 uncommitted file: 1 project lit here", vm.TaskLensText);
+        vm.OpenNode(coreId);
+        Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
+        Assert.Equal("1 uncommitted file: 1 step lit here", vm.TaskLensText);
+        vm.NavigateToLevel0();
+        Assert.Contains(coreId, vm.TaskLens!.NodeIds);
+        Assert.Contains("step:engine", vm.TaskLens.NodeIds);
+        Assert.Contains("file:src/Core/Engine.cs", vm.TaskLens.NodeIds);
+
+        // After a commit the lens from before would show a state that no longer exists: it is cleared.
+        git.Changed = Array.Empty<string>();
+        await vm.ShowUncommittedChangesAsync();
+        Assert.False(vm.HasTaskLens);
+        Assert.Equal("No uncommitted changes.", vm.StatusMessage);
+    }
+
+    /// <summary>Git that reports a fixed list of uncommitted files (and a fixed HEAD).</summary>
+    private sealed class ChangedFilesGit : IWorkspaceGit
+    {
+        public IReadOnlyList<string> Changed { get; set; } = Array.Empty<string>();
+        public Task<IReadOnlyList<string>> GetChangedFilesSinceAsync(string workspaceRoot, string? baseCommitSha, CancellationToken ct = default) =>
+            Task.FromResult(baseCommitSha == null ? Changed : (IReadOnlyList<string>)Array.Empty<string>());
+        public Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("0123456789abcdef");
+        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("main");
+        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>Git whose first two HEAD lookups each wait for their own gate, ignoring cancellation.</summary>
+    private sealed class SequencedGit : IWorkspaceGit
+    {
+        private int _calls;
+        public TaskCompletionSource First { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FirstEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default)
+        {
+            int call = Interlocked.Increment(ref _calls);
+            if (call == 1)
+            {
+                FirstEntered.TrySetResult();
+                await First.Task;
+            }
+            else if (call == 2)
+            {
+                SecondEntered.TrySetResult();
+                await Second.Task;
+            }
+            return "0123456789abcdef";
+        }
+
+        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("main");
+        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+}

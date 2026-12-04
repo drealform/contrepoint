@@ -1,0 +1,371 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using WonderBuild.Core.Configuration.Secrets;
+using WonderBuild.Core.Llm;
+
+namespace WonderBuild.Core.Configuration;
+
+public sealed class UserSettingsManager
+{
+    private static readonly Lazy<UserSettingsManager> _lazy = new(() => new UserSettingsManager(BrainLaunchOptions.Current.ProfileRoot));
+    public static UserSettingsManager Instance => _lazy.Value;
+
+    private readonly string _appFolder;
+    private readonly string _configFilePath;
+    private readonly ISecretStore _secrets;
+    private readonly SemaphoreSlim _fileLock = new(1, 1);
+    private readonly JsonSerializerOptions _jsonOptions = UserSettingsJsonContext.CreateOptions();
+
+    private UserSettings? _cachedSettings;
+    private string? _loadFailure;
+
+    public event Action<UserSettings>? SettingsChanged;
+
+    /// <summary>
+    /// The one in-memory settings object. The first access loads it (creating the file on a first run) under the file
+    /// lock, so threads reaching it together neither write the file at once nor end up holding different objects.
+    /// </summary>
+    public UserSettings Current
+    {
+        get
+        {
+            if (_cachedSettings is { } cached) return cached;
+
+            _fileLock.Wait();
+            try
+            {
+                return _cachedSettings ??= LoadOrCreateDefaults();
+            }
+            finally
+            {
+                _fileLock.Release();
+            }
+        }
+    }
+    public string AppFolder => _appFolder;
+
+    /// <param name="customRoot">The profile root; null for the user's default profile.</param>
+    /// <param name="secretStore">Where API keys are kept; by default the platform's store (<see cref="SecretStores"/>).</param>
+    public UserSettingsManager(string? customRoot = null, ISecretStore? secretStore = null)
+    {
+        var root = customRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        _appFolder = Path.Combine(root, "Contrepoint");
+        _configFilePath = Path.Combine(_appFolder, "settings.json");
+
+        Directory.CreateDirectory(_appFolder);
+        _secrets = secretStore ?? SecretStores.ForCurrentPlatform(_appFolder, isDefaultProfile: customRoot == null);
+    }
+
+    // --- Configuration (JSON) ---
+
+    public async Task<UserSettings> LoadAsync(CancellationToken ct = default)
+    {
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            if (!File.Exists(_configFilePath))
+            {
+                var defaults = new UserSettings();
+                var defaultJson = JsonSerializer.Serialize(defaults, _jsonOptions);
+                await WriteSettingsFileAsync(defaultJson, ct);
+                _cachedSettings = defaults;
+                return defaults;
+            }
+
+            var json = await File.ReadAllTextAsync(_configFilePath, ct);
+            _cachedSettings = ParseOrQuarantine(json);
+            return _cachedSettings;
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    public Task SaveAsync(UserSettings settings, CancellationToken ct = default) => SaveAsync(settings, notify: true, ct);
+
+    /// <summary>
+    /// Saves the settings. <paramref name="notify"/> false skips <see cref="SettingsChanged"/>, for a value only its
+    /// owner reads (e.g. the remembered prompt mode), so listeners do not reload for it.
+    /// </summary>
+    public async Task SaveAsync(UserSettings settings, bool notify, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            if (_loadFailure != null)
+            {
+                throw new InvalidOperationException($"Settings were not saved: {_loadFailure}");
+            }
+
+            _cachedSettings = settings;
+            var json = JsonSerializer.Serialize(settings, _jsonOptions);
+            await WriteOffCallerThreadAsync(json, ct);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+
+        if (notify) RaiseSettingsChanged(settings);
+    }
+
+    /// <summary>
+    /// Writes the file on a pool thread: creating, flushing to disk and replacing it block for 10–30 ms, which froze
+    /// the UI when a save ran there. The JSON is made before, on the caller's thread, from the object the UI edits;
+    /// the await returns to the caller's context, so <see cref="SettingsChanged"/> is still raised there.
+    /// </summary>
+    private Task WriteOffCallerThreadAsync(string json, CancellationToken ct) =>
+        Task.Run(() => WriteSettingsFileAsync(json, ct), ct);
+
+    /// <summary>
+    /// INVARIANT: settings.json is replaced whole, never written in place. A write that is interrupted or cancelled
+    /// leaves the previous file, not a truncated one (which the next start could not read, see ParseOrQuarantine).
+    /// </summary>
+    private async Task WriteSettingsFileAsync(string json, CancellationToken ct)
+    {
+        string pending = _configFilePath + ".tmp";
+        var t = System.Diagnostics.Stopwatch.StartNew(); // TEMP [SaveTiming]
+        await using (var stream = new FileStream(pending, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+        {
+            Serilog.Log.Information("[SaveTiming] file: create {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+            await stream.WriteAsync(Utf8NoBom.GetBytes(json), ct);
+            Serilog.Log.Information("[SaveTiming] file: write {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+            // On disk before the replace: a power loss after the move must not leave an empty settings.json.
+            stream.Flush(flushToDisk: true);
+            Serilog.Log.Information("[SaveTiming] file: flush to disk {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+        }
+        Serilog.Log.Information("[SaveTiming] file: close {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+
+        int attempts = 1;
+        for (int attempt = 1; !TryReplaceSettingsFile(pending, lastAttempt: attempt == ReplaceAttempts); attempt++)
+        {
+            attempts = attempt + 1;
+            await Task.Delay(ReplaceRetryDelay * attempt, CancellationToken.None);
+        }
+        Serilog.Log.Information("[SaveTiming] file: replace {Ms:F1} ms ({Attempts} attempts)", t.Elapsed.TotalMilliseconds, attempts);
+    }
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private const int ReplaceAttempts = 6;
+    private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(25);
+
+    /// <summary>
+    /// Windows refuses the replace while another reader has settings.json open (a second manager, a scanner), which
+    /// lasts moments: false asks the caller to try again, and the last attempt lets the error through.
+    /// </summary>
+    private bool TryReplaceSettingsFile(string pending, bool lastAttempt)
+    {
+        try
+        {
+            File.Move(pending, _configFilePath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (!lastAttempt && ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public Task UpdateAsync(Action<UserSettings> mutate, CancellationToken ct = default) =>
+        UpdateIfChangedAsync(settings => { mutate(settings); return true; }, notify: true, ct);
+
+    /// <summary>
+    /// Changes the settings and saves them as one step, under the file lock: no other update or save runs between
+    /// the change and the write, so two updates of different fields both land and none is written half-changed.
+    /// <paramref name="mutate"/> returns false when it changed nothing, and then nothing is written.
+    /// INVARIANT: the change is made to <see cref="Current"/> itself, never to a copy read again from disk, so every
+    /// holder of the settings object sees it and an update cannot drop a change another caller made in memory.
+    /// </summary>
+    /// <returns>Whether the settings were changed and written.</returns>
+    public async Task<bool> UpdateIfChangedAsync(Func<UserSettings, bool> mutate, bool notify, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        UserSettings settings;
+        var t = System.Diagnostics.Stopwatch.StartNew(); // TEMP [SaveTiming]
+        await _fileLock.WaitAsync(ct);
+        Serilog.Log.Information("[SaveTiming] write: lock wait {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+        try
+        {
+            settings = _cachedSettings ??= LoadOrCreateDefaults();
+            if (_loadFailure != null)
+            {
+                throw new InvalidOperationException($"Settings were not saved: {_loadFailure}");
+            }
+
+            if (!mutate(settings)) return false;
+            Serilog.Log.Information("[SaveTiming] write: mutate {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
+            var json = JsonSerializer.Serialize(settings, _jsonOptions);
+            Serilog.Log.Information("[SaveTiming] write: serialize {Ms:F1} ms ({Chars} chars)", t.Elapsed.TotalMilliseconds, json.Length); t.Restart();
+            await WriteOffCallerThreadAsync(json, ct);
+            Serilog.Log.Information("[SaveTiming] write: file total {Ms:F1} ms", t.Elapsed.TotalMilliseconds);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+
+        if (notify) RaiseSettingsChanged(settings);
+        return true;
+    }
+
+    // TEMP [SaveTiming]: times each SettingsChanged listener to find what makes Save & Apply slow. Remove afterwards.
+    private void RaiseSettingsChanged(UserSettings settings)
+    {
+        var handlers = SettingsChanged;
+        if (handlers == null) return;
+
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        var each = new System.Diagnostics.Stopwatch();
+        foreach (Action<UserSettings> handler in handlers.GetInvocationList())
+        {
+            each.Restart();
+            handler(settings);
+            Serilog.Log.Information("[SaveTiming] listener {Listener}: {Ms:F1} ms",
+                $"{handler.Method.DeclaringType?.FullName}.{handler.Method.Name}", each.Elapsed.TotalMilliseconds);
+        }
+        Serilog.Log.Information("[SaveTiming] all SettingsChanged listeners: {Ms:F1} ms", total.Elapsed.TotalMilliseconds);
+    }
+
+    // --- Secrets (ISecretStore: DPAPI files, macOS Keychain, Linux Secret Service) ---
+
+    /// <summary>
+    /// Stores an API key or other secret for the current user; an empty value deletes it. Throws
+    /// <see cref="SecretStoreException"/> when the platform has no keyring to keep it in.
+    /// INVARIANT: never falls back to a readable file.
+    /// </summary>
+    public void SetSecret(string keyName, string secretValue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyName);
+
+        if (string.IsNullOrWhiteSpace(secretValue)) _secrets.Delete(keyName);
+        else _secrets.Set(keyName, secretValue);
+    }
+
+    /// <summary>The stored secret, or else its environment variable; null when there is neither.</summary>
+    public string? GetSecret(string keyName)
+    {
+        string? stored = GetStoredSecret(keyName);
+        if (stored != null) return stored;
+
+        string? variable = FindSecretEnvironmentVariable(keyName);
+        return variable == null ? null : Environment.GetEnvironmentVariable(variable);
+    }
+
+    /// <summary>
+    /// A profile's API key: the stored one first, then its environment variable; empty when there is neither. Throws
+    /// <see cref="SecretStoreException"/> when a stored key cannot be read, instead of falling back to the environment.
+    /// </summary>
+    public string GetProfileApiKey(string profileName)
+    {
+        string? stored = GetStoredProfileApiKey(profileName);
+        if (stored != null) return stored;
+
+        string? variable = FindSecretEnvironmentVariable(ProfileApiKeyNames.Stored(profileName))
+                           ?? FindSecretEnvironmentVariable(ProfileApiKeyNames.Legacy(profileName));
+        return variable == null ? string.Empty : Environment.GetEnvironmentVariable(variable) ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The profile's stored API key, or null when none is stored. Never reads the environment. A key that older saves
+    /// kept only under the legacy name is moved to the one stored name on the way.
+    /// </summary>
+    public string? GetStoredProfileApiKey(string profileName)
+    {
+        string name = ProfileApiKeyNames.Stored(profileName);
+        string legacy = ProfileApiKeyNames.Legacy(profileName);
+
+        string? stored = _secrets.Get(name);
+        if (stored != null || string.Equals(name, legacy, StringComparison.Ordinal)) return stored;
+
+        string? old = _secrets.Get(legacy);
+        if (old == null) return null;
+
+        try
+        {
+            _secrets.Set(name, old);
+            // On Windows the two names can be the same entry (its files ignore case): deleting would remove the copy.
+            if (!string.Equals(name, legacy, StringComparison.OrdinalIgnoreCase)) _secrets.Delete(legacy);
+        }
+        catch (SecretStoreException ex)
+        {
+            Serilog.Log.Warning(ex, "[Secrets] The key under {Legacy} could not be moved to {Name}; it is read from the old name.", legacy, name);
+        }
+        return old;
+    }
+
+    /// <summary>
+    /// The environment variable that holds this secret (e.g. OPENAI_API_KEY), or null when none is set. Its value is
+    /// used when nothing is stored; it is never copied into the store.
+    /// </summary>
+    public static string? FindSecretEnvironmentVariable(string keyName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyName);
+
+        string upper = keyName.ToUpperInvariant();
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(upper))) return upper;
+        return !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(keyName)) ? keyName : null;
+    }
+
+    /// <summary>The secret saved with <see cref="SetSecret"/>, or null when none is stored. Never reads the environment.</summary>
+    public string? GetStoredSecret(string keyName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyName);
+        return _secrets.Get(keyName);
+    }
+
+    private UserSettings LoadOrCreateDefaults()
+    {
+        if (!File.Exists(_configFilePath))
+        {
+            var defaults = new UserSettings();
+            var json = JsonSerializer.Serialize(defaults, _jsonOptions);
+            string pending = _configFilePath + ".tmp";
+            File.WriteAllText(pending, json);
+            for (int attempt = 1; !TryReplaceSettingsFile(pending, lastAttempt: attempt == ReplaceAttempts); attempt++)
+            {
+                Thread.Sleep(ReplaceRetryDelay * attempt);
+            }
+
+            return defaults;
+        }
+
+        return ParseOrQuarantine(File.ReadAllText(_configFilePath));
+    }
+
+    /// <summary>
+    /// Falling back to defaults here would let the next save overwrite the user's profiles, so a settings file that
+    /// cannot be parsed is copied aside, further saves are refused, and the load fails with the file named.
+    /// </summary>
+    private UserSettings ParseOrQuarantine(string json)
+    {
+        try
+        {
+            var settings = JsonSerializer.Deserialize<UserSettings>(json, _jsonOptions)
+                ?? throw new JsonException("The file contains null.");
+            if (settings.MigrateLegacyProfileSettings())
+            {
+                Serilog.Log.Information("[Settings] Moved the global parallel-batches and latency settings onto each profile.");
+            }
+            if (settings.RepairProfileConcurrency())
+            {
+                Serilog.Log.Information("[Settings] Profiles saved with 0 concurrent requests are back to {Default}.", ModelProviderConfig.DefaultMaxConcurrentRequests);
+            }
+            _loadFailure = null;
+            WonderBuild.Core.Llm.OpenAiRouting.ForceChatCompletions = settings.UseOpenAiChatCompletions;
+            return settings;
+        }
+        catch (JsonException ex)
+        {
+            string backup = Path.Combine(_appFolder, $"settings.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Copy(_configFilePath, backup, overwrite: true);
+            _loadFailure = $"'{_configFilePath}' could not be read ({ex.Message}). A copy was saved as '{backup}'; fix or delete the file and restart.";
+            throw new InvalidDataException(_loadFailure, ex);
+        }
+    }
+}

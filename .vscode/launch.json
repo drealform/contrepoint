@@ -1,0 +1,125 @@
+{
+  "version": "0.2.1",
+  "configurations": [
+    {
+      "name": "Launch Hands (Debug + Live Logs)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "stopAtEntry": false,
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/WonderBuild.Hands",
+        "--user-data-dir=${workspaceFolder}/.vscode/test-user-data",
+        "--inspect-extensions=9993",
+        "${workspaceFolder}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/WonderBuild.Hands/out/**/*.js"
+      ],
+      "preLaunchTask": "build-all-for-launch"
+    },
+    {
+      "name": "Launch Hands (Debug + Live Logs, Godot build)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "stopAtEntry": false,
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/WonderBuild.Hands",
+        "--user-data-dir=${workspaceFolder}/.vscode/test-user-data",
+        "--inspect-extensions=9993",
+        "${workspaceFolder}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/WonderBuild.Hands/out/**/*.js"
+      ],
+      "preLaunchTask": "build-godot-for-launch"
+    },
+    {
+      "name": "Launch Hands (Direct / No Debug)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "noDebug": true,
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/WonderBuild.Hands",
+        "--user-data-dir=${workspaceFolder}/.vscode/test-env"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/WonderBuild.Hands/out/**/*.js"
+      ],
+      "preLaunchTask": "build-all-for-launch"
+    },
+    {
+      "name": "Launch WPF Brain (.NET)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/src/WonderBuild.Brain.Wpf/bin/Debug/net8.0-windows/Contrepoint.Wpf.dll",
+      "args": ["--simulate-hands"],
+      "cwd": "${workspaceFolder}/src/WonderBuild.Brain.Wpf",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "preLaunchTask": "build-wpf",
+      "logging": {
+        "moduleLoad": false
+      }
+    },
+    {
+      "name": "Attach to WPF Brain (.NET)",
+      "type": "coreclr",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    },
+    {
+      "name": "Launch Godot Brain (.NET)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${env:GODOT}",
+      "args": ["--path", "${workspaceFolder}/src/WonderBuild.Brain.Godot", "--", "--simulate-hands"],
+      "cwd": "${workspaceFolder}/src/WonderBuild.Brain.Godot",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "preLaunchTask": "build-godot",
+      "logging": {
+        "moduleLoad": false
+      }
+    },
+    {
+      "name": "Launch Godot Brain with Hands (.NET)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${env:GODOT}",
+      "args": ["--path", "${workspaceFolder}/src/WonderBuild.Brain.Godot"],
+      "cwd": "${workspaceFolder}/src/WonderBuild.Brain.Godot",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "logging": {
+        "moduleLoad": false
+      }
+    },
+    {
+      "name": "Attach to Godot Brain (.NET)",
+      "type": "coreclr",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Launch Hands + Brain Together",
+      "configurations": [
+        "Launch Hands (Debug + Live Logs)",
+        "Launch WPF Brain (.NET)"
+      ],
+      "stopAll": true
+    },
+    {
+      "name": "Launch Hands + Godot Brain Together",
+      "configurations": [
+        "Launch Hands (Debug + Live Logs, Godot build)",
+        "Launch Godot Brain with Hands (.NET)"
+      ],
+      "stopAll": true
+    }
+  ]
+}

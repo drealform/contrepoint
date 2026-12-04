@@ -1,0 +1,35 @@
+<UserControl x:Class="WonderBuild.Brain.Wpf.Health.Views.HealthProblemStripView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:components="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=components:SystemHealthViewModel}">
+
+    <!-- Health action styles -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/WonderBuild.Brain.Wpf.Health;component/Themes/HealthStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- Diagnostics actions -->
+    <WrapPanel HorizontalAlignment="Right">
+        <Button AutomationProperties.AutomationId="Health.OpenLogs" Content="Open logs"
+                Style="{StaticResource HealthActionButtonStyle}"
+                Command="{Binding OpenLogsFolderCommand}" Padding="8,4" Margin="0,0,6,0"/>
+        <Button AutomationProperties.AutomationId="Health.AnalyzeLogs" Content="Analyze logs"
+                Style="{StaticResource HealthActionButtonStyle}"
+                ToolTip="Analyze the last 1,000 log lines"
+                Command="{Binding AnalyzeLogTailCommand}" Padding="8,4" Margin="0,0,6,0"/>
+        <Button AutomationProperties.AutomationId="Health.CopyBundle" Content="Copy diagnostic bundle"
+                Style="{StaticResource HealthActionButtonStyle}"
+                Command="{Binding CopyDiagnosticBundleCommand}" Padding="8,4" Margin="0,0,6,0"/>
+        <Button AutomationProperties.AutomationId="Health.Refresh" Content="Refresh"
+                Style="{StaticResource HealthActionButtonStyle}"
+                Command="{Binding RefreshHealthCommand}" Padding="8,4"/>
+    </WrapPanel>
+</UserControl>

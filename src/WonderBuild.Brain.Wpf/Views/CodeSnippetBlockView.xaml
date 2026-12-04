@@ -1,0 +1,95 @@
+<UserControl x:Class="WonderBuild.Brain.Wpf.Views.CodeSnippetBlockView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:abs="clr-namespace:WonderBuild.Presentation.Abstractions;assembly=WonderBuild.Presentation.Common"
+             xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
+             mc:Ignorable="d" 
+             d:DesignHeight="180" 
+             d:DesignWidth="600"
+             d:DataContext="{d:DesignInstance Type=abs:ICodeResponseSegment}">
+
+    <Border Background="{DynamicResource CodeEditorBackgroundBrush}" 
+            BorderBrush="{DynamicResource CodeEditorBorderBrush}" 
+            BorderThickness="1" 
+            CornerRadius="{DynamicResource NodeCornerRadius}" 
+            Margin="0,6,0,10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <!-- Row 0: Code Block Header -->
+                <RowDefinition Height="Auto"/>
+                <!-- Row 1: Code Body -->
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Code Block Header -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource NodeHeaderBackgroundBrush}" 
+                    BorderBrush="{DynamicResource NodePlateDividerBrush}" 
+                    BorderThickness="0,0,0,1" 
+                    CornerRadius="3,3,0,0" 
+                    Padding="10,5,8,5">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Language Badge -->
+                    <Border Grid.Column="0" 
+                            Background="{DynamicResource ControlDarkBackgroundBrush}" 
+                            BorderBrush="{DynamicResource BorderMutedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource NodeInnerCornerRadius}" 
+                            Padding="6,2" 
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LanguageBadge}" 
+                                   Foreground="{DynamicResource CodeIdentifierBrush}" 
+                                   FontFamily="Consolas, Cascadia Code" 
+                                   FontSize="{DynamicResource AppFontSize.11}"
+                                   FontWeight="SemiBold"/>
+                    </Border>
+
+                    <!-- Line Count Indicator -->
+                    <TextBlock Grid.Column="1" 
+                               Text="{Binding LineCountDisplay}" 
+                               Foreground="{DynamicResource TextMutedBrush}" 
+                               FontSize="{DynamicResource AppFontSize.11}"
+                               Margin="10,0,0,0" 
+                               VerticalAlignment="Center"/>
+
+                    <!-- Copy Button -->
+                    <Button AutomationProperties.AutomationId="CopyCode" Grid.Column="2"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                            Height="24"
+                            Click="CopyButton_Click"
+                            Cursor="Hand" 
+                            Padding="8,1" 
+                            ToolTip="Copy snippet to clipboard">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{x:Static common:LineIconGeometry.Folios}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Copy" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Syntax-Highlighted RichTextBox -->
+            <RichTextBox Grid.Row="1"
+                         IsReadOnly="True"
+                         IsDocumentEnabled="True"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         FontFamily="Consolas, Cascadia Code, Courier New"
+                         FontSize="{DynamicResource AppFontSize.12.5}"
+                         Padding="6,8"
+                         MaxHeight="{Binding MaxCodeHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                         VerticalScrollBarVisibility="{Binding VerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                         HorizontalScrollBarVisibility="Auto"
+                         common:SyntaxHighlightBehavior.CodeSegment="{Binding}"/>
+        </Grid>
+    </Border>
+</UserControl>

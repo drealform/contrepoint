@@ -1,0 +1,451 @@
+﻿<UserControl x:Class="WonderBuild.Brain.Wpf.Views.Settings.ModelProfilesSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             xmlns:helpers="clr-namespace:WonderBuild.Brain.Wpf.Common"
+             xmlns:settings="clr-namespace:WonderBuild.Presentation.ViewModels.Settings;assembly=WonderBuild.Presentation"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <Style TargetType="TextBox">
+                <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="4"/>
+                <Setter Property="Height" Value="28"/>
+            </Style>
+
+            <!-- Implicit Dark Button Style for Add/Delete -->
+            <Style TargetType="Button">
+                <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="3"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="{DynamicResource CanvasBackgroundBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid x:Name="ProfilesSectionRoot" Margin="20,16,16,16" DataContext="{Binding ProfilesSection}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="Agent Profiles &amp; LLM Configuration" 
+                   FontSize="{DynamicResource AppFontSize.18}" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextBrightBrush}" 
+                   Margin="0,0,0,16"/>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Profile List + Buttons -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <ListBox AutomationProperties.AutomationId="Settings.Profiles" Grid.Row="0"
+                         ItemsSource="{Binding Profiles}"
+                         SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                         DisplayMemberPath="ProfileName"
+                         Background="{DynamicResource PanelBackgroundBrush}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderBrush="{DynamicResource BorderMutedBrush}"
+                         Margin="0,0,0,8"/>
+
+                <StackPanel Grid.Row="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button AutomationProperties.AutomationId="Settings.AddProfile" Grid.Column="0" Content="+ Add" Command="{Binding AddProfileCommand}"/>
+                        <Button AutomationProperties.AutomationId="Settings.DeleteProfile" Grid.Column="2" Content="Delete" Command="{Binding DeleteProfileCommand}"/>
+                    </Grid>
+                    <!-- Opens the Model Benchmark modal for the selected profile -->
+                    <Button AutomationProperties.AutomationId="Settings.BenchmarkProfile"
+                            Content="Benchmark…"
+                            Command="{Binding BenchmarkProfileCommand}"
+                            ToolTip="Run the 8-case Hydration / Plan / Coding model benchmark against this profile."
+                            Margin="0,8,0,0"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Profile Form -->
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="0,0,4,0"
+                          DataContext="{Binding SelectedProfile}">
+                <StackPanel>
+                    <TextBlock Text="Profile Name" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                    <TextBox AutomationProperties.AutomationId="Settings.ProfileName" Text="{Binding ProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+
+                    <!-- Provider & Base URL -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Provider Engine" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <!-- Bound reliably through Window.DataContext -->
+                            <ComboBox AutomationProperties.AutomationId="Settings.Provider" ItemsSource="{Binding DataContext.SupportedProviders, ElementName=ProfilesSectionRoot}"
+                                SelectedItem="{Binding ProviderId, Mode=TwoWay}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Base URL (Optional)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <TextBox AutomationProperties.AutomationId="Settings.BaseUrl" Text="{Binding BaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="Model Name (e.g. gemini-2.5-flash, qwen3.5:9b)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                    <TextBox AutomationProperties.AutomationId="Settings.Model" Text="{Binding ModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12"/>
+
+                    <!-- Logical Block: Fallback Agent Profile & Context Window -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="100"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Fallback Agent Profile" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.FallbackProfile" ItemsSource="{Binding DataContext.AvailableFallbackProfiles, ElementName=ProfilesSectionRoot}"
+                                SelectedItem="{Binding FallbackProfileName, Mode=TwoWay}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Context Window" ToolTip="Context Window Limit" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <TextBox AutomationProperties.AutomationId="Settings.ContextWindow" Text="{Binding ContextWindow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Logical Block: Phase 0 Discovery Profile and Thinking Level -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="140"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Discovery Profile (Phase 0)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.DiscoveryProfile" ItemsSource="{Binding DataContext.AvailableFallbackProfiles, ElementName=ProfilesSectionRoot}"
+                                      SelectedItem="{Binding DiscoveryProfileName, Mode=TwoWay}"
+                                      Height="28"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Phase 0 Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.DiscoveryEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                                      SelectedItem="{Binding DiscoveryReasoningEffort, Mode=TwoWay}"
+                                      Height="28"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Logical Block: Phase 2 Synthesis Profile and Thinking Level -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="140"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Synthesis Profile (Phase 2)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.SynthesisProfile" ItemsSource="{Binding DataContext.AvailableFallbackProfiles, ElementName=ProfilesSectionRoot}"
+                                      SelectedItem="{Binding SynthesisProfileName, Mode=TwoWay}"
+                                      Height="28"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Phase 2 Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.SynthesisEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                                      SelectedItem="{Binding SynthesisReasoningEffort, Mode=TwoWay}"
+                                      Height="28"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Logical Block: the planning call's thinking level (the plan's tasks keep the selected level) -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="140"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="Drafting a plan; its tasks keep the level selected in the prompt bar"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.12}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="0,0,0,6"/>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Plan Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <ComboBox AutomationProperties.AutomationId="Settings.PlanEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                                      SelectedItem="{Binding PlanningReasoningEffort, Mode=TwoWay}"
+                                      Height="28"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="API Key" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                    <PasswordBox AutomationProperties.AutomationId="Settings.ApiKey" helpers:PasswordBoxHelper.BindPassword="True"
+                                 helpers:PasswordBoxHelper.BoundPassword="{Binding ApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="28" 
+                                 Background="{DynamicResource PanelBackgroundBrush}" 
+                                 Foreground="{DynamicResource TextPrimaryBrush}" 
+                                 BorderBrush="{DynamicResource BorderMutedBrush}" 
+                                 Padding="4"
+                                 Margin="0,0,0,4"/>
+                    <!-- Where the key is kept, or which environment variable supplies it (AgentProfileItemViewModel.ApiKeyNote) -->
+                    <TextBlock AutomationProperties.AutomationId="Settings.ApiKeyNote"
+                               Text="{Binding ApiKeyNote}"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="{DynamicResource AppFontSize.11}"
+                               TextWrapping="Wrap"/>
+                    <Border Height="8"/>
+
+                    <!-- Max Output Tokens & Temperature -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Max Output Tokens (Optional)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <TextBox AutomationProperties.AutomationId="Settings.MaxOutputTokens" Text="{Binding MaxOutputTokens, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Temperature" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                            <TextBox AutomationProperties.AutomationId="Settings.Temperature" Text="{Binding Temperature, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Logical Block: Request Concurrency & Stall Timeout -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock Text="Max Concurrent Requests" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}"
+                                           ToolTip="How many code generation requests this profile sends at once. 1 sends them one after another, for endpoints that object to bursts (e.g. a local proxy)."/>
+                                <!-- Warning: Phase 2 continues the Phase 1 proxy chat, but with several requests at once only the first call does -->
+                                <Border AutomationProperties.AutomationId="Settings.ChatConcurrencyWarning" Background="Transparent" Margin="6,0,0,0" VerticalAlignment="Center"
+                                        ToolTip="{x:Static settings:AgentProfileItemViewModel.ChatConcurrencyWarning}"
+                                        Visibility="{Binding ShowsChatConcurrencyWarning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Path Data="{x:Static helpers:SettingsTabIconGeometry.About}"
+                                          Stroke="{DynamicResource AccentWarningBrush}" StrokeThickness="1.2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="16" Height="16" Stretch="None"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBox AutomationProperties.AutomationId="Settings.MaxConcurrentRequests" Text="{Binding MaxConcurrentRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Stall Timeout (s, 0 = off)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"
+                                       ToolTip="Streaming only: when nothing arrives within this many seconds, the attempt fails and the stage switches to the fallback profile."/>
+                            <TextBox AutomationProperties.AutomationId="Settings.StallTimeout" Text="{Binding StallTimeoutSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Logical Block: Health Gauge Latency Thresholds for this profile's calls (folded) -->
+                    <Expander AutomationProperties.AutomationId="Settings.LatencyThresholds" IsExpanded="False"
+                              Background="{DynamicResource CanvasBackgroundBrush}" Padding="8,6"
+                              Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12">
+                        <Expander.Header>
+                            <TextBlock Text="Latency thresholds" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}"/>
+                        </Expander.Header>
+                    <StackPanel Margin="16,8,0,0">
+                    <TextBlock Text="Seconds after which the health gauge turns to warning and danger for this profile's calls."
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.12}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="80"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.Resources>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.12}"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                            </Style>
+                        </Grid.Resources>
+
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="Warning"/>
+                        <TextBlock Grid.Row="0" Grid.Column="4" Text="Danger"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Discovery (Phase 0)"/>
+                        <TextBox Grid.Row="1" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase0Warning" Text="{Binding Phase0LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="1" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase0Danger" Text="{Binding Phase0LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Planning (Phase 1)"/>
+                        <TextBox Grid.Row="2" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase1Warning" Text="{Binding Phase1LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="2" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase1Danger" Text="{Binding Phase1LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Code generation (Phase 2)"/>
+                        <TextBox Grid.Row="3" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase2Warning" Text="{Binding Phase2LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="3" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase2Danger" Text="{Binding Phase2LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Asks and other calls"/>
+                        <TextBox Grid.Row="4" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.GeneralWarning" Text="{Binding GeneralLatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="4" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.GeneralDanger" Text="{Binding GeneralLatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    </Grid>
+                    </StackPanel>
+                    </Expander>
+
+                    <!-- Logical Block: Request preset (structured-output mode, kept proxy chats, prompt cache) -->
+                    <StackPanel Margin="0,0,0,12">
+                        <TextBlock Text="Request Preset" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
+                        <ComboBox AutomationProperties.AutomationId="Settings.RequestPreset" ItemsSource="{Binding DataContext.AvailableRequestPresets, ElementName=ProfilesSectionRoot}"
+                                  SelectedItem="{Binding RequestPresetName, Mode=TwoWay}"
+                                  ToolTip="Sets how structured output is requested, kept proxy chats and the prompt cache for a kind of endpoint. Custom keeps the current settings and opens the advanced options to set each one."
+                                  Height="28"/>
+                        <TextBlock Text="{Binding RequestPresetDescription}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,4,0,0"/>
+                    </StackPanel>
+
+                    <!-- Logical Block: Streaming and Thinking Parameter (independent of the preset) -->
+                    <CheckBox AutomationProperties.AutomationId="Settings.Streaming" Content="Enable Streaming Responses (SSE)"
+                              ToolTip="Stream model tokens progressively in real time. Disable for models/proxies that fail to format JSON reliably when streaming."
+                              IsChecked="{Binding UseStreaming, Mode=TwoWay}"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
+                              Margin="0,0,0,8"/>
+
+                    <CheckBox AutomationProperties.AutomationId="Settings.PassReasoningEffort" Content="Pass Reasoning Effort / Thinking Parameter"
+                              ToolTip="Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
+                              IsChecked="{Binding PassReasoningEffort, Mode=TwoWay}"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
+                              Margin="0,0,0,12"/>
+
+                    <!-- Logical Block: Advanced request options (what the preset sets) -->
+                    <Expander AutomationProperties.AutomationId="Settings.AdvancedRequestOptions" IsExpanded="{Binding ShowAdvancedRequestOptions, Mode=TwoWay}"
+                              Background="{DynamicResource CanvasBackgroundBrush}" Padding="8,6"
+                              Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12">
+                        <Expander.Header>
+                            <TextBlock Text="Advanced request options" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}"/>
+                        </Expander.Header>
+                        <StackPanel Margin="16,8,0,0">
+                            <CheckBox AutomationProperties.AutomationId="Settings.ForcedToolChoice" Content="Use Tool Calling for Structured Output (tool_choice=&quot;required&quot;)"
+                                      ToolTip="Calls a structured tool function to guarantee schema adherence. When disabled (e.g. for reasoning models that reject tool calls), structured output falls back to JSON schema mode."
+                                      IsChecked="{Binding SupportsForcedToolChoice, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="0,0,0,8"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.ToolsWithoutReasoning" Content="Pass Tools Only for None Thinking Level"
+                                      ToolTip="Uses the structured tool call only when the thinking level is None; any other level falls back to JSON schema mode. For providers that reject function tools combined with reasoning (e.g. OpenAI gpt-6-luna on chat completions)."
+                                      IsChecked="{Binding ForcedToolChoiceOnlyWithoutReasoning, Mode=TwoWay}"
+                                      IsEnabled="{Binding SupportsForcedToolChoice}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="16,0,0,8"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.StrictJson" Content="Enforce JSON Schema via API (response_format)"
+                                      ToolTip="Enforces structured JSON schema validation directly in the API response_format parameter. When disabled, standard JSON mode is used and the schema is placed in the prompt instead."
+                                      IsChecked="{Binding UseStrictJsonSchema, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="0,0,0,8"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.SchemaInPrompt" Content="Include JSON Schema in Prompt Text"
+                                      ToolTip="Appends the schema specification directly into the prompt text. When API schema enforcement is enabled, this is optional; when API enforcement is off, this is required and locked on."
+                                      IsChecked="{Binding SendJsonSchemaInPrompt, Mode=TwoWay}"
+                                      IsEnabled="{Binding UseStrictJsonSchema}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="16,0,0,12"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.KeepProxyChats" Content="Keep proxy chats"
+                                      ToolTip="{x:Static settings:AgentProfileItemViewModel.KeepProxyChatsToolTip}"
+                                      IsChecked="{Binding KeepProxyChats, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="0,0,0,8"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.CacheRunContext" Content="Reuse the run context in Phase 2"
+                                      ToolTip="{x:Static settings:AgentProfileItemViewModel.CacheRunContextToolTip}"
+                                      IsChecked="{Binding CacheRunContext, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
+                                      Margin="0,0,0,8"/>
+
+                            <CheckBox AutomationProperties.AutomationId="Settings.CacheDiscoveryOutline" Content="Cache the Phase 0 outline across tasks"
+                                      ToolTip="{x:Static settings:AgentProfileItemViewModel.CacheDiscoveryOutlineToolTip}"
+                                      IsChecked="{Binding CacheDiscoveryOutline, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextSecondaryBrush}">
+                                <CheckBox.Style>
+                                    <Style TargetType="CheckBox">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding KeepProxyChats}" Value="True">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </CheckBox.Style>
+                            </CheckBox>
+                            <TextBlock AutomationProperties.AutomationId="Settings.CacheShapeNote"
+                                       Text="{Binding CacheShapeNote}"
+                                       Visibility="{Binding HasCacheShapeNote, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       Foreground="{DynamicResource AccentWarningBrush}"
+                                       FontSize="{DynamicResource AppFontSize.12}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

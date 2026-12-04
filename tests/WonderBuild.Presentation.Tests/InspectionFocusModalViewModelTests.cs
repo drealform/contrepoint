@@ -1,0 +1,765 @@
+using System.ComponentModel;
+using WonderBuild.Core.History;
+using Microsoft.Extensions.DependencyInjection;
+using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Schemas;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Services;
+using WonderBuild.Presentation.Staging.Abstractions;
+using WonderBuild.Presentation.Staging.Coordination;
+using WonderBuild.Presentation.Staging.ViewModels.Graph;
+using WonderBuild.Presentation.Staging.ViewModels.Components;
+using WonderBuild.Presentation.Staging.Services;
+
+namespace WonderBuild.Presentation.Tests;
+
+public sealed class InspectionFocusModalViewModelTests
+{
+    private static (StagingAreaCoordinatorViewModel Coordinator, InspectionFocusModalViewModel Modal, TestDiagnosticsLogSink LogSink) CreateTestContext()
+    {
+        var logSink = new TestDiagnosticsLogSink();
+        var sp = PresentationHost.Create();
+        var coordinator = sp.GetRequiredService<StagingAreaCoordinatorViewModel>();
+        var modal = new InspectionFocusModalViewModel(coordinator, new ImmediateUiDispatcher(), logSink);
+
+        return (coordinator, modal, logSink);
+    }
+
+    private static void Enqueue(StagingAreaCoordinatorViewModel coord, params MutationVertex[] vertices)
+    {
+        coord.QueueStore.Register(vertices);
+        coord.QueueStore.SetActiveQueue(vertices);
+    }
+
+    [Fact]
+    public void EnterFocusModeFor_WhenMutationNotLoaded_LogsWarningAndDoesNotActivate()
+    {
+        var (coord, modal, logSink) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "MyMethod",
+            ReplacementCode = null // Not loaded
+        };
+
+        modal.EnterFocusModeFor(vertex);
+
+        Assert.False(modal.IsFocusModeActive);
+        Assert.Null(modal.InspectionFocusMutation);
+        Assert.Contains(logSink.Messages, m => m.Contains("still synthesizing") && m.Contains("MyMethod"));
+    }
+
+    [Fact]
+    public void EnterFocusModeFor_WhenMutationLoaded_EntersFocusModeAndKeepsStatePending()
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "CalculateTotal",
+            Action = MutationAction.ReplaceBlock,
+            ReplacementCode = "return a + b;",
+            Description = "Updated total calculation"
+        };
+
+        modal.EnterFocusModeFor(vertex);
+
+        Assert.True(modal.IsFocusModeActive);
+        Assert.NotNull(modal.InspectionFocusMutation);
+        Assert.Same(vertex, modal.InspectionFocusMutation.Vertex);
+        Assert.Equal(MutationState.Pending, vertex.State);
+        Assert.Equal("return a + b;", modal.InspectionFocusMutation.CodePayload);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CanFocusFirstMutation_RequiresALoadedMutationInTheQueue(bool queueHasLoadedMutation)
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        if (queueHasLoadedMutation)
+        {
+            var vertex = new MutationVertex
+            {
+                Id = "m1",
+                TargetSymbol = "Foo",
+                ReplacementCode = "void Foo() {}"
+            };
+            Enqueue(coord, vertex);
+        }
+
+        Assert.Equal(queueHasLoadedMutation, modal.CanFocusFirstMutation());
+    }
+
+    [Theory]
+    [InlineData(null, MutationState.Pending)] // first item not loaded yet
+    [InlineData("int a = 1;", MutationState.Applied)] // first item already applied
+    public async Task FocusFirstAvailableMutation_SkipsToTheFirstLoadedChangeStillToApply(string? firstCode, MutationState firstState)
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var first = new MutationVertex { Id = "m1", TargetSymbol = "First", ReplacementCode = firstCode, State = firstState };
+        var second = new MutationVertex { Id = "m2", TargetSymbol = "Second", ReplacementCode = "int x = 42;" };
+        Enqueue(coord, first, second);
+
+        await modal.FocusFirstAvailableMutationAsync();
+
+        Assert.True(modal.IsFocusModeActive);
+        Assert.Same(second, modal.InspectionFocusMutation?.Vertex);
+    }
+
+    [Fact]
+    public async Task SkipMutationCommand_SkipsCurrentMutationInQueue()
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "SkippedMethod",
+            ReplacementCode = "doSomething();"
+        };
+        Enqueue(coord, vertex);
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(coord.OrderedMutationQueue));
+
+        modal.EnterFocusModeFor(vertex);
+        await modal.ExecuteDiscardAsync();
+
+        Assert.Equal(MutationState.Skipped, vertex.State);
+    }
+
+    [Fact]
+    public void ExitFocusMode_ClearsFocusAndCancelsPendingAllIsDoneTimer()
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "Target",
+            ReplacementCode = "code();"
+        };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+        Assert.True(modal.IsFocusModeActive);
+
+        modal.AllIsDone();
+        Assert.True(modal.IsAllDone);
+
+        // Exiting immediately should safely cancel pending CTS without unobserved exceptions
+        modal.ExitFocusMode();
+        Assert.False(modal.IsFocusModeActive);
+        Assert.Null(modal.InspectionFocusMutation);
+    }
+
+    [Fact]
+    public void VertexStateTransition_ForwardsWithoutMultiplicativeFanOutAndUpdatesCommands()
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "Compute",
+            Action = MutationAction.ReplaceBlock,
+            ReplacementCode = "return 1;",
+            State = MutationState.Pending
+        };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+        var focusVm = modal.InspectionFocusMutation!;
+        var notifications = new List<string>();
+        focusVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != null) notifications.Add(e.PropertyName);
+        };
+
+        Assert.False(modal.DisarmCommand.CanExecute(null));
+
+        vertex.State = MutationState.Active;
+
+        Assert.True(modal.DisarmCommand.CanExecute(null));
+        Assert.True(focusVm.IsArmed);
+        Assert.Equal("Locate Again", focusVm.LocateButtonText);
+        Assert.Contains("Re-Locate", focusVm.HotkeyHintText);
+        Assert.Contains("ACTIVE", focusVm.StateText);
+        Assert.Equal(1, notifications.Count(p => p == nameof(InspectionFocusViewModel.State)));
+        Assert.Equal(1, notifications.Count(p => p == nameof(InspectionFocusViewModel.IsArmed)));
+        Assert.True(notifications.Count < 30, $"Expected no multiplicative fan-out, got {notifications.Count} notifications.");
+    }
+
+    [Fact]
+    public void VertexHoldApplyProgress_ForwardsOnlyProgressWithoutModalCommandRequery()
+    {
+        var (coord, modal, _) = CreateTestContext();
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "Compute",
+            ReplacementCode = "return 1;"
+        };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+        var focusVm = modal.InspectionFocusMutation!;
+        var focusProps = new List<string>();
+        var modalProps = new List<string>();
+        focusVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != null) focusProps.Add(e.PropertyName);
+        };
+        modal.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != null) modalProps.Add(e.PropertyName);
+        };
+
+        vertex.HoldApplyProgress = 0.5;
+
+        Assert.Equal(new[] { nameof(InspectionFocusViewModel.HoldApplyProgress) }, focusProps);
+        Assert.Empty(modalProps);
+    }
+
+    private static TaskOutlineSchema Outline(string id, string file) =>
+        new(targetChanges: new[] { new TargetChangeItem(id, file, "d", "Run", MutationAction.ReplaceSymbol, "void Run()") });
+
+    private static (IServiceProvider Sp, StagingAreaCoordinatorViewModel Coord, IStagingSessions Sessions, InspectionFocusModalViewModel Modal) CreatePlanContext()
+    {
+        var sp = PresentationHost.Create();
+        var coord = sp.GetRequiredService<StagingAreaCoordinatorViewModel>();
+        var sessions = sp.GetRequiredService<IStagingSessions>();
+        var modal = sp.GetRequiredService<InspectionFocusModalViewModel>();
+        coord.SetLiveRunSelector(run =>
+        {
+            coord.SelectRun(run);
+            return Task.CompletedTask;
+        });
+        return (sp, coord, sessions, modal);
+    }
+
+    [Fact]
+    public async Task FocusFirstAvailableMutation_WhenTask1AppliedAndTask2StagedInOwnSession_SwitchesToTask2()
+    {
+        var (_, coord, sessions, modal) = CreatePlanContext();
+        var run1 = Guid.NewGuid();
+        var run2 = Guid.NewGuid();
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task2 = new FakePlanTask(2, "Task 2", task1.Id) { IsActive = true, TaskRecordId = run2 };
+
+        var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+        coord.OrderedMutationQueue.Single().State = MutationState.Applied;
+
+        var target2 = coord.BeginRun(run2, task2.Id, inOwnSession: true);
+        target2.AcceptPayload(Outline("m2", "src/B.cs"));
+        target2.AcceptPayload(new MutationCodeResult("m2", ReplacementCode: "void B() { }", Succeeded: true));
+
+        task1.IsActive = false;
+        task1.HasSettledRun = true;
+        coord.ShowPlan(new FakePlan(task1, task2));
+
+        Assert.True(modal.CanFocusFirstMutation());
+
+        await modal.FocusFirstAvailableMutationAsync();
+
+        Assert.Equal(run2, sessions.Selected.RunId);
+        Assert.True(modal.IsFocusModeActive);
+        Assert.False(modal.IsAllDone);
+        Assert.Equal("m2", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    [Fact]
+    public async Task CtrlSpace_DuringAllIsDoneBanner_ExitsBannerSwitchesToTask2AndOpensPendingMutation()
+    {
+        var (sp, coord, sessions, modal) = CreatePlanContext();
+        var router = sp.GetRequiredService<IUserIntentRouter>();
+        var gate = sp.GetRequiredService<ISessionInteractionGate>();
+        coord.SetLiveRunSelector(run =>
+        {
+            Assert.True(gate.CanSelectLiveSession);
+            coord.SelectRun(run);
+            return Task.CompletedTask;
+        });
+
+        var run1 = Guid.NewGuid();
+        var run2 = Guid.NewGuid();
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task2 = new FakePlanTask(2, "Task 2", task1.Id) { IsActive = true, TaskRecordId = run2 };
+
+        var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+
+        var target2 = coord.BeginRun(run2, task2.Id, inOwnSession: true);
+        target2.AcceptPayload(Outline("m2", "src/B.cs"));
+        target2.AcceptPayload(new MutationCodeResult("m2", ReplacementCode: "void B() { }", Succeeded: true));
+
+        coord.ShowPlan(new FakePlan(task1, task2));
+
+        // Focus Task 1, then mark Task 1's mutation applied so AllIsDone banner appears.
+        await modal.FocusFirstAvailableMutationAsync();
+        Assert.Equal("m1", modal.InspectionFocusMutation?.Vertex.Id);
+        coord.OrderedMutationQueue.Single().State = MutationState.Applied;
+        modal.AdvanceFocusModeNext("m1");
+        Assert.True(modal.IsFocusModeActive);
+        Assert.True(modal.IsAllDone);
+
+        task1.IsActive = false;
+        task1.HasSettledRun = true;
+
+        bool executed = router.TryExecuteShortcut(new(AppKey.Space, KeyModifier.Ctrl));
+
+        Assert.True(executed);
+        Assert.Equal(run2, sessions.Selected.RunId);
+        Assert.True(modal.IsFocusModeActive);
+        Assert.False(modal.IsAllDone);
+        Assert.Equal("m2", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    [Fact]
+    public async Task FocusFirstAvailableMutation_PrefersUnblockedTaskWhenSelectedTaskIsApplyBlocked()
+    {
+        var (_, coord, sessions, modal) = CreatePlanContext();
+        var run1 = Guid.NewGuid();
+        var run2 = Guid.NewGuid();
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task2 = new FakePlanTask(2, "Task 2", task1.Id) { IsActive = true, TaskRecordId = run2 };
+
+        var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+
+        var target2 = coord.BeginRun(run2, task2.Id, inOwnSession: true);
+        target2.ApplyBlockedReason = "Apply task 1 first.";
+        target2.AcceptPayload(Outline("m2", "src/B.cs"));
+        target2.AcceptPayload(new MutationCodeResult("m2", ReplacementCode: "void B() { }", Succeeded: true));
+
+        coord.ShowPlan(new FakePlan(task1, task2));
+        Assert.True(coord.SelectRun(run2)); // Task 2 is selected, but blocked on Task 1
+
+        await modal.FocusFirstAvailableMutationAsync();
+
+        Assert.Equal(run1, sessions.Selected.RunId);
+        Assert.Equal("m1", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    [Fact]
+    public void AppliedMutation_DisablesPrimaryCommandsAndEnablesReArmAndReDirectApply()
+    {
+        var (coord, modal, _) = CreateTestContext();
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "Foo",
+            ReplacementCode = "void Foo() {}",
+            State = MutationState.Applied
+        };
+        Enqueue(coord, vertex);
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(coord.OrderedMutationQueue));
+
+        modal.EnterFocusModeFor(vertex);
+
+        Assert.False(modal.LocateAndCopyCommand.CanExecute(null));
+        Assert.False(modal.DirectApplyCommand.CanExecute(null));
+        Assert.False(modal.MarkDoneCommand.CanExecute(null));
+        Assert.False(modal.DiscardCommand.CanExecute(null));
+        Assert.True(modal.ReArmCommand.CanExecute(null));
+        Assert.True(modal.ReDirectApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ReArmCommand_OnAppliedMutation_ArmsItemInWorkflowEngine()
+    {
+        var sp = PresentationHost.Create();
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>());
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            FilePath = "src/Foo.cs",
+            TargetSymbol = "Foo",
+            SearchAnchor = "void Foo()",
+            ReplacementCode = "void Foo() { }",
+            State = MutationState.Applied
+        };
+        Enqueue(coord, vertex);
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(coord.OrderedMutationQueue));
+
+        modal.EnterFocusModeFor(vertex);
+        await ((AsyncRelayCommand)modal.ReArmCommand).ExecuteAsync();
+
+        Assert.NotNull(coord.WorkflowEngine.CurrentlyArmedItem);
+        Assert.Equal("m1", coord.WorkflowEngine.CurrentlyArmedItem.Id.MutationId);
+        Assert.Equal(MutationState.Active, vertex.State);
+    }
+
+    [Fact]
+    public void ReadOnlyMutation_DisablesAllMutatingCommandsInFocusModal()
+    {
+        var (coord, modal, _) = CreateTestContext();
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            TargetSymbol = "Foo",
+            ReplacementCode = "void Foo() {}",
+            State = MutationState.Pending,
+            IsReadOnly = true
+        };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+
+        Assert.False(modal.LocateAndCopyCommand.CanExecute(null));
+        Assert.False(modal.DirectApplyCommand.CanExecute(null));
+        Assert.False(modal.ReArmCommand.CanExecute(null));
+        Assert.False(modal.ReDirectApplyCommand.CanExecute(null));
+        Assert.False(modal.MarkDoneCommand.CanExecute(null));
+        Assert.False(modal.DiscardCommand.CanExecute(null));
+        Assert.False(modal.RetryCommand.CanExecute(null));
+        Assert.False(modal.AskAboutThisCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task CanFocusFirstMutation_NotifiesWhenTask2LoadsInUnselectedSession()
+    {
+        var (_, coord, sessions, modal) = CreatePlanContext();
+        var run1 = Guid.NewGuid();
+        var run2 = Guid.NewGuid();
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task2 = new FakePlanTask(2, "Task 2", task1.Id) { IsActive = true, TaskRecordId = run2 };
+
+        var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+        coord.RejectOpenMutations();
+
+        var target2 = coord.BeginRun(run2, task2.Id, inOwnSession: true);
+        target2.AcceptPayload(Outline("m2", "src/B.cs"));
+
+        coord.ShowPlan(new FakePlan(task1, task2));
+        Assert.False(modal.CanFocusFirstMutation());
+
+        int canExecuteChanges = 0;
+        modal.FocusFirstMutationCommand.CanExecuteChanged += (_, _) => canExecuteChanges++;
+
+        target2.AcceptPayload(new MutationCodeResult("m2", ReplacementCode: "void B() { }", Succeeded: true));
+
+        Assert.True(canExecuteChanges > 0);
+        Assert.True(modal.CanFocusFirstMutation());
+
+        await modal.FocusFirstAvailableMutationAsync();
+        Assert.Equal(run2, sessions.Selected.RunId);
+        Assert.Equal("m2", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    [Fact]
+    public void EnterFocusModeFor_WhileAllIsDone_ClearsAllIsDoneAndCancelsTimer()
+    {
+        var (coord, modal, _) = CreateTestContext();
+        var vertex = new MutationVertex { Id = "m1", TargetSymbol = "Target", ReplacementCode = "code();" };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+        modal.AllIsDone();
+        Assert.True(modal.IsAllDone);
+
+        modal.EnterFocusModeFor(vertex);
+        Assert.True(modal.IsFocusModeActive);
+        Assert.False(modal.IsAllDone);
+    }
+
+    [Fact]
+    public async Task FocusFirstAvailableMutation_WithoutShownPlan_StaysOnSelectedSession()
+    {
+        var (_, coord, sessions, modal) = CreatePlanContext();
+        var run1 = Guid.NewGuid();
+        var run2 = Guid.NewGuid();
+
+        var target1 = coord.BeginRun(run1, null, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+        coord.OrderedMutationQueue.Single().State = MutationState.Applied;
+
+        var target2 = coord.BeginRun(run2, null, inOwnSession: true);
+        target2.AcceptPayload(Outline("m2", "src/B.cs"));
+        target2.AcceptPayload(new MutationCodeResult("m2", ReplacementCode: "void B() { }", Succeeded: true));
+
+        await modal.FocusFirstAvailableMutationAsync();
+
+        Assert.Equal(run1, sessions.Selected.RunId);
+        Assert.Equal("m1", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    [Fact]
+    public async Task LocateAndCopyCommand_RoutesThroughStagingActions_ReportsStatusAndRespectsPlanBlock()
+    {
+        var sp = PresentationHost.Create();
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(dispatcher));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            stagingDispatcher: dispatcher);
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+
+        var statuses = new List<string>();
+        coord.StatusReported += s => statuses.Add(s);
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            FilePath = "src/Foo.cs",
+            TargetSymbol = "Foo",
+            SearchAnchor = "void Foo()",
+            ReplacementCode = "void Foo() { }",
+            State = MutationState.Pending
+        };
+        Enqueue(coord, vertex);
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(coord.OrderedMutationQueue));
+
+        sessions.Selected.ApplyBlockedReason = "Task 1 must be applied first.";
+        modal.EnterFocusModeFor(vertex);
+        await ((AsyncRelayCommand)modal.LocateAndCopyCommand).ExecuteAsync();
+
+        Assert.Null(coord.WorkflowEngine.CurrentlyArmedItem);
+        Assert.Contains(statuses, s => s.Contains("Task 1 must be applied first.", StringComparison.Ordinal));
+
+        sessions.Selected.ApplyBlockedReason = null;
+        await ((AsyncRelayCommand)modal.LocateAndCopyCommand).ExecuteAsync();
+
+        Assert.NotNull(coord.WorkflowEngine.CurrentlyArmedItem);
+        Assert.Contains(statuses, s => s.Contains("Press Ctrl+V", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DiscardCommand_InFocusModal_RejectsCardAndMovesToRejectedDrawer()
+    {
+        var (_, coord, _, modal) = CreatePlanContext();
+        coord.AcceptPayload(Outline("m1", "src/A.cs"));
+        coord.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+
+        var vertex = coord.OrderedMutationQueue.Single();
+        var fileGroup = ((StagingGraph)coord.StagingGraph!).Vertices.OfType<FileGroupVertex>().Single();
+
+        modal.EnterFocusModeFor(vertex);
+        await ((AsyncRelayCommand)modal.DiscardCommand).ExecuteAsync();
+
+        Assert.True(vertex.IsRejected);
+        Assert.Equal(MutationState.Skipped, vertex.State);
+        Assert.Contains(vertex, fileGroup.RejectedMutations);
+    }
+
+    [Fact]
+    public async Task PeekInEditorCommand_WorksForReadOnlyAndAppliedWithoutArming()
+    {
+        var sp = PresentationHost.Create();
+        var fakeDispatcher = new FakeMutationStagingDispatcher();
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(fakeDispatcher));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            stagingDispatcher: fakeDispatcher);
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            FilePath = "src/Foo.cs",
+            TargetSymbol = "Foo",
+            SearchAnchor = "void Foo()",
+            ReplacementCode = "void Foo() { }",
+            State = MutationState.Applied,
+            IsReadOnly = true
+        };
+        Enqueue(coord, vertex);
+
+        modal.EnterFocusModeFor(vertex);
+        Assert.True(modal.PeekInEditorCommand.CanExecute(null));
+
+        await ((AsyncRelayCommand)modal.PeekInEditorCommand).ExecuteAsync();
+
+        Assert.Equal(1, fakeDispatcher.PeekInEditorCallCount);
+        Assert.Equal("src/Foo.cs", fakeDispatcher.LastPeekedFilePath);
+        Assert.Equal("Foo", fakeDispatcher.LastPeekedSymbol);
+        Assert.Equal("void Foo()", fakeDispatcher.LastPeekedAnchor);
+        Assert.Null(coord.WorkflowEngine!.CurrentlyArmedItem);
+        Assert.Equal(MutationState.Applied, vertex.State);
+    }
+
+    [Fact]
+    public async Task SettledPlanTask_InspectUsesSettledSnapshotContextAndDoesNotAutoAdvanceOnLiveQueueChanges()
+    {
+        var sp = PresentationHost.Create();
+        var settledRunId = Guid.NewGuid();
+        var settledPlan = new ChangeSet(
+            "Moderate",
+            "Settled Snapshot Architecture",
+            false,
+            "None",
+            Array.Empty<PlanChallenge>(),
+            Array.Empty<PlanAlternative>(),
+            new[]
+            {
+                new MutationTarget("s1", "src/Settled.cs", "desc", "S1", MutationAction.ReplaceSymbol, "void S1()"),
+                new MutationTarget("s2", "src/Settled.cs", "desc", "S2", MutationAction.ReplaceSymbol, "void S2()")
+            });
+        var settledSnapshot = new TaskGraphSnapshot(
+            settledPlan,
+            string.Empty,
+            null,
+            Array.Empty<string>(),
+            false,
+            new[]
+            {
+                new MutationOverlay("", "s1", MutationState.Applied, MutationAction.ReplaceSymbol, "void S1()", "void S1() {}", IsRejected: false, ErrorMessage: null),
+                new MutationOverlay("", "s2", MutationState.Applied, MutationAction.ReplaceSymbol, "void S2()", "void S2() {}", IsRejected: false, ErrorMessage: null)
+            },
+            new[] { ScopedMutationId.Direct("s1"), ScopedMutationId.Direct("s2") });
+        var snapshots = new FakePlanTaskSnapshotSource((settledRunId, settledSnapshot));
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            planSnapshots: snapshots);
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        coord.MutationFocusRequested += v => modal.EnterFocusModeFor(v);
+
+        // Live selected session has its own unrelated architectural notes & change
+        coord.AcceptPayload(new TaskOutlineSchema(
+            targetChanges: new[] { new TargetChangeItem("live1", "src/Live.cs", "desc", "Live1", MutationAction.ReplaceSymbol, "void Live1()") },
+            architecturalNotes: "Live Session Architecture"));
+        coord.AcceptPayload(new MutationCodeResult("live1", ReplacementCode: "void Live1() { }", Succeeded: true));
+
+        var settledTask = new FakePlanTask(1, "Settled Task") { IsActive = false, HasSettledRun = true, TaskRecordId = settledRunId };
+        coord.ShowPlan(new FakePlan(settledTask));
+        await Task.Delay(80); // allow PreloadAsync to finish
+
+        var planGraph = (StagingGraph)coord.StagingGraph!;
+        var settledS1 = planGraph.Vertices.OfType<PlanTaskVertex>().Single().ChangeSet!
+            .Vertices.OfType<MutationVertex>().First(m => m.Id == "s1");
+
+        Assert.NotNull(settledS1.InspectCommand);
+        settledS1.InspectCommand!.Execute(null);
+
+        Assert.True(modal.IsFocusModeActive);
+        Assert.Same(settledS1, modal.InspectionFocusMutation?.Vertex);
+        Assert.Equal("Settled Snapshot Architecture", modal.InspectionFocusMutation!.ArchitectureDescription);
+        Assert.True(modal.CanNavigateNext);
+
+        // Live session queue changes must NOT close or advance the settled read-only modal
+        coord.RejectOpenMutations();
+        Assert.True(modal.IsFocusModeActive);
+        Assert.Same(settledS1, modal.InspectionFocusMutation?.Vertex);
+    }
+
+    [Fact]
+    public async Task FocusFirstAvailableMutation_PrioritizesArmedChangeOnNonPrimaryAlternativeBranch()
+    {
+        var sp = PresentationHost.Create();
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>());
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        var mainVertex = new MutationVertex
+        {
+            Id = "m1",
+            FilePath = "src/Main.cs",
+            TargetSymbol = "MainRun",
+            SearchAnchor = "void MainRun()",
+            ReplacementCode = "void MainRun() { }"
+        };
+        var altVertex = new MutationVertex
+        {
+            Id = "am1",
+            ScopeId = "alt-1",
+            FilePath = "src/Alt.cs",
+            TargetSymbol = "AltRun",
+            SearchAnchor = "void AltRun()",
+            ReplacementCode = "void AltRun() { }"
+        };
+        coord.QueueStore.Register(new[] { mainVertex, altVertex });
+        coord.QueueStore.SetActiveQueue(new[] { mainVertex });
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(new[] { mainVertex, altVertex }));
+
+        await coord.ArmMutationAsync(altVertex.ScopedId);
+        await modal.FocusFirstAvailableMutationAsync();
+
+        Assert.True(modal.IsFocusModeActive);
+        Assert.Same(altVertex, modal.InspectionFocusMutation?.Vertex);
+    }
+
+    private sealed class FakePlanTaskSnapshotSource : IPlanTaskSnapshotSource
+    {
+        private readonly Dictionary<Guid, TaskGraphSnapshot> _snapshots;
+        public FakePlanTaskSnapshotSource(params (Guid Id, TaskGraphSnapshot Snapshot)[] entries) =>
+            _snapshots = entries.ToDictionary(e => e.Id, e => e.Snapshot);
+        public Task<TaskGraphSnapshot?> LoadAsync(Guid taskRecordId, CancellationToken ct = default) =>
+            Task.FromResult(_snapshots.GetValueOrDefault(taskRecordId));
+    }
+
+    private sealed class FakePlan : IPlanGraphSource
+    {
+        private readonly List<IPlanTaskNode> _tasks;
+        public FakePlan(params IPlanTaskNode[] tasks) => _tasks = tasks.ToList();
+        public Guid? PlanId { get; } = Guid.NewGuid();
+        public IReadOnlyList<IPlanTaskNode> TaskNodes => _tasks;
+        public IReadOnlyList<PlanChallenge> RootChallenges { get; } = Array.Empty<PlanChallenge>();
+        public event Action? StructureChanged { add { } remove { } }
+        public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+        public void OnChallengeChosen(PlanChallenge challenge) { }
+    }
+
+    private sealed class FakePlanTask : IPlanTaskNode
+    {
+        public FakePlanTask(int number, string title, params Guid[] needs)
+        {
+            Number = number;
+            Title = title;
+            NeedIds = needs;
+        }
+        public Guid Id { get; } = Guid.NewGuid();
+        public int Number { get; }
+        public string Title { get; }
+        public IReadOnlyList<Guid> NeedIds { get; }
+        public Guid? TaskRecordId { get; init; }
+        public bool IsActive { get; set; }
+        public bool HasSettledRun { get; set; }
+        public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    }
+}

@@ -1,0 +1,1146 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://Views/SettingsModalViewNode.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Scenes/SettingsAboutLibraryItem.tscn" id="2_about_item"]
+[ext_resource type="PackedScene" path="res://Scenes/SettingsExclusionPillItem.tscn" id="3_exclusion_item"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_modal_card"]
+content_margin_left = 20.0
+content_margin_top = 16.0
+content_margin_right = 20.0
+content_margin_bottom = 16.0
+bg_color = Color(0.0705882, 0.0901961, 0.133333, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.831373, 0.686275, 0.215686, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_set_active_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.176471, 0.141176, 0.0705882, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.831373, 0.686275, 0.215686, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_add_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.105882, 0.141176, 0.203922, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.219608, 0.741176, 0.972549, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_del_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.2, 0.113725, 0.129412, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.541176, 0.145098, 0.145098, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ws_card"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.0784314, 0.101961, 0.141176, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.164706, 0.219608, 0.298039, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_browse_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0784314, 0.101961, 0.141176, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.305882, 0.788235, 0.690196, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_reset_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.145098, 0.160784, 0.196078, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.431373, 0.462745, 0.505882, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.14902, 0.0941176, 0.101961, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.878431, 0.423529, 0.458824, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_save_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.117647, 0.27451, 0.12549, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.305882, 0.788235, 0.690196, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_manifesto"]
+content_margin_left = 16.0
+content_margin_top = 14.0
+content_margin_right = 16.0
+content_margin_bottom = 14.0
+bg_color = Color(0.0666667, 0.0862745, 0.129412, 1)
+border_width_left = 2
+border_color = Color(0.831373, 0.686275, 0.215686, 1)
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+
+[node name="SettingsModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_tabs", "_generalStack", "_profileListStack", "_addProfileBtn", "_deleteProfileBtn", "_setActiveProfileBtn", "_profileNameInput", "_providerDropdown", "_modelNameInput", "_apiKeyInput", "_baseUrlInput", "_contextWindowSpin", "_maxOutputTokensSpin", "_temperatureSpin", "_fallbackProfileDropdown", "_hydrationProfileDropdown", "_hydrationReasoningDropdown", "_codeGenProfileDropdown", "_codeGenReasoningDropdown", "_planReasoningDropdown", "_requestPresetDropdown", "_requestPresetHint", "_streamingCheck", "_passReasoningEffortCheck", "_supportsForcedToolChoiceCheck", "_toolsOnlyWithoutReasoningCheck", "_strictJsonCheck", "_sendJsonSchemaInPromptCheck", "_advancedRequestFold", "_keepProxyChatsCheck", "_pipelineStack", "_audioStack", "_appearanceStack", "_aboutLibrariesStack", "_aboutVersionLabel", "_aboutManifestoSummaryLabel", "_aboutManifestoLink", "_aboutManualLink", "_aboutReferenceLink","_workspaceDropdown", "_workspacePathLabel", "_astTokenEstimateLabel", "_largeAstThresholdSpin", "_exclusionListStack", "_newExclusionInput", "_addExclusionBtn", "_browseFileBtn", "_browseFolderBtn", "_resetWorkspaceDefaultsBtn", "_autoDetectScopesBtn", "_scopeListStack", "_newScopeNameInput", "_newScopePatternsInput", "_browseScopeFolderBtn", "_addScopeBtn", "_cancelScopeEditBtn", "_resetDefaultsBtn", "_cancelBtn", "_saveBtn")]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_script")
+_aboutLibraryItemScene = ExtResource("2_about_item")
+_exclusionPillItemScene = ExtResource("3_exclusion_item")
+_backdrop = NodePath("Backdrop")
+_modalCard = NodePath("OuterMargin/ModalCard")
+_tabs = NodePath("OuterMargin/ModalCard/RootVBox/Tabs")
+_generalStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/General & UI/GeneralStack")
+_profileListStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListScroll/ProfileListStack")
+_addProfileBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListActions/AddProfileButton")
+_deleteProfileBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListActions/DeleteProfileButton")
+_setActiveProfileBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/SetActiveProfileButton")
+_profileNameInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProfileNameRow/ProfileNameInput")
+_providerDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProviderRow/ProviderDropdown")
+_modelNameInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ModelNameRow/ModelNameInput")
+_apiKeyInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ApiKeyRow/ApiKeyInput")
+_baseUrlInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/BaseUrlRow/BaseUrlInput")
+_contextWindowSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ContextWindowRow/ContextWindowSpin")
+_maxOutputTokensSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/MaxOutputTokensRow/MaxOutputTokensSpin")
+_temperatureSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/TemperatureRow/TemperatureSpin")
+_fallbackProfileDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/FallbackProfileRow/FallbackProfileDropdown")
+_hydrationProfileDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow/HydrationProfileDropdown")
+_hydrationReasoningDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow/HydrationReasoningDropdown")
+_codeGenProfileDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow/CodeGenProfileDropdown")
+_codeGenReasoningDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow/CodeGenReasoningDropdown")
+_planReasoningDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PlanReasoningRow/PlanReasoningDropdown")
+_requestPresetDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetRow/RequestPresetDropdown")
+_requestPresetHint = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetHint")
+_streamingCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/StreamingCheck")
+_passReasoningEffortCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PassReasoningEffortCheck")
+_supportsForcedToolChoiceCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/SupportsForcedToolChoiceCheck")
+_toolsOnlyWithoutReasoningCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/ToolsOnlyWithoutReasoningCheck")
+_strictJsonCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/StrictJsonCheck")
+_sendJsonSchemaInPromptCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/SendJsonSchemaInPromptCheck")
+_advancedRequestFold = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold")
+_keepProxyChatsCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/KeepProxyChatsCheck")
+_pipelineStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Pipeline/PipelineRoot/PipelineStack")
+_audioStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot/AudioStack")
+_appearanceStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Appearance/AppearanceStack")
+_aboutLibrariesStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/AboutLibrariesStack")
+_aboutVersionLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/VersionLabel")
+_aboutManifestoSummaryLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoSummaryLabel")
+_aboutManifestoLink = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow/ManifestoLinkButton")
+_aboutManualLink = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow/ManualLinkButton")
+_aboutReferenceLink = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow/ReferenceLinkButton")
+_workspaceDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow/WorkspaceDropdown")
+_workspacePathLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspacePathLabel")
+_astTokenEstimateLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow/AstTokenEstimateLabel")
+_largeAstThresholdSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow/ThresholdSpin")
+_exclusionListStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/Scroll/ExclusionListStack")
+_newExclusionInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow/NewExclusionInput")
+_addExclusionBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow/AddExclusionButton")
+_browseFileBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow/BrowseFileButton")
+_browseFolderBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow/BrowseFolderButton")
+_resetWorkspaceDefaultsBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow/ResetWorkspaceDefaultsButton")
+_autoDetectScopesBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow/AutoDetectScopesButton")
+_scopeListStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesScroll/ScopeListStack")
+_newScopeNameInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow/NewScopeNameInput")
+_newScopePatternsInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow/NewScopePatternsInput")
+_browseScopeFolderBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow/BrowseScopeFolderButton")
+_addScopeBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow/AddScopeButton")
+_cancelScopeEditBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow/CancelScopeEditButton")
+_resetDefaultsBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/ResetDefaultsButton")
+_cancelBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/CancelButton")
+_saveBtn = NodePath("OuterMargin/ModalCard/RootVBox/FooterRow/SaveButton")
+metadata/automation_id = "Settings"
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="OuterMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 80
+theme_override_constants/margin_top = 40
+theme_override_constants/margin_right = 80
+theme_override_constants/margin_bottom = 40
+
+[node name="ModalCard" type="PanelContainer" parent="OuterMargin"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_modal_card")
+
+[node name="RootVBox" type="VBoxContainer" parent="OuterMargin/ModalCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.686275, 0.215686, 1)
+theme_override_font_sizes/font_size = 14
+text = "⚹ CONTREPOINT CONFIGURATION CODEX"
+
+[node name="Tabs" type="TabContainer" parent="OuterMargin/ModalCard/RootVBox"]
+accessibility_name = "Settings sections"
+layout_mode = 2
+size_flags_vertical = 3
+current_tab = 0
+metadata/automation_id = "Settings.Tabs"
+
+[node name="General & UI" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="GeneralStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/General & UI"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Agent Profiles" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="LeftCol" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles"]
+custom_minimum_size = Vector2(230, 0)
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ListScroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ProfileListStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="SetActiveProfileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.878431, 0.509804, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_set_active_btn")
+text = "★ Set as Active Profile"
+metadata/automation_id = "Settings.SetActiveProfile"
+
+[node name="ListActions" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="AddProfileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListActions"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_add_btn")
+text = "+ Add"
+metadata/automation_id = "Settings.AddProfile"
+
+[node name="DeleteProfileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/LeftCol/ListActions"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.643137, 0.643137, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_del_btn")
+text = "− Delete"
+metadata/automation_id = "Settings.DeleteProfile"
+
+[node name="RightScroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="RightCol" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="ProfileNameRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProfileNameRow"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Profile Name:"
+
+[node name="ProfileNameInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProfileNameRow"]
+accessibility_name = "Profile name"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.ProfileName"
+
+[node name="ProviderRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProviderRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Provider ID:"
+
+[node name="ProviderDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ProviderRow"]
+accessibility_name = "Provider"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.Provider"
+
+[node name="ModelNameRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ModelNameRow"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Model Identifier:"
+
+[node name="ModelNameInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ModelNameRow"]
+accessibility_name = "Model"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.Model"
+
+[node name="ApiKeyRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ApiKeyRow"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "API Key:"
+
+[node name="ApiKeyInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ApiKeyRow"]
+accessibility_name = "API key"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+secret = true
+metadata/automation_id = "Settings.ApiKey"
+
+[node name="ApiKeyNoteLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+metadata/automation_id = "Settings.ApiKeyNote"
+
+[node name="BaseUrlRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/BaseUrlRow"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Custom Base URL (Optional):"
+
+[node name="BaseUrlInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/BaseUrlRow"]
+accessibility_name = "Base URL"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.BaseUrl"
+
+[node name="ContextWindowRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ContextWindowRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Context Window Tokens:"
+
+[node name="ContextWindowSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/ContextWindowRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 2048.0
+max_value = 2000000.0
+step = 1024.0
+value = 128000.0
+metadata/automation_id = "Settings.ContextWindow"
+
+[node name="MaxOutputTokensRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/MaxOutputTokensRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Max Output Tokens (0=Default):"
+
+[node name="MaxOutputTokensSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/MaxOutputTokensRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 256000.0
+step = 512.0
+metadata/automation_id = "Settings.MaxOutputTokens"
+
+[node name="TemperatureRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/TemperatureRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Temperature:"
+
+[node name="TemperatureSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/TemperatureRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 2.0
+step = 0.05
+value = 0.2
+metadata/automation_id = "Settings.Temperature"
+
+[node name="FallbackProfileRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/FallbackProfileRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Fallback Profile:"
+
+[node name="FallbackProfileDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/FallbackProfileRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.FallbackProfile"
+
+[node name="HydrationProfileRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Discovery Profile (Phase 0):"
+
+[node name="HydrationProfileDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.DiscoveryProfile"
+
+[node name="ThinkingGap" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow"]
+custom_minimum_size = Vector2(14, 0)
+layout_mode = 2
+
+[node name="ThinkingLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Phase 0 Thinking:"
+
+[node name="HydrationReasoningDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HydrationProfileRow"]
+accessibility_name = "Phase 0 thinking"
+custom_minimum_size = Vector2(140, 28)
+layout_mode = 2
+metadata/automation_id = "Settings.DiscoveryEffort"
+
+[node name="CodeGenProfileRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Synthesis Profile (Phase 2):"
+
+[node name="CodeGenProfileDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.SynthesisProfile"
+
+[node name="ThinkingGap" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow"]
+custom_minimum_size = Vector2(14, 0)
+layout_mode = 2
+
+[node name="ThinkingLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Phase 2 Thinking:"
+
+[node name="CodeGenReasoningDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/CodeGenProfileRow"]
+accessibility_name = "Phase 2 thinking"
+custom_minimum_size = Vector2(140, 28)
+layout_mode = 2
+metadata/automation_id = "Settings.SynthesisEffort"
+
+[node name="PlanReasoningRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+tooltip_text = "The thinking level for drafting a plan; the plan's tasks keep the level selected in the prompt bar."
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PlanReasoningRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Plan Thinking:"
+
+[node name="PlanReasoningDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PlanReasoningRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "The thinking level for drafting a plan; the plan's tasks keep the level selected in the prompt bar."
+metadata/automation_id = "Settings.PlanEffort"
+
+[node name="RequestPresetRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Request Preset:"
+
+[node name="RequestPresetDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetRow"]
+accessibility_name = "Request preset"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Sets how structured output is requested, kept proxy chats and the prompt cache for a kind of endpoint. Custom keeps the current settings and opens the advanced options to set each one."
+metadata/automation_id = "Settings.RequestPreset"
+
+[node name="RequestPresetHint" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="StreamingCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+tooltip_text = "Stream model tokens progressively in real time. Disable for models/proxies that fail to format JSON reliably when streaming."
+text = "Enable Streaming Responses (SSE)"
+metadata/automation_id = "Settings.Streaming"
+
+[node name="PassReasoningEffortCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+tooltip_text = "Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
+text = "Pass Reasoning Effort / Thinking Parameter"
+metadata/automation_id = "Settings.PassReasoningEffort"
+
+[node name="AdvancedRequestFold" type="FoldableContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+folded = true
+title = "Advanced request options"
+metadata/automation_id = "Settings.AdvancedRequestOptions"
+
+[node name="AdvancedRequestCol" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold"]
+layout_mode = 2
+
+[node name="SupportsForcedToolChoiceCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Calls a structured tool function to guarantee schema adherence. When disabled (e.g. for reasoning models that reject tool calls), structured output falls back to JSON schema mode."
+text = "Use Tool Calling for Structured Output (tool_choice=\"required\")"
+metadata/automation_id = "Settings.ForcedToolChoice"
+
+[node name="ToolsOnlyWithoutReasoningCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Uses the structured tool call only when the thinking level is None; any other level falls back to JSON schema mode. For providers that reject function tools combined with reasoning (e.g. OpenAI gpt-6-luna on chat completions)."
+text = "    Pass Tools Only for None Thinking Level"
+metadata/automation_id = "Settings.ToolsWithoutReasoning"
+
+[node name="StrictJsonCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Enforces structured JSON schema validation directly in the API response_format parameter. When disabled, standard JSON mode is used and the schema is placed in the prompt instead."
+text = "Enforce JSON Schema via API (response_format)"
+metadata/automation_id = "Settings.StrictJson"
+
+[node name="SendJsonSchemaInPromptCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Appends the schema specification directly into the prompt text. When API schema enforcement is enabled, this is optional; when API enforcement is off, this is required and locked on."
+text = "    Include JSON Schema in Prompt Text"
+metadata/automation_id = "Settings.SchemaInPrompt"
+
+[node name="KeepProxyChatsCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "For a local OpenAI-compatible proxy that keeps chats: keeps the Phase 1 and Phase 2 chats so an Ask can continue them. Leave off for real APIs, which reject the extra fields."
+text = "Keep proxy chats"
+metadata/automation_id = "Settings.KeepProxyChats"
+
+[node name="Pipeline" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="PipelineRoot" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Pipeline"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 14
+
+[node name="PipelineStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Pipeline/PipelineRoot"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Audio" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="AudioRoot" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 14
+
+[node name="AudioSectionLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.686275, 0.215686, 1)
+theme_override_font_sizes/font_size = 13
+text = "AUDIO & NOTIFICATIONS"
+
+[node name="AudioStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Workspace AST" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderCard" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_ws_card")
+
+[node name="HeaderBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TitleRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 16
+text = "Workspace AST Exclusions"
+
+[node name="AstTokenEstimateLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow"]
+layout_mode = 2
+size_flags_vertical = 8
+tooltip_text = "Live AST symbol token footprint for this workspace"
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="DescLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
+theme_override_font_sizes/font_size = 12
+text = "Manage files, directories, and glob patterns excluded from AST symbol generation and context cache for this workspace."
+autowrap_mode = 3
+
+[node name="WorkspaceRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Target Workspace:"
+
+[node name="WorkspaceDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow"]
+accessibility_name = "Workspace"
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+metadata/automation_id = "Settings.WorkspacePicker"
+
+[node name="WorkspacePathLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
+theme_override_font_sizes/font_size = 10
+
+[node name="ThresholdRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Warning Threshold (Tokens):"
+
+[node name="ThresholdSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow"]
+custom_minimum_size = Vector2(140, 28)
+layout_mode = 2
+tooltip_text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
+min_value = 1000.0
+max_value = 1000000.0
+step = 1000.0
+value = 10000.0
+alignment = 2
+metadata/automation_id = "Settings.LargeOutlineThreshold"
+
+[node name="ThresholdHintLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
+theme_override_font_sizes/font_size = 11
+text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
+autowrap_mode = 3
+
+[node name="WorkspaceScroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="WorkspaceBody" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+
+[node name="ExclusionsTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
+theme_override_font_sizes/font_size = 13
+text = "Exclusion Patterns"
+
+[node name="Scroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ExclusionListStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="InputRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NewExclusionInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 11
+placeholder_text = "e.g. **/temp/**, app.js, *.min.js"
+metadata/automation_id = "Settings.ExclusionInput"
+
+[node name="AddExclusionButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_add_btn")
+text = "+ Add Pattern"
+metadata/automation_id = "Settings.AddExclusion"
+
+[node name="ActionRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="BrowseFileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Browse File..."
+metadata/automation_id = "Settings.BrowseFile"
+
+[node name="BrowseFolderButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Browse Folder..."
+metadata/automation_id = "Settings.BrowseFolder"
+
+[node name="Spacer" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ResetWorkspaceDefaultsButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset_btn")
+text = "Reset Defaults"
+metadata/automation_id = "Settings.ResetWorkspace"
+
+[node name="ScopesHeaderCard" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_ws_card")
+
+[node name="ScopesHeaderBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="ScopesTopRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox"]
+layout_mode = 2
+
+[node name="ScopesTitleVBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ScopesTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow/ScopesTitleVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
+theme_override_font_sizes/font_size = 13
+text = "Folder Scopes"
+
+[node name="ScopesDescLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow/ScopesTitleVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
+theme_override_font_sizes/font_size = 11
+text = "Map projects/folders to named scopes (e.g. Core, Hands, Wpf) to limit Phase 0 AST symbol load."
+autowrap_mode = 3
+
+[node name="AutoDetectScopesButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+tooltip_text = "Scan workspace directories for .csproj, package.json, and project.godot to auto-create scopes"
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Auto-Detect Scopes"
+metadata/automation_id = "Settings.DetectScopes"
+
+[node name="ScopesScroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ScopeListStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="ScopeInputRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NewScopeNameInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow"]
+custom_minimum_size = Vector2(120, 28)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+placeholder_text = "Scope Name"
+metadata/automation_id = "Settings.ScopeName"
+
+[node name="NewScopePatternsInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+placeholder_text = "Folder Patterns (e.g. Core/**, Core.Llm/**)"
+metadata/automation_id = "Settings.ScopePatterns"
+
+[node name="BrowseScopeFolderButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+tooltip_text = "Pick a directory to append as relative path/** to the current scope"
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Pick Folder..."
+metadata/automation_id = "Settings.BrowseScopeFolder"
+
+[node name="AddScopeButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow"]
+custom_minimum_size = Vector2(90, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Add Scope"
+metadata/automation_id = "Settings.SaveScope"
+
+[node name="CancelScopeEditButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopeInputRow"]
+custom_minimum_size = Vector2(50, 28)
+layout_mode = 2
+tooltip_text = "Clear scope fields and deselect"
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Clear"
+metadata/automation_id = "Settings.ClearScope"
+
+[node name="Appearance" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="AppearanceStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Appearance"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="About" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="AboutRoot" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/About"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="BrandTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 18
+text = "Contrepoint"
+
+[node name="TaglineLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.686275, 0.215686, 1)
+theme_override_font_sizes/font_size = 12
+text = "Development tool utilizing LLM 'pair-programming' to sustain an autotelic state of Flow"
+autowrap_mode = 3
+
+[node name="VersionLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.431373, 0.462745, 0.505882, 1)
+theme_override_font_sizes/font_size = 11
+
+[node name="Body" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.615686, 0.654902, 0.701961, 1)
+theme_override_font_sizes/font_size = 11
+text = "Godot 4.7 Edition — powered by platform-agnostic .NET Presentation & Core orchestration layers, custom canvas_item shaders, procedural particle emitters, and reactive Tween animations."
+autowrap_mode = 3
+
+[node name="DisclaimerLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="LicenceLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="ManifestoGap" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+
+[node name="ManifestoCard" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_manifesto")
+
+[node name="ManifestoVBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ManifestoTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 13
+text = "❦ The Contrepoint Manifesto"
+
+[node name="ManifestoSummaryLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.831373, 0.831373, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="ManifestoLinksRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="ManifestoLinkButton" type="LinkButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow"]
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 11
+text = "Read the manifesto ↗"
+
+[node name="ManualLinkButton" type="LinkButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow"]
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 11
+text = "Read the manual ↗"
+
+[node name="ReferenceLinkButton" type="LinkButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoLinksRow"]
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 11
+text = "Settings & shortcuts ↗"
+
+[node name="LibsGap" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+
+[node name="LibsHeader" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 14
+text = "Third-Party & Open Source Libraries"
+
+[node name="LibsSubtitle" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.431373, 0.462745, 0.505882, 1)
+theme_override_font_sizes/font_size = 11
+text = "Contrepoint is built upon and inspired by exceptional open source libraries across .NET, AST analysis, and AI orchestration:"
+autowrap_mode = 3
+
+[node name="LibsListGap" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+
+[node name="AboutLibrariesStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="FooterRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ResetDefaultsButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset_btn")
+text = "Reset Defaults"
+metadata/automation_id = "Settings.ResetDefaults"
+
+[node name="Spacer" type="Control" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SaveErrorLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+visible = false
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+metadata/automation_id = "Settings.SaveError"
+
+[node name="CancelButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.705882, 0.729412, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_cancel_btn")
+text = "Cancel"
+metadata/automation_id = "Settings.Cancel"
+
+[node name="SaveButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/FooterRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.647059, 0.839216, 0.654902, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_save_btn")
+text = "✓ Save & Apply"
+metadata/automation_id = "Settings.Save"

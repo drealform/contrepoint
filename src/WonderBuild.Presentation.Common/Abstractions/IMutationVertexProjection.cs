@@ -1,0 +1,31 @@
+using System.Collections.Generic;
+using WonderBuild.Core.Models;
+
+namespace WonderBuild.Presentation.Abstractions;
+
+/// <summary>
+/// Projection contract for <see cref="ViewModels.Graph.MutationVertex"/>.
+/// Exposes the subset of properties needed to map the viewmodel into domain and snapshot models.
+/// </summary>
+public interface IMutationVertexProjection
+{
+    string Id { get; }
+    string ScopeId { get; }
+    ScopedMutationId ScopedId { get; }
+    string FilePath { get; }
+    string TargetSymbol { get; }
+    MutationAction Action { get; }
+    bool ReplacesEntireSymbol { get; }
+    bool IsFileLevel { get; }
+    string SearchAnchor { get; }
+    string? ReplacementCode { get; }
+    IReadOnlyList<string> DependsOn { get; }
+    MutationState State { get; }
+    string? ErrorMessage { get; }
+    string? ValidationWarning { get; }
+    bool IsLoaded { get; }
+    bool IsRejected { get; }
+
+    /// <summary>Applied by the user's word (Mark Done), not by the tool.</summary>
+    bool IsMarkedDone { get; }
+}

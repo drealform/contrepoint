@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using WonderBuild.Core.Llm;
+
+namespace WonderBuild.Core.Orchestration.PromptCache;
+
+/// <summary>
+/// Per profile (in memory): the order the last Phase 0 sent the outline in, so the next one keeps unchanged entries in
+/// place (<see cref="DiscoveryOutlineChunker.Arrange"/>), and its chunks, to say how much of the next Phase 0 the
+/// provider's prompt cache should cover (Cache A). The estimate is
+/// information only: the provider decides what it caches.
+/// </summary>
+public sealed class DiscoveryOutlineCacheTracker
+{
+    /// <summary>Past this, the last Phase 0's cache is taken as gone (Claude's long marker lives 1 hour).</summary>
+    public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(1);
+
+    public static DiscoveryOutlineCacheTracker Shared { get; } = new();
+
+    private sealed record LastSend(IReadOnlyList<string> ChunkHashes, DateTimeOffset At);
+
+    private sealed record LastPrompt(int RealTokens, int EstimatedTokens, DateTimeOffset At);
+
+    /// <summary>Padding only while the last Phase 0 may still be cached: Gemini's implicit entries lasted 5 to 15 minutes.</summary>
+    public static readonly TimeSpan PaddingWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>Added to the last Phase 0's size, for the error of scaling Brain's estimate to the provider's count.</summary>
+    public const int PaddingMargin = 128;
+
+    /// <summary>A larger shortfall means the session moved on; padding it would cost more than the cache is likely worth.</summary>
+    public const int MaxPadding = 2000;
+
+    private readonly ConcurrentDictionary<string, LastPrompt> _prompts = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<string, LastSend> _last = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, OutlineOrder> _orders = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The outline's chunks for this profile's Phase 0, laid out against its last one, which this replaces.</summary>
+    public ArrangedOutline Arrange(string profileName, string? outline, DateTimeOffset now, int chunkTokens = DiscoveryOutlineChunker.ChunkTokens)
+    {
+        _orders.TryGetValue(profileName, out var previous);
+        var arranged = DiscoveryOutlineChunker.Arrange(outline, previous, now, chunkTokens);
+        _orders[profileName] = arranged.Order;
+        return arranged;
+    }
+
+    /// <summary>
+    /// The chunks of this Phase 0 compared with the profile's last one, which this one then replaces.
+    /// <paramref name="toolTokens"/>: the tool definitions sent before the messages, part of every cached prefix.
+    /// </summary>
+    public DiscoveryOutlineCacheExpectation Track(string profileName, IReadOnlyList<LlmChatMessage> messages, DateTimeOffset now, int toolTokens = 0)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+
+        // The chunks are the user messages after the workspace knowledge and its acknowledgement; the last message is
+        // the dynamic one. Everything before the first chunk is the same in every Phase 0 of the session.
+        int firstChunk = messages.Count > 2 && messages[2].Role == LlmRole.Assistant ? 3 : 1;
+        var chunkMessages = messages.Skip(firstChunk).Take(Math.Max(0, messages.Count - 1 - firstChunk)).ToList();
+        var hashes = chunkMessages.Select(m => Hash(m.Content)).ToList();
+        int prefixTokens = toolTokens + TokenEstimator.EstimateTokens(messages.Take(firstChunk));
+
+        _last.TryGetValue(profileName, out var last);
+        _last[profileName] = new LastSend(hashes, now);
+
+        if (last == null)
+        {
+            return new DiscoveryOutlineCacheExpectation(hashes.Count, 0, prefixTokens, Reason: "first Phase 0 of this profile");
+        }
+
+        if (now - last.At > CacheLifetime)
+        {
+            return new DiscoveryOutlineCacheExpectation(hashes.Count, 0, 0, Reason: $"last Phase 0 {(now - last.At).TotalMinutes:0} min ago");
+        }
+
+        int unchanged = 0;
+        while (unchanged < hashes.Count && unchanged < last.ChunkHashes.Count && hashes[unchanged] == last.ChunkHashes[unchanged])
+        {
+            unchanged++;
+        }
+
+        int expected = prefixTokens + TokenEstimator.EstimateTokens(chunkMessages.Take(unchanged));
+        return new DiscoveryOutlineCacheExpectation(hashes.Count, unchanged, expected, Reason: null);
+    }
+
+    /// <summary>The size of a Phase 0 request as the provider counted it, next to Brain's estimate of the same request.</summary>
+    public void RecordPrompt(string profileName, int realTokens, int estimatedTokens, DateTimeOffset now)
+    {
+        if (realTokens > 0 && estimatedTokens > 0) _prompts[profileName] = new LastPrompt(realTokens, estimatedTokens, now);
+    }
+
+    /// <summary>
+    /// The tokens to add to a Phase 0 of <paramref name="estimatedTokens"/> (Brain's estimate) so it is at least as long
+    /// as this profile's last Phase 0 plus <see cref="PaddingMargin"/>, in the provider's own tokens: the estimate is
+    /// scaled by the last request's real/estimated ratio, since the two share most of their text. 0 when it is long
+    /// enough already, the last one is older than <see cref="PaddingWindow"/>, or the gap passes <see cref="MaxPadding"/>.
+    /// </summary>
+    public int PaddingFor(string profileName, int estimatedTokens, DateTimeOffset now)
+    {
+        if (!_prompts.TryGetValue(profileName, out var last) || now - last.At > PaddingWindow) return 0;
+        double ratio = last.RealTokens / (double)last.EstimatedTokens;
+        int need = last.RealTokens + PaddingMargin - (int)Math.Round(estimatedTokens * ratio);
+        return need is > 0 and <= MaxPadding ? need : 0;
+    }
+
+    /// <summary>
+    /// Marked filler lines worth at least <paramref name="tokens"/> provider tokens (Brain's estimate times
+    /// <paramref name="ratio"/>), each telling the model to ignore it.
+    /// </summary>
+    public static string Filler(int tokens, double ratio)
+    {
+        const string line = "(prompt cache alignment, ignore this line)\n";
+        var filler = new StringBuilder();
+        while (TokenEstimator.EstimateTokens(filler.ToString()) * ratio < tokens) filler.Append(line);
+        return filler.ToString();
+    }
+
+    /// <summary>The last Phase 0's real/estimated ratio for <paramref name="profileName"/>; 1 when none.</summary>
+    public double Ratio(string profileName) =>
+        _prompts.TryGetValue(profileName, out var last) ? last.RealTokens / (double)last.EstimatedTokens : 1.0;
+
+    private static string Hash(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+}
+
+/// <summary>
+/// <paramref name="UnchangedChunks"/> of <paramref name="Chunks"/> match the last Phase 0 from the first on;
+/// <paramref name="ExpectedCachedTokens"/> estimates what the provider should report as cached (by Brain's estimator,
+/// which counts fewer tokens than Claude's tokenizer).
+/// </summary>
+public sealed record DiscoveryOutlineCacheExpectation(int Chunks, int UnchangedChunks, int ExpectedCachedTokens, string? Reason)
+{
+    /// <summary>One log line, e.g. <c>chunks 1-2/4 unchanged, expected ~8,400, cached 8,412 (HIT)</c>.</summary>
+    public string Describe(int? cachedTokens, string? layout = null)
+    {
+        string chunks = UnchangedChunks == 0 ? $"no chunk of {Chunks} unchanged"
+            : UnchangedChunks == 1 ? $"chunk 1/{Chunks} unchanged"
+            : $"chunks 1-{UnchangedChunks}/{Chunks} unchanged";
+        string reason = Reason != null ? $" ({Reason})" : string.Empty;
+        string order = layout != null ? $"; {layout}" : string.Empty;
+        string cached = cachedTokens is { } c ? $", cached {c:N0} ({(c > 0 ? "HIT" : "MISS")})" : ", cached not reported";
+        return $"{chunks}{reason}{order}, expected ~{ExpectedCachedTokens:N0}{cached}";
+    }
+}

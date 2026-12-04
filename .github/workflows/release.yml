@@ -1,0 +1,106 @@
+# Release builds on a version tag. For now only the Visual Studio extension.
+#
+# DISABLED: the job's `if` starts with `false`. Remove that once the code lives in drealform/contrepoint and the
+# Visual Studio build has passed there once; the repository guard stays.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and attach to (e.g. v0.5.20)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  visualstudio-vsix:
+    name: Visual Studio extension (.vsix)
+    if: false && github.repository == 'drealform/contrepoint'
+    # A VSIX builds with Visual Studio's MSBuild (scripts/build-hands-vs.ps1); the Windows image carries Visual Studio.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # upload to the release
+    steps:
+      # The write token is not left in .git/config while npm and MSBuild run scripts; gh reads GH_TOKEN. The ref names
+      # the tag, so a branch of the same name never shadows it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      # INVARIANT: the tag names the version the VSIX manifest carries, so the Release and the Marketplace agree.
+      - name: Check the tag against the manifest version
+        shell: pwsh
+        run: |
+          [xml]$manifest = Get-Content src/WonderBuild.Hands.VisualStudio/source.extension.vsixmanifest
+          $version = $manifest.PackageManifest.Metadata.Identity.Version
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match the VSIX manifest version $version." }
+
+      # The Hands.Host build embeds the locator script, built with the extension's TypeScript (npm run build).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: WonderBuild.Hands/package-lock.json
+
+      - name: Install the extension's TypeScript
+        working-directory: WonderBuild.Hands
+        run: npm ci
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      # ContinuousIntegrationBuild (read by MSBuild from the environment): no RepositoryRoot stamp in the released
+      # Hands, and build-machine-neutral source paths.
+      - name: Build the VSIX
+        shell: pwsh
+        env:
+          ContinuousIntegrationBuild: true
+        run: ./scripts/build-hands-vs.ps1 -Configuration Release
+
+      - name: Name the VSIX after the release
+        id: vsix
+        shell: pwsh
+        run: |
+          $source = 'src/WonderBuild.Hands.VisualStudio/bin/Release/net472/WonderBuild.Hands.VisualStudio.vsix'
+          $target = "contrepoint-visualstudio-$($env:TAG.TrimStart('v')).vsix"
+          Copy-Item $source $target
+          "path=$target" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: visualstudio-vsix
+          path: ${{ steps.vsix.outputs.path }}
+          retention-days: 7
+
+      # Attaches to the tag's release; creates it as a draft when the release workflow has not made it yet.
+      - name: Attach to the release
+        shell: pwsh
+        # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VSIX: ${{ steps.vsix.outputs.path }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes ''
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $env:TAG $env:VSIX --clobber

@@ -1,0 +1,40 @@
+# Update pull requests. The ignores hold back bumps that would break a decision (.NET 8, the Godot SDK, the lowest VS Code API);
+# check Dependabot alerts for those packages by hand.
+version: 2
+updates:
+  # The workflows pin actions to commit SHAs; Dependabot moves the SHA and its version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # .NET 8 everywhere until Godot 4.8 is stable, then one move to .NET 10 (decision 3): no major bumps.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # Must match the Godot editor version the project is built with (Godot 4.7).
+      - dependency-name: Godot.NET.Sdk
+      # These set the oldest Visual Studio the extension installs into (17.14, source.extension.vsixmanifest).
+      - dependency-name: Microsoft.VisualStudio.*
+      - dependency-name: Microsoft.VSSDK.BuildTools
+
+  - package-ecosystem: npm
+    directory: /WonderBuild.Hands
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # The lowest VS Code version the extension supports (engines.vscode); raised on purpose, never by a bot.
+      - dependency-name: '@types/vscode'

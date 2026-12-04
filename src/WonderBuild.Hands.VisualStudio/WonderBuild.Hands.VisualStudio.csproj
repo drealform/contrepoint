@@ -1,0 +1,79 @@
+<Project>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <!--
+    WonderBuild Hands for Visual Studio: an in-process VSSDK package (.NET Framework, as Visual Studio itself) that
+    serves the Hands pipe through WonderBuild.Hands.Host. Not part of Contrepoint.slnx: a VSIX builds with Visual
+    Studio's MSBuild (scripts/build-hands-vs.ps1), not with `dotnet build`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WonderBuild.Hands.VisualStudio</RootNamespace>
+
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>false</IncludeDebugSymbolsInVSIXContainer>
+    <IncludeDebugSymbolsInLocalVSIXDeployment>false</IncludeDebugSymbolsInLocalVSIXDeployment>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CopyOutputSymbolsToOutputDirectory>true</CopyOutputSymbolsToOutputDirectory>
+    <!-- Installing is a separate, explicit step (scripts/build-hands-vs.ps1 -Install), never a side effect of building. -->
+    <DeployExtension>false</DeployExtension>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2142" PrivateAssets="all" />
+    <!-- Roslyn's view of the loaded solution, for references. Visual Studio supplies it (and Roslyn) at run time. -->
+    <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="4.14.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Visual Studio loads its own Roslyn (binding redirects to its version); the VSIX must not carry another. -->
+  <ItemGroup>
+    <SuppressFromVsix Include="Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll;Microsoft.CodeAnalysis.Workspaces.dll;Microsoft.CodeAnalysis.CSharp.Workspaces.dll;Microsoft.CodeAnalysis.VisualBasic.dll;Microsoft.CodeAnalysis.VisualBasic.Workspaces.dll;Microsoft.VisualStudio.LanguageServices.dll;System.Collections.Immutable.dll;System.Reflection.Metadata.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WonderBuild.Hands.Host\WonderBuild.Hands.Host.csproj" />
+  </ItemGroup>
+
+  <!-- The editor's views are WPF. -->
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <!-- FileSystem.DeleteFile: moving a deleted file to the recycle bin. -->
+    <Reference Include="Microsoft.VisualBasic" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <!-- MenuCommandService (the Tools > WonderBuild commands). -->
+    <Reference Include="System.Design" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="source.extension.vsixmanifest" SubType="Designer" />
+    <VSCTCompile Include="HandsCommands.vsct" ResourceName="Menus.ctmenu" />
+    <!-- The licence every copy carries (PolyForm Shield's Notices section); the manifest names it. -->
+    <Content Include="..\..\LICENSE" Link="LICENSE" IncludeInVSIX="true" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    The repository this build comes from: a development Hands finds the Brain's builds and the Godot project there.
+    INVARIANT: never in a CI build (.github/workflows/release.yml sets ContinuousIntegrationBuild): a released Hands must
+    not look for an exe under the build machine's folder, nor carry that path.
+  -->
+  <ItemGroup Condition="'$(ContinuousIntegrationBuild)' != 'true'">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RepositoryRoot</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!-- The VSSDK targets (pkgdef, VSIX container) come after the SDK's, as in a classic VSIX project. -->
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+
+</Project>

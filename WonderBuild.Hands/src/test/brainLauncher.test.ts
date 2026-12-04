@@ -1,0 +1,170 @@
+import './setup';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import * as assert from 'node:assert/strict';
+import * as os from 'os';
+import * as path from 'path';
+import fs = require('fs');
+import { BRAIN_PROCESS_WMI_FILTER, GODOT_BRAIN_ARG, buildBrainSpawnEnv, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
+
+describe('resolveBrainPath debug marker', () => {
+  let extDir: string;
+  let exePath: string;
+  const noop = () => {};
+  const context = () => ({ extensionPath: extDir }) as any;
+
+  beforeEach(() => {
+    extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-ext-'));
+    exePath = path.join(extDir, 'debug-brain.exe');
+  });
+
+  afterEach(() => {
+    fs.rmSync(extDir, { recursive: true, force: true });
+  });
+
+  it('returns the exe recorded in brain-debug-path.txt when it exists', () => {
+    fs.writeFileSync(exePath, '');
+    fs.writeFileSync(path.join(extDir, 'brain-debug-path.txt'), `${exePath}\r\n`);
+
+    assert.equal(resolveBrainPath(context(), noop), exePath);
+  });
+
+  it('ignores a stale marker and logs it', () => {
+    fs.writeFileSync(path.join(extDir, 'brain-debug-path.txt'), exePath);
+    const logs: string[] = [];
+
+    assert.equal(resolveBrainPath(context(), m => logs.push(m)), null);
+    assert.ok(logs.some(m => m.includes('no longer exists')));
+  });
+
+  it('prefers the packaged bin exe over the marker', () => {
+    fs.mkdirSync(path.join(extDir, 'bin'));
+    const prod = path.join(extDir, 'bin', 'Contrepoint.Wpf.exe');
+    fs.writeFileSync(prod, '');
+    fs.writeFileSync(exePath, '');
+    fs.writeFileSync(path.join(extDir, 'brain-debug-path.txt'), exePath);
+
+    assert.equal(resolveBrainPath(context(), noop), prod);
+  });
+});
+
+describe('resolveBrainLaunch Godot host', () => {
+  let root: string;
+  let extDir: string;
+  let project: string;
+  let editor: string;
+  const noop = () => {};
+  const context = () => ({ extensionPath: extDir }) as any;
+  const source = (settings: Record<string, string>, env: NodeJS.ProcessEnv = {}) =>
+    ({ get: (key: string) => settings[key], env });
+
+  beforeEach(() => {
+    // A repo layout: <root>/WonderBuild.Hands (the development extension) next to <root>/src/WonderBuild.Brain.Godot.
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-repo-'));
+    extDir = path.join(root, 'WonderBuild.Hands');
+    project = path.join(root, 'src', 'WonderBuild.Brain.Godot');
+    fs.mkdirSync(extDir, { recursive: true });
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, 'project.godot'), '');
+    editor = path.join(root, 'Godot_v4.7-stable_mono_win64.exe');
+    fs.writeFileSync(editor, '');
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('starts the WPF Brain unless appKind is godot', () => {
+    assert.equal(resolveBrainLaunch(context(), noop, source({}, { GODOT: editor })), null);
+  });
+
+  it('runs the project from source with the editor from the GODOT environment variable', () => {
+    const launch = resolveBrainLaunch(context(), noop, source({ appKind: 'godot' }, { GODOT: editor }));
+
+    assert.deepEqual(launch, { host: 'godot', exe: editor, args: ['--path', project, '--', GODOT_BRAIN_ARG], cwd: project });
+  });
+
+  it('prefers wb.godotEditorPath over GODOT, and the project recorded by the installer', () => {
+    const other = path.join(root, 'other', 'WonderBuild.Brain.Godot');
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(other, 'project.godot'), '');
+    fs.writeFileSync(path.join(extDir, 'godot-project-path.txt'), `${other}\r\n`);
+
+    const launch = resolveBrainLaunch(context(), noop,
+      source({ appKind: 'godot', godotEditorPath: editor }, { GODOT: path.join(root, 'missing.exe') }));
+
+    assert.equal(launch?.exe, editor);
+    assert.deepEqual(launch?.args, ['--path', other, '--', GODOT_BRAIN_ARG]);
+  });
+
+  it('uses a configured exported exe first, and the repo export when there is no editor', () => {
+    const exported = path.join(root, 'artifacts', 'godot', 'Contrepoint.Godot.exe');
+    fs.mkdirSync(path.dirname(exported), { recursive: true });
+    fs.writeFileSync(exported, '');
+
+    const configured = resolveBrainLaunch(context(), noop,
+      source({ appKind: 'godot', godotAppExecutablePath: exported }, { GODOT: editor }));
+    assert.deepEqual(configured, { host: 'godot', exe: exported, args: ['--', GODOT_BRAIN_ARG], cwd: path.dirname(exported) });
+
+    const logs: string[] = [];
+    const fallback = resolveBrainLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }));
+    assert.equal(fallback?.exe, exported);
+    assert.ok(logs.some(m => m.includes('GODOT')));
+  });
+
+  it('finds nothing without an editor or an export', () => {
+    assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'godot' })), null);
+  });
+
+  it('cleanup matches only Godot processes Hands started as a Brain', () => {
+    assert.ok(BRAIN_PROCESS_WMI_FILTER.includes(`CommandLine LIKE '%${GODOT_BRAIN_ARG}%'`));
+  });
+
+  it('cleanup matches the Brain exes by their current and their pre-rename names', () => {
+    for (const exe of ['Contrepoint.Wpf.exe', 'Contrepoint.Godot.exe', 'WonderBuild.Brain.Wpf.exe', 'WonderBuild.Brain.Godot.exe']) {
+      assert.ok(BRAIN_PROCESS_WMI_FILTER.includes(`Name='${exe}'`), exe);
+    }
+  });
+
+  it('buildBrainSpawnEnv strips ELECTRON_RUN_AS_NODE while preserving other vars and extras', () => {
+    const env = buildBrainSpawnEnv(
+      { PATH: 'C:\\Windows', ELECTRON_RUN_AS_NODE: '1' },
+      { WB_HOST_PID: '1234', WB_WORKSPACE_NAME: 'WonderBuild' }
+    );
+
+    assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.equal(env.PATH, 'C:\\Windows');
+    assert.equal(env.WB_HOST_PID, '1234');
+    assert.equal(env.WB_WORKSPACE_NAME, 'WonderBuild');
+  });
+});
+
+describe('resolveAutomationEnv', () => {
+  type Scopes = { globalValue?: unknown; workspaceValue?: unknown };
+  const config = (set: Record<string, Scopes>) => ({
+    get: <T>(key: string) => (set[key]?.workspaceValue ?? set[key]?.globalValue) as T | undefined,
+    inspect: <T>(key: string) => set[key] as { globalValue?: T } | undefined
+  });
+  const switches = { automationPipe: { workspaceValue: 'pipe-1' }, automationAgentPath: { workspaceValue: 'C:\agent.dll' } };
+
+  it('ignores the switches a workspace sets unless the user settings allow the agent', () => {
+    const logged: string[] = [];
+    assert.deepEqual(resolveAutomationEnv(config(switches), (m) => logged.push(m)), {});
+    assert.match(logged.join('\n'), /wb\.allowAutomationAgent/);
+  });
+
+  it('ignores an opt-in that only a workspace sets', () => {
+    const c = config({ ...switches, allowAutomationAgent: { workspaceValue: true } });
+    assert.deepEqual(resolveAutomationEnv(c, () => {}), {});
+  });
+
+  it('forwards the switches when the user settings allow the agent', () => {
+    const c = config({ ...switches, allowAutomationAgent: { globalValue: true } });
+    assert.deepEqual(resolveAutomationEnv(c, () => {}), { WB_AUTOMATION_PIPE: 'pipe-1', WB_AUTOMATION_AGENT: 'C:\agent.dll' });
+  });
+
+  it('sends nothing and logs nothing when no switch is set', () => {
+    const logged: string[] = [];
+    assert.deepEqual(resolveAutomationEnv(config({ allowAutomationAgent: { globalValue: true } }), (m) => logged.push(m)), {});
+    assert.deepEqual(logged, []);
+  });
+});

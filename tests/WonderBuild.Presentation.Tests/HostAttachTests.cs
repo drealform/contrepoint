@@ -1,0 +1,426 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using WonderBuild.Core.Context;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Models;
+using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Services;
+using WonderBuild.Tests.Shared;
+
+namespace WonderBuild.Presentation.Tests;
+
+/// <summary>Moving the Brain between editor windows (docs/hands-protocol.md, "Control pipe").</summary>
+public sealed class HostAttachTests
+{
+    private const string RootA = @"C:\Dev\FolderA";
+    private const string RootB = @"C:\Dev\FolderB";
+    private static readonly string KeyA = WorkspaceInfoPayload.ComputeWorkspaceKey(RootA)!;
+
+    private static HostCandidate B(HostAttachReason reason, string pipe = "pipe-b") => new(pipe, RootB, "FolderB", reason);
+
+    [Theory]
+    // Connected to that very window: a command only brings the Brain forward.
+    [InlineData(true, "pipe-b", RootB, HostAttachReason.Command, false, HostAttachDecision.FocusOnly)]
+    [InlineData(true, "pipe-b", RootB, HostAttachReason.Startup, false, HostAttachDecision.Ignore)]
+    // Connected to another window: a window that only opened never takes it; a command asks (another folder) or moves it.
+    [InlineData(true, "pipe-a", RootA, HostAttachReason.Startup, false, HostAttachDecision.Ignore)]
+    [InlineData(true, "pipe-a", RootA, HostAttachReason.Command, false, HostAttachDecision.Ask)]
+    [InlineData(true, "pipe-a", RootB, HostAttachReason.Command, false, HostAttachDecision.Connect)]
+    // Waiting for an editor: same folder (a reload) or none yet connects; another folder asks unless declined.
+    [InlineData(false, null, RootB, HostAttachReason.Startup, false, HostAttachDecision.Connect)]
+    [InlineData(false, null, null, HostAttachReason.Startup, false, HostAttachDecision.Connect)]
+    [InlineData(false, null, RootA, HostAttachReason.Startup, false, HostAttachDecision.Ask)]
+    [InlineData(false, null, RootA, HostAttachReason.Reconnect, false, HostAttachDecision.Ask)]
+    [InlineData(false, null, RootA, HostAttachReason.Startup, true, HostAttachDecision.Ignore)]
+    [InlineData(false, null, RootA, HostAttachReason.Reconnect, true, HostAttachDecision.Ignore)]
+    [InlineData(false, null, RootA, HostAttachReason.Command, true, HostAttachDecision.Ask)]
+    public void Decide(bool connected, string? connectedPipe, string? currentRoot, HostAttachReason reason, bool declined, HostAttachDecision expected)
+    {
+        string? currentKey = WorkspaceInfoPayload.ComputeWorkspaceKey(currentRoot);
+        Assert.Equal(expected, HostAttachPolicy.Decide(connected, connectedPipe, currentKey, B(reason), declined));
+    }
+
+    // After a lost connection nothing reconnects without a yes, not even the same folder; a window without a folder (a
+    // closed folder, before the next one opens) is not asked about unless a command there asks.
+    [Theory]
+    [InlineData(RootB, HostAttachReason.Startup, false, HostAttachDecision.Ask)]
+    [InlineData(RootB, HostAttachReason.Reconnect, false, HostAttachDecision.Ask)]
+    [InlineData(RootA, HostAttachReason.Startup, false, HostAttachDecision.Ask)]
+    [InlineData(RootB, HostAttachReason.Startup, true, HostAttachDecision.Ignore)]
+    [InlineData(RootB, HostAttachReason.Command, true, HostAttachDecision.Ask)]
+    [InlineData(null, HostAttachReason.Startup, false, HostAttachDecision.Ignore)]
+    [InlineData(null, HostAttachReason.Reconnect, false, HostAttachDecision.Ignore)]
+    [InlineData(null, HostAttachReason.Command, false, HostAttachDecision.Ask)]
+    public void Decide_AfterALostConnection_AlwaysAsks(string? candidateRoot, HostAttachReason reason, bool declined, HostAttachDecision expected)
+    {
+        var candidate = new HostCandidate("pipe-b", candidateRoot, null, reason);
+        string currentKey = WorkspaceInfoPayload.ComputeWorkspaceKey(RootB)!;
+        Assert.Equal(expected, HostAttachPolicy.Decide(false, null, currentKey, candidate, declined, connectionLost: true));
+    }
+
+    [Fact]
+    public void Decide_AWindowWithoutAFolder_IsAnotherWorkspace()
+    {
+        var noFolder = new HostCandidate("pipe-b", null, null, HostAttachReason.Startup);
+        Assert.Equal(HostAttachDecision.Ask, HostAttachPolicy.Decide(false, null, KeyA, noFolder, declined: false));
+    }
+
+    [Fact]
+    public void Question_NamesBothFolders_AndWarnsOnlyWhenATaskRuns()
+    {
+        string idle = HostAttachPolicy.Question(B(HostAttachReason.Startup), "FolderA", isConnected: false, taskRunning: false);
+        string busy = HostAttachPolicy.Question(B(HostAttachReason.Command), "FolderA", isConnected: true, taskRunning: true);
+
+        Assert.Contains("'FolderB'", idle);
+        Assert.Contains("'FolderA'", idle);
+        Assert.DoesNotContain("stopped", idle);
+        Assert.Contains("still connected", busy);
+        Assert.Contains("running task will be stopped", busy);
+    }
+
+    [Fact]
+    public async Task Connect_StopsTheRunningTask_ThenSwitches()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA" };
+        var dialog = new ScriptedChoice(0);
+        var order = new List<string>();
+        bool running = true;
+        var coordinator = Create(target, dialog, () => running, () => { order.Add("stop"); running = false; });
+        target.OnSwitch = _ => order.Add("switch");
+
+        await coordinator.HandleAsync(B(HostAttachReason.Startup));
+
+        Assert.Equal(1, dialog.Calls);
+        Assert.Contains("will be stopped", dialog.LastMessage);
+        Assert.Equal(new[] { "stop", "switch" }, order);
+        Assert.Equal("pipe-b", Assert.Single(target.Switches));
+    }
+
+    [Fact]
+    public async Task NotNow_KeepsTheBrainAsItIs_UntilACommandAsksAgain()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA" };
+        var dialog = new ScriptedChoice(1);
+        var coordinator = Create(target, dialog);
+
+        await coordinator.HandleAsync(B(HostAttachReason.Startup));
+        await coordinator.HandleAsync(B(HostAttachReason.Reconnect));
+        Assert.Equal(1, dialog.Calls);
+        Assert.Empty(target.Switches);
+
+        dialog.Answer = 0;
+        await coordinator.HandleAsync(B(HostAttachReason.Command));
+        Assert.Equal(2, dialog.Calls);
+        Assert.Equal("pipe-b", Assert.Single(target.Switches));
+    }
+
+    [Fact]
+    public async Task SameFolder_ConnectsWithoutAsking_AndNeverStopsATask()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = WorkspaceInfoPayload.ComputeWorkspaceKey(RootB) };
+        var dialog = new ScriptedChoice(1);
+        bool stopped = false;
+        var coordinator = Create(target, dialog, () => true, () => stopped = true);
+
+        await coordinator.HandleAsync(B(HostAttachReason.Startup));
+
+        Assert.Equal(0, dialog.Calls);
+        Assert.False(stopped);
+        Assert.Single(target.Switches);
+    }
+
+    [Fact]
+    public async Task CommandFromTheConnectedWindow_OnlyBringsTheBrainForward()
+    {
+        var target = new FakeSwitchTarget { IsConnected = true, ConnectedPipeName = "pipe-b", WorkspaceKey = KeyA };
+        var docking = new DummyHostDockingService();
+        var coordinator = Create(target, new ScriptedChoice(0), docking: docking);
+
+        await coordinator.HandleAsync(B(HostAttachReason.Command));
+
+        Assert.True(docking.FocusRequested);
+        Assert.Empty(target.Switches);
+    }
+
+    [Fact]
+    public async Task RefusedReconnect_IsAskedAbout()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA };
+        var dialog = new ScriptedChoice(0);
+        _ = Create(target, dialog);
+
+        target.RaiseSwitchRequested(B(HostAttachReason.Reconnect));
+
+        await Eventually.WaitAsync(() => target.Switches.Count == 1);
+        Assert.Equal(1, dialog.Calls);
+    }
+
+    [Fact]
+    public async Task ALostConnection_IsShownWithOk_AndTheReconnectQuestionWaitsForIt()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), WorkspaceName = "FolderB", IsConnectionLost = true };
+        var ok = new TaskCompletionSource<int>();
+        var dialog = new ScriptedChoice(0) { OkAnswer = ok.Task };
+        var coordinator = Create(target, dialog);
+
+        target.RaiseConnectionLost();
+        var request = coordinator.HandleAsync(B(HostAttachReason.Startup));
+
+        await Eventually.WaitAsync(() => dialog.Titles.Count == 1);
+        Assert.Equal(HostAttachPolicy.ConnectionLostTitle, dialog.Titles[0]);
+        Assert.Contains("'FolderB'", dialog.Messages[0]);
+        Assert.False(request.IsCompleted); // the question waits for OK
+
+        ok.SetResult(0);
+        await request;
+        Assert.Equal(new[] { HostAttachPolicy.ConnectionLostTitle, HostAttachPolicy.ReconnectTitle }, dialog.Titles);
+        Assert.Contains("Reconnect Contrepoint", dialog.Messages[1]);
+        Assert.Equal("pipe-b", Assert.Single(target.Switches));
+    }
+
+    [Fact]
+    public async Task ARequestWhileAQuestionIsOpen_IsAskedAboutNext()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA", IsConnectionLost = true };
+        var first = new TaskCompletionSource<int>();
+        var dialog = new ScriptedChoice(0) { NextAnswer = first.Task };
+        var coordinator = Create(target, dialog);
+
+        var asking = coordinator.HandleAsync(B(HostAttachReason.Startup));
+        await Eventually.WaitAsync(() => dialog.Titles.Count == 1);
+        await coordinator.HandleAsync(new HostCandidate("pipe-c", @"C:\Dev\FolderC", "FolderC", HostAttachReason.Startup));
+
+        first.SetResult(1); // Not now for FolderB
+        await asking;
+        Assert.Equal(2, dialog.Titles.Count);
+        Assert.Contains("'FolderC'", dialog.Messages[1]);
+        Assert.Equal("pipe-c", Assert.Single(target.Switches));
+    }
+
+    [Fact]
+    public async Task ControlPipeRequest_ReachesTheCoordinator()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA" };
+        Action<BrainAttachRequest>? attach = null;
+        Func<BrainControlStatus>? status = null;
+        var coordinator = Create(target, new ScriptedChoice(0), serverFactory: (_, s, a) => { status = s; attach = a; return new NoServer(); });
+        coordinator.Start("unused.control");
+
+        Assert.False(status!().Connected);
+        attach!(new BrainAttachRequest("pipe-b", RootB, "FolderB", BrainControlProtocol.ReasonCommand));
+
+        await Eventually.WaitAsync(() => target.Switches.Count == 1);
+    }
+
+    [Fact]
+    public async Task PeripheralSync_RefusesAnotherWorkspaceOnReconnect_AndConnectsAfterTheSwitch()
+    {
+        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var requests = new List<HostCandidate>();
+        sync.WorkspaceSwitchRequested += requests.Add;
+
+        // First editor: FolderA is linked (the Brain had no workspace yet).
+        var handsA = ServeAsync(pipe, RootA);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+        Assert.Equal(KeyA, sync.WorkspaceKey);
+        await peripheral.SwitchPipeAsync(pipe); // the editor goes away
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // The same pipe now serves FolderB: refused and reported, the Brain stays on FolderA.
+        _ = ServeAsync(pipe, RootB);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.False(sync.IsConnected);
+        Assert.Equal(KeyA, sync.WorkspaceKey);
+        var request = Assert.Single(requests);
+        Assert.Equal(RootB, request.WorkspaceRoot);
+        Assert.Equal(HostAttachReason.Reconnect, request.Reason);
+
+        // Confirmed: the switch links FolderB.
+        _ = ServeAsync(pipe, RootB);
+        await sync.SwitchHostAsync(request with { Reason = HostAttachReason.Startup });
+        Assert.True(sync.IsConnected);
+        Assert.Equal(WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), sync.WorkspaceKey);
+        Assert.Equal(pipe, sync.ConnectedPipeName);
+    }
+
+    // Closing the folder in VS Code dropped the Brain's editor and the folder-less window was offered at once.
+    [Fact]
+    public async Task PeripheralSync_ALostEditor_IsReported_AndNoWindowIsLinkedWithoutAYes()
+    {
+        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var requests = new List<HostCandidate>();
+        int lost = 0;
+        sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
+        sync.ConnectionLost += () => Interlocked.Increment(ref lost);
+
+        var closeA = new TaskCompletionSource();
+        var handsA = ServeAsync(pipe, RootA, closeA.Task);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+
+        // The editor goes away on its own: lost, reported once; tasks wait.
+        closeA.SetResult();
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await Eventually.WaitAsync(() => sync.IsConnectionLost);
+        Assert.Equal(1, lost);
+        Assert.Equal(KeyA, sync.WorkspaceKey);
+
+        // The window comes back without a folder: not linked, nobody asked.
+        _ = ServeAsync(pipe, null);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.False(sync.IsConnected);
+        lock (requests) Assert.Empty(requests);
+
+        // The same folder comes back: still not linked, the user is asked.
+        _ = ServeAsync(pipe, RootA);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.False(sync.IsConnected);
+        HostCandidate request;
+        lock (requests) request = Assert.Single(requests);
+        Assert.Equal(RootA, request.WorkspaceRoot);
+
+        // Confirmed for FolderA, but the pipe now serves FolderB: refused and asked about instead.
+        _ = ServeAsync(pipe, RootB);
+        await sync.SwitchHostAsync(request);
+        Assert.False(sync.IsConnected);
+        lock (requests) Assert.Equal(RootB, requests[^1].WorkspaceRoot);
+
+        // Confirmed for the window that is there: linked, no longer lost.
+        _ = ServeAsync(pipe, RootB);
+        await sync.SwitchHostAsync(requests[^1]);
+        Assert.True(sync.IsConnected);
+        Assert.False(sync.IsConnectionLost);
+        Assert.Equal(1, lost); // a switch is no lost connection
+    }
+
+    private static HostAttachCoordinator Create(
+        FakeSwitchTarget target,
+        ScriptedChoice dialog,
+        Func<bool>? isRunning = null,
+        Action? stop = null,
+        IHostDockingService? docking = null,
+        Func<string, Func<BrainControlStatus>, Action<BrainAttachRequest>, IAsyncDisposable>? serverFactory = null) =>
+        new(target, dialog, new ImmediateUiDispatcher(), isRunning ?? (() => false), stop ?? (() => { }), docking, null, serverFactory);
+
+    /// <summary>
+    /// A one-client Hands with a workspace at <paramref name="root"/> (none when null); ends when the client leaves, or
+    /// closes the pipe itself when <paramref name="close"/> completes (the editor going away).
+    /// </summary>
+    private static Task ServeAsync(string pipeName, string? root, Task? close = null) => Task.Run(async () =>
+    {
+        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        await server.WaitForConnectionAsync();
+        using var reader = new StreamReader(server, new UTF8Encoding(false));
+        await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
+        try
+        {
+            while (true)
+            {
+                var read = reader.ReadLineAsync();
+                if (close != null && await Task.WhenAny(read, close) == close) return;
+                if (await read is not { } line) return;
+                using var request = JsonDocument.Parse(line);
+                string id = request.RootElement.GetProperty("id").GetString()!;
+                string method = request.RootElement.GetProperty("method").GetString()!;
+                string answer = method == "workspace/getWorkspaceInfo"
+                    ? "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":" +
+                      JsonSerializer.Serialize(root == null
+                          ? (object)new { hasWorkspace = false }
+                          : new { hasWorkspace = true, rootPath = root, workspaceName = Path.GetFileName(root) }) + "}"
+                    : "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
+                await writer.WriteLineAsync(answer);
+            }
+        }
+        catch (IOException)
+        {
+            // The client left while an answer was being written.
+        }
+    });
+
+    private sealed class FakeSwitchTarget : IHostSwitchTarget
+    {
+        public bool IsConnected { get; set; }
+        public string? ConnectedPipeName { get; set; }
+        public string? WorkspaceKey { get; set; }
+        public string? WorkspaceName { get; set; }
+        public bool IsConnectionLost { get; set; }
+        public List<string> Switches { get; } = new();
+        public Action<string>? OnSwitch { get; set; }
+        public event Action<HostCandidate>? WorkspaceSwitchRequested;
+        public event Action? ConnectionLost;
+
+        public void RaiseSwitchRequested(HostCandidate candidate) => WorkspaceSwitchRequested?.Invoke(candidate);
+        public void RaiseConnectionLost() => ConnectionLost?.Invoke();
+
+        public Task SwitchHostAsync(HostCandidate confirmed, CancellationToken ct = default)
+        {
+            OnSwitch?.Invoke(confirmed.PipeName);
+            lock (Switches) Switches.Add(confirmed.PipeName);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Answers questions with <see cref="Answer"/> (or a one-off <see cref="NextAnswer"/>) and OK with <see cref="OkAnswer"/>.</summary>
+    private sealed class ScriptedChoice(int answer) : IUserConfirmationService
+    {
+        public int Answer { get; set; } = answer;
+        public Task<int>? NextAnswer { get; set; }
+        public Task<int> OkAnswer { get; set; } = Task.FromResult(0);
+        public int Calls { get; private set; }
+        public string LastMessage { get; private set; } = string.Empty;
+        public List<string> Titles { get; } = new();
+        public List<string> Messages { get; } = new();
+
+        public Task<bool> ConfirmAsync(string title, string message, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Only the choice dialog is expected.");
+
+        public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> choices, CancellationToken ct = default)
+        {
+            lock (Titles)
+            {
+                Titles.Add(title);
+                Messages.Add(message);
+            }
+            if (choices.SequenceEqual(new[] { HostAttachPolicy.OkChoice })) return OkAnswer;
+
+            Calls++;
+            LastMessage = message;
+            Assert.Equal(new[] { HostAttachPolicy.ConnectChoice, HostAttachPolicy.NotNowChoice }, choices);
+            if (NextAnswer is { } next)
+            {
+                NextAnswer = null;
+                return next;
+            }
+            return Task.FromResult(Answer);
+        }
+    }
+
+    private sealed class NoServer : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class NoWorkflowEngine : IMutationWorkflowEngine
+    {
+        public MutationItemState? CurrentlyArmedItem => null;
+        public IReadOnlyList<MutationItemState> Items => Array.Empty<MutationItemState>();
+        public event Action<MutationItemState>? ItemStateChanged { add { } remove { } }
+        public event Action<MutationItemState?>? ArmedItemChanged { add { } remove { } }
+        public Task<bool> ArmAsync(ScopedMutationId scopedId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> DirectApplyAsync(ScopedMutationId scopedId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> DisarmAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> DisarmAsync(string? reason, CancellationToken ct = default) => Task.FromResult(true);
+        public Task MarkDoneAsync(ScopedMutationId scopedId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DiscardAsync(ScopedMutationId scopedId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task LocateAgainAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public void InitializeChangeSet(IEnumerable<MutationItemState> items) { }
+        public void HandleStatusEvent(MutationStatusEventPayload statusEvent) { }
+        public void HandleDisarmEvent(MutationDisarmedEventPayload disarmEvent) { }
+    }
+}

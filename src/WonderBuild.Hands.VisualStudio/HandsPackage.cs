@@ -1,0 +1,217 @@
+using System;
+using System.ComponentModel.Design;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.VisualStudio;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Hands.Host;
+using WonderBuild.Hands.Host.Brain;
+using WonderBuild.Hands.Host.Locator;
+using WonderBuild.Hands.Host.Rpc;
+using WonderBuild.Hands.Host.Workspace;
+using Task = System.Threading.Tasks.Task;
+
+namespace WonderBuild.Hands.VisualStudio;
+
+/// <summary>
+/// Starts with Visual Studio (in the background) and serves the Hands pipe for this window until it closes. The pipe is
+/// <c>WB_HANDS_PIPE</c> when that is set (test and automation windows), else the shared default, else this window's
+/// own fallback when another editor window already serves the default (docs/hands-protocol.md, Transport).
+/// Tools > WonderBuild starts, focuses and closes the Brain; Tools > Options > WonderBuild holds the settings.
+/// </summary>
+[PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
+[Guid(PackageGuidString)]
+[ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
+[ProvideMenuResource("Menus.ctmenu", 1)]
+[ProvideOptionPage(typeof(HandsOptions), "Contrepoint", "General", 0, 0, true)]
+public sealed class HandsPackage : AsyncPackage
+{
+    public const string PackageGuidString = "ec864eac-e06a-4c67-a628-3143c1e9ebe8";
+    public const string HostKind = "visualstudio";
+    public const string PipeNameEnv = "WB_HANDS_PIPE";
+    public const string ProfileRootEnv = "WB_BRAIN_PROFILE_ROOT";
+    public const string AutomationPipeEnv = "WB_AUTOMATION_PIPE";
+
+    private static readonly Guid CommandSet = new("6a64d980-e395-4d72-a918-267c6cd6e459");
+    private const int FocusBrainId = 0x0100;
+    private const int LaunchBrainId = 0x0101;
+    private const int CloseBrainId = 0x0102;
+
+    private HandsLog? _log;
+    private VsEditorHost? _editor;
+    private HandsCommands? _commands;
+    private PipeClaim? _pipe;
+    private HandsPipeServer? _server;
+    private BrainLauncher? _brain;
+    private BrainScope? _scope;
+
+    /// <summary>
+    /// A test window (an automation agent is bound to it) holds no user work, so it may be restarted over the pipe
+    /// (<c>window/reload</c>), as VS Code Hands allows in automation windows.
+    /// </summary>
+    private static bool IsAutomationWindow => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AutomationPipeEnv));
+
+    /// <summary>What this Hands offers.</summary>
+    private static HostCapabilities Capabilities => new(
+        Decorations: true,
+        DiffView: true,
+        ReliableSaveSignal: true,
+        ProblemsPush: true,
+        DiagnosticsForUnopenedFiles: false,
+        WindowReload: IsAutomationWindow,
+        ClipboardPaste: true);
+
+    private HandsOptions Options => (HandsOptions)GetDialogPage(typeof(HandsOptions));
+
+    protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        _log = await HandsLog.CreateAsync(this, cancellationToken);
+        _editor = await VsEditorHost.CreateAsync(this, _log, cancellationToken);
+        _brain = new BrainLauncher(() => Options.ToBrainSettings(), ExtensionDirectory, RepositoryRoot, _log.Write);
+
+        var locator = new CoreLocator();
+        locator.Warm();
+        _commands = new HandsCommands(_editor, locator, Capabilities, _log.Write)
+        {
+            KnowledgeFiles = () => Options.KnowledgeFileList(),
+        };
+        if (IsAutomationWindow) _commands.ReloadWindow = RestartAsync;
+        var router = _commands.CreateRouter();
+
+        try
+        {
+            _pipe = PipeNames.Choose(Environment.GetEnvironmentVariable(PipeNameEnv), HostKind, Process.GetCurrentProcess().Id);
+            _scope = new BrainScope(_pipe.Scope, _pipe.Name, Environment.GetEnvironmentVariable(ProfileRootEnv)?.Trim() is { Length: > 0 } root ? root : null);
+            _server = new HandsPipeServer(_pipe.Name, router, _log.Write);
+            _commands.Notify = _server.Notify;
+            _server.Connected += () => _ = _commands.OnBrainConnectedAsync(DisposalToken);
+            _server.Start();
+            await _editor.WatchProblemsAsync(cancellationToken);
+            _log.Write($"Hands {_editor.Identity.HandsVersion} serving pipe '{_pipe.Name}' ({_pipe.Scope}).");
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Hands could not serve its pipe: {ex.Message}");
+            return;
+        }
+
+        _editor.ActiveDocumentChanged += (path, version) =>
+        {
+            if (!CommitDiff.IsTemporaryFile(path)) _server?.Notify("workspace/activeFileChanged", new { filePath = path, version });
+        };
+
+        if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService menus)
+        {
+            menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(FocusBrainAsync).FileAndForget("WonderBuild/FocusBrain"), new CommandID(CommandSet, FocusBrainId)));
+            menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(LaunchBrainAsync).FileAndForget("WonderBuild/LaunchBrain"), new CommandID(CommandSet, LaunchBrainId)));
+            menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(CloseBrainAsync).FileAndForget("WonderBuild/CloseBrain"), new CommandID(CommandSet, CloseBrainId)));
+        }
+
+        if (Options.AutoLaunchBrain) await LaunchBrainAsync();
+    }
+
+    /// <summary>Brings the connected Brain to the front, or starts one (Ctrl+Alt+D).</summary>
+    private async Task FocusBrainAsync()
+    {
+        if (_server is { IsConnected: true })
+        {
+            _log?.Write("Focus Brain: asking the connected Brain to come to the front.");
+            _server.Notify("window/focusBrain", new { });
+            return;
+        }
+        _log?.Write("Focus Brain: no Brain is connected; starting one.");
+        await LaunchBrainAsync();
+    }
+
+    private async Task LaunchBrainAsync()
+    {
+        if (_brain == null || _scope == null || _editor == null) return;
+        if (_scope.Kind == PipeScope.Isolated && _scope.ProfileRoot == null)
+        {
+            await _editor.ShowMessageAsync($"Contrepoint: {PipeNameEnv} is set without {ProfileRootEnv}; an isolated window needs its own Contrepoint profile.", isWarning: true, DisposalToken);
+            return;
+        }
+        var workspace = await _editor.GetWorkspaceAsync(DisposalToken);
+        if (_brain.Launch(_scope, _editor.Identity, workspace) is { } error)
+        {
+            await _editor.ShowMessageAsync($"Contrepoint: {error}", isWarning: true, DisposalToken);
+        }
+    }
+
+    /// <summary>
+    /// Asks the Brain to close and gives it time to write its history, then ends any Brain process of this window's
+    /// scope still running (others are left alone).
+    /// </summary>
+    private async Task CloseBrainAsync()
+    {
+        if (_brain == null || _scope == null || _editor == null) return;
+        if (_server is { IsConnected: true } server)
+        {
+            server.Notify("window/closeBrain", new { });
+            if (!await _brain.WaitForGracefulCloseAsync(() => server.IsConnected, BrainLauncher.GracefulCloseTimeout, DisposalToken))
+            {
+                _log?.Write($"Close Brain: the Brain did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending it.");
+            }
+        }
+        await _brain.CloseScopeAsync(_scope);
+        await _editor.ShowMessageAsync("Contrepoint: the Contrepoint app is closed.", isWarning: false, DisposalToken);
+    }
+
+    /// <summary>
+    /// <c>window/reload</c> in a test window: drops unsaved buffers when asked (reloads them from disk), then restarts
+    /// Visual Studio, which loads the newest installed Hands. The answer goes out before the restart.
+    /// </summary>
+    private async System.Threading.Tasks.Task<object> RestartAsync(bool discardUnsaved, CancellationToken ct)
+    {
+        var discarded = new System.Collections.Generic.List<string>();
+        if (discardUnsaved && _editor != null)
+        {
+            foreach (string path in await _editor.GetDirtyFilesAsync(ct))
+            {
+                if (!await _editor.ReloadFromDiskAsync(path, expectedVersion: null, ct)) throw new InvalidOperationException($"Could not discard unsaved changes in: {path}");
+                discarded.Add(path);
+            }
+        }
+
+        _log?.Write($"Restarting Visual Studio for a fresh Hands (discarded: {discarded.Count}).");
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(250);
+            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (await GetServiceAsync(typeof(SVsShell)) is IVsShell4 shell) shell.Restart((uint)__VSRESTARTTYPE.RESTART_Normal);
+        });
+        return new { scheduled = true, discarded };
+    }
+
+    /// <summary>The folder Visual Studio installed Hands in.</summary>
+    private static string? ExtensionDirectory => System.IO.Path.GetDirectoryName(typeof(HandsPackage).Assembly.Location);
+
+    /// <summary>The repository this Hands was built from (stamped at build), for its Brain builds and Godot project.</summary>
+    private static string? RepositoryRoot =>
+        typeof(HandsPackage).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "RepositoryRoot")?.Value is { Length: > 0 } root
+        && System.IO.Directory.Exists(root) ? root : null;
+
+    protected override void Dispose(bool disposing)
+    {
+#pragma warning disable VSTHRD010 // Visual Studio disposes packages on its UI thread; Close checks it.
+        if (disposing) Close();
+#pragma warning restore VSTHRD010
+        base.Dispose(disposing);
+    }
+
+    /// <summary>Stops serving the pipe; Visual Studio disposes packages on its UI thread.</summary>
+    private void Close()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _server?.Dispose();
+        _pipe?.Dispose();
+        _commands?.Dispose();
+        _editor?.Dispose();
+    }
+}

@@ -1,0 +1,121 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Views/StagingGraphViewNode.cs" id="1_script"]
+[ext_resource type="Script" path="res://Views/DagEdgeRendererNode.cs" id="2_edge_script"]
+[ext_resource type="Script" path="res://GodotOrbitPhysicsNode.cs" id="3_orbit_script"]
+
+[node name="StagingGraphView" type="Control" node_paths=PackedStringArray("_shaderBackground", "_worldCanvas", "_orbitPhysicsNode", "_edgeLayer", "_nodeLayer", "_sextantHud", "_zoomOutButton", "_zoomResetButton", "_zoomInButton", "_hudDivider", "_fitViewButton", "_arrangeButton")]
+clip_contents = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 0
+script = ExtResource("1_script")
+_shaderBackground = NodePath("ShaderBackground")
+_worldCanvas = NodePath("WorldCanvas")
+_orbitPhysicsNode = NodePath("WorldCanvas/OrbitPhysicsNode")
+_edgeLayer = NodePath("WorldCanvas/EdgeLayer")
+_nodeLayer = NodePath("WorldCanvas/NodeLayer")
+_sextantHud = NodePath("SextantHud")
+_zoomOutButton = NodePath("SextantHud/Row/ZoomOutButton")
+_zoomResetButton = NodePath("SextantHud/Row/ZoomResetButton")
+_zoomInButton = NodePath("SextantHud/Row/ZoomInButton")
+_hudDivider = NodePath("SextantHud/Row/HudDivider")
+_fitViewButton = NodePath("SextantHud/Row/FitViewButton")
+_arrangeButton = NodePath("SextantHud/Row/ArrangeButton")
+metadata/automation_id = "VisualStagingArea"
+
+[node name="ShaderBackground" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="WorldCanvas" type="Node2D" parent="."]
+
+[node name="EdgeLayer" type="Node2D" parent="WorldCanvas"]
+script = ExtResource("2_edge_script")
+
+[node name="NodeLayer" type="Control" parent="WorldCanvas"]
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 1
+
+[node name="OrbitPhysicsNode" type="Node2D" parent="WorldCanvas"]
+script = ExtResource("3_orbit_script")
+
+[node name="SextantHud" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -60.0
+offset_top = -50.0
+offset_right = -16.0
+offset_bottom = -14.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 0
+
+[node name="Row" type="HBoxContainer" parent="SextantHud"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="ZoomOutButton" type="Button" parent="SextantHud/Row"]
+accessibility_name = "Zoom out"
+custom_minimum_size = Vector2(30, 28)
+layout_mode = 2
+tooltip_text = "Zoom Out"
+theme_override_font_sizes/font_size = 12
+text = "−"
+metadata/automation_id = "VisualStagingArea.ZoomOut"
+
+[node name="ZoomResetButton" type="Button" parent="SextantHud/Row"]
+accessibility_name = "Reset zoom"
+custom_minimum_size = Vector2(56, 28)
+layout_mode = 2
+tooltip_text = "Reset celestial scale to 100%"
+theme_override_font_sizes/font_size = 12
+text = "100%"
+metadata/automation_id = "VisualStagingArea.ZoomReset"
+
+[node name="ZoomInButton" type="Button" parent="SextantHud/Row"]
+accessibility_name = "Zoom in"
+custom_minimum_size = Vector2(30, 28)
+layout_mode = 2
+tooltip_text = "Zoom In"
+theme_override_font_sizes/font_size = 12
+text = "+"
+metadata/automation_id = "VisualStagingArea.ZoomIn"
+
+[node name="HudDivider" type="ColorRect" parent="SextantHud/Row"]
+custom_minimum_size = Vector2(1, 0)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.352941, 0.270588, 0.133333, 1)
+
+[node name="FitViewButton" type="Button" parent="SextantHud/Row"]
+custom_minimum_size = Vector2(64, 28)
+layout_mode = 2
+tooltip_text = "Fit celestial chart to viewport"
+theme_override_font_sizes/font_size = 12
+text = "Fit"
+metadata/automation_id = "VisualStagingArea.Fit"
+
+[node name="ArrangeButton" type="Button" parent="SextantHud/Row"]
+custom_minimum_size = Vector2(56, 28)
+layout_mode = 2
+tooltip_text = "Re-run layout to untangle overlapping nodes and edges"
+theme_override_font_sizes/font_size = 12
+text = "✦ Sort"
+metadata/automation_id = "VisualStagingArea.Sort"

@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using WonderBuild.Architecture;
+using WonderBuild.Architecture.Runs;
+using WonderBuild.Core.Configuration;
+using WonderBuild.Core.Ipc;
+using WonderBuild.Core.Llm.PromptCache;
+using WonderBuild.Core.Models;
+using WonderBuild.Core.Llm;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
+using WonderBuild.Core.Orchestration.Pipelines.Phases.Synthesis;
+
+namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
+
+/// <summary>
+/// Everything one pipeline run carries from stage to stage: the request, the run context as it grows, and what each
+/// stage produced. Stages read and extend it; nothing else holds run state.
+/// </summary>
+internal sealed class PipelineRun
+{
+    public PipelineRun(
+        LedgerSnapshot ledger,
+        RunSegment initialRunSegment,
+        string userPrompt,
+        IReadOnlyList<PromptAttachment>? attachments,
+        AttachmentPhases attachmentPhases,
+        string? reasoningEffort,
+        IReadOnlyList<string>? scopePatterns,
+        bool isQuickMode,
+        string? precomputedPhase0Ast,
+        RunSettings settings)
+    {
+        Ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
+        InitialRunSegment = initialRunSegment ?? throw new ArgumentNullException(nameof(initialRunSegment));
+        RunSegment = initialRunSegment;
+        UserPrompt = userPrompt;
+        _attachments = attachments;
+        _attachmentPhases = attachmentPhases;
+        ReasoningEffort = reasoningEffort;
+        ScopePatterns = scopePatterns;
+        IsQuickMode = isQuickMode;
+        PrecomputedPhase0Ast = precomputedPhase0Ast;
+        Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    }
+
+    private readonly IReadOnlyList<PromptAttachment>? _attachments;
+    private readonly AttachmentPhases _attachmentPhases;
+
+    // --- The request ---
+    public LedgerSnapshot Ledger { get; }
+    public RunSegment InitialRunSegment { get; }
+    public string UserPrompt { get; }
+    public string? ReasoningEffort { get; }
+    public IReadOnlyList<string>? ScopePatterns { get; }
+    public bool IsQuickMode { get; }
+    public string? PrecomputedPhase0Ast { get; }
+    /// <summary>The symbol map the large-outline check fetched; Phase 0 validates and keeps it instead of fetching again.</summary>
+    public WorkspaceSymbolMapPayload? PrecomputedSymbolMap { get; init; }
+
+    /// <summary>Symbols of changes this run builds on that are not on disk yet; soft validation counts them as known.</summary>
+    public IReadOnlyList<string>? PredecessorSymbols { get; init; }
+
+    /// <summary>What the user pinned in the Architecture DAG (hard-gated off when <see cref="RunSettings.EnableArchitectureDag"/> is false).</summary>
+    public ArchScopeSelection? ArchSelection { get; init; }
+
+    /// <summary><see cref="ArchSelection"/> resolved against <see cref="SymbolMap"/> by Discovery; later stages read this.</summary>
+    public ArchRunScope? ArchScope { get; set; }
+
+    /// <summary>Settings fixed when the run started; stages read these, never the live settings.</summary>
+    public RunSettings Settings { get; }
+
+    /// <summary>The editor context the run started with; every recomposed run context is built on it.</summary>
+    public string RawBaseContext => InitialRunSegment.R0_BaseContext;
+
+    // --- The run context as it grows ---
+    /// <summary>The full run context (what is stored for later phases and follow-ups).</summary>
+    public RunSegment RunSegment { get; set; }
+
+    /// <summary>The source of every loaded file (plus reference excerpts), in load order.</summary>
+    public string HydratedContent { get; set; } = string.Empty;
+
+    /// <summary>Paths whose full source is in the run context.</summary>
+    public List<string> HydratedFiles { get; } = new();
+
+    /// <summary>Loaded files already logged as read outside the folder scope (each is logged once).</summary>
+    public HashSet<string> LoggedOutOfScopeReads { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public WorkspaceSymbolMapPayload? SymbolMap { get; set; }
+
+    /// <summary>Every file text the run read through the editor (first read wins): the source of its change baselines.</summary>
+    public FileTextRecorder FileTexts { get; } = new();
+
+    // --- What the stages produced ---
+    public Phase1Result? Phase1 { get; set; }
+
+    /// <summary>
+    /// The proxy chat of the Phase 1 pass that produced <see cref="Phase1"/>, which Phase 2 continues; null unless the
+    /// profile keeps proxy chats with <see cref="ModelProviderConfig.CacheRunContext"/> on.
+    /// </summary>
+    public RunChat? PlanningChat { get; set; }
+    public SynthesisOutcome? Synthesis { get; set; }
+
+    // --- Timings ---
+    public Stopwatch Total { get; } = Stopwatch.StartNew();
+    public TimeSpan Phase0Duration { get; set; }
+
+    /// <summary>The attachments a phase receives under the run's attachment policy.</summary>
+    public IReadOnlyList<PromptAttachment>? AttachmentsFor(AttachmentPhases phase) =>
+        _attachmentPhases.HasFlag(phase) ? _attachments : null;
+}

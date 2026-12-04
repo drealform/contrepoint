@@ -1,0 +1,855 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:graph="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Graph;assembly=WonderBuild.Presentation.Staging"
+                    xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
+                    xmlns:hints="clr-namespace:WonderBuild.Presentation.Common;assembly=WonderBuild.Presentation.Common">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Themes/Graph/GraphCoreStyles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- ================= MUTATION VERTEX TEMPLATE ================= -->
+    <DataTemplate DataType="{x:Type graph:MutationVertex}">
+        <!-- Tag carries the host's opt-in to compact cards (StagingMutationCompactEnabled) -->
+        <ContentControl x:Name="MutationCardRoot"
+                        Tag="{DynamicResource StagingMutationCompactEnabled}"
+                        Background="{DynamicResource SurfaceBackgroundBrush}"
+                        Margin="0,6,0,18">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl" BasedOn="{StaticResource StagingNodeRootPlateStyle}">
+                    <Setter Property="BorderThickness" Value="2"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                    <Setter Property="MinWidth" Value="460"/>
+                    <Setter Property="Padding" Value="14"/>
+                    <Style.Triggers>
+                        <!-- Compact card (host opted in, detail closed): narrow, so the description wraps instead of widening the card -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding ShowsDetail}" Value="False"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="MinWidth" Value="320"/>
+                            <Setter Property="MaxWidth" Value="360"/>
+                            <Setter Property="Padding" Value="9,7"/>
+                        </MultiDataTrigger>
+
+                        <!-- Ready (code loaded, not applied yet): the theme's ready colour; green is kept for Applied -->
+                        <DataTrigger Binding="{Binding IsLoaded}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource MutationReadyBorderBrush}"/>
+                        </DataTrigger>
+
+                        <!-- MutationState dynamic border transitions -->
+                        <DataTrigger Binding="{Binding State}" Value="Active">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                            <Setter Property="BorderThickness" Value="2.5"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="Copied">
+                            <Setter Property="BorderBrush" Value="{DynamicResource CodeStringBrush}"/>
+                            <Setter Property="BorderThickness" Value="2.5"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="Applied">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                            <Setter Property="BorderThickness" Value="2"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="Conflict">
+                            <Setter Property="BorderBrush" Value="{DynamicResource MutationConflictBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="3"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="Error">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
+                            <Setter Property="BorderThickness" Value="2.5"/>
+                        </DataTrigger>                    
+
+                        <!-- Prominent Read state overrides status border when marked read -->
+                        <DataTrigger Binding="{Binding IsRead}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                            <Setter Property="BorderThickness" Value="3.5"/>
+                            <Setter Property="Effect" Value="{StaticResource ReadNodeGlowEffect}"/>
+                        </DataTrigger>
+
+                        <!-- Inactive Branch Proposal Styling -->
+                        <DataTrigger Binding="{Binding IsBranchActive}" Value="False">
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                            <Setter Property="BorderThickness" Value="1.5"/>
+                            <Setter Property="Opacity" Value="0.75"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContentControl.Style>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ================= LOGICAL BLOCK: FILE THREAD COLOUR STRIPE ================= -->
+                <Border Grid.Column="0"
+                        Width="3"
+                        CornerRadius="1.5"
+                        Margin="-5,0,6,0"
+                        Background="{Binding FileColorHex}"/>
+
+                <StackPanel Grid.Column="1">
+                    <!-- ================= LOGICAL BLOCK: ENGRAVED CARTOUCHE HEADER PLATE ================= -->
+                    <!-- The card's hover summary (MutationCardToolTip): on the header and the description; chips keep their own -->
+                    <Border Style="{StaticResource NodeCartoucheHeaderStyle}"
+                            ToolTip="{Binding CardTip}"
+                            ToolTipService.ShowDuration="60000"
+                            Padding="6,4"
+                            Margin="0,0,0,10">
+                        <common:ChangeCardHeaderPanel>
+
+                            <!-- ================= LOGICAL BLOCK: TARGET SYMBOL (QUEUE BADGE + NAME, TAKES ALL REMAINING WIDTH) ================= -->
+                            <Grid VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <!-- Place in the change queue (the order Dagaz walks and the changes are applied in); the constellation glyph when it has none -->
+                                <Border Grid.Column="0" Width="20" Height="20" CornerRadius="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                        Background="{DynamicResource CelestialBrassBright}"
+                                        ToolTip="{Binding QueuePosition, StringFormat='Apply order: {0}'}"
+                                        Visibility="{Binding HasQueuePosition, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding QueuePosition}" Foreground="#0B0D1F" FontSize="{DynamicResource AppFontSize.11}" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Grid.Column="0" Text="✧ " Foreground="{DynamicResource CelestialBrassBright}" FontSize="{DynamicResource AppFontSize.12}" FontWeight="Bold" VerticalAlignment="Center"
+                                           Visibility="{Binding HasQueuePosition, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
+                                <!-- The user's bookmark: a ribbon before the symbol (one per task, or per plan while a plan is shown) -->
+                                <Path Grid.Column="1" Data="M0,0 L10,0 L10,14 L5,10 L0,14 Z" Margin="0,0,6,0" VerticalAlignment="Center"
+                                      Fill="{DynamicResource AccentWarningBrush}" ToolTip="Bookmarked"
+                                      AutomationProperties.AutomationId="Graph.Change.BookmarkSign"
+                                      Visibility="{Binding IsBookmarked, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <TextBlock Grid.Column="2" 
+                                           Text="{Binding TargetSymbol}" 
+                                           TextTrimming="CharacterEllipsis"
+                                           FontWeight="SemiBold" 
+                                           Foreground="{DynamicResource TextBrightBrush}" 
+                                           FontSize="{DynamicResource AppFontSize.13.5}"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <!-- ================= LOGICAL BLOCK: METADATA CHIPS ================= -->
+                            <WrapPanel VerticalAlignment="Center">
+                                <!-- Adjusted marker: the tool changed the meaning of what the model produced; hover for why, click for the raw output -->
+                                <Button Command="{Binding ViewRawOutputCommand}"
+                                        ToolTip="{Binding AdjustmentToolTip}"
+                                        ToolTipService.ShowDuration="60000"
+                                        Visibility="{Binding HasAdjustment, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        Cursor="Hand"
+                                        Margin="0,0,4,0"
+                                        Padding="0"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Focusable="False"
+                                        AutomationProperties.Name="Adjusted by the tool: view raw model output">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <TextBlock Text="≈" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.13}" FontWeight="Bold" VerticalAlignment="Center"/>
+                                </Button>
+
+                                <!-- Change action and its full label -->
+                                <Border x:Name="ScopeBadgeBorder"
+                                        Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        Margin="0,0,4,0"
+                                        BorderBrush="{DynamicResource ScopeBadgeFullSymbolBorderBrush}">
+                                    <TextBlock x:Name="ScopeBadgeText"
+                                               Text="{Binding SymbolScopeBadge}"
+                                               Foreground="{DynamicResource ScopeBadgeFullSymbolTextBrush}"
+                                               FontSize="{DynamicResource AppFontSize.9.5}"
+                                               FontWeight="Bold"
+                                               FontFamily="Segoe UI"/>
+                                </Border>
+
+                                <!-- Rejected Badge (visible only when rejected/restored) -->
+                                <Border Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource RejectedBadgeBorderBrush}"
+                                        Margin="0,0,4,0"
+                                        Visibility="{Binding IsRejected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="REJECTED" Foreground="{DynamicResource RejectedBadgeTextBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+
+                                <!-- Inactive Branch Proposal Badge -->
+                                <Border Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource BorderMutedBrush}"
+                                        Margin="0,0,4,0"
+                                        Visibility="{Binding IsBranchActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                    <TextBlock Text="○ INACTIVE PROPOSAL" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+                                <!-- Mutation Kind Pill (compact icon + first letter, full info in tooltip) -->
+                                <Border Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{Binding KindColorHex}"
+                                        Margin="0,0,4,0"
+                                        VerticalAlignment="Center"
+                                        ToolTip="{Binding KindToolTip}"
+                                        Visibility="{Binding HasKind, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding KindBadgeText}"
+                                               Foreground="{Binding KindColorHex}"
+                                               FontSize="{DynamicResource AppFontSize.9.5}"
+                                               FontWeight="Bold"/>
+                                </Border>
+
+                                <!-- Difficulty Pill -->
+                                <Border Style="{StaticResource ChallengeBadgeBorderStyle}" VerticalAlignment="Center"
+                                        ToolTip="{Binding ChallengeLevel}" AutomationProperties.Name="{Binding ChallengeLevel}">
+                                    <TextBlock Text="{Binding CardChallengeBadge}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+                            </WrapPanel>
+
+                            <!-- ================= LOGICAL BLOCK: STATUS AND DETAIL TOGGLE ================= -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- Animated Mini-Spinner (Only visible during active synthesis) -->
+                                    <Path Data="M 7,1 A 6,6 0 0 1 13,7"
+                                          Stroke="{DynamicResource AccentWarningBrush}"
+                                          StrokeThickness="2"
+                                          Width="12" Height="12"
+                                          Margin="0,0,6,0"
+                                          RenderTransformOrigin="0.5,0.5"
+                                          common:SpinnerBehavior.HideWhenStill="True" common:SpinnerBehavior.IsSpinning="{Binding IsSynthesizing}">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSynthesizing}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+
+                                    <!-- Unified Status Badge -->
+                                    <!-- READY takes the theme's ready colour (the card border's); other states keep their own -->
+                                    <!-- Tag: the theme is light (IsLightGraphTheme): the chip is a pale tint with dark text (StatusChipColors) -->
+                                    <Border x:Name="StatusChip" ToolTip="{Binding StatusBadgeToolTip}" Tag="{DynamicResource IsLightGraphTheme}">
+                                        <Border.Style>
+                                            <Style TargetType="Border" BasedOn="{StaticResource NodeStatusChipBorderStyle}">
+                                                <Setter Property="Background" Value="{Binding StatusBadgeBrushHex}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                                        <Setter Property="Background" Value="{Binding StatusBadgeLightBrushHex}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsReadyStatus}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource MutationReadyChipBackgroundBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding CardStatusBadge}"
+                                                   FontSize="{DynamicResource AppFontSize.10}"
+                                                   FontWeight="Bold"
+                                                   FontFamily="Segoe UI">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{Binding StatusBadgeForegroundHex}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Tag, ElementName=StatusChip}" Value="True">
+                                                            <Setter Property="Foreground" Value="{Binding StatusBadgeLightForegroundHex}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsReadyStatus}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource MutationReadyBorderBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+                                <!-- Detail Toggle: shows or hides the anchor, code and action footer -->
+                                <Button AutomationProperties.AutomationId="Graph.Change.ToggleDetails" Content="{Binding ToggleDetailText}"
+                                        Command="{Binding ToggleDetailCommand}"
+                                        ToolTip="Show or hide code and actions"
+                                        Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                        Height="20"
+                                        MinWidth="22"
+                                        FontSize="{DynamicResource AppFontSize.10}"
+                                        Padding="6,1"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <Button.Visibility>
+                                        <MultiBinding Converter="{StaticResource MutationCardPartVisibilityConverter}" ConverterParameter="toggle">
+                                            <Binding ElementName="MutationCardRoot" Path="Tag"/>
+                                            <Binding Path="ShowsDetail"/>
+                                            <Binding Path="IsDetailExpanded"/>
+                                        </MultiBinding>
+                                    </Button.Visibility>
+                                </Button>
+                            </StackPanel>
+                        </common:ChangeCardHeaderPanel>
+                    </Border>
+
+                    <!-- ================= LOGICAL BLOCK: DISCARDED PREREQUISITE CASCADE ALERT ================= -->
+                    <Border Background="{DynamicResource RejectedBadgeBackgroundBrush}"
+                            BorderBrush="{DynamicResource AccentDangerBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource NodeInnerCornerRadius}"
+                            Padding="8,4"
+                            Margin="0,0,0,8"
+                            Visibility="{Binding ShowDiscardedPrerequisiteAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="⚠ " Foreground="{DynamicResource AccentDangerBrush}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding DiscardedPrerequisiteWarning, FallbackValue='Prerequisite discarded: anchor or symbol context may drift'}"
+                                    Foreground="{DynamicResource RejectedBadgeTextBrush}"
+                                    FontWeight="SemiBold"
+                                    FontSize="{DynamicResource AppFontSize.10.5}"
+                                    TextTrimming="CharacterEllipsis"
+                                    VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ================= LOGICAL BLOCK: CORRECTION PASS NEW ERRORS BADGE ================= -->
+                    <Border Background="{DynamicResource WarningBadgeBackgroundBrush}"
+                            BorderBrush="{DynamicResource AccentWarningBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource NodeInnerCornerRadius}"
+                            Padding="8,3"
+                            Margin="0,0,0,8"
+                            ToolTip="{Binding NewErrorsText}"
+                            Visibility="{Binding HasNewErrors, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding NewErrorsBadgeText}"
+                                   Foreground="{DynamicResource AccentWarningBrush}"
+                                   FontWeight="SemiBold"
+                                   FontSize="{DynamicResource AppFontSize.10.5}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </Border>
+
+                    <!-- Mutation Intent Summary -->
+                    <TextBlock Text="{Binding Description}" 
+                               ToolTip="{Binding CardTip}"
+                               ToolTipService.ShowDuration="60000"
+                               Foreground="{DynamicResource TextPrimaryBrush}" 
+                               FontSize="{DynamicResource AppFontSize.11.5}"
+                               TextWrapping="Wrap" 
+                               Margin="0,0,0,8"
+                               Visibility="{Binding HasDescription, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                    <!-- ================= LOGICAL BLOCK: DETAIL SURFACE (ANCHOR, CODE, ACTIONS) — ALWAYS ON A FULL CARD; ON A COMPACT CARD ONLY WHEN EXPANDED, ARMED OR FAILING ================= -->
+                    <StackPanel>
+                        <StackPanel.Visibility>
+                            <MultiBinding Converter="{StaticResource MutationCardPartVisibilityConverter}">
+                                <Binding ElementName="MutationCardRoot" Path="Tag"/>
+                                <Binding Path="ShowsDetail"/>
+                            </MultiBinding>
+                        </StackPanel.Visibility>
+                        <!-- Full synthesis error, summarized in the header status badge -->
+                        <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource AccentDangerBrush}" Margin="0,0,0,8"
+                                   Visibility="{Binding HasCardErrorDetails, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <!-- Search Anchor Section: Cleanly collapsed when empty or for CreateFile / DeleteFile -->
+                        <Border Background="{DynamicResource MutationAnchorBackgroundBrush}" 
+                                BorderBrush="{DynamicResource BorderDarkBrush}" 
+                                BorderThickness="1" 
+                                CornerRadius="{DynamicResource NodeInnerCornerRadius}" 
+                                Padding="8,5" 
+                                Margin="0,0,0,8"
+                                ToolTip="{Binding SearchAnchor}"
+                                Visibility="{Binding HasSearchAnchor, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="TARGET ANCHOR / METHOD SIGNATURE:" Foreground="{DynamicResource TextSubtleLabelBrush}" FontSize="{DynamicResource AppFontSize.9}" FontWeight="Bold" Margin="0,0,0,2"/>
+                                <TextBlock Grid.Row="1" Text="{Binding SearchAnchorDisplay}" Tag="{Binding SearchAnchor}" ToolTip="{Binding SearchAnchor}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.11}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Code / Payload Viewer -->
+                        <Border Background="{DynamicResource CodeEditorBackgroundBrush}" 
+                                BorderBrush="{DynamicResource CodeEditorBorderBrush}" 
+                                BorderThickness="1" 
+                                CornerRadius="{DynamicResource NodeInnerCornerRadius}" 
+                                Margin="0,0,0,10"
+                                MaxHeight="130"
+                                Visibility="{Binding HasDisplayCode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <RichTextBox IsReadOnly="True"
+                                         IsDocumentEnabled="True"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         FontFamily="Consolas, Cascadia Code, Courier New"
+                                         FontSize="{DynamicResource AppFontSize.11.5}"
+                                         Padding="6"
+                                         VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto"
+                                         common:SyntaxHighlightBehavior.CodeText="{Binding DisplayCode}"
+                                         common:SyntaxHighlightBehavior.FilePath="{Binding FilePath}"/>
+                        </Border>
+
+                        <!-- ================= LOGICAL BLOCK: CONTEXTUAL ACTION TRIAD FOOTER ================= -->
+                        <Grid Margin="0,4,0,0">
+                            <!-- State 0: Inactive Alternative Branch Proposal Notice -->
+                            <Border Visibility="{Binding IsBranchActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                    Background="{DynamicResource ControlDarkBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{DynamicResource NodeInnerCornerRadius}"
+                                    Padding="8,6">
+                                <TextBlock Text="Alternative proposal — switch to this branch above to arm and apply changes"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           FontStyle="Italic"
+                                           FontSize="{DynamicResource AppFontSize.11}"
+                                           HorizontalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Border>
+
+                            <!-- Active Branch Contextual Actions -->
+                            <Grid Visibility="{Binding IsBranchActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <!-- State 1: Synthesis or Error Retry Mode -->
+                                <Grid Visibility="{Binding CanRetry, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button AutomationProperties.AutomationId="Graph.Change.Retry" Grid.Column="0"
+                                            Content="{Binding RetryButtonText}"
+                                            Command="{Binding RetryCommand}"
+                                            Height="30"
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Background="{DynamicResource RetryButtonBackgroundBrush}"
+                                            Foreground="{DynamicResource SurfaceBackgroundBrush}"
+                                            FontWeight="Bold"
+                                            BorderThickness="0"
+                                            Cursor="Hand"/>
+
+                                    <Button AutomationProperties.AutomationId="Graph.Change.Reject" Grid.Column="2"
+                                            Content="{Binding RejectButtonText}" 
+                                            Command="{Binding RejectCommand}" 
+                                            Height="30" 
+                                            Width="75" 
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Style="{DynamicResource DangerDarkButtonStyle}"/>
+                                </Grid>
+
+                                <!-- State 2: Locked Awaiting Prerequisite File Creation -->
+                                <Grid>
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsLockedByPrerequisite}" Value="True"/>
+                                                        <Condition Binding="{Binding CanRetry}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Locked Prerequisite Badge -->
+                                    <Border Grid.Column="0"
+                                            Background="{DynamicResource PrerequisiteLockBackgroundBrush}"
+                                            BorderBrush="{DynamicResource AccentWarningBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{DynamicResource NodeInnerCornerRadius}"
+                                            Height="30"
+                                            Padding="10,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding PrerequisiteLockMessage, FallbackValue='♄ Locked: Awaiting Prerequisite'}"
+                                                       Foreground="{DynamicResource AccentWarningBrush}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="{DynamicResource AppFontSize.11}"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Button AutomationProperties.AutomationId="Graph.Change.Reject" Grid.Column="2"
+                                            Content="{Binding RejectButtonText}" 
+                                            Command="{Binding RejectCommand}" 
+                                            Height="30" 
+                                            Width="75" 
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Style="{DynamicResource DangerDarkButtonStyle}"/>
+                                </Grid>
+
+                                <!-- ================= LOGICAL BLOCK: STATE 3 & 4 READY OR ARMED (ARM & LOCATE BIG, APPLY SMALL, OVERFLOW) ================= -->
+                                <Grid>
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding CanRetry}" Value="False"/>
+                                                        <Condition Binding="{Binding IsLockedByPrerequisite}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Primary Action: Arm & Locate (when Unarmed) -->
+                                    <Button AutomationProperties.AutomationId="Graph.Change.LocateAndCopy" Grid.Column="0"
+                                            Command="{Binding ApproveCommand}"
+                                            IsEnabled="{Binding CanArm}"
+                                            ToolTipService.ShowOnDisabled="True"
+                                            Height="30"
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Style="{DynamicResource PrimaryDarkButtonStyle}"
+                                            ToolTip="{Binding ArmToolTip}"
+                                            Visibility="{Binding IsArmed, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="☞ " FontSize="{DynamicResource AppFontSize.12}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding LocateButtonText, FallbackValue='Arm &amp; Locate'}"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Primary Action: Locate Again (when Armed) -->
+                                    <Button AutomationProperties.AutomationId="Graph.Change.LocateAgain" Grid.Column="0"
+                                            Command="{Binding LocateAgainCommand}"
+                                            Height="30"
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Style="{DynamicResource PrimaryDarkButtonStyle}"
+                                            ToolTip="Re-focus target anchor and copy snippet to clipboard"
+                                            Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="☞ " Foreground="{DynamicResource AccentLightBrush}" FontSize="{DynamicResource AppFontSize.12}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Locate Again"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Secondary Action: Disarm (when Armed) -->
+                                    <Button AutomationProperties.AutomationId="Graph.Change.Disarm" Grid.Column="1"
+                                            Command="{Binding DisarmCommand}"
+                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                            Height="30"
+                                            Padding="10,0"
+                                            Margin="6,0,0,0"
+                                            FontSize="{DynamicResource AppFontSize.11.5}"
+                                            ToolTip="Cancel active arming state and remove decorations"
+                                            Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Text="Disarm" Foreground="{DynamicResource AccentWarningBrush}" FontWeight="SemiBold"/>
+                                    </Button>
+
+                                    <!-- Secondary Action: Apply Small (with Hold Gate & Spinner for > Low Complexity) -->
+                                    <Button Grid.Column="2"
+                                            IsEnabled="{Binding CanDirectApply}"
+                                            ToolTipService.ShowOnDisabled="True"
+                                            Height="30"
+                                            Padding="10,0"
+                                            Margin="6,0,0,0"
+                                            FontSize="{DynamicResource AppFontSize.11.5}"
+                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                            ToolTip="{Binding DirectApplyToolTip}"
+                                            common:HoldDirectApplyBehavior.Target="{Binding}">
+                                        <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                            <!-- Hold Progress Bar Overlay -->
+                                            <ProgressBar Minimum="0"
+                                                         Maximum="1"
+                                                         Value="{Binding HoldApplyProgress, Mode=OneWay}"
+                                                         Background="Transparent"
+                                                         Foreground="#554EC9B0"
+                                                         BorderThickness="0"
+                                                         HorizontalAlignment="Stretch"
+                                                         VerticalAlignment="Stretch"
+                                                         IsHitTestVisible="False"
+                                                         Visibility="{Binding IsHoldingApply, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <!-- 2s Hold Spinner Arc -->
+                                                <Path Data="M 7,1 A 6,6 0 1 1 1,7"
+                                                      Stroke="{DynamicResource AccentLightBrush}"
+                                                      StrokeThickness="2"
+                                                      Width="12"
+                                                      Height="12"
+                                                      Margin="0,0,5,0"
+                                                      RenderTransformOrigin="0.5,0.5"
+                                                      Visibility="{Binding IsHoldingApply, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                      common:SpinnerBehavior.HideWhenStill="True" common:SpinnerBehavior.IsSpinning="{Binding IsHoldingApply}"/>
+                                                <!-- Wax seal on a plain Apply (LineIcons.WaxSeal) -->
+                                                <Path Data="{x:Static common:LineIconGeometry.WaxSeal}"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                      StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                      Width="16" Height="16" Stretch="None" Margin="0,0,5,0" VerticalAlignment="Center"
+                                                      Visibility="{Binding ShowsApplySeal, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                <TextBlock Text="{Binding DirectApplyButtonText}"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Button>
+
+                                    <!-- Secondary Actions Overflow Menu: Mark Done & Reject Dropdown -->
+                                    <Grid Grid.Column="3" Margin="6,0,0,0">
+                                        <ToggleButton x:Name="NodeMoreActionsToggle"
+                                                      Width="30"
+                                                      Height="30"
+                                                      Background="{DynamicResource ControlDarkBackgroundBrush}"
+                                                      BorderBrush="{DynamicResource BorderMutedBrush}"
+                                                      BorderThickness="1"
+                                                      Foreground="{DynamicResource TextBrightBrush}"
+                                                      Cursor="Hand"
+                                                      ToolTip="More actions (Inspect, Ask about this, Bookmark, Mark Done, Reject)">
+                                            <ToggleButton.Template>
+                                                <ControlTemplate TargetType="ToggleButton">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                            CornerRadius="{DynamicResource NodeInnerCornerRadius}">
+                                                        <TextBlock Text="⋯"
+                                                                   FontSize="{DynamicResource AppFontSize.15}"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{TemplateBinding Foreground}"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,-2,0,0"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </ToggleButton.Template>
+                                        </ToggleButton>
+
+                                        <Popup IsOpen="{Binding IsChecked, ElementName=NodeMoreActionsToggle, Mode=TwoWay}"
+                                               PlacementTarget="{Binding ElementName=NodeMoreActionsToggle}"
+                                               Placement="Top"
+                                               StaysOpen="False"
+                                               AllowsTransparency="True"
+                                               PopupAnimation="Fade">
+                                            <Border Background="{DynamicResource SurfaceBackgroundBrush}"
+                                                    BorderBrush="{DynamicResource BorderLightBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="4"
+                                                    Margin="0,0,0,4"
+                                                    MinWidth="175">
+                                                <StackPanel>
+                                                    <!-- Inspect (Focus Spotlight Modal) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.Inspect" Command="{Binding InspectCommand}"
+                                                            IsEnabled="{Binding IsLoaded}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="Open Focus Spotlight Modal (Double-click card)">
+                                                        <TextBlock Text="ᛞ Inspect" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentLightBrush}" FontWeight="SemiBold"/>
+                                                    </Button>
+
+                                                    <!-- Quick Ask about this change (none on a saved change set) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.QuickAsk" Command="{Binding AskCommand}"
+                                                            Visibility="{Binding HasAsk, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="Quick Ask about this change: a question on the side, not saved">
+                                                        <TextBlock Text="? Ask about this" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource TextBrightBrush}"/>
+                                                    </Button>
+
+                                                    <!-- Bookmark / Remove bookmark (one per task, or per plan while a plan is shown) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.Bookmark" Command="{Binding ToggleBookmarkCommand}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="Bookmark this change; it moves the bookmark from any other change">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <!-- Small filled ribbon (was the bookmark emoji) -->
+                                                            <Path Data="M0,0 L10,0 L10,14 L5,10 L0,14 Z" Fill="{DynamicResource AccentWarningBrush}"
+                                                                  Stretch="Uniform" Height="9" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding BookmarkMenuText}" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentWarningBrush}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
+
+                                                    <!-- Re-arm & Locate (for already-applied changes if undone or missed) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.ReArm" Command="{Binding ApproveCommand}"
+                                                            Visibility="{Binding CanReArm, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="Re-arm &amp; locate this already-applied change in the editor (e.g. after undoing an edit)">
+                                                        <TextBlock Text="☞ Re-arm &amp; Locate" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentLightBrush}"/>
+                                                    </Button>
+
+                                                    <!-- Re-Apply Directly (for already-applied changes if undone or missed) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.ReDirectApply" Command="{Binding DirectApplyCommand}"
+                                                            Visibility="{Binding CanReArm, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                            IsEnabled="{Binding CanReDirectApply}"
+                                                            ToolTipService.ShowOnDisabled="True"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="{Binding ReDirectApplyToolTip}">
+                                                        <TextBlock Text="↻ Re-Apply" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource TextBrightBrush}"/>
+                                                    </Button>
+
+                                                    <!-- Mark Done -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.MarkDone" Command="{Binding MarkDoneCommand}"
+                                                            IsEnabled="{Binding CanMarkDone}"
+                                                            Visibility="{Binding IsReadOnly, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="{x:Static hints:MutationHints.MarkDone}">
+                                                        <TextBlock Text="✓ Mark Done" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentSuccessBrush}" FontWeight="SemiBold"/>
+                                                    </Button>
+
+                                                    <!-- Reject / Unreject -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.Reject" Command="{Binding RejectCommand}"
+                                                            IsEnabled="{Binding CanReject}"
+                                                            Visibility="{Binding IsReadOnly, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                                            Style="{DynamicResource DangerDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            ToolTip="Discard and reject this mutation">
+                                                        <TextBlock Text="{Binding RejectButtonText, StringFormat='✕ {0}'}" FontSize="{DynamicResource AppFontSize.11.5}"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Border>
+                                        </Popup>
+                                    </Grid>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ContentControl>
+        
+        <DataTemplate.Triggers>
+            <!-- Surgical Scope Styling -->
+            <DataTrigger Binding="{Binding ReplacesEntireSymbol}" Value="False">
+                <Setter TargetName="ScopeBadgeBorder" Property="BorderBrush" Value="{DynamicResource ScopeBadgeSurgicalBorderBrush}"/>
+                <Setter TargetName="ScopeBadgeText" Property="Foreground" Value="{DynamicResource ScopeBadgeSurgicalBorderBrush}"/>
+            </DataTrigger>
+
+            <!-- CreateFile Scope Styling (+ NEW FILE) -->
+            <DataTrigger Binding="{Binding IsCreateFile}" Value="True">
+                <Setter TargetName="ScopeBadgeBorder" Property="BorderBrush" Value="{DynamicResource ScopeBadgeCreateBorderBrush}"/>
+                <Setter TargetName="ScopeBadgeText" Property="Foreground" Value="{DynamicResource ScopeBadgeCreateTextBrush}"/>
+            </DataTrigger>
+
+            <!-- Every delete (file, symbol, block) in the delete colour; last, so it wins over the scope colours -->
+            <DataTrigger Binding="{Binding IsDeleteAction}" Value="True">
+                <Setter TargetName="ScopeBadgeBorder" Property="BorderBrush" Value="{DynamicResource ScopeBadgeDeleteBorderBrush}"/>
+                <Setter TargetName="ScopeBadgeText" Property="Foreground" Value="{DynamicResource ScopeBadgeDeleteTextBrush}"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ================= CYBERNETIC LOADING NODE VERTEX TEMPLATE ================= -->
+    <DataTemplate DataType="{x:Type graph:LoadingNodeVertex}">
+        <Grid Width="{Binding NodeSize}" Height="{Binding NodeSize}">
+            <!-- Pulsing Ambient Glow -->
+            <Ellipse Fill="{Binding AccentColor}" Opacity="0.30"
+                     RenderTransformOrigin="0.5,0.5"
+                     common:PulseBehavior.IsPulsing="{Binding DataContext.PromptExecution.IsGenerating, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=False}"
+                     common:PulseBehavior.Intensity="0.3"/>
+
+            <!-- Outer Rotating Geometric Ring -->
+            <Ellipse Stroke="{Binding AccentColor}" StrokeThickness="2" StrokeDashArray="3 2" Margin="3" 
+                     RenderTransformOrigin="0.5,0.5"
+                     common:SpinnerBehavior.IsSpinning="{Binding DataContext.PromptExecution.IsGenerating, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=False}"/>
+
+            <!-- Central Core Body -->
+            <Border Background="{DynamicResource OrbitalCoreBackgroundBrush}" 
+                    BorderBrush="{Binding AccentColor}" 
+                    BorderThickness="1.5" 
+                    CornerRadius="100" 
+                    Margin="8">
+                <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Path Data="{Binding SymbolGeometry}" Fill="{Binding AccentColor}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- Ancient Scientific & Hebrew Symbol Label -->
+            <TextBlock Text="{Binding Label}" 
+                       Foreground="{Binding AccentColor}" 
+                       FontSize="{DynamicResource AppFontSize.10}"
+                       FontWeight="Bold" 
+                       FontFamily="Segoe UI, Lucida Sans Unicode, Consolas, Arial"
+                       HorizontalAlignment="Center" 
+                       VerticalAlignment="Bottom" 
+                       Margin="0,0,0,-20"/>
+        </Grid>
+    </DataTemplate>
+
+    <!-- ================= CHANGE CARD TOOLTIP (MutationCardToolTip) ================= -->
+    <!-- The card's hover summary: the target with its action beside it, label / value rows, the first lines of the anchor
+         and the new code in the code font, and a hint. Implicit, so it applies in the tooltip popup (merged at the
+         application level through GraphNodeTemplates.xaml). The Godot canvas builds the same layout (MutationCardTip). -->
+    <DataTemplate DataType="{x:Type graph:MutationCardToolTip}">
+        <StackPanel MaxWidth="{x:Static graph:MutationCardToolTip.MaxWidth}" Grid.IsSharedSizeScope="True">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Action}" Margin="14,1,0,0" VerticalAlignment="Top"
+                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"/>
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrightBrush}"/>
+            </DockPanel>
+            <StackPanel Visibility="{Binding HasFacts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Height="1" Background="{DynamicResource BorderMutedBrush}" Margin="0,7,0,5"/>
+                <ItemsControl ItemsSource="{Binding Facts}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type graph:MutationToolTipFact}">
+                            <Grid Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MutationTipLabel"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" Margin="0,0,12,0"
+                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                                           VerticalAlignment="Top" Padding="0,1,0,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <ContentControl Content="{Binding Anchor}" Focusable="False"
+                            Visibility="{Binding HasAnchor, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <ContentControl Content="{Binding Code}" Focusable="False"
+                            Visibility="{Binding HasCode, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" FontStyle="Italic" Margin="0,7,0,0"
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"
+                       Visibility="{Binding HasHint, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type graph:MutationToolTipCode}">
+        <StackPanel Margin="0,7,0,0">
+            <TextBlock Text="{Binding Heading}" Margin="0,0,0,3"
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10.5}"/>
+            <Border Background="{DynamicResource CodeEditorBackgroundBrush}" BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1" CornerRadius="4" Padding="8,4">
+                <StackPanel>
+                    <TextBlock Text="{Binding Lines}" FontFamily="Consolas, Cascadia Code, Courier New"
+                               FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="{Binding More}" FontStyle="Italic" Margin="0,1,0,0"
+                               FontSize="{DynamicResource AppFontSize.10.5}" Foreground="{DynamicResource TextMutedBrush}"
+                               Visibility="{Binding HasMore, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </DataTemplate>
+
+</ResourceDictionary>

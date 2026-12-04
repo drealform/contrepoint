@@ -1,0 +1,156 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://Views/DiagnosticsConsoleViewNode.cs" id="1_script"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_mode"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_toolbar_btn"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.105882, 0.141176, 0.203922, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.282353, 0.4, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ctx_badge"]
+content_margin_left = 6.0
+content_margin_top = 2.0
+content_margin_right = 6.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0705882, 0.0941176, 0.141176, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.207843, 0.243137, 0.313726, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="DiagnosticsConsoleView" type="VBoxContainer" node_paths=PackedStringArray("_logViewCheck", "_rawPlanCheck", "_copyBtn", "_clearBtn", "_tokenUsageLabel", "_contextBadge", "_contextCaptionLabel", "_contextUsageLabel", "_logTextEdit")]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+script = ExtResource("1_script")
+_logViewCheck = NodePath("ToolbarMargin/Toolbar/LogViewCheck")
+_rawPlanCheck = NodePath("ToolbarMargin/Toolbar/RawPlanCheck")
+_copyBtn = NodePath("ToolbarMargin/Toolbar/CopyButton")
+_clearBtn = NodePath("ToolbarMargin/Toolbar/ClearButton")
+_tokenUsageLabel = NodePath("ToolbarMargin/Toolbar/TokenUsageLabel")
+_contextBadge = NodePath("ToolbarMargin/Toolbar/ContextBadge")
+_contextCaptionLabel = NodePath("ToolbarMargin/Toolbar/ContextBadge/ContextRow/ContextCaptionLabel")
+_contextUsageLabel = NodePath("ToolbarMargin/Toolbar/ContextBadge/ContextRow/ContextUsageLabel")
+_logTextEdit = NodePath("LogTextEdit")
+metadata/automation_id = "Diagnostics"
+
+[node name="ToolbarMargin" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 4
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 4
+theme_override_constants/margin_bottom = 0
+
+[node name="Toolbar" type="HBoxContainer" parent="ToolbarMargin"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="LogViewCheck" type="CheckBox" parent="ToolbarMargin/Toolbar"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 11
+button_pressed = true
+button_group = SubResource("ButtonGroup_mode")
+text = "Detailed Log"
+metadata/automation_id = "Diagnostics.Log"
+
+[node name="RawPlanCheck" type="CheckBox" parent="ToolbarMargin/Toolbar"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 11
+button_group = SubResource("ButtonGroup_mode")
+text = "Raw Plan & Code"
+metadata/automation_id = "Diagnostics.RawPlan"
+
+[node name="RadioSpacer" type="Control" parent="ToolbarMargin/Toolbar"]
+custom_minimum_size = Vector2(8, 0)
+layout_mode = 2
+
+[node name="CopyButton" type="Button" parent="ToolbarMargin/Toolbar"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.8, 0.8, 0.8, 1)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBoxFlat_toolbar_btn")
+text = "Copy"
+metadata/automation_id = "Diagnostics.Copy"
+
+[node name="ClearButton" type="Button" parent="ToolbarMargin/Toolbar"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.8, 0.8, 0.8, 1)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBoxFlat_toolbar_btn")
+text = "Clear"
+metadata/automation_id = "Diagnostics.Clear"
+
+[node name="ActionSpacer" type="Control" parent="ToolbarMargin/Toolbar"]
+custom_minimum_size = Vector2(8, 0)
+layout_mode = 2
+
+[node name="TokenUsageLabel" type="Label" parent="ToolbarMargin/Toolbar"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.490196, 0.54902, 0.623529, 1)
+theme_override_font_sizes/font_size = 11
+text_overrun_behavior = 3
+
+[node name="ContextBadge" type="PanelContainer" parent="ToolbarMargin/Toolbar"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_ctx_badge")
+
+[node name="ContextRow" type="HBoxContainer" parent="ToolbarMargin/Toolbar/ContextBadge"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="ContextCaptionLabel" type="Label" parent="ToolbarMargin/Toolbar/ContextBadge/ContextRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.490196, 0.54902, 0.623529, 1)
+theme_override_font_sizes/font_size = 11
+text = "Context: "
+
+[node name="ContextUsageLabel" type="Label" parent="ToolbarMargin/Toolbar/ContextBadge/ContextRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
+theme_override_font_sizes/font_size = 11
+text = "--"
+
+[node name="LogTextEdit" type="CodeEdit" parent="."]
+accessibility_name = "Diagnostics output"
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 12
+editable = false
+wrap_mode = 1
+gutters_draw_line_numbers = true
+metadata/automation_id = "Diagnostics.Output"

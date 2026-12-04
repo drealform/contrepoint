@@ -1,0 +1,26 @@
+{
+  "about": "How a scope pattern reads a workspace-relative path. The Brain's scope filter and the Visual Studio Hands (ScopePatterns.cs in WonderBuild.Contracts) and VS Code Hands (scopePatternMatcher in workspaceCommands.ts) all run these cases, so they cannot drift apart.",
+  "cases": [
+    { "pattern": "src/WonderBuild.Core/**", "path": "src/WonderBuild.Core/Ipc/IpcModels.cs", "match": true, "why": "a folder and everything under it" },
+    { "pattern": "src/WonderBuild.Core/**", "path": "src/WonderBuild.Core", "match": true, "why": "the folder itself" },
+    { "pattern": "src/WonderBuild.Core/**", "path": "SRC/wonderbuild.core/A.cs", "match": true, "why": "case-insensitive" },
+    { "pattern": "src/WonderBuild.Core/**", "path": "src/WonderBuild.Core.Llm/A.cs", "match": false, "why": "not a folder that only starts the same" },
+    { "pattern": "src/WonderBuild.Core/**", "path": "tests/src/WonderBuild.Core/A.cs", "match": false, "why": "anchored at the workspace root" },
+    { "pattern": "src/WonderBuild.Core", "path": "src/WonderBuild.Core/Ipc/IpcModels.cs", "match": true, "why": "no wildcard: a folder and everything under it" },
+    { "pattern": "src/WonderBuild.Core/", "path": "src/WonderBuild.Core/A.cs", "match": true, "why": "a trailing slash is the same folder" },
+    { "pattern": "./src/App", "path": "src/App/A.cs", "match": true, "why": "a leading ./ is the workspace root" },
+    { "pattern": "src\\App\\**", "path": "src/App/A.cs", "match": true, "why": "backslashes are folder separators" },
+    { "pattern": "src/App.cs", "path": "src/App.cs", "match": true, "why": "no wildcard: or one file" },
+    { "pattern": "src/App.cs", "path": "lib/src/App.cs", "match": false, "why": "a file pattern is anchored too" },
+    { "pattern": "App.cs", "path": "src/App.cs", "match": false, "why": "a bare name is not looked for in every folder" },
+    { "pattern": "**/Views/**", "path": "src/Brain/Views/Main.xaml", "match": true, "why": "**/ spans any leading folders" },
+    { "pattern": "**/Views/**", "path": "Views/Main.xaml", "match": true, "why": "**/ spans no folders as well" },
+    { "pattern": "**/Views/**", "path": "src/ViewsOld/Main.xaml", "match": false, "why": "a whole folder name" },
+    { "pattern": "src/**/Models/**", "path": "src/Models/A.cs", "match": true, "why": "a middle **/ spans no folders as well" },
+    { "pattern": "src/**/Models/**", "path": "src/Core/Domain/Models/A.cs", "match": true, "why": "a middle **/ spans several folders" },
+    { "pattern": "src/*/Models/*.cs", "path": "src/Core/Models/A.cs", "match": true, "why": "* is one folder name" },
+    { "pattern": "src/*/Models/*.cs", "path": "src/Core/Sub/Models/A.cs", "match": false, "why": "* stays within one folder" },
+    { "pattern": "src/*.cs", "path": "src/Core/A.cs", "match": false, "why": "* does not span folders" },
+    { "pattern": "src/App.Core/**", "path": "src/AppXCore/A.cs", "match": false, "why": "a dot is a dot, not any character" }
+  ]
+}

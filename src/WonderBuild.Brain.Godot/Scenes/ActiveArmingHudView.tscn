@@ -1,0 +1,201 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://Views/ActiveArmingHudViewNode.cs" id="1_script"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.0705882, 0.101961, 0.141176, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0, 0.941176, 1, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0.941176, 1, 0.65)
+shadow_size = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_armed_badge"]
+content_margin_left = 6.0
+content_margin_top = 2.0
+content_margin_right = 6.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0352941, 0.278431, 0.443137, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.65098, 0.819608, 0.960784, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_action_badge"]
+content_margin_left = 7.0
+content_margin_top = 2.0
+content_margin_right = 7.0
+content_margin_bottom = 2.0
+bg_color = Color(0, 0, 0, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.898039, 0.752941, 0.482353, 1)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_anchor_panel"]
+content_margin_left = 6.0
+content_margin_top = 2.0
+content_margin_right = 6.0
+content_margin_bottom = 2.0
+bg_color = Color(0.054902, 0.0705882, 0.101961, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.137255, 0.168627, 0.227451, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[node name="ActiveArmingHudView" type="PanelContainer" node_paths=PackedStringArray("_shaderBacking", "_armedGlyphLabel", "_armedLabel", "_actionBadgeLabel", "_targetSymbolLabel", "_filePathLabel", "_anchorPanel", "_anchorPreviewLabel", "_inspectBtn", "_locateAgainBtn", "_disarmBtn", "_markDoneBtn", "_discardBtn")]
+visible = false
+anchors_preset = 10
+anchor_right = 1.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+script = ExtResource("1_script")
+_shaderBacking = NodePath("ShaderBacking")
+_armedGlyphLabel = NodePath("Row/ArmedBadge/ArmedRow/ArmedGlyphLabel")
+_armedLabel = NodePath("Row/ArmedBadge/ArmedRow/ArmedLabel")
+_actionBadgeLabel = NodePath("Row/ActionBadge/ActionBadgeLabel")
+_targetSymbolLabel = NodePath("Row/TargetSymbolLabel")
+_filePathLabel = NodePath("Row/FilePathLabel")
+_anchorPanel = NodePath("Row/AnchorPanel")
+_anchorPreviewLabel = NodePath("Row/AnchorPanel/AnchorPreviewLabel")
+_inspectBtn = NodePath("Row/InspectButton")
+_locateAgainBtn = NodePath("Row/LocateAgainButton")
+_disarmBtn = NodePath("Row/DisarmButton")
+_markDoneBtn = NodePath("Row/MarkDoneButton")
+_discardBtn = NodePath("Row/DiscardButton")
+metadata/automation_id = "ArmingHud"
+
+[node name="ShaderBacking" type="ColorRect" parent="."]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ArmedBadge" type="PanelContainer" parent="Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_armed_badge")
+
+[node name="ArmedRow" type="HBoxContainer" parent="Row/ArmedBadge"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="ArmedGlyphLabel" type="Label" parent="Row/ArmedBadge/ArmedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65098, 0.819608, 0.960784, 1)
+theme_override_font_sizes/font_size = 11
+text = "☞"
+vertical_alignment = 1
+
+[node name="ArmedLabel" type="Label" parent="Row/ArmedBadge/ArmedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 10
+text = "ARMED IN IDE"
+vertical_alignment = 1
+
+[node name="ActionBadge" type="PanelContainer" parent="Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_action_badge")
+
+[node name="ActionBadgeLabel" type="Label" parent="Row/ActionBadge"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_font_sizes/font_size = 10
+text = "REPLACE"
+
+[node name="TargetSymbolLabel" type="Label" parent="Row"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="FilePathLabel" type="Label" parent="Row"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.415686, 0.6, 0.333333, 1)
+theme_override_font_sizes/font_size = 12
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="AnchorPanel" type="PanelContainer" parent="Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_anchor_panel")
+
+[node name="AnchorPreviewLabel" type="Label" parent="Row/AnchorPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
+theme_override_font_sizes/font_size = 11
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Spacer" type="Control" parent="Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="InspectButton" type="Button" parent="Row"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Open this armed change in Inspection Focus (Ctrl+Space)"
+text = "ᛞ Inspect"
+metadata/automation_id = "ArmingHud.Inspect"
+
+[node name="LocateAgainButton" type="Button" parent="Row"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Re-assert focus in host editor and re-highlight mutation range"
+text = "Locate Again"
+metadata/automation_id = "ArmingHud.LocateAgain"
+
+[node name="DisarmButton" type="Button" parent="Row"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Cancel active arming state and remove highlights in VS Code (Esc)"
+metadata/automation_id = "ArmingHud.Disarm"
+
+[node name="MarkDoneButton" type="Button" parent="Row"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Bypass host validation and manually mark as Applied (Ctrl+Enter)"
+metadata/automation_id = "ArmingHud.MarkDone"
+
+[node name="DiscardButton" type="Button" parent="Row"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Reject this mutation and skip it from remaining diffs"
+text = "Discard"
+metadata/automation_id = "ArmingHud.Reject"

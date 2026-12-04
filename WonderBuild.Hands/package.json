@@ -1,0 +1,256 @@
+{
+  "name": "contrepoint",
+  "displayName": "Contrepoint",
+  "description": "Connects VS Code to the Contrepoint app: it reads your workspace and applies the app's planned, verified code changes in the editor.",
+  "version": "0.9.0",
+  "publisher": "drealform",
+  "license": "PolyForm-Shield-1.0.0",
+  "icon": "images/icon.png",
+  "homepage": "https://github.com/drealform/contrepoint",
+  "bugs": {
+    "url": "https://github.com/drealform/contrepoint/issues"
+  },
+  "keywords": [
+    "ai",
+    "code generation",
+    "refactoring",
+    "csharp",
+    "contrepoint"
+  ],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:.contrepoint/listen-on-startup",
+    "onCommand:wb.launchBrain",
+    "onCommand:wb.focusBrain",
+    "onCommand:wb.stopBrain",
+    "onCommand:wb.closeBrain",
+    "onCommand:wb.ping",
+    "onCommand:wb.saveAndAdvance",
+    "onCommand:wb.resetRepositoryChoice",
+    "onCommand:ws.launchBrain",
+    "onCommand:ws.focusBrain",
+    "onCommand:ws.stopBrain",
+    "onCommand:ws.closeBrain",
+    "onCommand:ws.ping"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "wb.ping",
+        "title": "Contrepoint: Check Extension Status"
+      },
+      {
+        "command": "wb.launchBrain",
+        "title": "Contrepoint: Open App"
+      },
+      {
+        "command": "wb.focusBrain",
+        "title": "Contrepoint: Show or Open App"
+      },
+      {
+        "command": "wb.resetRepositoryChoice",
+        "title": "Contrepoint: Reset Repository Knowledge Choice"
+      },
+      {
+        "command": "ws.ping",
+        "title": "Contrepoint (ws): Check Extension Status"
+      },
+      {
+        "command": "ws.launchBrain",
+        "title": "Contrepoint (ws): Open App"
+      },
+      {
+        "command": "ws.focusBrain",
+        "title": "Contrepoint (ws): Show or Open App"
+      },
+      {
+        "command": "wb.stopBrain",
+        "title": "Contrepoint: Close App and Stop Listener"
+      },
+      {
+        "command": "wb.saveAndAdvance",
+        "title": "Contrepoint: Save and Mark Change Applied"
+      },
+      {
+        "command": "wb.closeBrain",
+        "title": "Contrepoint: Close App and Stop Listener"
+      },
+      {
+        "command": "ws.stopBrain",
+        "title": "Contrepoint (ws): Close App and Stop Listener"
+      },
+      {
+        "command": "ws.closeBrain",
+        "title": "Contrepoint (ws): Close App and Stop Listener"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "wb.saveAndAdvance",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+ctrl+s",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "wb.focusBrain",
+        "key": "ctrl+alt+d",
+        "win": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "linux": "ctrl+shift+alt+d"
+      },
+      {
+        "command": "wb.stopBrain",
+        "key": "ctrl+alt+q",
+        "mac": "cmd+alt+q"
+      },
+      {
+        "command": "wb.stopBrain",
+        "key": "ctrl+shift+alt+q",
+        "mac": "cmd+shift+alt+q"
+      },
+      {
+        "command": "wb.closeBrain",
+        "key": "ctrl+alt+q",
+        "mac": "cmd+alt+q"
+      }
+    ],
+    "configuration": {
+      "title": "Contrepoint",
+      "properties": {
+        "wb.warmupOnStartup": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Warm the symbol outline at startup only in workspaces where the Contrepoint app has connected before.",
+            "Warm the symbol outline at startup in every workspace.",
+            "Never warm at startup; outline when the Contrepoint app is opened or connects."
+          ],
+          "default": "auto",
+          "scope": "resource",
+          "description": "When VS Code starts, outline the workspace's symbols in the background so the first task in the Contrepoint app does not wait for it."
+        },
+        "wb.advanceOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Saving the file of the armed change (Ctrl+S) marks it applied and brings the Contrepoint app to the front. When off, only Contrepoint: Save and Mark Change Applied (Ctrl+Alt+S) does that; Ctrl+S just saves."
+        },
+        "wb.autoLaunchApp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the Contrepoint app automatically when the extension activates."
+        },
+        "wb.appExecutablePath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path to the Windows app (WPF) executable.",
+          "scope": "machine"
+        },
+        "wb.appKind": {
+          "type": "string",
+          "enum": [
+            "wpf",
+            "godot"
+          ],
+          "enumDescriptions": [
+            "The Windows app (WPF) (wb.appExecutablePath, the installed or Debug build).",
+            "The cross-platform app (Godot): an exported exe (wb.godotAppExecutablePath), else the Godot project run by the Godot editor (wb.godotEditorPath or the GODOT environment variable), else the repo's artifacts/godot export."
+          ],
+          "default": "wpf",
+          "description": "Which app the Open App and Show or Open App commands start."
+        },
+        "wb.godotEditorPath": {
+          "type": "string",
+          "default": "",
+          "description": "Godot 4.7 .NET editor executable that runs the cross-platform app (Godot) from source. Empty: the GODOT environment variable.",
+          "scope": "machine"
+        },
+        "wb.godotProjectPath": {
+          "type": "string",
+          "default": "",
+          "description": "Folder of the cross-platform app (Godot) project (src/WonderBuild.Brain.Godot). Empty: the folder recorded by scripts/reinstall-extension.bat.",
+          "scope": "machine"
+        },
+        "wb.godotAppExecutablePath": {
+          "type": "string",
+          "default": "",
+          "description": "An exported cross-platform app (Godot) exe (scripts/export-godot.ps1). When set and present it is used instead of running from source.",
+          "scope": "machine"
+        },
+        "wb.pipeName": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Isolation: named pipe for this window's connection to the app (default WonderBuildBridge). Requires wb.brainProfileRoot. Lets a second window run its own app side by side."
+        },
+        "wb.brainProfileRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Isolation: absolute folder for the app's settings, logs and history when opened from this window. Requires wb.pipeName."
+        },
+        "wb.automationPipe": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Test automation only: pipe name for the out-of-product automation agent. Requires wb.automationAgentPath."
+        },
+        "wb.automationAgentPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Test automation only: absolute path to the automation agent's DLL. Requires wb.automationPipe."
+        },
+        "wb.allowAutomationAgent": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Test automation only: let wb.automationPipe and wb.automationAgentPath start the automation agent. Only your user settings can turn this on, so a workspace cannot make the app load a DLL."
+        },
+        "wb.knowledgeFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional markdown or documentation files to include in the Contrepoint app's prompt context (relative to workspace root)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "bump-version": "node ../scripts/bump-version.js ..",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "node -e \"require('fs').rmSync('out/test',{recursive:true,force:true})\"",
+    "test": "tsc -p ./ && node --test out/test/*.test.js",
+    "publish-brain": "dotnet publish ../src/WonderBuild.Brain.Wpf/WonderBuild.Brain.Wpf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o ./bin",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package",
+    "package-release": "npm run publish-brain && vsce package",
+    "package-openvsx": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/publish-hands-openvsx.ps1",
+    "golden:update": "tsc -p ./ && node out/test/goldenUpdate.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.80.0",
+    "@vscode/vsce": "^4.0.0",
+    "ovsx": "1.4.0",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/drealform/contrepoint.git"
+  }
+}

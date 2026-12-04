@@ -1,0 +1,105 @@
+using WonderBuild.Core.Configuration;
+
+namespace WonderBuild.Core.Tests.Configuration;
+
+public sealed class BrainLaunchOptionsTests
+{
+    private static readonly Func<string, string?> NoEnv = _ => null;
+
+    [Fact]
+    public void Parse_NoSwitches_UsesDefaults()
+    {
+        var options = BrainLaunchOptions.Parse(new[] { "Brain.exe" }, NoEnv);
+
+        Assert.False(options.IsAutomationEnabled);
+        Assert.False(options.IsIsolatedProfile);
+        Assert.Equal(BrainLaunchOptions.DefaultHandsPipeName, options.HandsPipeName);
+        Assert.Equal(BrainLaunchOptions.DefaultInstanceMutexName, options.InstanceMutexName);
+    }
+
+    /// <summary>
+    /// A Brain launched from an editor window that serves a fallback pipe gets only
+    /// --hands-pipe: it uses that pipe with the default profile and the default instance lock, so it never runs beside
+    /// another default-profile Brain.
+    /// </summary>
+    [Fact]
+    public void Parse_PipeWithoutProfile_KeepsTheDefaultProfileAndInstanceLock()
+    {
+        var options = BrainLaunchOptions.Parse(new[] { "Brain.exe", "--hands-pipe", "WonderBuildBridge-cursor-4242" }, NoEnv);
+
+        Assert.Equal("WonderBuildBridge-cursor-4242", options.HandsPipeName);
+        Assert.False(options.IsIsolatedProfile);
+        Assert.Equal(BrainLaunchOptions.DefaultInstanceMutexName, options.InstanceMutexName);
+    }
+
+    [Fact]
+    public void Parse_ArgumentsOverrideEnvironment()
+    {
+        var env = new Dictionary<string, string?>
+        {
+            [BrainLaunchOptions.HandsPipeEnv] = "from-env",
+            [BrainLaunchOptions.AutomationPipeEnv] = "auto-env",
+            [BrainLaunchOptions.AutomationAgentEnv] = AgentDll
+        };
+
+        var options = BrainLaunchOptions.Parse(new[] { "Brain.exe", "--hands-pipe", "from-arg" }, k => env.GetValueOrDefault(k));
+
+        Assert.Equal("from-arg", options.HandsPipeName);
+        Assert.Equal("auto-env", options.AutomationPipeName);
+        Assert.True(options.IsAutomationEnabled);
+    }
+
+    // Absolute on every OS: a "C:\" path is not absolute on Linux and macOS.
+    private static readonly string AgentDll = Path.Combine(Path.GetTempPath(), "agent", "env.dll");
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void Parse_Unattended_ComesFromItsOwnSwitch_NotFromAutomation(string? value, bool expected)
+    {
+        var env = new Dictionary<string, string?>
+        {
+            [BrainLaunchOptions.AutomationPipeEnv] = "auto-env",
+            [BrainLaunchOptions.AutomationAgentEnv] = AgentDll,
+            [BrainLaunchOptions.UnattendedEnv] = value
+        };
+
+        var options = BrainLaunchOptions.Parse(new[] { "Brain.exe" }, k => env.GetValueOrDefault(k));
+
+        Assert.True(options.IsAutomationEnabled);
+        Assert.Equal(expected, options.IsUnattended);
+    }
+
+    [Fact]
+    public void Parse_UnattendedOtherThanZeroOrOne_Throws() =>
+        Assert.Throws<ArgumentException>(() => BrainLaunchOptions.Parse(new[] { "Brain.exe" }, k => k == BrainLaunchOptions.UnattendedEnv ? "yes" : null));
+
+    [Fact]
+    public void Parse_ProfileRoot_DerivesDistinctMutex()
+    {
+        var a = BrainLaunchOptions.Parse(new[] { "--profile-root", Path.Combine(Path.GetTempPath(), "profiles", "a") }, NoEnv);
+        var b = BrainLaunchOptions.Parse(new[] { "--profile-root", Path.Combine(Path.GetTempPath(), "profiles", "b") }, NoEnv);
+
+        Assert.True(a.IsIsolatedProfile);
+        Assert.StartsWith(BrainLaunchOptions.DefaultInstanceMutexName + "_", a.InstanceMutexName);
+        Assert.NotEqual(a.InstanceMutexName, b.InstanceMutexName);
+    }
+
+    public static TheoryData<string[]> InvalidArguments => new()
+    {
+        new[] { "--automation-pipe", "p" },
+        new[] { "--automation-agent", @"C:\a.dll" },
+        new[] { "--profile-root", @"relative\path" },
+        new[] { "--hands-pipe", @"bad\name" },
+        new[] { "--hands-pipe" },
+        new[] { "--automation-pipe", "--automation-agent", @"C:\a.dll" }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidArguments))]
+    public void Parse_InvalidCombinations_Throw(string[] args)
+    {
+        Assert.Throws<ArgumentException>(() => BrainLaunchOptions.Parse(args, NoEnv));
+    }
+}

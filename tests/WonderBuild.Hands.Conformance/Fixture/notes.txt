@@ -1,0 +1,3 @@
+Notes for the Hands conformance suite.
+
+The grep test looks for conformance-token-7f3a on this line.

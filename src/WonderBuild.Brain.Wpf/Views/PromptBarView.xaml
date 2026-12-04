@@ -1,0 +1,243 @@
+<UserControl AutomationProperties.AutomationId="PromptBar" x:Class="WonderBuild.Brain.Wpf.Views.PromptBarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=vm:MainWindowViewModel}"
+             AllowDrop="True"
+             PreviewDragOver="PromptInput_DragOver"
+             PreviewDrop="PromptInput_Drop"
+             Unloaded="OnDictationUnloaded"
+             Background="Transparent">
+
+    <!-- Prompt dictation uses the same command for the button and keyboard shortcut. -->
+    <UserControl.CommandBindings>
+        <CommandBinding Command="{x:Static views:PromptBarView.DictateCommand}"
+                        CanExecute="OnDictateCanExecute"
+                        Executed="OnDictateExecuted"/>
+    </UserControl.CommandBindings>
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <!-- PromptBarStyles.xaml is merged once in App.xaml. -->
+
+    <!-- ================= LOGICAL BLOCK: PROMPT BAR ROOT LAYOUT ================= -->
+    <StackPanel Background="Transparent">
+        <!-- ================= LOGICAL BLOCK: EXTERNAL TOP HEADER (MODE, QUICK, SCOPE, STATUS) ================= -->
+        <views:PromptModeHeaderView/>
+
+        <!-- ================= LOGICAL BLOCK: UNIFIED LLM PROMPT CONTAINER ================= -->
+        <Border x:Name="LlmPromptContainer"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10,8,10,8"
+                MouseLeftButtonDown="OnRowMouseLeftButtonDown">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=PromptTextBox}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <!-- Row 0: Expanding Prompt Text Input Area (Starts at the very top of the panel) -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Row 1: Multimodal Attachments Tray (Between text and bottom buttons; collapsed when empty) -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Row 2: Bottom Controls Strip (Context+Attach, Model, Thinking, Actions) -->
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- ================= LOGICAL BLOCK: PROMPT INPUT TEXTBOX (1 LINE BY DEFAULT, EXPANDING) ================= -->
+                <Grid Grid.Row="0" Margin="2,0,2,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- Watermark Placeholder Text when UserPrompt is Empty -->
+                    <Grid Margin="4,4,0,0" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=PromptTextBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Text, ElementName=PromptTextBox}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+
+                        <!-- Watermark for Task Mode -->
+                        <TextBlock Text="Describe coding task or changes to implement... (Enter to send, Shift+Enter for newline)"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12.5}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Ask">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Plan">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Bug">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Watermark for Bug Mode -->
+                        <TextBlock Text="Describe the bug: what happens, what you expected, steps, and paste any stack trace or log... (Enter to send, Shift+Enter for newline)"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12.5}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Bug">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Watermark for Ask Mode -->
+                        <TextBlock Text="Ask a question about the architecture, logic, or codebase... (Enter to send, Shift+Enter for newline)"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12.5}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Ask">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Watermark for Plan Mode -->
+                        <TextBlock Text="Describe a bigger goal to break into small tasks... (Enter to send, Shift+Enter for newline)"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12.5}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AgentConfig.SelectedPromptType}" Value="Plan">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+
+                    <!-- Expanding Multi-Line TextBox -->
+                    <TextBox AutomationProperties.AutomationId="Prompt.Input" AutomationProperties.Name="Prompt" x:Name="PromptTextBox"
+                             Text="{Binding UserPrompt, UpdateSourceTrigger=PropertyChanged}" 
+                             PreviewKeyDown="PromptTextBox_PreviewKeyDown"
+                             TextWrapping="Wrap" 
+                             AcceptsReturn="True"
+                             MinLines="1"
+                             MaxHeight="180"
+                             VerticalScrollBarVisibility="Auto"
+                             Background="Transparent" 
+                             Foreground="{DynamicResource TextBrightBrush}" 
+                             BorderThickness="0" 
+                             Padding="4,4,4,4"
+                             FontSize="{DynamicResource AppFontSize.14}"
+                             FontFamily="Segoe UI, Segoe UI Variable, Arial"
+                             CaretBrush="{DynamicResource AccentPrimaryBrush}">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox">
+                                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <ScrollViewer x:Name="PART_ContentHost"
+                                                          Focusable="False"
+                                                          HorizontalScrollBarVisibility="Hidden"
+                                                          VerticalScrollBarVisibility="Auto"/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </TextBox.Style>
+                    </TextBox>
+
+                    <!-- Collapse / expand toggle: shown from 4 wrapped lines (code-behind) -->
+                    <Button x:Name="PromptCollapseButton" Grid.Column="1"
+                            AutomationProperties.AutomationId="Prompt.CollapseToggle"
+                            AutomationProperties.Name="Collapse prompt"
+                            Style="{StaticResource PillIconButtonStyle}"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            FontSize="{DynamicResource AppFontSize.14}"
+                            VerticalAlignment="Top"
+                            Visibility="Collapsed"
+                            Click="OnPromptCollapseClick"
+                            ToolTip="Collapse the prompt to 2 lines"
+                            Content="▴"/>
+                </Grid>
+
+                <!-- ================= LOGICAL BLOCK: ATTACHMENTS STRIP (BETWEEN TEXT AND BOTTOM BUTTONS) ================= -->
+                <DockPanel Grid.Row="1"
+                           Visibility="{Binding HasAttachments, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           Margin="2,0,2,6">
+                    <!-- Right: Compact Phase Delivery Toggles -->
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="12,0,2,4">
+                        <CheckBox AutomationProperties.AutomationId="Prompt.Discovery" IsChecked="{Binding PassAttachmentsToDiscovery}"
+                                  Content="Phase 0"
+                                  ToolTip="Include attachments in Phase 0 (Workspace Discovery)"
+                                  Foreground="{DynamicResource TextMutedBrush}"
+                                  FontSize="{DynamicResource AppFontSize.10.5}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,10,0"/>
+
+                        <CheckBox AutomationProperties.AutomationId="Prompt.Synthesis" IsChecked="{Binding PassAttachmentsToCodeGen}"
+                                  Content="Phase 2"
+                                  ToolTip="Include attachments in Phase 2 (Mutation CodeGen)"
+                                  Foreground="{DynamicResource TextMutedBrush}"
+                                  FontSize="{DynamicResource AppFontSize.10.5}"
+                                  VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- Left: Attachment Chips -->
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Attachments}"
+                                      ItemTemplate="{StaticResource PromptAttachmentChipTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+
+                <!-- ================= LOGICAL BLOCK: BOTTOM ROW SETTINGS & ACTIONS ================= -->
+                <views:PromptActionBarView Grid.Row="2"/>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

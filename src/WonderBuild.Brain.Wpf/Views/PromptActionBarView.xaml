@@ -1,0 +1,494 @@
+<UserControl x:Class="WonderBuild.Brain.Wpf.Views.PromptActionBarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             xmlns:local="clr-namespace:WonderBuild.Brain.Wpf.Views"
+             xmlns:themes="clr-namespace:WonderBuild.Brain.Wpf.Themes"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=vm:MainWindowViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
+    <!-- PromptBarStyles.xaml is merged once in App.xaml. -->
+
+    <!-- ================= LOGICAL BLOCK: BOTTOM ROW SETTINGS & ACTIONS ================= -->
+    <DockPanel LastChildFill="False" Background="Transparent">
+
+        <!-- ================= LOGICAL BLOCK: RIGHT ACTION BUTTONS CLUSTER ================= -->
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+
+            <!-- Phase 0 Hydration Files Dialog Button -->
+            <Button AutomationProperties.AutomationId="Prompt.HydratedFiles" Command="{Binding ShowHydrationFilesCommand}"
+                    IsEnabled="{Binding HasHydrationFiles}"
+                    Visibility="{Binding HasHydrationFiles, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Height="26"
+                    Padding="8,2"
+                    Margin="0,0,6,0"
+                    Style="{DynamicResource SecondaryDarkButtonStyle}"
+                    ToolTip="View files requested for workspace hydration">
+                <TextBlock Text="{Binding HydrationFilesButtonText}" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+            </Button>
+
+            <!-- Dictation status: one trimmed line beside the button so the prompt bar never grows. -->
+            <TextBlock Text="{Binding DictationStatus, RelativeSource={RelativeSource AncestorType=local:PromptBarView}}"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="220"
+                       VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       FontSize="{DynamicResource AppFontSize.11}"
+                       Margin="0,0,8,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
+            <!-- Dictate into the prompt with Ansuz Rune ᚨ (speech / voice) -->
+            <Button AutomationProperties.AutomationId="Prompt.Dictate" Command="{x:Static local:PromptBarView.DictateCommand}"
+                    AutomationProperties.Name="Dictate"
+                    Height="26"
+                    Width="32"
+                    Padding="0"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource BaseDarkActionButtonStyle}">
+                        <Setter Property="Background" Value="{DynamicResource SecondaryButtonBackgroundBrush}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                        <Setter Property="themes:ThemeButtonProperties.HoverBackground" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                        <Setter Property="themes:ThemeButtonProperties.PressedBackground" Value="{DynamicResource SecondaryButtonPressedBrush}"/>
+                        <Setter Property="ToolTip" Value="Dictate (Ctrl+Shift+D). Press again to stop recording. Esc cancels."/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDictating, RelativeSource={RelativeSource AncestorType=local:PromptBarView}}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource DangerButtonBackgroundBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource DangerButtonBorderBrush}"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="themes:ThemeButtonProperties.HoverBackground" Value="{DynamicResource DangerButtonHoverBrush}"/>
+                                <Setter Property="themes:ThemeButtonProperties.PressedBackground" Value="{DynamicResource DangerButtonPressedBrush}"/>
+                                <Setter Property="ToolTip" Value="Recording… Click or press Ctrl+Shift+D to stop. Esc cancels."/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <TextBlock Text="ᚨ"
+                           FontFamily="Segoe UI Historic, Segoe UI Symbol, Segoe UI"
+                           FontSize="{DynamicResource AppFontSize.18}"
+                           FontWeight="Bold"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="0,-1,0,0"/>
+            </Button>
+
+            <!-- Spotlight Focus First Mutation Button with Dagaz Rune ᛞ -->
+            <Button AutomationProperties.AutomationId="Prompt.InspectionFocus" Command="{Binding FocusFirstMutationCommand}"
+                    Height="32"
+                    Width="32"
+                    Padding="0"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    Style="{DynamicResource SecondaryDarkButtonStyle}"
+                    ToolTip="Open first staged mutation in Zoomed Focus View (Ctrl+Space)">
+                <Path xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                      Data="M 2,3 L 14,13 L 14,3 L 2,13 Z M 2,3 L 2,13 M 14,3 L 14,13"
+                      Fill="Transparent"
+                      Stroke="{DynamicResource AccentPrimaryBrush}"
+                      StrokeThickness="2"
+                      StrokeLineJoin="Round"
+                      Width="18"
+                      Height="18"
+                      Stretch="Fill"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"/>
+            </Button>
+
+            <!-- Send Action Button with Tiwaz Rune ᛏ (Visible When Idle) -->
+            <Button AutomationProperties.AutomationId="Prompt.Send" Style="{StaticResource LlmSendCircleButtonStyle}"
+                    Command="{Binding SendPromptCommand}"
+                    IsEnabled="{Binding CanSendPrompt}"
+                    ToolTip="Send prompt (Enter)"
+                    Visibility="{Binding CanCancelGeneration, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                <!-- Tiwaz Rune Upward Arrow Symbol ᛏ -->
+                <TextBlock Text="ᛏ" 
+                           FontFamily="Segoe UI Historic, Segoe UI Symbol, Segoe UI"
+                           FontSize="{DynamicResource AppFontSize.21}"
+                           FontWeight="Bold"
+                           Foreground="White" 
+                           HorizontalAlignment="Center" 
+                           VerticalAlignment="Center"
+                           Margin="0,-1,0,0"/>
+            </Button>
+
+            <!-- Stop Generation Action Button (Visible When Generating) -->
+            <Button AutomationProperties.AutomationId="Prompt.Stop" Style="{StaticResource LlmStopCircleButtonStyle}"
+                    Command="{Binding CancelGenerationCommand}"
+                    ToolTip="Stop generation (Esc)"
+                    Visibility="{Binding CanCancelGeneration, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <!-- Solid White Stop Square -->
+                <Rectangle Fill="White" Width="10" Height="10" RadiusX="1.5" RadiusY="1.5"/>
+            </Button>
+        </StackPanel>
+
+        <!-- ================= LOGICAL BLOCK: LEFT CONTROLS & SETTINGS CLUSTER ================= -->
+        <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+
+            <!-- Unified Attach & Context Pill Group -->
+            <Border Background="{DynamicResource ControlDarkBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Height="26"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    SnapsToDevicePixels="True">
+                <StackPanel Orientation="Horizontal">
+                    <!-- Attach Files / Images Segment -->
+                    <Button AutomationProperties.AutomationId="Prompt.Attach" Command="{Binding AttachFilesCommand}"
+                            ToolTip="Attach File or Image (Ctrl+V to paste screenshot, or drag &amp; drop files)"
+                            Width="26"
+                            Padding="0"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}">
+                        <!-- Line parchment scroll in the button's text colour (follows hover/disabled); Godot draws the same in PromptBarAttachGlyph. -->
+                        <Path Data="M 5,4.5 L 5,12.5 A 1.5,1.5 0 0 0 6.5,14 L 13,14 A 1.5,1.5 0 0 1 11.5,12.5 L 11.5,4.5 M 3.5,2 L 10,2 A 1.5,1.5 0 0 1 11.5,3.5 L 11.5,4.5 M 3.5,2 A 1.5,1.5 0 0 0 3.5,5 L 5,5 M 7,7 L 9.5,7 M 7,9.5 L 9.5,9.5"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.5"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              Width="16" Height="16" Stretch="None"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Button>
+
+                    <!-- Vertical Pill Divider (only beside the open-file chip) -->
+                    <Rectangle Width="1"
+                               Fill="{DynamicResource BorderMutedBrush}"
+                               Margin="0,4"
+                               SnapsToDevicePixels="True"
+                               Visibility="{Binding HasOpenEditorFile, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                    <!-- Open-file chip: attaches the editor's open file (or its selection) as an ordinary attachment -->
+                    <Button AutomationProperties.AutomationId="Prompt.AttachOpenFile" Command="{Binding AttachOpenFileCommand}"
+                            ToolTip="{Binding AttachOpenFileToolTip}"
+                            Visibility="{Binding HasOpenEditorFile, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Padding="7,2"
+                            MaxWidth="180"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}">
+                        <TextBlock Text="{Binding AttachOpenFileText}" FontSize="{DynamicResource AppFontSize.11}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- ================= LOGICAL BLOCK: CONTEXT WINDOW RING INDICATOR WITH HOVER BREAKDOWN ================= -->
+            <Border Background="{DynamicResource SecondaryButtonBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Width="26"
+                    Height="26"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    Cursor="Hand"
+                    ToolTipService.InitialShowDelay="80"
+                    ToolTipService.ShowDuration="30000"
+                    SnapsToDevicePixels="True">
+                <Grid Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <!-- Track Circle -->
+                    <Ellipse Stroke="{DynamicResource BorderSubtleBrush}" StrokeThickness="2.2"/>
+                    <!-- Active Usage Progress Ring -->
+                    <Ellipse Stroke="{Binding TokenBudget.ContextUsageColor}"
+                             StrokeThickness="2.2"
+                             StrokeDashCap="Round"
+                             StrokeDashArray="{Binding TokenBudget.RingDashArray}"
+                             RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform Angle="-90"/>
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                </Grid>
+
+                <!-- Hover Popover Card: Context Window & Last Prompt Fill Breakdown -->
+                <Border.ToolTip>
+                    <ToolTip Placement="Top"
+                             VerticalOffset="-6"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             HasDropShadow="True">
+                        <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderMutedBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Width="234"
+                                SnapsToDevicePixels="True">
+                            <StackPanel>
+                                <!-- Header: Context windows + Used/Limit (%) -->
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="Context window"
+                                               FontWeight="SemiBold"
+                                               FontSize="{DynamicResource AppFontSize.12}"
+                                               Foreground="{DynamicResource TextBrightBrush}"
+                                               DockPanel.Dock="Left"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding TokenBudget.ContextUsageDisplay}"
+                                               FontFamily="Consolas"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               DockPanel.Dock="Right"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <!-- Horizontal Context Fill Progress Bar -->
+                                <Grid Height="6" Margin="0,0,0,10">
+                                    <Border Background="{DynamicResource ControlDarkBackgroundBrush}" CornerRadius="3"/>
+                                    <Border Background="{DynamicResource AccentPrimaryBrush}"
+                                            CornerRadius="3"
+                                            HorizontalAlignment="Left"
+                                            Width="{Binding TokenBudget.ProgressBarFillWidth}"/>
+                                </Grid>
+
+                                <!-- Prompt Composition Segments Breakdown List -->
+                                <ItemsControl ItemsSource="{Binding Composition.Segments}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,3">
+                                                <Ellipse Width="7" Height="7"
+                                                         Fill="{Binding TierColorHex}"
+                                                         DockPanel.Dock="Left"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding PercentOfTotal, StringFormat='{}{0:0.#}%'}"
+                                                           FontFamily="Consolas"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="{DynamicResource AppFontSize.11}"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           DockPanel.Dock="Right"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="{DynamicResource AppFontSize.11}"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,8,0"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- AST & Files % Breakdown Lines -->
+                                <DockPanel Margin="0,3">
+                                    <TextBlock Text="AST Outline"
+                                                FontSize="{DynamicResource AppFontSize.11}"
+                                                Foreground="{DynamicResource TextMutedBrush}"
+                                                DockPanel.Dock="Left"
+                                                VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Composition.AstPercentDisplay}"
+                                                FontFamily="Consolas"
+                                                FontWeight="SemiBold"
+                                                FontSize="{DynamicResource AppFontSize.11}"
+                                                Foreground="{DynamicResource AccentSuccessBrush}"
+                                                DockPanel.Dock="Right"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,3">
+                                    <TextBlock Text="Context Files"
+                                                FontSize="{DynamicResource AppFontSize.11}"
+                                                Foreground="{DynamicResource TextMutedBrush}"
+                                                DockPanel.Dock="Left"
+                                                VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Composition.FilesPercentDisplay}"
+                                                FontFamily="Consolas"
+                                                FontWeight="SemiBold"
+                                                FontSize="{DynamicResource AppFontSize.11}"
+                                                Foreground="{DynamicResource AccentWarningBrush}"
+                                                DockPanel.Dock="Right"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <!-- Empty State Notice when no prompt has been executed yet -->
+                                <TextBlock Text="Execute a prompt to inspect tier breakdown."
+                                           FontSize="{DynamicResource AppFontSize.10.5}"
+                                           FontStyle="Italic"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="0,2,0,4">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Composition.Segments.Count}" Value="0">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
+                                <Separator Background="{DynamicResource BorderDarkBrush}" Margin="0,8,0,6"/>
+
+                                <!-- Footer: Cache Hit Ratio -->
+                                <DockPanel>
+                                    <TextBlock Text="Prefix cache ratio"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               DockPanel.Dock="Left"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Composition.CacheHitRatioDisplay}"
+                                               FontFamily="Consolas"
+                                               FontWeight="SemiBold"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{DynamicResource TextBrightBrush}"
+                                               DockPanel.Dock="Right"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <!-- Footer: Provider Usage Limits, from the last response's headers (hidden when the provider reports none) -->
+                                <DockPanel Margin="0,6,0,0">
+                                    <DockPanel.Style>
+                                        <Style TargetType="DockPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TokenBudget.HasProviderUsage}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </DockPanel.Style>
+                                    <TextBlock Text="Usage limits"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               DockPanel.Dock="Left"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding TokenBudget.ProviderUsageDisplay}"
+                                               FontFamily="Consolas"
+                                               FontWeight="SemiBold"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{Binding TokenBudget.ProviderUsageColor}"
+                                               DockPanel.Dock="Right"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </ToolTip>
+                </Border.ToolTip>
+            </Border>
+
+            <!-- ================= LOGICAL BLOCK: COMBINED MODEL & THINKING EFFORT PICKER (shared with Quick Ask) ================= -->
+            <ContentControl IsEnabled="{Binding CanConfigurePrompt}" Focusable="False" VerticalAlignment="Center" Margin="0,0,6,0">
+                <local:ModelEffortPicker DataContext="{Binding AgentConfig}"/>
+            </ContentControl>
+
+            <!-- ================= LOGICAL BLOCK: ARCHITECTURE PIN SUGGESTIONS FROM THE PROMPT (B1, 0 tok) ================= -->
+            <Border DataContext="{Binding AgentConfig.ArchScope.ArchPinSuggestions}"
+                    Visibility="{Binding HasItems, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Background="{DynamicResource ControlDarkBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Height="26"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    SnapsToDevicePixels="True">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ItemsControl ItemsSource="{Binding Items}" Focusable="False" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button AutomationProperties.AutomationId="Prompt.ArchPinSuggestion"
+                                        Command="{Binding AcceptCommand}"
+                                        ToolTip="{Binding ToolTip}"
+                                        Padding="7,2"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Style="{DynamicResource SecondaryDarkButtonStyle}">
+                                    <TextBlock Text="{Binding Text}"
+                                               FontSize="{DynamicResource AppFontSize.11}"
+                                               Foreground="{DynamicResource AccentLightBrush}"
+                                               VerticalAlignment="Center"/>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Rectangle Width="1" Fill="{DynamicResource BorderMutedBrush}" Margin="0,4" SnapsToDevicePixels="True"/>
+                    <Button AutomationProperties.AutomationId="Prompt.ArchPinSuggestionDismiss"
+                            Command="{Binding DismissCommand}"
+                            Content="×"
+                            Width="22"
+                            Padding="0"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                            ToolTip="Hide these suggestions until the prompt is cleared"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ================= LOGICAL BLOCK: ERRORS PILL (APPEND PROBLEMS LIST BELOW THE PROMPT; CTRL+SHIFT+E) ================= -->
+            <!-- Last in the cluster so showing or hiding it never shifts the other controls -->
+            <Border DataContext="{Binding ProblemsPill}"
+                    Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Background="{DynamicResource ControlDarkBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Height="26"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    SnapsToDevicePixels="True">
+                <StackPanel Orientation="Horizontal">
+                    <!-- Copy Segment: red dot, label, error count -->
+                    <Button Command="{Binding CopyToPromptCommand}"
+                            ToolTip="{Binding ToolTipText}"
+                            Padding="8,2,7,2"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentDangerBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Errors" FontSize="11" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ErrorCount}"
+                                       FontFamily="Consolas"
+                                       FontWeight="SemiBold"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource AccentDangerBrush}"
+                                       Margin="5,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Vertical Pill Divider -->
+                    <Rectangle Width="1" Fill="{DynamicResource BorderMutedBrush}" Margin="0,4" SnapsToDevicePixels="True"/>
+
+                    <!-- Warns Toggle Segment -->
+                    <CheckBox IsChecked="{Binding IncludeWarnings, Mode=TwoWay}"
+                              Style="{StaticResource ProblemsPillWarnsCheckBoxStyle}">
+                        <CheckBox.ToolTip>
+                            <TextBlock>
+                                <Run Text="Also copy warnings ("/><Run Text="{Binding WarningCount, Mode=OneWay}"/><Run Text=" in the Problems list)"/>
+                            </TextBlock>
+                        </CheckBox.ToolTip>
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+        </WrapPanel>
+    </DockPanel>
+</UserControl>

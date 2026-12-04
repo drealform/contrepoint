@@ -1,0 +1,163 @@
+<UserControl AutomationProperties.AutomationId="ModelEffort" x:Class="WonderBuild.Brain.Wpf.Views.ModelEffortPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:abs="clr-namespace:WonderBuild.Presentation.Abstractions;assembly=WonderBuild.Presentation.Common"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=abs:IModelChoice}">
+
+    <!-- The model and reasoning-effort picker (a chip and its popup), bound to an IModelChoice: the prompt bar's
+         choice (the app's active profile) or Quick Ask's own (docs/quick-ask.md, QA-5). -->
+    <!-- PromptBarStyles.xaml is merged once in App.xaml. -->
+
+    <Grid VerticalAlignment="Center">
+        <ToggleButton AutomationProperties.AutomationId="ModelEffort.Open" AutomationProperties.Name="Model and reasoning effort" x:Name="ModelEffortPopupToggle"
+                      Height="26"
+                      Padding="6,2"
+                      Style="{DynamicResource SecondaryDarkToggleButtonStyle}"
+                      ToolTip="Select Active Model Profile &amp; Reasoning Effort (Ctrl+T to cycle effort)">
+            <DockPanel Width="158" LastChildFill="False">
+                <TextBlock Text="{Binding SelectedReasoningLevel}"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           DockPanel.Dock="Right"
+                           Margin="6,0,0,0"
+                           VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding SelectedProfileName, TargetNullValue='Select model', FallbackValue='Select model'}"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrightBrush}"
+                           DockPanel.Dock="Left"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="115"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
+        </ToggleButton>
+
+        <Popup IsOpen="{Binding IsChecked, ElementName=ModelEffortPopupToggle, Mode=TwoWay}"
+               StaysOpen="False"
+               AllowsTransparency="True"
+               PlacementTarget="{Binding ElementName=ModelEffortPopupToggle}"
+               Placement="Top"
+               VerticalOffset="-6">
+            <Border Background="{DynamicResource PanelBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Width="236"
+                    Padding="0,8"
+                    SnapsToDevicePixels="True">
+                <StackPanel>
+                    <!-- Models Section Header -->
+                    <TextBlock Text="Models"
+                               FontSize="{DynamicResource AppFontSize.11}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="12,2,12,4"/>
+
+                    <!-- Selectable Model Profiles List -->
+                    <ListBox AutomationProperties.AutomationId="ModelEffort.Profiles" ItemsSource="{Binding AvailableProfiles}"
+                             SelectedItem="{Binding SelectedProfileName, Mode=TwoWay}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             MaxHeight="180"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="RowBorder"
+                                                    Background="Transparent"
+                                                    Padding="12,6"
+                                                    SnapsToDevicePixels="True">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="CheckMark"
+                                                               Text="✓"
+                                                               FontSize="{DynamicResource AppFontSize.11}"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource AccentSuccessBrush}"
+                                                               DockPanel.Dock="Right"
+                                                               VerticalAlignment="Center"
+                                                               Visibility="Collapsed"/>
+                                                    <TextBlock x:Name="ModelLabel"
+                                                               Text="{Binding}"
+                                                               FontSize="{DynamicResource AppFontSize.12}"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SecondaryButtonHoverBrush}"/>
+                                                    <Setter TargetName="ModelLabel" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                                                    <Setter TargetName="ModelLabel" Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                                                    <Setter TargetName="ModelLabel" Property="FontWeight" Value="SemiBold"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+
+                    <Separator Background="{DynamicResource BorderDarkBrush}" Margin="0,6,0,8"/>
+
+                    <!-- Effort Section Header & Slider -->
+                    <StackPanel Margin="12,0,12,4">
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                                <TextBlock Text="Effort"
+                                           FontSize="{DynamicResource AppFontSize.11.5}"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding SelectedReasoningLevel}"
+                                           FontSize="{DynamicResource AppFontSize.12}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextBrightBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- Ctrl+T Hotkey Pill Button (also clickable) -->
+                            <Button AutomationProperties.AutomationId="ModelEffort.CycleEffort" Command="{Binding CycleReasoningLevelCommand}"
+                                    DockPanel.Dock="Right"
+                                    HorizontalAlignment="Right"
+                                    Cursor="Hand"
+                                    ToolTip="Cycle Reasoning Effort (Ctrl+T)">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{DynamicResource ControlDarkBackgroundBrush}"
+                                                BorderBrush="{DynamicResource BorderMutedBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="6,2">
+                                            <TextBlock Text="Ctrl+T"
+                                                       FontSize="{DynamicResource AppFontSize.9.5}"
+                                                       FontFamily="Consolas"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DockPanel>
+
+                        <!-- Pill Slider (None=0, Low=1, Medium=2, High=3) -->
+                        <Slider AutomationProperties.AutomationId="ModelEffort.Effort" Style="{StaticResource ReasoningEffortSliderStyle}"
+                                Value="{Binding ReasoningSliderIndex, Mode=TwoWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

@@ -1,0 +1,31 @@
+<UserControl AutomationProperties.AutomationId="Health" x:Class="WonderBuild.Brain.Wpf.Health.Views.HealthControlView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:components="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
+             xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Health.Views"
+             mc:Ignorable="d" 
+             d:DataContext="{d:DesignInstance Type=components:SystemHealthViewModel}">
+
+    <!-- ================= LOGICAL BLOCK: ROOT CHASSIS CONTAINER ================= -->
+    <Grid Background="{DynamicResource CanvasBackgroundBrush}" Margin="6">
+        <Grid.RowDefinitions>
+            <!-- Editor, history and LLM status -->
+            <RowDefinition Height="Auto"/>
+            <!-- Diagnostic actions -->
+            <RowDefinition Height="Auto"/>
+            <!-- Task and telemetry tables -->
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Status and LLM call details -->
+        <views:HealthInstrumentsRowView Grid.Row="0" Margin="0,0,0,6"/>
+
+        <!-- Diagnostic actions -->
+        <views:HealthProblemStripView Grid.Row="1" Margin="0,0,0,6"/>
+
+        <!-- Task and telemetry tables -->
+        <views:HealthTelemetryLedgerView Grid.Row="2"/>
+    </Grid>
+</UserControl>
