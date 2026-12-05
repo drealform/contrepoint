@@ -114,6 +114,51 @@ public sealed class ArchGitBaselineTests
         }
     }
 
+    [Fact]
+    public async Task ChangedFiles_InWorkspaceSubfolder_OpenedThroughALink_StayWorkspaceRelative()
+    {
+        // git names the repository by its real path; a workspace opened through a link (macOS's /var for /private/var,
+        // a junction, a Windows short name) is spelled otherwise, and its files must still lose the "ws/" prefix.
+        string tempRepo = Path.Combine(Path.GetTempPath(), $"WB_ArchLink_{Guid.NewGuid():N}");
+        string link = tempRepo + "_link";
+        Directory.CreateDirectory(tempRepo);
+        try
+        {
+            InitRepo(tempRepo);
+            string srcDir = Path.Combine(tempRepo, "ws", "src");
+            Directory.CreateDirectory(srcDir);
+            string filePath = Path.Combine(srcDir, "A.cs");
+            await File.WriteAllTextAsync(filePath, "class A { }\n");
+            RunGit(tempRepo, "add -A");
+            RunGit(tempRepo, "commit -m \"Initial\"");
+
+            if (OperatingSystem.IsWindows()) RunProcess("cmd", $"/c mklink /J \"{link}\" \"{tempRepo}\"");
+            else Directory.CreateSymbolicLink(link, tempRepo);
+            string workspace = Path.Combine(link, "ws");
+
+            var git = new GitCliWorkspace();
+            string sha = (await git.GetHeadShaAsync(workspace))!;
+            await File.WriteAllTextAsync(filePath, "class A { int x; }\n");
+
+            var detailed = await git.GetChangedFilesDetailedAsync(workspace, sha);
+
+            Assert.Equal(new[] { "src/A.cs" }, detailed.Files);
+        }
+        finally
+        {
+            // The link first: deleting it removes only the link, never what it points to.
+            if (Directory.Exists(link)) Directory.Delete(link);
+            TryDeleteDirectory(tempRepo);
+        }
+    }
+
+    private static void RunProcess(string file, string args)
+    {
+        using var proc = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        proc.WaitForExit();
+        if (proc.ExitCode != 0) throw new InvalidOperationException($"{file} {args} failed with exit code {proc.ExitCode}.");
+    }
+
     private static void InitRepo(string dir)
     {
         RunGit(dir, "init");

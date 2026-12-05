@@ -59,7 +59,7 @@ public sealed class ProblemsAndDiffTests : IDisposable
         });
 
         var errors = (await ResultAsync("workspace/getProblems", new { includeWarnings = false })).GetProperty("problems").EnumerateArray().ToList();
-        Assert.Equal(new[] { ("src/a.cs", 6), ("src/b.cs", 3) }, errors.Select(e => (e.GetProperty("filePath").GetString(), e.GetProperty("line").GetInt32())));
+        Assert.Equal(new[] { ("src/a.cs", 6), ("src/b.cs", 3) }, errors.Select(e => (e.GetProperty("filePath").GetString()!, e.GetProperty("line").GetInt32())));
         Assert.Equal("Missing ; here", errors[1].GetProperty("message").GetString());
         Assert.Equal(5, errors[1].GetProperty("column").GetInt32());
 

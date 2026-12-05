@@ -247,7 +247,7 @@ public sealed partial class GitCliWorkspace : IWorkspaceGit
     {
         string root = RequireFolder(workspaceRoot);
         var status = await GetStatusAsync(root, ct);
-        string workspaceSubPrefix = ComputeWorkspaceSubPrefix(status.RepositoryRoot, root);
+        string workspaceSubPrefix = await GetWorkspaceSubPrefixAsync(root, ct).ConfigureAwait(false);
 
         var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool baseUnreachable = false;
@@ -324,17 +324,18 @@ public sealed partial class GitCliWorkspace : IWorkspaceGit
         };
     }
 
-    private static string ComputeWorkspaceSubPrefix(string repositoryRoot, string workspaceRoot)
+    /// <summary>
+    /// The workspace folder's path inside its repository ("ws/" for a subfolder, empty at the root), as git sees it.
+    /// Comparing the folder with git's top level as strings fails when the two are spelled differently: git names the
+    /// real path, the folder may come through a link, a Windows short name or macOS's /var for /private/var.
+    /// </summary>
+    private async Task<string> GetWorkspaceSubPrefixAsync(string workspaceRoot, CancellationToken ct)
     {
-        string repoNorm = Path.GetFullPath(repositoryRoot).Replace('\\', '/').TrimEnd('/');
-        string wsNorm = Path.GetFullPath(workspaceRoot).Replace('\\', '/').TrimEnd('/');
-        if (wsNorm.Length > repoNorm.Length &&
-            wsNorm.StartsWith(repoNorm + "/", StringComparison.OrdinalIgnoreCase))
-        {
-            return wsNorm[(repoNorm.Length + 1)..] + "/";
-        }
-
-        return string.Empty;
+        var prefix = await RunAsync(workspaceRoot, new[] { "rev-parse", "--show-prefix" }, null, ct, throwOnError: false)
+            .ConfigureAwait(false);
+        if (prefix.ExitCode != 0) return string.Empty;
+        string norm = prefix.StandardOutput.Trim().Replace('\\', '/').TrimStart('/');
+        return norm.Length == 0 || norm.EndsWith('/') ? norm : norm + "/";
     }
 
     private static void AddWorkspaceRelative(HashSet<string> target, string repoRelativePath, string workspaceSubPrefix)
