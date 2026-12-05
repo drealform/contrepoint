@@ -27,6 +27,9 @@ updates:
       # These set the oldest Visual Studio the extension installs into (17.14, source.extension.vsixmanifest).
       - dependency-name: Microsoft.VisualStudio.*
       - dependency-name: Microsoft.VSSDK.BuildTools
+      # The Roslyn version the source generator and the build task reference is the oldest compiler that can run them.
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
+      - dependency-name: Microsoft.CodeAnalysis.Analyzers
 
   - package-ecosystem: npm
     directory: /WonderBuild.Hands

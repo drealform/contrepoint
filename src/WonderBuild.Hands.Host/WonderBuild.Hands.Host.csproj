@@ -17,7 +17,7 @@
     <PackageReference Include="Jint" Version="4.18.1" />
     <!-- C# document symbols from the syntax tree. Visual Studio supplies its own (newer) Roslyn at run time. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
 
   <ItemGroup>
