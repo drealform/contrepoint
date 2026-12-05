@@ -36,5 +36,8 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
+      # No major bumps, as for NuGet: @types/node must match the Node that VS Code ships, not the newest one.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
       # The lowest VS Code version the extension supports (engines.vscode); raised on purpose, never by a bot.
       - dependency-name: '@types/vscode'
