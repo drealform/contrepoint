@@ -6,7 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="NAudio.Core" Version="2.4.0" />
     <ProjectReference Include="..\WonderBuild.Core\WonderBuild.Core.csproj" />
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
   </ItemGroup>
 </Project>
