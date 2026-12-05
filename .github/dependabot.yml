@@ -30,6 +30,14 @@ updates:
       # The Roslyn version the source generator and the build task reference is the oldest compiler that can run them.
       - dependency-name: Microsoft.CodeAnalysis.CSharp
       - dependency-name: Microsoft.CodeAnalysis.Analyzers
+      # The .NET 8 builds of these stay on 8.x; Microsoft.Extensions.AI brings 10.x ones transitively, which Dependabot
+      # would otherwise pin directly in its grouped update (it pinned 10.0.15 once).
+      - dependency-name: Microsoft.Extensions.DependencyInjection
+        versions: ['>= 9']
+      - dependency-name: Microsoft.Extensions.DependencyInjection.Abstractions
+        versions: ['>= 9']
+      - dependency-name: System.Text.Json
+        versions: ['>= 9']
 
   - package-ecosystem: npm
     directory: /WonderBuild.Hands
