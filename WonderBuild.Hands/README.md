@@ -8,12 +8,22 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
 
 ## Requirements
 
-- **Windows 10 or 11, x64:** this package includes the app.
-- **Linux x64 (experimental):** the app runs from source with the Godot 4.7 .NET editor; there is no ready-made Linux
-  build yet. In your user settings, set `wb.appKind` to `godot`, `wb.godotEditorPath` to the editor and
-  `wb.godotProjectPath` to the repository's `src/WonderBuild.Brain.Godot` folder. API keys need a Secret Service
-  keyring (GNOME Keyring or KWallet) with `secret-tool`, or an environment variable.
-- **macOS:** not tested yet.
+- **The Contrepoint app.** This extension starts it and connects to it, but does not include it. Download it from the
+  [releases page](https://github.com/drealform/contrepoint/releases), unpack it anywhere, and point your **user**
+  settings at it:
+  - **Windows 10 or 11, x64:** `contrepoint-wpf-win-x64.zip` runs as is; `contrepoint-wpf-win-x64-small.zip` is
+    smaller and needs the .NET Desktop Runtime 8 or later. Set `wb.appExecutablePath` to its `Contrepoint.Wpf.exe`.
+  - **Linux x64 (experimental):** `contrepoint-godot-linux-x64.tar.gz`. Set `wb.appKind` to `godot` and
+    `wb.godotAppExecutablePath` to its `Contrepoint.Godot.x86_64`. API keys need a Secret Service keyring (GNOME
+    Keyring or KWallet) with `secret-tool`, or an environment variable.
+  - **macOS (experimental, not tested on a Mac yet):** `contrepoint-godot-macos.zip`. The app is not signed by a
+    developer account, so allow it once in System Settings > Privacy & Security. Set `wb.appKind` to `godot` and
+    `wb.godotAppExecutablePath` to the program in the app's `Contents/MacOS` folder.
+
+  Each download is listed with its SHA-256 in the release's `checksums.sha256`, and
+  `gh attestation verify <file> --repo drealform/contrepoint` shows it was built by the project's GitHub Actions from
+  the public source. You can also build the app yourself: see the
+  [repository's README](https://github.com/drealform/contrepoint#readme).
 - A model profile in the app's settings, such as your own API key for a model provider. The key is kept by your
   operating system's key store (DPAPI, Keychain or Secret Service), never in a settings file, and is sent only to that
   provider.
@@ -21,7 +31,7 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
 
 ## Getting started
 
-1. Open a folder or workspace.
+1. Download the app and set its path (see Requirements), then open a folder or workspace.
 2. Run **Contrepoint: Show or Open App**. The app starts and connects to this window.
 3. Describe a change in the app. It plans the edits, and the extension applies each one in the editor and checks the result.
 
@@ -51,7 +61,7 @@ is read.
 | `wb.advanceOnSave` | on | Saving the armed change's file (Ctrl+S) marks it applied |
 | `wb.warmupOnStartup` | `auto` | When to build the workspace's symbol outline in the background |
 | `wb.knowledgeFiles` | none | Extra Markdown files to include in the app's context |
-| `wb.appExecutablePath` | bundled | Use another app executable |
+| `wb.appExecutablePath` | none | The Windows app to start (`Contrepoint.Wpf.exe`) |
 | `wb.appKind` | `wpf` | Start the Windows app (WPF) or the cross-platform app (Godot); Linux needs `godot` |
 | `wb.godotEditorPath` | `GODOT` variable | The Godot 4.7 .NET editor that runs the cross-platform app from source |
 | `wb.godotProjectPath` | none | The Godot project folder to run (`src/WonderBuild.Brain.Godot` in the repository) |
@@ -68,10 +78,12 @@ app sends the code a task needs to the model provider of the profile you choose.
 
 ## Limits
 
-- **Windows x64; Linux experimental:** on Linux the app runs from source only.
+- **Windows x64; Linux and macOS experimental:** the Linux app has run on a real desktop only from source; the macOS
+  app has run only in automated builds.
 - **The app runs where the extension runs:** in a WSL window that is Linux (the app's window shows through WSLg).
   Remote SSH and container windows are not supported.
-- **Unsigned app:** the bundled app is not code-signed yet, so Windows SmartScreen may ask before its first start.
+- **Unsigned app:** the app is not code-signed yet, so Windows SmartScreen or macOS Gatekeeper may ask before its
+  first start.
 
 ## No warranty, no guaranteed support
 

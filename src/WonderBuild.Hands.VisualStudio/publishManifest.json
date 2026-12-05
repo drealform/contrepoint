@@ -4,7 +4,7 @@
   "identity": {
     "internalName": "contrepoint"
   },
-  "overview": "../../README.md",
+  "overview": "marketplace-overview.md",
   "priceCategory": "free",
   "publisher": "drealform",
   "private": false,
