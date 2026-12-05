@@ -77,10 +77,16 @@ public sealed class ProblemsAndDiffTests : IDisposable
         _editor.RaiseProblemsChanged(); // same counts: nothing new
         _editor.ProblemList.Add(D("a.cs", 1, DiagnosticSeverity.Warning, "y"));
         _editor.RaiseProblemsChanged();
-        await Task.Delay(Problems.PushDebounce + TimeSpan.FromMilliseconds(400));
+        // Wait for the second push (a slow machine may need longer than the debounce), then a little more so a third,
+        // unwanted one would show.
+        List<JsonElement> Pushes()
+        {
+            lock (_notes) return _notes.Where(n => n.Method == Problems.ChangedNotification).Select(n => n.Params).ToList();
+        }
+        for (var deadline = DateTime.UtcNow.AddSeconds(10); Pushes().Count < 2 && DateTime.UtcNow < deadline;) await Task.Delay(50);
+        await Task.Delay(Problems.PushDebounce + TimeSpan.FromMilliseconds(200));
 
-        List<JsonElement> pushes;
-        lock (_notes) pushes = _notes.Where(n => n.Method == Problems.ChangedNotification).Select(n => n.Params).ToList();
+        var pushes = Pushes();
         Assert.Equal(new[] { (1, 0), (1, 1) }, pushes.Select(p => (p.GetProperty("errorCount").GetInt32(), p.GetProperty("warningCount").GetInt32())));
     }
 

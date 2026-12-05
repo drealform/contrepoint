@@ -322,7 +322,9 @@ public sealed class EditCommandsTests : IDisposable
     public async Task Edit_commands_run_one_at_a_time_and_a_late_one_ends_without_changing_anything()
     {
         var now = DateTime.UtcNow;
-        var queue = new EditQueue(TimeSpan.FromMilliseconds(200), () => now);
+        // The limit is also a real-time timer that lets the next command start: long enough that it never fires while
+        // the test waits on a slow machine; the fake clock moves past it instead.
+        var queue = new EditQueue(TimeSpan.FromSeconds(5), () => now);
         var order = new List<string>();
         var firstMayFinish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -330,7 +332,7 @@ public sealed class EditCommandsTests : IDisposable
         {
             order.Add("first started");
             await firstMayFinish.Task;
-            now = now.AddSeconds(1); // its limit passed while it waited, before it committed
+            now = now.AddSeconds(10); // its limit passed while it waited, before it committed
             return ticket.TryCommit();
         }, abortable: true);
         var second = queue.RunAsync(ticket =>

@@ -223,7 +223,7 @@ public sealed class HostAttachTests
         sync.WorkspaceSwitchRequested += requests.Add;
 
         // First editor: FolderA is linked (the Brain had no workspace yet).
-        var handsA = ServeAsync(pipe, RootA);
+        var handsA = await ListenAsync(pipe, RootA);
         await sync.StartAsync(timeoutMs: 5000);
         Assert.True(sync.IsConnected);
         Assert.Equal(KeyA, sync.WorkspaceKey);
@@ -231,7 +231,7 @@ public sealed class HostAttachTests
         await handsA.WaitAsync(TimeSpan.FromSeconds(5));
 
         // The same pipe now serves FolderB: refused and reported, the Brain stays on FolderA.
-        _ = ServeAsync(pipe, RootB);
+        await ListenAsync(pipe, RootB);
         await sync.StartAsync(timeoutMs: 5000);
         Assert.False(sync.IsConnected);
         Assert.Equal(KeyA, sync.WorkspaceKey);
@@ -240,7 +240,7 @@ public sealed class HostAttachTests
         Assert.Equal(HostAttachReason.Reconnect, request.Reason);
 
         // Confirmed: the switch links FolderB.
-        _ = ServeAsync(pipe, RootB);
+        await ListenAsync(pipe, RootB);
         await sync.SwitchHostAsync(request with { Reason = HostAttachReason.Startup });
         Assert.True(sync.IsConnected);
         Assert.Equal(WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), sync.WorkspaceKey);
@@ -260,7 +260,7 @@ public sealed class HostAttachTests
         sync.ConnectionLost += () => Interlocked.Increment(ref lost);
 
         var closeA = new TaskCompletionSource();
-        var handsA = ServeAsync(pipe, RootA, closeA.Task);
+        var handsA = await ListenAsync(pipe, RootA, closeA.Task);
         await sync.StartAsync(timeoutMs: 5000);
         Assert.True(sync.IsConnected);
 
@@ -272,13 +272,13 @@ public sealed class HostAttachTests
         Assert.Equal(KeyA, sync.WorkspaceKey);
 
         // The window comes back without a folder: not linked, nobody asked.
-        _ = ServeAsync(pipe, null);
+        await ListenAsync(pipe, null);
         await sync.StartAsync(timeoutMs: 5000);
         Assert.False(sync.IsConnected);
         lock (requests) Assert.Empty(requests);
 
         // The same folder comes back: still not linked, the user is asked.
-        _ = ServeAsync(pipe, RootA);
+        await ListenAsync(pipe, RootA);
         await sync.StartAsync(timeoutMs: 5000);
         Assert.False(sync.IsConnected);
         HostCandidate request;
@@ -286,13 +286,13 @@ public sealed class HostAttachTests
         Assert.Equal(RootA, request.WorkspaceRoot);
 
         // Confirmed for FolderA, but the pipe now serves FolderB: refused and asked about instead.
-        _ = ServeAsync(pipe, RootB);
+        await ListenAsync(pipe, RootB);
         await sync.SwitchHostAsync(request);
         Assert.False(sync.IsConnected);
         lock (requests) Assert.Equal(RootB, requests[^1].WorkspaceRoot);
 
         // Confirmed for the window that is there: linked, no longer lost.
-        _ = ServeAsync(pipe, RootB);
+        await ListenAsync(pipe, RootB);
         await sync.SwitchHostAsync(requests[^1]);
         Assert.True(sync.IsConnected);
         Assert.False(sync.IsConnectionLost);
@@ -312,9 +312,39 @@ public sealed class HostAttachTests
     /// A one-client Hands with a workspace at <paramref name="root"/> (none when null); ends when the client leaves, or
     /// closes the pipe itself when <paramref name="close"/> completes (the editor going away).
     /// </summary>
-    private static Task ServeAsync(string pipeName, string? root, Task? close = null) => Task.Run(async () =>
+    /// <summary>
+    /// Starts a fake editor on the pipe and returns once it listens (its serving task). Started in the background and
+    /// used at once, the next step could find nobody there: the previous fake editor may still hold the pipe's one
+    /// instance, which made the test fail on slower machines.
+    /// </summary>
+    private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null)
     {
-        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serving = ServeAsync(pipeName, root, close, listening);
+        await Task.WhenAny(listening.Task, serving);
+        if (serving.IsFaulted) await serving;
+        return serving;
+    }
+
+    private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening) => Task.Run(async () =>
+    {
+        // The previous fake editor may still be closing the pipe's one instance: retry until it is free.
+        NamedPipeServerStream? created = null;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (created == null)
+        {
+            try
+            {
+                created = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+        }
+
+        await using var server = created;
+        listening.TrySetResult();
         await server.WaitForConnectionAsync();
         using var reader = new StreamReader(server, new UTF8Encoding(false));
         await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };

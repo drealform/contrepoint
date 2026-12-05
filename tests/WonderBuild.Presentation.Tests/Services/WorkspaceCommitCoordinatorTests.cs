@@ -92,6 +92,13 @@ public sealed class WorkspaceCommitCoordinatorTests : IDisposable
         return task;
     }
 
+    // git names the root by its real path: on macOS the temp folder /var/... is really /private/var/....
+    private static string Canonical(string path)
+    {
+        string full = Path.GetFullPath(path).TrimEnd('\\', '/');
+        return OperatingSystem.IsMacOS() && full.StartsWith("/private/", StringComparison.Ordinal) ? full["/private".Length..] : full;
+    }
+
     private void Write(string name, string content) => File.WriteAllText(Path.Combine(_root, name), content);
 
     [Fact]
@@ -401,7 +408,7 @@ public sealed class WorkspaceCommitCoordinatorTests : IDisposable
         await coordinator.ShowChangesAsync(commit);
 
         var shown = _editor.Shown!;
-        Assert.Equal(Path.GetFullPath(_root).TrimEnd('\\', '/'), Path.GetFullPath(shown.RepositoryRoot).TrimEnd('\\', '/'), ignoreCase: true);
+        Assert.Equal(Canonical(_root), Canonical(shown.RepositoryRoot), ignoreCase: true);
         Assert.Equal(commit.Sha, shown.Sha);
         Assert.Equal(commit.ParentSha, shown.ParentSha);
         Assert.Equal(new[] { "M a.txt" }, shown.Files.Select(f => $"{f.Status} {f.Path}"));
