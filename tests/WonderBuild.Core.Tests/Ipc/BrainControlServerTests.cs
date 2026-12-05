@@ -74,7 +74,7 @@ public sealed class BrainControlServerTests
     [Fact]
     public async Task RealPipe_AnswersEachConnection()
     {
-        string pipe = $"WonderBuildTest-control-{Guid.NewGuid():N}";
+        string pipe = $"wbt-ctl-{Guid.NewGuid():N}"[..20];
         var requests = new List<BrainAttachRequest>();
         await using var server = new BrainControlServer(pipe, () => Waiting, r => { lock (requests) requests.Add(r); });
         server.Start();
@@ -91,7 +91,7 @@ public sealed class BrainControlServerTests
     public async Task RealPipe_BackToBackRequests_FindAListeningInstanceAtOnce()
     {
         // Hands (Node) does not wait for a missing pipe: status then attach must both find one listening.
-        string pipe = $"WonderBuildTest-control-{Guid.NewGuid():N}";
+        string pipe = $"wbt-ctl-{Guid.NewGuid():N}"[..20];
         await using var server = new BrainControlServer(pipe, () => Waiting, _ => { });
         server.Start();
         await SendAsync(pipe, """{"jsonrpc":"2.0","id":"0","method":"brain/status"}""");

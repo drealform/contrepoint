@@ -216,7 +216,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_RefusesAnotherWorkspaceOnReconnect_AndConnectsAfterTheSwitch()
     {
-        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();
@@ -251,7 +251,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_ALostEditor_IsReported_AndNoWindowIsLinkedWithoutAYes()
     {
-        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();

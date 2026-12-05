@@ -8,7 +8,7 @@ public sealed class HandsBridgeClientDisconnectedTests
     public async Task DisconnectedOperations_DoNotThrowAndReturnSafeFallbacks()
     {
         string? lastStatus = null;
-        await using var controller = new HandsBridgeClient("NonExistentPipe_" + Guid.NewGuid().ToString("N"));
+        await using var controller = new HandsBridgeClient("wbt-none-" + Guid.NewGuid().ToString("N")[..12]);
         controller.ConnectionStatusChanged += (msg, _) => lastStatus = msg;
 
         Assert.False(controller.IsConnected);

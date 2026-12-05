@@ -288,6 +288,14 @@ internal sealed class EdgeReadAloudTestServer : IAsyncDisposable
         {
             await handler(socket, Received);
 
+            // WebSocket.Abort drops the connection on Windows (http.sys), but the managed HttpListener on Linux and macOS
+            // keeps it open, so the client only gave up at its idle timeout: drop it here, as a lost network would.
+            if (socket.State == WebSocketState.Aborted)
+            {
+                context.Response.Abort();
+                return;
+            }
+
             // Disposing at once would reset the connection and drop what the client has not read yet.
             if (socket.State == WebSocketState.Open)
             {

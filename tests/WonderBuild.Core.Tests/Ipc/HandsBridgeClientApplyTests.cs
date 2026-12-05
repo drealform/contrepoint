@@ -13,7 +13,7 @@ public sealed class HandsBridgeClientApplyTests
     [Fact]
     public async Task AnApplyHandsDoesNotAnswerInTime_IsUnconfirmed_NotAFailedApply()
     {
-        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
         _ = ServeAsync(pipe, method => method == "host/getInfo" ? MethodNotFound(method) : null);
         await using var client = new HandsBridgeClient(pipe) { EditCommandTimeoutMs = 300 };
         await client.StartAsync(timeoutMs: 5000);

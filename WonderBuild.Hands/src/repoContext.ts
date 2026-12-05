@@ -32,6 +32,15 @@ export function isStrictAncestor(ancestor: string, folder: string, platform: Nod
 }
 
 /** VS Code's `git.path`: a path, or a list of paths tried in order (the first one is used here); else `git` on PATH. */
+// The path with links and short names resolved; the path itself when it cannot be resolved (it no longer exists).
+function realPathOf(p: string): string {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
 export function configuredGitPath(setting: unknown): string {
   const first = Array.isArray(setting) ? setting.find((entry) => typeof entry === 'string' && entry.trim()) : setting;
   return typeof first === 'string' && first.trim() ? first.trim() : 'git';
@@ -45,7 +54,15 @@ export function findEnclosingRepoRoot(folder: string, gitPath = 'git', timeoutMs
   return new Promise((resolve) => {
     execFile(gitPath, ['rev-parse', '--show-toplevel'], { cwd: folder, timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
       const top = err ? '' : String(stdout).trim();
-      resolve(top && isStrictAncestor(top, folder) ? path.resolve(top) : undefined);
+      if (!top) return resolve(undefined);
+      // git names the root by its real path; the folder may be spelled otherwise (a Windows 8.3 short path such as
+      // RUNNER~1, macOS's /var for /private/var), so the two are compared as real paths.
+      const realTop = realPathOf(top);
+      const realFolder = realPathOf(folder);
+      if (!isStrictAncestor(realTop, realFolder)) return resolve(undefined);
+      // The root in the folder's own spelling, so paths taken relative to the folder stay right.
+      const levels = path.relative(realTop, realFolder).split(/[\\/]+/).filter(Boolean).length;
+      resolve(path.resolve(folder, ...Array<string>(levels).fill('..')));
     });
   });
 }

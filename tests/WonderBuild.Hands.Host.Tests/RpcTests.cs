@@ -68,7 +68,7 @@ public sealed class RpcTests
     [Fact]
     public async Task The_newest_brain_wins_and_gets_the_notifications()
     {
-        string pipe = "wb-host-test-" + Guid.NewGuid().ToString("N");
+        string pipe = "wbt-h-" + Guid.NewGuid().ToString("N")[..12];
         using var server = new HandsPipeServer(pipe, Router(), _ => { });
         server.Start();
 
@@ -111,7 +111,7 @@ public sealed class RpcTests
     {
         // IsServed calls WaitNamedPipe (kernel32): the Visual Studio Hands it serves runs on Windows only.
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "wb-host-served-" + Guid.NewGuid().ToString("N");
+        string pipe = "wbt-hs-" + Guid.NewGuid().ToString("N")[..12];
         Assert.False(PipeNames.IsServed(pipe));
 
         using (new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))

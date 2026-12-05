@@ -16,7 +16,7 @@ public sealed class HandsBridgeClientErrorAnswerTests
     [Fact]
     public async Task A_refused_batch_read_returns_no_files_and_logs_the_editors_reason()
     {
-        string pipe = $"WonderBuildTest-{Guid.NewGuid():N}";
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
         _ = ServeAsync(pipe, method => method == "workspace/readFilesBatch"
             ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Refusal + "\"}}"
             : id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}");
