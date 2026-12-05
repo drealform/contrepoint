@@ -11,17 +11,22 @@
   - The package targets win32-x64 only: the Brain is a self-contained win-x64 exe.
   The result is artifacts/openvsx/contrepoint-<version>-win32-x64.vsix, checked before anything is published.
 
+  -Universal packages Hands alone, for every platform: no Brain and no target platform, as the release workflow builds
+  it (artifacts/openvsx/contrepoint-<version>.vsix). Hands then needs a Brain from the release or a self-built one.
+
   -Publish uploads that file with ovsx. -CreateNamespace claims the 'drealform' namespace first (needed once). Both
   read the access token from the OVSX_PAT environment variable; it is never passed on a command line.
 
 .EXAMPLE
   ./scripts/publish-hands-openvsx.ps1
+  ./scripts/publish-hands-openvsx.ps1 -Universal
   $env:OVSX_PAT = '<token>'; ./scripts/publish-hands-openvsx.ps1 -CreateNamespace -Publish
 #>
 param(
     [switch]$Publish,
     [switch]$CreateNamespace,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$Universal
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +34,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 $hands = Join-Path $repo 'WonderBuild.Hands'
 $outRoot = Join-Path $repo 'artifacts\openvsx'
 $stage = Join-Path $outRoot 'stage'
-$target = 'win32-x64'
+# The bundled Brain is a self-contained win-x64 exe; a universal package has none and no target.
+$target = if ($Universal) { $null } else { 'win32-x64' }
 
 function Invoke-Checked([string]$what, [scriptblock]$command) {
     # Windows PowerShell turns a native tool's stderr (vsce and npm print warnings there) into a terminating error
@@ -45,7 +51,7 @@ if (($Publish -or $CreateNamespace) -and -not $env:OVSX_PAT) {
 
 $package = Get-Content (Join-Path $hands 'package.json') -Raw | ConvertFrom-Json
 $version = $package.version
-$vsix = Join-Path $outRoot "contrepoint-$version-$target.vsix"
+$vsix = Join-Path $outRoot ($(if ($target) { "contrepoint-$version-$target.vsix" } else { "contrepoint-$version.vsix" }))
 $vsce = Join-Path $hands 'node_modules\.bin\vsce.cmd'
 $ovsx = Join-Path $hands 'node_modules\.bin\ovsx.cmd'
 
@@ -83,20 +89,23 @@ $staged.scripts = [pscustomobject]@{}
 $staged.PSObject.Properties.Remove('devDependencies')
 [IO.File]::WriteAllText((Join-Path $stage 'package.json'), ($staged | ConvertTo-Json -Depth 32), (New-Object Text.UTF8Encoding $false))
 
-Write-Host 'Publishing the WPF Brain (Release, self-contained win-x64)...'
-$brainProject = Join-Path $repo 'src\WonderBuild.Brain.Wpf\WonderBuild.Brain.Wpf.csproj'
-Invoke-Checked 'Brain publish' {
-    dotnet publish $brainProject -c Release -r win-x64 --self-contained true -nologo -v q `
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
-        -o (Join-Path $stage 'bin')
+if (-not $Universal) {
+    Write-Host 'Publishing the WPF Brain (Release, self-contained win-x64)...'
+    $brainProject = Join-Path $repo 'src\WonderBuild.Brain.Wpf\WonderBuild.Brain.Wpf.csproj'
+    Invoke-Checked 'Brain publish' {
+        dotnet publish $brainProject -c Release -r win-x64 --self-contained true -nologo -v q `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -o (Join-Path $stage 'bin')
+    }
+    Get-ChildItem (Join-Path $stage 'bin') -Recurse -Filter *.pdb | Remove-Item -Force
 }
-Get-ChildItem (Join-Path $stage 'bin') -Recurse -Filter *.pdb | Remove-Item -Force
 
 Write-Host "Packaging $vsix..."
 if (Test-Path $vsix) { Remove-Item -Force $vsix }
 Push-Location $stage
 try {
-    Invoke-Checked 'vsce package' { & $vsce package --target $target --no-dependencies --out $vsix }
+    $targetArgs = if ($target) { @('--target', $target) } else { @() }
+    Invoke-Checked 'vsce package' { & $vsce package @targetArgs --no-dependencies --out $vsix }
 }
 finally {
     Pop-Location
@@ -113,15 +122,18 @@ finally {
     $zip.Dispose()
 }
 $problems = @()
-if ($entries -notcontains 'extension/bin/Contrepoint.Wpf.exe') { $problems += 'the Brain (extension/bin/Contrepoint.Wpf.exe) is missing' }
+$hasBrain = $entries -contains 'extension/bin/Contrepoint.Wpf.exe'
+if (-not $Universal -and -not $hasBrain) { $problems += 'the Brain (extension/bin/Contrepoint.Wpf.exe) is missing' }
+if ($Universal -and ($entries -match '^extension/bin/')) { $problems += 'a universal package must not carry a Brain (extension/bin)' }
 if ($entries -notcontains 'extension/out/extension.js') { $problems += 'the compiled extension (extension/out/extension.js) is missing' }
 $leaked = $entries | Where-Object { $_ -match '(brain-debug-path|godot-project-path)\.txt$|^extension/(src|out/test)/|\.map$|\.pdb$' }
 if ($leaked) { $problems += "files that must stay out: $($leaked -join ', ')" }
-if ($manifest -notmatch "TargetPlatform=`"$target`"") { $problems += "the manifest does not target $target" }
+if ($target -and $manifest -notmatch "TargetPlatform=`"$target`"") { $problems += "the manifest does not target $target" }
+if (-not $target -and $manifest -match 'TargetPlatform=') { $problems += 'a universal package must not name a target platform' }
 if ($problems) { throw "The package is not fit to publish: $($problems -join '; ')." }
 
 $size = (Get-Item $vsix).Length / 1MB
-Write-Host ("Package OK: {0} ({1:N1} MB, {2} files, target {3})." -f $vsix, $size, $entries.Count, $target)
+Write-Host ("Package OK: {0} ({1:N1} MB, {2} files, target {3})." -f $vsix, $size, $entries.Count, ($(if ($target) { $target } else { 'universal' })))
 
 if ($CreateNamespace) {
     Write-Host "Creating the Open VSX namespace '$($package.publisher)'..."

@@ -1,7 +1,16 @@
-# Release builds on a version tag. For now only the Visual Studio extension.
+# Release builds on a version tag: the VS Code and Visual Studio extensions, the WPF Brain (with .NET, and a small one
+# that needs the .NET Desktop Runtime 8) and the Godot Brain for Windows, Linux and macOS, attached to the tag's GitHub
+# Release with checksums.sha256 and a build provenance attestation for every file
+# (gh attestation verify <file> --repo drealform/contrepoint).
 #
-# DISABLED: the job's `if` starts with `false`. Remove that once the code lives in drealform/contrepoint and the
-# Visual Studio build has passed there once; the repository guard stays.
+# The release is always a draft: nothing is public until it is published by hand. Every file is attached twice, under
+# its versioned name (contrepoint-wpf-win-x64-0.9.0.zip) and a fixed one (contrepoint-wpf-win-x64.zip), so that
+# releases/latest/download/<fixed name> always serves the newest published build.
+#
+# The marketplace jobs at the end are written but switched off (`if: false`) until licensing is in place; turning one
+# on also needs its token as a repository secret and the `marketplace` environment with a required reviewer.
+#
+# Every job runs only in drealform/contrepoint. Still to come: contrepoint-manifest.json, the list of files Hands reads.
 name: Release
 
 on:
@@ -10,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to build and attach to (e.g. v0.5.20)
+        description: Existing version tag to build and attach to (e.g. v0.9.0)
         required: true
 
 permissions:
@@ -24,19 +33,27 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # gh works on this repository without a checkout's .git/config.
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: pwsh
 
 jobs:
-  visualstudio-vsix:
-    name: Visual Studio extension (.vsix)
-    if: false && github.repository == 'drealform/contrepoint'
-    # A VSIX builds with Visual Studio's MSBuild (scripts/build-hands-vs.ps1); the Windows image carries Visual Studio.
-    runs-on: windows-latest
-    timeout-minutes: 30
+  # Checks the tag and creates the draft release once, so the build jobs only attach to it.
+  prepare:
+    name: Check the tag, create the draft release
+    if: github.repository == 'drealform/contrepoint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write # upload to the release
+      contents: write # create the release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      # The write token is not left in .git/config while npm and MSBuild run scripts; gh reads GH_TOKEN. The ref names
-      # the tag, so a branch of the same name never shadows it.
+      # The write token is not left in .git/config while scripts run; gh reads GH_TOKEN. The ref names the tag, so a
+      # branch of the same name never shadows it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG }}
@@ -44,11 +61,39 @@ jobs:
 
       # INVARIANT: the tag names the version the VSIX manifest carries, so the Release and the Marketplace agree.
       - name: Check the tag against the manifest version
-        shell: pwsh
+        id: version
         run: |
           [xml]$manifest = Get-Content src/WonderBuild.Hands.VisualStudio/source.extension.vsixmanifest
           $version = $manifest.PackageManifest.Metadata.Identity.Version
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match the VSIX manifest version $version." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes ''
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+  visualstudio-vsix:
+    name: Visual Studio extension (.vsix)
+    needs: prepare
+    # A VSIX builds with Visual Studio's MSBuild (scripts/build-hands-vs.ps1); the Windows image carries Visual Studio.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # upload to the release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
 
       # The Hands.Host build embeds the locator script, built with the extension's TypeScript (npm run build).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -70,37 +115,365 @@ jobs:
       # ContinuousIntegrationBuild (read by MSBuild from the environment): no RepositoryRoot stamp in the released
       # Hands, and build-machine-neutral source paths.
       - name: Build the VSIX
-        shell: pwsh
         env:
           ContinuousIntegrationBuild: true
         run: ./scripts/build-hands-vs.ps1 -Configuration Release
 
-      - name: Name the VSIX after the release
-        id: vsix
-        shell: pwsh
-        run: |
-          $source = 'src/WonderBuild.Hands.VisualStudio/bin/Release/net472/WonderBuild.Hands.VisualStudio.vsix'
-          $target = "contrepoint-visualstudio-$($env:TAG.TrimStart('v')).vsix"
-          Copy-Item $source $target
-          "path=$target" >> $env:GITHUB_OUTPUT
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: visualstudio-vsix
-          path: ${{ steps.vsix.outputs.path }}
-          retention-days: 7
-
-      # Attaches to the tag's release; creates it as a draft when the release workflow has not made it yet.
       - name: Attach to the release
-        shell: pwsh
-        # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
         env:
           GH_TOKEN: ${{ github.token }}
-          VSIX: ${{ steps.vsix.outputs.path }}
         run: |
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes ''
+          $source = 'src/WonderBuild.Hands.VisualStudio/bin/Release/net472/WonderBuild.Hands.VisualStudio.vsix'
+          Copy-Item $source "contrepoint-visualstudio-$env:VERSION.vsix"
+          Copy-Item $source 'contrepoint-visualstudio.vsix'
+          gh release upload $env:TAG "contrepoint-visualstudio-$env:VERSION.vsix" 'contrepoint-visualstudio.vsix' --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # One package for every platform: Hands alone, no Brain (scripts/publish-hands-openvsx.ps1 -Universal). It carries
+  # WonderBuild.Hands/LICENSE.
+  vscode-vsix:
+    name: VS Code extension (.vsix)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # upload to the release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: WonderBuild.Hands/package-lock.json
+
+      # INVARIANT: the extension's package.json names the release version too (scripts/set-version.js sets them all).
+      - name: Package and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $package = Get-Content WonderBuild.Hands/package.json -Raw | ConvertFrom-Json
+          if ($package.version -ne $env:VERSION) { throw "WonderBuild.Hands/package.json is $($package.version), the tag $env:TAG." }
+          ./scripts/publish-hands-openvsx.ps1 -Universal
+          Copy-Item "artifacts/openvsx/contrepoint-$env:VERSION.vsix" "contrepoint-vscode-$env:VERSION.vsix"
+          Copy-Item "artifacts/openvsx/contrepoint-$env:VERSION.vsix" 'contrepoint-vscode.vsix'
+          gh release upload $env:TAG "contrepoint-vscode-$env:VERSION.vsix" 'contrepoint-vscode.vsix' --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # The publish profiles copy LICENSE and THIRD-PARTY-NOTICES.md into the output, so each zip carries them.
+  wpf:
+    name: WPF Brain (Windows x64)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # upload to the release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ContinuousIntegrationBuild: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      - name: Publish and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @()
+          # Profile → release name. The short name is the build that always runs (it carries .NET): someone picking a
+          # file by hand gets a working one. The small one needs the .NET Desktop Runtime 8 or later.
+          foreach ($build in @(@('win-x64-standalone', 'wpf-win-x64'), @('win-x64-small', 'wpf-win-x64-small'))) {
+            $publishProfile, $name = $build
+            dotnet publish src/WonderBuild.Brain.Wpf "-p:PublishProfile=$publishProfile"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $folder = "artifacts/publish/wpf-$publishProfile"
+            foreach ($required in 'Contrepoint.Wpf.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
+              if (-not (Test-Path (Join-Path $folder $required))) { throw "$required is missing from $folder." }
+            }
+            Compress-Archive -Path "$folder/*" -DestinationPath "contrepoint-$name-$env:VERSION.zip"
+            Copy-Item "contrepoint-$name-$env:VERSION.zip" "contrepoint-$name.zip"
+            $files += "contrepoint-$name-$env:VERSION.zip", "contrepoint-$name.zip"
           }
-          gh release upload $env:TAG $env:VSIX --clobber
+          gh release upload $env:TAG @files --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # Each platform exports on its own runner (the Windows export sets the exe's icon and version, the macOS one signs
+  # ad hoc). A Godot .NET export always carries its own .NET runtime.
+  godot:
+    name: Godot Brain (${{ matrix.name }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write # upload to the release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            preset: Windows Desktop
+            editor: win64.zip
+            export: Contrepoint.Godot.exe
+            asset: godot-win-x64
+          - name: Linux x64
+            os: ubuntu-latest
+            preset: Linux
+            editor: linux_x86_64.zip
+            export: Contrepoint.Godot.x86_64
+            asset: godot-linux-x64
+          - name: macOS
+            os: macos-latest
+            preset: macOS
+            editor: macos.universal.zip
+            export: Contrepoint.Godot.zip
+            asset: godot-macos
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRESET: ${{ matrix.preset }}
+      EXPORT: ${{ matrix.export }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      # INVARIANT: the Godot editor and templates are the version Godot.NET.Sdk names (4.7.0 is Godot 4.7, 4.7.1 is 4.7.1).
+      - name: Read the Godot version
+        id: godot
+        run: |
+          $match = Select-String -Path src/WonderBuild.Brain.Godot/WonderBuild.Brain.Godot.csproj -Pattern 'Godot\.NET\.Sdk/(\d+)\.(\d+)\.(\d+)"'
+          if (-not $match) { throw 'No Godot.NET.Sdk version in WonderBuild.Brain.Godot.csproj.' }
+          $groups = $match.Matches[0].Groups
+          $major, $minor, $patch = $groups[1].Value, $groups[2].Value, $groups[3].Value
+          $version = if ($patch -eq '0') { "$major.$minor" } else { "$major.$minor.$patch" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # The editor and the export templates (about 1 GB) are downloaded once per Godot version and runner OS.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ${{ runner.temp }}/godot
+          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}
+
+      - name: Download the Godot editor and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GODOT_VERSION: ${{ steps.godot.outputs.version }}
+          EDITOR: ${{ matrix.editor }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP godot
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION-stable"
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_$env:EDITOR" -OutFile "$dir/editor.zip"
+          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_export_templates.tpz" -OutFile "$dir/templates.zip"
+          # unzip keeps the executable bits on Linux and macOS; Windows' tar (bsdtar) reads zips.
+          foreach ($zip in 'editor', 'templates') {
+            New-Item -ItemType Directory -Force "$dir/$zip" | Out-Null
+            if ($IsWindows) { tar -xf "$dir/$zip.zip" -C "$dir/$zip" } else { unzip -q "$dir/$zip.zip" -d "$dir/$zip" }
+            if ($LASTEXITCODE -ne 0) { throw "Could not unpack $zip.zip." }
+            Remove-Item "$dir/$zip.zip"
+          }
+
+      - name: Install the export templates
+        env:
+          GODOT_VERSION: ${{ steps.godot.outputs.version }}
+        run: |
+          $data = if ($IsWindows) { Join-Path $env:APPDATA 'Godot' }
+                  elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support/Godot' }
+                  else { Join-Path $HOME '.local/share/godot' }
+          $target = Join-Path $data "export_templates/$env:GODOT_VERSION.stable.mono"
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'godot/templates/templates/*') $target -Recurse -Force
+          Get-ChildItem $target | Select-Object -First 5 Name | Out-String | Write-Host
+
+      - name: Export
+        id: export
+        run: |
+          $editorDir = Join-Path $env:RUNNER_TEMP 'godot/editor'
+          # The console build of the editor prints the export log on Windows; the GUI build would print nothing.
+          $godot = if ($IsWindows) { (Get-ChildItem $editorDir -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName }
+                   elseif ($IsMacOS) { Join-Path $editorDir 'Godot_mono.app/Contents/MacOS/Godot' }
+                   else { (Get-ChildItem $editorDir -Recurse -Filter 'Godot_v*_mono_linux.x86_64' | Select-Object -First 1).FullName }
+          if (-not $godot -or -not (Test-Path $godot)) { throw "Godot editor not found under $editorDir." }
+          if (-not $IsWindows) { chmod +x $godot }
+
+          $project = Resolve-Path src/WonderBuild.Brain.Godot
+          $out = Join-Path $env:RUNNER_TEMP 'godot-export'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $exported = Join-Path $out $env:EXPORT
+
+          # Imports the project's resources first: a fresh checkout has no .godot folder.
+          & $godot --headless --path $project --import
+          & $godot --headless --path $project --export-release $env:PRESET $exported
+          if (-not (Test-Path $exported)) { throw "Godot export failed (exit code $LASTEXITCODE): $exported is missing." }
+          "folder=$out" >> $env:GITHUB_OUTPUT
+
+      - name: Package and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: ${{ steps.export.outputs.folder }}
+        run: |
+          # INVARIANT: every Brain download carries the licence and the third-party notices (PolyForm Shield, Notices).
+          if ($IsMacOS) {
+            # Godot exports the .app as a zip; the licence files go beside it at the top of the zip.
+            $file = "contrepoint-$env:ASSET-$env:VERSION.zip"
+            Copy-Item (Join-Path $env:FOLDER $env:EXPORT) $file
+            zip -j $file LICENSE THIRD-PARTY-NOTICES.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $env:FOLDER
+            if ($IsWindows) {
+              $file = "contrepoint-$env:ASSET-$env:VERSION.zip"
+              Compress-Archive -Path "$env:FOLDER/*" -DestinationPath $file
+            } else {
+              # tar keeps the executable bit on the Linux binary.
+              $file = "contrepoint-$env:ASSET-$env:VERSION.tar.gz"
+              tar -czf $file -C $env:FOLDER .
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          $fixed = $file -replace "-$([regex]::Escape($env:VERSION))", ''
+          Copy-Item $file $fixed
+          gh release upload $env:TAG $file $fixed --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # One checksum list for every file of the release, versioned and fixed names alike, and a build provenance attestation
+  # for each: GitHub signs that this workflow, at this commit of this repository, built the file with that SHA-256.
+  # A checksum shows a download is intact; the attestation shows where the file came from.
+  checksums:
+    name: Checksums and attestation
+    needs: [prepare, visualstudio-vsix, vscode-vsix, wpf, godot]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # upload to the release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    steps:
+      - name: Checksum every file and attach the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory files | Out-Null
+          gh release download $env:TAG --dir files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location files
+          Remove-Item checksums.sha256 -ErrorAction SilentlyContinue
+          # The sha256sum format: "<hash>  <name>", checked with `sha256sum -c checksums.sha256`.
+          $lines = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          $lines | Set-Content checksums.sha256 -Encoding utf8NoBOM
+          $lines
+          gh release upload $env:TAG checksums.sha256 --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+
+      # Every file of the release, checksums.sha256 included.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: files/*
+
+  # Marketplace publishing: written, switched off. Each job takes the file from the finished release, waits for a
+  # reviewer of the `marketplace` environment, and reads its token from a repository secret, never a command line.
+  # To turn one on: remove `false &&` from its `if`, add the secret, create the environment with a required reviewer.
+  publish-open-vsx:
+    name: Publish to Open VSX
+    needs: [prepare, checksums]
+    if: false && github.repository == 'drealform/contrepoint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marketplace
+    permissions:
+      contents: write # a draft release is visible only with write access
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Publish the VS Code extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --yes ovsx@1.4.0 publish "contrepoint-vscode-$env:VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  publish-vscode-marketplace:
+    name: Publish to the VS Code Marketplace
+    needs: [prepare, checksums]
+    if: false && github.repository == 'drealform/contrepoint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marketplace
+    permissions:
+      contents: write # a draft release is visible only with write access
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Publish the VS Code extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --yes @vscode/vsce@4 publish --packagePath "contrepoint-vscode-$env:VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # VsixPublisher reads the listing (overview, categories, repository) from publishManifest.json in the checkout. It
+  # takes the token only as an argument (ovsx and vsce read OVSX_PAT and VSCE_PAT); GitHub masks it in the log.
+  publish-visualstudio-marketplace:
+    name: Publish to the Visual Studio Marketplace
+    needs: [prepare, checksums]
+    if: false && github.repository == 'drealform/contrepoint'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: marketplace
+    permissions:
+      contents: write # a draft release is visible only with write access
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Publish the Visual Studio extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VS_MARKETPLACE_PAT: ${{ secrets.VS_MARKETPLACE_PAT }}
+        run: |
+          gh release download $env:TAG --pattern "contrepoint-visualstudio-$env:VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -prerelease -property installationPath
+          $publisher = Join-Path $vs 'VSSDK\VisualStudioIntegration\Tools\Bin\VsixPublisher.exe'
+          if (-not (Test-Path $publisher)) { throw "VsixPublisher.exe not found at $publisher." }
+          & $publisher publish -payload "contrepoint-visualstudio-$env:VERSION.vsix" `
+            -publishManifest src/WonderBuild.Hands.VisualStudio/publishManifest.json `
+            -personalAccessToken $env:VS_MARKETPLACE_PAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
