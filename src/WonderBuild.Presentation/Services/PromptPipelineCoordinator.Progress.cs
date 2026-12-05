@@ -259,7 +259,7 @@ public sealed partial class PromptPipelineCoordinator
 
             var askSnapshot = new TaskGraphSnapshot
             {
-                RawAgentResponse = context.Display.AgentResponse
+                RawAgentResponse = context.Display.AgentResponse ?? string.Empty
             };
             GraphSnapshotUpdated?.Invoke(askSnapshot);
         }
@@ -281,7 +281,7 @@ public sealed partial class PromptPipelineCoordinator
             CompletedAtUtc: DateTime.UtcNow,
             Duration: context.Stopwatch.Elapsed,
             Usage: context.RunUsage,
-            FinalAgentResponse: context.Display.AgentResponse,
+            FinalAgentResponse: context.Display.AgentResponse ?? string.Empty,
             ErrorMessage: context.ErrorMessage,
             ChallengeLevel: staging.CurrentChangeSet?.ChallengeLevel,
             HasLoadedChangeSet: context.HasLoadedChangeSet,

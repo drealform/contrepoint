@@ -123,7 +123,7 @@ public partial class DagEdgeRendererNode : Node2D
 
     public void ClearEdges()
     {
-        _hoverPill?.Hide();
+        _hoverPill?.HidePill();
         _segments.Clear();
         _segmentLabels.Clear();
         _vertexRects.Clear();
@@ -181,7 +181,7 @@ public partial class DagEdgeRendererNode : Node2D
         StagingLayoutOrientation orientation,
         bool positionalRouting = false)
     {
-        _hoverPill?.Hide();
+        _hoverPill?.HidePill();
         ArgumentNullException.ThrowIfNull(graph);
         _positionalRouting = positionalRouting;
         ArgumentNullException.ThrowIfNull(slots);
@@ -477,7 +477,7 @@ public partial class DagEdgeRendererNode : Node2D
 
     public void ClearHover()
     {
-        _hoverPill?.Hide();
+        _hoverPill?.HidePill();
         if (_hoveredIndex < 0) return;
         _hoveredIndex = -1;
         QueueRedraw();
@@ -504,8 +504,8 @@ public partial class DagEdgeRendererNode : Node2D
 
         // The hovered edge's pill is drawn by the layer above the cards (EdgeHoverPillNode), so cards never hide it; it
         // follows the edge while it is hovered (a card dragged moves it).
-        if (_hoveredIndex >= 0 && _hoveredIndex < _segments.Count) _hoverPill?.Show(this, _segments[_hoveredIndex]);
-        else _hoverPill?.Hide();
+        if (_hoveredIndex >= 0 && _hoveredIndex < _segments.Count) _hoverPill?.ShowPill(this, _segments[_hoveredIndex]);
+        else _hoverPill?.HidePill();
     }
 
     private EdgeHoverPillNode? _hoverPill;
@@ -531,7 +531,7 @@ public partial class DagEdgeRendererNode : Node2D
         private EdgeSegment _segment;
         private bool _shown;
 
-        public void Show(DagEdgeRendererNode owner, EdgeSegment segment)
+        public void ShowPill(DagEdgeRendererNode owner, EdgeSegment segment)
         {
             _owner = owner;
             _segment = segment;
@@ -539,7 +539,7 @@ public partial class DagEdgeRendererNode : Node2D
             QueueRedraw();
         }
 
-        public void Hide()
+        public void HidePill()
         {
             if (!_shown) return;
             _shown = false;

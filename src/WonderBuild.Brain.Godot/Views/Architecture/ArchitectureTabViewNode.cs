@@ -433,6 +433,8 @@ public partial class ArchitectureTabViewNode : VBoxContainer
 
     private void Bind(ArchTabViewModel vm, bool resetView)
     {
+        // Set by Initialize and cleared by the teardown: no theme, nothing to draw with.
+        if (_themeService == null) return;
         _boundGraph = vm.ArchitectureGraph;
         _graphBound = true;
         _boundView = vm.ViewTransition?.To ?? vm.ViewIdentity;

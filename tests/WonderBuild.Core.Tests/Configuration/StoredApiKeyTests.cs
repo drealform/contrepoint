@@ -88,7 +88,8 @@ public sealed class StoredApiKeyTests : IDisposable
         });
     }
 
-    [Fact]
+    // The guard below returns on other systems; the analyzer cannot see it reach into the lambda.
+    [Fact, System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void Dpapi_A_key_that_cannot_be_decrypted_is_an_error()
     {
         if (!OperatingSystem.IsWindows()) return;

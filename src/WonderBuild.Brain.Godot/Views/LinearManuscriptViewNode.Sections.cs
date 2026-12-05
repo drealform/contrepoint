@@ -57,9 +57,9 @@ public partial class LinearManuscriptViewNode
 
     private void BuildPlanRootSection(LinearManuscriptCoordinator vm)
     {
-        bool visible = vm.HasPlan && vm.RootVertex != null;
-        _secPlanRoot.Visible = visible;
-        if (!visible) return;
+        var root = vm.HasPlan ? vm.RootVertex : null;
+        _secPlanRoot.Visible = root != null;
+        if (root == null) return;
 
         _secPlanRoot.AddChild(CreateSectionHeader(
             "☉ SOVEREIGN PLAN ROOT",
@@ -70,8 +70,8 @@ public partial class LinearManuscriptViewNode
         // An empty plan (stopped before the model answered) says so instead of showing an empty notes card.
         _secPlanRoot.AddChild(vm.IsEmptyPlan
             ? CreateProseCard(LinearManuscriptCoordinator.EmptyPlanText, _palette.MutedTextHex)
-            : CreateProseCard(vm.RootVertex!.ArchitecturalNotes, _palette.PrimaryAccentHex));
-        if (vm.RootVertex.Revision is { } revision) _secPlanRoot.AddChild(CreateRevisionRow(vm.RootVertex, revision));
+            : CreateProseCard(root.ArchitecturalNotes, _palette.PrimaryAccentHex));
+        if (root.Revision is { } revision) _secPlanRoot.AddChild(CreateRevisionRow(root, revision));
     }
 
     /// <summary>

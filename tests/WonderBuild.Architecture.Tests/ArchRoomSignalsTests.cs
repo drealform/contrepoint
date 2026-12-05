@@ -162,7 +162,7 @@ public sealed class ArchRoomSignalsTests
 
         var signals = ArchRoomSignals.Compute(graph, Project(), bigMapMinSteps: 2);
 
-        var area = Assert.Single(signals.Areas.Where(a => a.Files.Any(f => f.StartsWith("src/Audio/", StringComparison.Ordinal))));
+        var area = Assert.Single(signals.Areas, a => a.Files.Any(f => f.StartsWith("src/Audio/", StringComparison.Ordinal)));
         Assert.Equal(new[] { "src/Audio/Mixer.cs", "src/Audio/Player.cs" }, area.Files);
         Assert.Equal(140, area.Lines);
         Assert.Equal("Audio · Player", area.Title);
