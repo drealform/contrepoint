@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     AppHost, AppPlatform, ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime8, installFolder,
-    manifestUrl, parseManifest, releaseBaseUrl, selectFile
+    manifestUrl, fileUrl, parseManifest, releaseBaseUrl, selectFile
 } from './appRelease';
 import { fetchText, installRelease, removeOldVersions } from './appInstall';
 
@@ -15,7 +15,6 @@ import { fetchText, installRelease, removeOldVersions } from './appInstall';
  * version. The app version is the extension's own, so both always speak the same protocol.
  */
 
-const DEFAULT_REPOSITORY = 'drealform/contrepoint';
 const CHOICE_KEY_PREFIX = 'contrepoint.appDownload.';
 type KeptChoice = 'download' | 'own';
 
@@ -23,7 +22,16 @@ const DOWNLOAD = 'Download and verify';
 const USE_OWN = 'Use an app I have…';
 const HOW_TO_BUILD = 'How to build it';
 
-let pending: Promise<string | null> | null = null;
+/**
+ * What an offer ended with: the program to start, or none. `told` says the user already saw why (they cancelled, read
+ * a warning, opened the build steps), so the launcher adds no "not found" warning of its own.
+ */
+export interface AppOfferResult {
+    program: string | null;
+    told: boolean;
+}
+
+let pending: Promise<AppOfferResult> | null = null;
 
 function extensionVersion(context: vscode.ExtensionContext): string {
     return context.extension?.packageJSON?.version ?? '0.0.0';
@@ -53,10 +61,21 @@ export function downloadedProgram(context: vscode.ExtensionContext, host: AppHos
  * program to start, or null when there is none (cancelled, the user keeps their own app, offline, no build for this
  * system). One offer at a time: a second launch while it is open waits for the same answer.
  */
-export function offerAppDownload(context: vscode.ExtensionContext, host: AppHost, log: (msg: string) => void): Promise<string | null> {
-    pending ??= offer(context, host, log).finally(() => { pending = null; });
+export function offerAppDownload(context: vscode.ExtensionContext, host: AppHost, log: (msg: string) => void): Promise<AppOfferResult> {
+    pending ??= offer(context, host, log)
+        .then(
+            (program): AppOfferResult => ({ program, told: true }),
+            (err): AppOfferResult => {
+                if (err instanceof NotOffered) return { program: null, told: false };
+                throw err;
+            }
+        )
+        .finally(() => { pending = null; });
     return pending;
 }
+
+/** The user keeps their own app for this version and it was not found: the launcher says where to set it. */
+class NotOffered extends Error {}
 
 async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg: string) => void): Promise<string | null> {
     const version = extensionVersion(context);
@@ -70,7 +89,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
     const kept = context.globalState.get<KeptChoice>(choiceKey);
     if (kept === 'own') {
         log(`App ${version}: the user chose to use their own app; it was not found, so nothing is downloaded.`);
-        return null;
+        throw new NotOffered();
     }
 
     const url = manifestUrl(releaseBaseUrl(), version);
@@ -86,7 +105,8 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         return pick === USE_OWN ? await useOwnApp(context, host, platform, choiceKey, log) : null;
     }
 
-    const file = selectFile(manifest, host, platform, platform === 'win-x64' && hasDesktopRuntime8());
+    const selected = selectFile(manifest, host, platform, platform === 'win-x64' && hasDesktopRuntime8());
+    const file = selected ? { ...selected, url: fileUrl(releaseBaseUrl(), version, selected.name) } : null;
     if (!file) {
         vscode.window.showWarningMessage(`The Contrepoint release ${version} has no ${host === 'wpf' ? 'Windows (WPF)' : 'cross-platform (Godot)'} app for this system.`);
         return null;
@@ -109,7 +129,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         );
         if (choice === USE_OWN) return await useOwnApp(context, host, platform, choiceKey, log);
         if (choice === HOW_TO_BUILD) {
-            await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${manifest.repository || DEFAULT_REPOSITORY}#readme`));
+            await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${manifest.repository}#readme`));
             return null;
         }
         if (choice !== DOWNLOAD) return null; // Cancel: not kept, asked again next time

@@ -250,10 +250,15 @@ export async function launchBrainApp(
     // Settings and development builds first; then an app downloaded for this version; only then the download question.
     let launch = resolveBrainLaunch(context, log, source);
     if (!launch || !fs.existsSync(launch.exe)) {
-        const program = downloadedProgram(context, host) ?? await offerAppDownload(context, host, log);
-        launch = program ? appLaunch(host, program) : null;
+        const downloaded = downloadedProgram(context, host);
+        const offered = downloaded ? { program: downloaded, told: false } : await offerAppDownload(context, host, log);
+        launch = offered.program ? appLaunch(host, offered.program) : null;
         const started = brainProcess as ChildProcess | null; // set meanwhile by a second launch
         if (launch && started && isProcessAlive(started.pid)) return;
+        if (!launch && offered.told) {
+            log('No app to start: the user cancelled or was already told why.');
+            return;
+        }
     }
     if (!launch || !fs.existsSync(launch.exe)) {
         const errorMsg = isGodotHost(source)

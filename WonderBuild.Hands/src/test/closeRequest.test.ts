@@ -31,6 +31,16 @@ describe('Close App: the Brain answers before it closes', () => {
     assert.equal(outcome, 'closing');
   });
 
+  it('Close pressed twice asks the Brain once; both get its answer', async () => {
+    let sent = 0;
+    const send = () => { sent++; setTimeout(() => { void answer(false); }, 20); };
+    const [first, second] = await Promise.all([askBrainToClose(send, () => true, 2000), askBrainToClose(send, () => true, 2000)]);
+    assert.deepEqual([first, second, sent], ['cancelled', 'cancelled', 1]);
+    // Once answered, a later Close asks again.
+    assert.equal(await askBrainToClose(() => { sent++; void answer(true); }, () => true, 2000), 'closing');
+    assert.equal(sent, 2);
+  });
+
   it('a late answer, after Hands stopped waiting, changes nothing', async () => {
     assert.equal(await askBrainToClose(() => { }, () => true, 50), 'noAnswer');
     await answer(false); // nobody waits: ignored, no throw

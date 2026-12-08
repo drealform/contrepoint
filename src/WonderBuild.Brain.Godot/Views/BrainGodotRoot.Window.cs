@@ -115,7 +115,20 @@ public partial class BrainGodotRoot
     /// Asks before exiting when there is work to lose (a running prompt, prompts or changes since startup); true when
     /// there is nothing to lose or the user chose Exit. The window's own close and the editor's close request both ask it.
     /// </summary>
-    private async Task<bool> ConfirmExitAsync()
+    private Task<bool>? _exitQuestion;
+
+    /// <summary>
+    /// Asks whether to exit when there is work to lose. One question at a time: the window's close and the editor's
+    /// close asking together share it, so a second dialog never replaces the first one's answer.
+    /// </summary>
+    private Task<bool> ConfirmExitAsync()
+    {
+        if (_exitQuestion is { IsCompleted: false } open) return open;
+        _exitQuestion = AskExitAsync();
+        return _exitQuestion;
+    }
+
+    private async Task<bool> AskExitAsync()
     {
         if (_viewModel?.ShouldConfirmClose() != true) return true;
         string message = _viewModel.IsGenerating

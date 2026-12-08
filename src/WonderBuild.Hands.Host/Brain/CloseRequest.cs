@@ -30,6 +30,7 @@ public sealed class CloseRequest
 
     private readonly object _gate = new();
     private TaskCompletionSource<bool>? _pending;
+    private Task<CloseOutcome>? _inFlight;
 
     /// <summary>The Brain's <c>window/closeAnswer</c>; an answer nobody waits for (Hands gave up) is ignored.</summary>
     public void Receive(bool closing)
@@ -43,9 +44,24 @@ public sealed class CloseRequest
         pending?.TrySetResult(closing);
     }
 
-    /// <summary>Sends the close request and waits for the Brain's answer, its dropped connection, or the timeout.</summary>
-    public async Task<CloseOutcome> AskAsync(Action send, Func<bool> isConnected, TimeSpan timeout, CancellationToken ct)
+    /// <summary>
+    /// Sends the close request and waits for the Brain's answer, its dropped connection, or the timeout. A second request
+    /// while one waits (Close pressed twice) joins it: the Brain is asked once and both get the same outcome.
+    /// </summary>
+    public Task<CloseOutcome> AskAsync(Action send, Func<bool> isConnected, TimeSpan timeout, CancellationToken ct)
     {
+        lock (_gate)
+        {
+            if (_inFlight is { IsCompleted: false } running) return running;
+            _inFlight = AskOnceAsync(send, isConnected, timeout, ct);
+            return _inFlight;
+        }
+    }
+
+    private async Task<CloseOutcome> AskOnceAsync(Action send, Func<bool> isConnected, TimeSpan timeout, CancellationToken ct)
+    {
+        await Task.Yield(); // out of the lock before send() runs
+
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate) _pending = answer;
         try

@@ -44,6 +44,14 @@ export function manifestUrl(baseUrl: string, version: string): string {
     return `${baseUrl}/v${version}/${MANIFEST_NAME}`;
 }
 
+/**
+ * A release file's link, built from the release address rather than taken from the manifest, so a manifest can only
+ * point at files of the release it came from.
+ */
+export function fileUrl(baseUrl: string, version: string, name: string): string {
+    return `${baseUrl}/v${version}/${encodeURIComponent(name)}`;
+}
+
 /** HTTPS, or plain HTTP to this machine only (tests). */
 export function isAllowedUrl(url: string): boolean {
     try {
@@ -65,6 +73,9 @@ export function parseManifest(text: string, expectedVersion: string): ReleaseMan
     }
     if (data?.schema !== 1) throw new Error(`the release manifest has an unknown schema (${data?.schema})`);
     if (data.version !== expectedVersion) throw new Error(`the release manifest is for ${data.version}, not ${expectedVersion}`);
+    if (typeof data.repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(data.repository) || data.repository.includes('..')) {
+        throw new Error('the release manifest names no owner/name repository');
+    }
     if (!Array.isArray(data.files)) throw new Error('the release manifest lists no files');
     for (const file of data.files) {
         if (typeof file?.name !== 'string' || file.name.length === 0 || /[\\/]|\.\./.test(file.name)) {
@@ -91,7 +102,13 @@ export function currentPlatform(platform: NodeJS.Platform = process.platform, ar
 /** Whether a .NET Desktop Runtime 8 or later is installed, from its runtime folders (as the small WPF build needs). */
 export function hasDesktopRuntime8(
     env: NodeJS.ProcessEnv = process.env,
-    listDir: (dir: string) => string[] = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : [])
+    listDir: (dir: string) => string[] = (dir) => {
+        try {
+            return fs.readdirSync(dir);
+        } catch {
+            return []; // missing or not readable (EACCES): no runtime there
+        }
+    }
 ): boolean {
     const roots = [env.DOTNET_ROOT, env.ProgramFiles ? path.join(env.ProgramFiles, 'dotnet') : undefined]
         .filter((root): root is string => !!root && root.trim().length > 0);

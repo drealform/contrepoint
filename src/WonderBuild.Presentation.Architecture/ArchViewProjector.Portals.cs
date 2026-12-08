@@ -65,7 +65,8 @@ internal sealed partial class ArchViewProjector
                 ins[step] = new List<ArchPortalVertex>();
                 outs[step] = new List<ArchPortalVertex>();
             }
-            (links.Any(e => ReferenceEquals(e.Source, portal)) ? ins[step] : outs[step]).Add(portal);
+            // The side comes from the edge to this step only: a portal that also feeds another step must not flip sides.
+            (links.Any(e => ReferenceEquals(e.Source, portal) && ReferenceEquals(e.Target, step)) ? ins[step] : outs[step]).Add(portal);
         }
 
         void Row(ArchCanvasRect box, IReadOnlyList<ArchPortalVertex> row, bool over)

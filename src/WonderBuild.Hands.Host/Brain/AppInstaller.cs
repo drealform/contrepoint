@@ -168,8 +168,7 @@ public sealed class AppInstaller : IDisposable
             switch (await ask(offer, ct).ConfigureAwait(false))
             {
                 case AppChoice.Download:
-                    SetChoice(ChoiceDownload);
-                    break;
+                    break; // kept only once the install works, so a failed one asks again next time
                 case AppChoice.UseOwn:
                     if (!await pickOwn(host, ct).ConfigureAwait(false)) return new AppProvisionResult(AppProvision.Cancelled);
                     SetChoice(ChoiceOwn);
@@ -182,6 +181,7 @@ public sealed class AppInstaller : IDisposable
         try
         {
             string program = await InstallAsync(offer, ct).ConfigureAwait(false);
+            if (remembered != ChoiceDownload) SetChoice(ChoiceDownload);
             RemoveOldVersions();
             return new AppProvisionResult(AppProvision.Installed, program);
         }
@@ -201,7 +201,8 @@ public sealed class AppInstaller : IDisposable
         {
             using var response = await GetAsync(manifestUrl, ct).ConfigureAwait(false);
             if (response.Content.Headers.ContentLength > MaxManifestBytes) throw new AppInstallException($"Could not read the release of Contrepoint {Version}: its manifest is too large.");
-            json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            json = await ReadLimitedAsync(response.Content, MaxManifestBytes, ct).ConfigureAwait(false)
+                ?? throw new AppInstallException($"Could not read the release of Contrepoint {Version}: its manifest is too large.");
         }
         catch (HttpRequestException ex)
         {
@@ -216,6 +217,21 @@ public sealed class AppInstaller : IDisposable
         var file = AppRelease.Select(manifest, host, _hasDesktopRuntime())
             ?? throw new AppInstallException($"The release of Contrepoint {Version} has no {(AppRelease.IsGodot(host) ? "cross-platform app (Godot)" : "Windows app (WPF)")} for this computer.");
         return new AppOffer(manifest, file, AppRelease.FileUrl(_baseUrl, Version, file.Name), Path.Combine(VersionFolder, file.FolderName), host);
+    }
+
+    /// <summary>Reads text of at most <paramref name="maxBytes"/> bytes, or null when there is more.</summary>
+    private static async Task<string?> ReadLimitedAsync(HttpContent content, long maxBytes, CancellationToken ct)
+    {
+        using var stream = await content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, 0, chunk.Length, ct).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maxBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length).TrimStart('\uFEFF');
     }
 
     /// <summary>
@@ -238,6 +254,13 @@ public sealed class AppInstaller : IDisposable
             Verify(offer.File, download);
             Unpack(offer.File, download, partial);
             if (AppRelease.FindProgram(partial, program) == null) throw new AppInstallException($"The downloaded file {offer.File.Name} has no {program}.");
+
+            // A folder left without its program (removed by antivirus or by hand) would block every install: replace it.
+            if (Directory.Exists(offer.TargetFolder) && AppRelease.FindProgram(offer.TargetFolder, program) == null)
+            {
+                _log($"The app folder {offer.TargetFolder} has no {program}; replacing it.");
+                Directory.Delete(offer.TargetFolder, recursive: true);
+            }
 
             try
             {

@@ -483,12 +483,19 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
             if (_dockingService != null)
             {
                 var docking = _dockingService;
-                closing = await (await _dispatcher.InvokeAsync(() => docking.ConfirmCloseAsync()).ConfigureAwait(false)).ConfigureAwait(false);
+                // Forward first: the question must not wait unseen behind the editor while its answer times out.
+                closing = await (await _dispatcher.InvokeAsync(() =>
+                {
+                    docking.RequestFocus();
+                    return docking.ConfirmCloseAsync();
+                }).ConfigureAwait(false)).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            Serilog.Log.Warning(ex, "[Peripheral] The exit question failed; closing as the editor asked.");
+            // Unknown whether there is work to lose: keep the app open; the editor says it stayed open.
+            closing = false;
+            Serilog.Log.Warning(ex, "[Peripheral] The exit question failed; keeping Contrepoint open.");
         }
 
         await _peripheral.AnswerCloseAsync(closing).ConfigureAwait(false);

@@ -12,6 +12,7 @@ export const CLOSE_ANSWER_TIMEOUT_MS = 10_000;
 export type CloseOutcome = 'closing' | 'cancelled' | 'noAnswer';
 
 let waiter: ((closing: boolean) => void) | null = null;
+let inFlight: Promise<CloseOutcome> | null = null;
 
 /** The Brain's `window/closeAnswer`; an answer nobody waits for (Hands gave up) is ignored. */
 export function receiveCloseAnswer(params: any): boolean {
@@ -21,12 +22,20 @@ export function receiveCloseAnswer(params: any): boolean {
     return true;
 }
 
-/** Sends the close request and waits for the Brain's answer, its dropped connection, or the timeout. */
+/**
+ * Sends the close request and waits for the Brain's answer, its dropped connection, or the timeout. A second request
+ * while one waits (Close pressed twice) joins it: the Brain is asked once and both get the same outcome.
+ */
 export function askBrainToClose(
     send: () => void,
     isConnected: () => boolean,
     timeoutMs: number = CLOSE_ANSWER_TIMEOUT_MS
 ): Promise<CloseOutcome> {
+    inFlight ??= ask(send, isConnected, timeoutMs).finally(() => { inFlight = null; });
+    return inFlight;
+}
+
+function ask(send: () => void, isConnected: () => boolean, timeoutMs: number): Promise<CloseOutcome> {
     return new Promise<CloseOutcome>((resolve) => {
         let done = false;
         let poll: ReturnType<typeof setInterval> | undefined;

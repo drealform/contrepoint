@@ -9,7 +9,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { AddressInfo } from 'net';
 import {
-    ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime8, installFolder, isAllowedUrl,
+    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime8, installFolder, isAllowedUrl,
     manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
 } from '../launcher/appRelease';
 import { fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
@@ -30,6 +30,8 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(releaseBaseUrl({}), 'https://github.com/drealform/contrepoint/releases/download');
         assert.equal(releaseBaseUrl({ WB_RELEASE_BASE_URL: 'http://localhost:9/rel/' }), 'http://localhost:9/rel');
         assert.equal(manifestUrl('https://h/d', '1.2.3'), 'https://h/d/v1.2.3/contrepoint-manifest.json');
+        // File links come from the release address, never from the manifest.
+        assert.equal(fileUrl('https://h/d', '1.2.3', 'a b.zip'), 'https://h/d/v1.2.3/a%20b.zip');
     });
 
     it('downloads over HTTPS only, plain HTTP only from this machine', () => {
@@ -48,6 +50,9 @@ describe('the release manifest and the build this machine needs', () => {
         assert.throws(() => parseManifest(JSON.stringify(manifest([{ sha256: 'ABC' }])), '0.9.1'), /bad SHA-256/);
         assert.throws(() => parseManifest(JSON.stringify(manifest([{ url: 'http://evil.example/x.zip' }])), '0.9.1'), /bad link/);
         assert.throws(() => parseManifest('{', '0.9.1'), /not valid JSON/);
+        for (const repository of ['evil.example/x#', 'a/b/c', '../x', '', undefined]) {
+            assert.throws(() => parseManifest(JSON.stringify({ ...good, repository }), '0.9.1'), /owner\/name repository/, String(repository));
+        }
     });
 
     it('names the platforms the release builds for', () => {
@@ -78,6 +83,8 @@ describe('the release manifest and the build this machine needs', () => {
         assert.ok(hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
         dirs[path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')] = ['6.0.36'];
         assert.ok(!hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
+        // A missing or unreadable folder means no runtime there, not an error.
+        assert.ok(!hasDesktopRuntime8({ ProgramFiles: path.join(os.tmpdir(), 'no-such-folder-contrepoint') }));
     });
 
     it('keeps the current version and the one before it', () => {
@@ -92,6 +99,7 @@ describe('installing a release file from a fake release', () => {
     let server: http.Server;
     let base = '';
     let archive: Buffer;
+    const slow: http.ServerResponse[] = [];
 
     before(async () => {
         // A Linux-style build: a folder with the .x86_64 program, packed as .tar.gz with the system's tar.
@@ -111,6 +119,10 @@ describe('installing a release file from a fake release', () => {
             } else if (req.url === '/files/app.tar.gz') {
                 res.writeHead(200);
                 res.end(archive);
+            } else if (req.url === '/slow/app.tar.gz') {
+                res.writeHead(200);
+                res.write(archive.subarray(0, 10)); // and never finishes
+                slow.push(res);
             } else {
                 res.writeHead(404);
                 res.end();
@@ -121,6 +133,7 @@ describe('installing a release file from a fake release', () => {
     });
 
     after(() => {
+        for (const res of slow) res.destroy();
         server.close();
         fs.rmSync(work, { recursive: true, force: true });
     });
@@ -139,6 +152,7 @@ describe('installing a release file from a fake release', () => {
         assert.equal(installedProgram(storage, '0.9.1', bad, 'godot', 'linux-x64'), null);
         const parent = path.dirname(installFolder(storage, '0.9.1', bad));
         assert.deepEqual(fs.existsSync(parent) ? fs.readdirSync(parent) : [], []);
+        fs.rmSync(parent, { recursive: true, force: true });
     });
 
     it('follows the redirect, checks the file, unpacks it into its version folder and finds the program', async () => {
@@ -154,6 +168,48 @@ describe('installing a release file from a fake release', () => {
         // A second install (another window) reuses it without downloading.
         const again = await installRelease({ storageRoot: storage, version: '0.9.1', file: { ...file(), url: `${base}/missing` }, host: 'godot', platform: 'linux-x64' });
         assert.equal(again, program);
+    });
+
+    it('a folder left without its program is replaced, not kept forever', async () => {
+        const version = '0.9.2';
+        const folder = installFolder(storage, version, file());
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, 'LICENSE'), 'left over'); // the program was removed
+        const program = await installRelease({ storageRoot: storage, version, file: file(), host: 'godot', platform: 'linux-x64' });
+        assert.equal(path.basename(program), 'Contrepoint.Godot.x86_64');
+        fs.rmSync(path.join(storage, 'app', version), { recursive: true, force: true });
+    });
+
+    it('more bytes than the manifest says stops the download and leaves nothing behind', async () => {
+        const version = '0.9.3';
+        const short = { ...file(), size: archive.length - 1 };
+        await assert.rejects(
+            installRelease({ storageRoot: storage, version, file: short, host: 'godot', platform: 'linux-x64' }),
+            /more than the expected/
+        );
+        const parent = path.join(storage, 'app', version);
+        assert.deepEqual(fs.existsSync(parent) ? fs.readdirSync(parent) : [], []);
+        fs.rmSync(parent, { recursive: true, force: true });
+    });
+
+    it('Cancel aborts a download that is still arriving', async () => {
+        const version = '0.9.4';
+        const listeners: (() => void)[] = [];
+        const token = {
+            isCancellationRequested: false,
+            onCancellationRequested: (listener: () => void) => { listeners.push(listener); return { dispose() { } }; }
+        };
+        const cancel = () => { token.isCancellationRequested = true; listeners.forEach((l) => l()); };
+        await assert.rejects(
+            installRelease({
+                storageRoot: storage, version, file: { ...file(), url: `${base}/slow/app.tar.gz` }, host: 'godot', platform: 'linux-x64',
+                token, onProgress: () => cancel()
+            }),
+            /cancelled/
+        );
+        const parent = path.join(storage, 'app', version);
+        assert.deepEqual(fs.existsSync(parent) ? fs.readdirSync(parent) : [], []);
+        fs.rmSync(parent, { recursive: true, force: true });
     });
 
     it('a missing file fails with the address and status', async () => {

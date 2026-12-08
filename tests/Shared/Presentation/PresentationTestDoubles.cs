@@ -47,10 +47,16 @@ internal sealed class DummyHostDockingService : IHostDockingService
     /// <summary>What the user answers the exit question with (an editor's close request).</summary>
     public bool ConfirmCloseAnswer { get; set; } = true;
     public int ConfirmCloseCount { get; private set; }
+    /// <summary>When set, the exit question fails with it.</summary>
+    public Exception? ConfirmCloseFailure { get; set; }
+    /// <summary>Whether the app was brought forward before the exit question was asked.</summary>
+    public bool FocusedBeforeConfirm { get; private set; }
 
     public Task<bool> ConfirmCloseAsync()
     {
         ConfirmCloseCount++;
+        FocusedBeforeConfirm = FocusRequested;
+        if (ConfirmCloseFailure != null) return Task.FromException<bool>(ConfirmCloseFailure);
         return Task.FromResult(ConfirmCloseAnswer);
     }
     public void SetHostWorkspace(string? workspaceName) { }

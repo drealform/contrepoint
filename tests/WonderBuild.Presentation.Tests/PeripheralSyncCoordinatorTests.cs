@@ -91,4 +91,18 @@ public sealed class PeripheralSyncCoordinatorTests
         Assert.Equal(new[] { false, true }, peripheral.CloseAnswers);
         Assert.Equal(2, dockingService.ConfirmCloseCount);
     }
+
+    [Fact]
+    public void The_exit_question_comes_forward_and_a_failed_one_keeps_the_app_open()
+    {
+        var peripheral = new FakeEditorPeripheral();
+        var dockingService = new DummyHostDockingService { ConfirmCloseFailure = new InvalidOperationException("no dialog") };
+        var coordinator = new PeripheralSyncCoordinator(peripheral, new StubWorkflowEngine(), new ImmediateUiDispatcher(), dockingService);
+
+        peripheral.RaiseCloseRequested();
+
+        Assert.True(dockingService.FocusedBeforeConfirm); // not hidden behind the editor
+        Assert.False(dockingService.CloseRequested); // unknown whether work would be lost: kept open
+        Assert.Equal(new[] { false }, peripheral.CloseAnswers);
+    }
 }

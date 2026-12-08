@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as path from 'path';
+import { Transform } from 'stream';
+import { pipeline } from 'stream/promises';
 import { execFile } from 'child_process';
 import { AppHost, AppPlatform, ReleaseFile, findProgram, installFolder, isAllowedUrl, versionsToRemove } from './appRelease';
 
@@ -15,19 +17,24 @@ import { AppHost, AppPlatform, ReleaseFile, findProgram, installFolder, isAllowe
 
 const MAX_REDIRECTS = 5;
 
+/** VS Code's CancellationToken, or anything shaped like it. */
 export interface Cancellation {
     readonly isCancellationRequested: boolean;
+    onCancellationRequested?: (listener: () => void) => { dispose(): void };
 }
 
+/** The most a manifest may be: it lists a few files. */
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+
 /** Opens a URL, following redirects (GitHub sends release files from another host); HTTPS only, but for localhost. */
-function open(url: string, redirects: number = 0): Promise<http.IncomingMessage> {
+function open(url: string, redirects: number = 0, signal?: AbortSignal): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
         if (!isAllowedUrl(url)) {
             reject(new Error(`refused to download from ${url}: not HTTPS`));
             return;
         }
         const client = url.startsWith('https:') ? https : http;
-        const request = client.get(url, { headers: { 'User-Agent': 'Contrepoint-Hands' } }, (response) => {
+        const request = client.get(url, { headers: { 'User-Agent': 'Contrepoint-Hands' }, signal }, (response) => {
             const status = response.statusCode ?? 0;
             if (status >= 300 && status < 400 && response.headers.location) {
                 response.resume();
@@ -35,7 +42,7 @@ function open(url: string, redirects: number = 0): Promise<http.IncomingMessage>
                     reject(new Error(`too many redirects from ${url}`));
                     return;
                 }
-                resolve(open(new URL(response.headers.location, url).toString(), redirects + 1));
+                resolve(open(new URL(response.headers.location, url).toString(), redirects + 1, signal));
                 return;
             }
             if (status !== 200) {
@@ -50,40 +57,60 @@ function open(url: string, redirects: number = 0): Promise<http.IncomingMessage>
     });
 }
 
-export async function fetchText(url: string): Promise<string> {
+export async function fetchText(url: string, maxBytes: number = MAX_MANIFEST_BYTES): Promise<string> {
     const response = await open(url);
     const chunks: Buffer[] = [];
-    for await (const chunk of response) chunks.push(chunk as Buffer);
+    let received = 0;
+    for await (const chunk of response) {
+        received += (chunk as Buffer).length;
+        if (received > maxBytes) {
+            response.destroy();
+            throw new Error(`${url} is larger than ${maxBytes} bytes`);
+        }
+        chunks.push(chunk as Buffer);
+    }
     return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Downloads to <paramref name="dest"/>, reporting bytes so far; returns the file's SHA-256 (lowercase hex). */
+/**
+ * Downloads to <paramref name="dest"/>, reporting bytes so far; returns the file's SHA-256 (lowercase hex). Cancel
+ * aborts the request at once (also while connecting); more than <paramref name="maxBytes"/> stops it; a write error
+ * (a full disk) rejects instead of hanging.
+ */
 export async function downloadFile(
     url: string,
     dest: string,
     onProgress: (received: number) => void,
-    token?: Cancellation
+    token?: Cancellation,
+    maxBytes?: number
 ): Promise<string> {
-    const response = await open(url);
+    const controller = new AbortController();
+    const subscription = token?.onCancellationRequested?.(() => controller.abort());
+    if (token?.isCancellationRequested) controller.abort();
     const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(dest);
     let received = 0;
-    try {
-        for await (const chunk of response) {
-            if (token?.isCancellationRequested) {
-                response.destroy();
-                throw new Error('the download was cancelled');
+    const meter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+            received += chunk.length;
+            if (maxBytes !== undefined && received > maxBytes) {
+                callback(new Error(`more than the expected ${maxBytes} bytes arrived`));
+                return;
             }
-            const buffer = chunk as Buffer;
-            hash.update(buffer);
-            received += buffer.length;
-            if (!out.write(buffer)) await new Promise<void>((resolve) => out.once('drain', () => resolve()));
+            hash.update(chunk);
             onProgress(received);
+            callback(null, chunk);
         }
+    });
+    try {
+        const response = await open(url, 0, controller.signal);
+        await pipeline(response, meter, fs.createWriteStream(dest), { signal: controller.signal });
+        return hash.digest('hex');
+    } catch (err) {
+        if (controller.signal.aborted || token?.isCancellationRequested) throw new Error('the download was cancelled');
+        throw err;
     } finally {
-        await new Promise<void>((resolve) => out.end(() => resolve()));
+        subscription?.dispose();
     }
-    return hash.digest('hex');
 }
 
 /**
@@ -134,7 +161,7 @@ export async function installRelease(request: InstallRequest): Promise<string> {
     const archive = path.join(parent, `${file.name}.${stamp}.download`);
     const partial = `${folder}.partial-${stamp}`;
     try {
-        const sha256 = await downloadFile(file.url, archive, (received) => request.onProgress?.(received, file.size), request.token);
+        const sha256 = await downloadFile(file.url, archive, (received) => request.onProgress?.(received, file.size), request.token, file.size);
         const size = fs.statSync(archive).size;
         if (size !== file.size) throw new Error(`${file.name} arrived with ${size} bytes, expected ${file.size}`);
         if (sha256 !== file.sha256) throw new Error(`${file.name} does not match its SHA-256 (got ${sha256}, expected ${file.sha256})`);
@@ -144,6 +171,8 @@ export async function installRelease(request: InstallRequest): Promise<string> {
         if (!program) throw new Error(`${file.name} holds no program to start`);
         if (platform !== 'win-x64') fs.chmodSync(program, 0o755);
 
+        // A folder left without its program (removed by antivirus or by hand) would block every install: replace it.
+        if (fs.existsSync(folder) && !findProgram(folder, host, platform)) fs.rmSync(folder, { recursive: true, force: true });
         try {
             fs.renameSync(partial, folder);
         } catch (err) {

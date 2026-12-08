@@ -159,7 +159,10 @@ public partial class DagEdgeRendererNode
     {
         DropExpired(_revealStarts, now, RevealSeconds);
         DropExpired(_flashStarts, now, FlashSeconds);
-        _fadingSegments.RemoveAll(f => now - f.Start >= HideFadeSeconds);
+        for (int i = _fadingSegments.Count - 1; i >= 0; i--)
+        {
+            if (now - _fadingSegments[i].Start >= HideFadeSeconds) _fadingSegments.RemoveAt(i);
+        }
         bool tracing = _tracedKey != null && now - _traceStart < _traceTravelSeconds + TraceFadeSeconds;
         bool haloFading = _hoveredVertex != null && now - _haloStart < HaloFadeSeconds;
         return _revealStarts.Count > 0 || _flashStarts.Count > 0 || _fadingSegments.Count > 0 || tracing || haloFading;

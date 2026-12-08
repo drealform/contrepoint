@@ -42,6 +42,27 @@ public sealed class BrainLauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task Close_pressed_twice_asks_the_brain_once_and_both_get_its_answer()
+    {
+        using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true));
+        int sent = 0;
+        void Send()
+        {
+            Interlocked.Increment(ref sent);
+            _ = Task.Delay(50).ContinueWith(_ => AnswerAsync(hands, false));
+        }
+
+        var first = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var second = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+
+        Assert.Equal(new[] { CloseOutcome.Cancelled, CloseOutcome.Cancelled }, await Task.WhenAll(first, second));
+        Assert.Equal(1, sent);
+        // Once answered, a later Close asks again.
+        Assert.Equal(CloseOutcome.Closing, await hands.CloseRequests.AskAsync(() => { sent++; _ = AnswerAsync(hands, true); }, () => true, TimeSpan.FromSeconds(2), CancellationToken.None));
+        Assert.Equal(2, sent);
+    }
+
+    [Fact]
     public async Task Close_waits_for_the_brain_to_disconnect_and_gives_up_at_the_timeout()
     {
         var launcher = new BrainLauncher(() => new BrainSettings(), null, null, _ => { });

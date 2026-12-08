@@ -210,6 +210,44 @@ public sealed class AppInstallerTests : IDisposable
         Assert.Contains("Use an app I have", result.Message);
         Assert.False(Directory.Exists(Path.Combine(_root, "app", Version)));
         Assert.Null(installer.FindInstalled("wpf"));
+
+        // A failed download is not remembered as the answer: the next launch asks again.
+        int asked = 0;
+        await installer.ProvideAsync("wpf", (_, _) => { asked++; return Task.FromResult(AppChoice.Cancel); }, (_, _) => Task.FromResult(false), CancellationToken.None);
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public async Task A_folder_left_without_its_program_is_replaced()
+    {
+        byte[] zip = Zip(("Contrepoint.Wpf.exe", "exe"));
+        const string name = "contrepoint-wpf-win-x64-0.9.0.zip";
+        using var server = new FakeRelease();
+        server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip))));
+        server.Add($"/v{Version}/{name}", zip);
+        string stale = Path.Combine(_root, "app", Version, "app-wpf-win-x64");
+        Directory.CreateDirectory(stale);
+        File.WriteAllText(Path.Combine(stale, "readme.txt"), "left over"); // the program was removed
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+
+        var result = await installer.ProvideAsync("wpf", (_, _) => Task.FromResult(AppChoice.Download), (_, _) => Task.FromResult(false), CancellationToken.None);
+
+        Assert.Equal(AppProvision.Installed, result.Outcome);
+        Assert.Equal(Path.Combine(stale, "Contrepoint.Wpf.exe"), result.Executable);
+        Assert.False(File.Exists(Path.Combine(stale, "readme.txt")));
+    }
+
+    [Fact]
+    public async Task A_manifest_over_the_limit_is_refused()
+    {
+        using var server = new FakeRelease();
+        server.Add($"/v{Version}/contrepoint-manifest.json", new byte[1024 * 1024 + 1]);
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+
+        var result = await installer.ProvideAsync("wpf", (_, _) => Task.FromResult(AppChoice.Download), (_, _) => Task.FromResult(false), CancellationToken.None);
+
+        Assert.Equal(AppProvision.Failed, result.Outcome);
+        Assert.Contains("too large", result.Message);
     }
 
     [Fact]
