@@ -25,7 +25,9 @@ public interface IPromptDraftStore
 public sealed class SettingsPromptDraftStore : IPromptDraftStore, IDisposable
 {
     public static readonly TimeSpan DefaultDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan DisposeFlushTimeout = TimeSpan.FromSeconds(2);
+    // Closing waits only as long as the write takes; the limit is for a hung disk. 2 s was missed on a busy machine
+    // (the write's continuations wait for a free thread), which lost the draft.
+    private static readonly TimeSpan DisposeFlushTimeout = TimeSpan.FromSeconds(5);
 
     private readonly UserSettingsManager _settings;
     private readonly TimeSpan _delay;

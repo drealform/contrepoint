@@ -86,24 +86,17 @@ public sealed class ArchCallEdgesTests : IDisposable
     {
         WriteSlowWorkspace();
         var neverAnswers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool slowCancelled = false;
+        CancellationToken slowToken = default;
         _editor.BeforeFileReferences = async (_, symbolPath, token) =>
         {
             if (symbolPath != "Svc.Slow") return;
+            slowToken = token;
             if (!serviceHonoursCancellation)
             {
                 await neverAnswers.Task;
                 return;
             }
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            catch (OperationCanceledException)
-            {
-                slowCancelled = true;
-                throw;
-            }
+            await Task.Delay(Timeout.Infinite, token);
         };
 
         try
@@ -122,7 +115,9 @@ public sealed class ArchCallEdgesTests : IDisposable
             Assert.Equal(13, edge.GetProperty("line").GetInt32());
             // No target starts once the budget is spent.
             Assert.DoesNotContain(_editor.FileReferenceQueries, q => q.SymbolPath == "Svc.Last");
-            if (serviceHonoursCancellation) Assert.True(slowCancelled, "the in-flight lookup is cancelled at the deadline");
+            // The answer goes out without waiting for the lookup to stop (a service may ignore the token), so the test
+            // checks what is settled by then: the lookup's token was cancelled at the deadline.
+            Assert.True(slowToken.IsCancellationRequested, "the in-flight lookup is cancelled at the deadline");
         }
         finally
         {

@@ -817,11 +817,11 @@ public sealed class InspectionFocusModalViewModelTests
 
         var settledTask = new FakePlanTask(1, "Settled Task") { IsActive = false, HasSettledRun = true, TaskRecordId = settledRunId };
         coord.ShowPlan(new FakePlan(settledTask));
-        await Task.Delay(80); // allow PreloadAsync to finish
-
-        var planGraph = (StagingGraph)coord.StagingGraph!;
-        var settledS1 = planGraph.Vertices.OfType<PlanTaskVertex>().Single().ChangeSet!
-            .Vertices.OfType<MutationVertex>().First(m => m.Id == "s1");
+        // The settled task's changes load in the background (PreloadAsync): wait for them, not a fixed time.
+        MutationVertex? SettledS1() => (coord.StagingGraph as StagingGraph)?.Vertices.OfType<PlanTaskVertex>().SingleOrDefault()?.ChangeSet?
+            .Vertices.OfType<MutationVertex>().FirstOrDefault(m => m.Id == "s1");
+        await Eventually.WaitAsync(() => SettledS1()?.InspectCommand != null);
+        var settledS1 = SettledS1()!;
 
         Assert.NotNull(settledS1.InspectCommand);
         settledS1.InspectCommand!.Execute(null);

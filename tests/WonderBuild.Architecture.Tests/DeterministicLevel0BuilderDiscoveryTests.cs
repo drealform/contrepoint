@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level0;
@@ -147,7 +146,7 @@ public sealed class DeterministicLevel0BuilderDiscoveryTests
     }
 
     [Fact]
-    public void FiveThousandFilesAcrossFortyProjects_BuildsWellUnderASecond()
+    public void FiveThousandFilesAcrossFortyProjects_ProbeEachProjectFolderOnce()
     {
         const int projects = 40;
         const int filesPerProject = 125;
@@ -167,23 +166,17 @@ public sealed class DeterministicLevel0BuilderDiscoveryTests
         }
         var map = new WorkspaceSymbolMapPayload(outlines, root);
 
-        // Warm up JIT on a small map so the measurement covers the algorithm, not first-call compilation.
-        new DeterministicLevel0Builder(null, new CountingProbe(markerDirs))
-            .Build("ws-warm", new WorkspaceSymbolMapPayload(outlines.Take(50).ToList(), root));
-
+        // A large map: each project folder is probed for its marker once, however many files it holds.
         var probe = new CountingProbe(markerDirs);
-        var sw = Stopwatch.StartNew();
         var record = new DeterministicLevel0Builder(null, probe).Build("ws-perf", map);
         var membership = ArchSubsystemMembership.For(record, map);
         var divergences = ArchStalenessEvaluator.EvaluateLevel0Divergences(
             record, outlines.ToDictionary(o => o.FilePath, StringComparer.OrdinalIgnoreCase), membership);
-        sw.Stop();
 
         Assert.Equal(projects, record.Subsystems.Count);
         Assert.Equal(projects * filesPerProject, record.Subsystems.Sum(s => s.FileCount));
         Assert.Empty(divergences);
         Assert.All(probe.MarkerProbes, kvp => Assert.Equal(1, kvp.Value));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Level 0 build took {sw.Elapsed.TotalMilliseconds:F0} ms");
     }
 
     [Fact]

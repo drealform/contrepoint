@@ -363,8 +363,8 @@ public sealed class PlanViewModelTests : IDisposable
         await ((AsyncRelayCommand)_vm.DiscardDraftCommand).ExecuteAsync();
 
         Assert.False(_vm.HasPlan);
-        await Task.Delay(70); // longer than the test autosave delay (25 ms)
-        Assert.Equal(PlanState.Discarded, (await _store.GetPlanAsync(received.PlanId))!.State);
+        // Saved by the autosave (25 ms here): wait for it, not a fixed time.
+        await Eventually.WaitAsync(async () => (await _store.GetPlanAsync(received.PlanId))!.State == PlanState.Discarded);
 
         _history.RequestOpen(received.PlanId);
         await Eventually.WaitAsync(() => _vm.PlanId == received.PlanId);
