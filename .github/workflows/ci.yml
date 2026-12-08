@@ -1,4 +1,6 @@
-# Build and unit tests on every push to main and every pull request.
+# Build and unit tests on every push to main and every pull request; a push or pull request that changes only
+# Markdown runs nothing. macOS runs on version tags, nightly and when started by hand, not on every push: its runners
+# often wait many minutes to start. A macOS-only break is then found by the next nightly run or the release tag's run.
 #
 # Every job runs only in drealform/contrepoint: in a fork or a copy the workflow shows its jobs as skipped and uses no
 # runner minutes.
@@ -7,7 +9,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
+    paths-ignore: ['**/*.md']
   pull_request:
+    paths-ignore: ['**/*.md']
+  schedule:
+    - cron: '17 2 * * *' # nightly, on main
   workflow_dispatch:
 
 permissions:
@@ -37,6 +44,13 @@ jobs:
           dotnet-version: |
             8.0.x
             11.0.x
+
+      # NuGet packages, kept between runs; a changed project or props file makes a new key.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Build
         run: dotnet build Contrepoint.slnx -c Debug
@@ -96,13 +110,14 @@ jobs:
 
   # The Godot Brain's platforms (decision 1): the cross-platform libraries and their tests, the Godot project's build,
   # and the extension's tests, where the Linux and macOS code paths (key stores, paths, process cleanup) run for real.
+  # macOS only on a version tag, nightly or by hand (see the top).
   cross-platform:
     name: Cross-platform tests (${{ matrix.os }})
     if: github.repository == 'drealform/contrepoint'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -113,6 +128,13 @@ jobs:
           dotnet-version: |
             8.0.x
             11.0.x
+
+      # NuGet packages, kept between runs; a changed project or props file makes a new key.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       # Hands.Host embeds the locator script, built with the extension's TypeScript.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -125,22 +147,13 @@ jobs:
         working-directory: WonderBuild.Hands
         run: npm ci
 
-      # INVARIANT: only projects that target net8.0 or netstandard2.0 with no Windows-only reference; Contrepoint.slnx
-      # also holds the WPF Brain and the automation tests (net8.0-windows), which do not build here.
-      - name: Test (.NET)
-        shell: bash
-        run: |
-          status=0
-          for project in Core.Tests Core.Orchestration.Tests Architecture.Tests Benchmarking.Tests \
-                         Presentation.Staging.Tests Presentation.Tests Hands.Host.Tests Hands.Conformance; do
-            echo "::group::$project"
-            dotnet test "tests/WonderBuild.$project" -c Debug --logger trx --results-directory TestResults || status=1
-            echo "::endgroup::"
-          done
-          exit $status
+      # One build of the cross-platform projects and the Godot Brain (Contrepoint.CrossPlatform.slnx), then their tests.
+      # INVARIANT: that solution holds only projects that target net8.0 or netstandard2.0 with no Windows-only reference.
+      - name: Build (.NET and Godot Brain)
+        run: dotnet build Contrepoint.CrossPlatform.slnx -c Debug
 
-      - name: Build (Godot Brain)
-        run: dotnet build src/WonderBuild.Brain.Godot -c Debug
+      - name: Test (.NET)
+        run: dotnet test Contrepoint.CrossPlatform.slnx -c Debug --no-build --logger trx --results-directory TestResults
 
       - name: Test (extension)
         working-directory: WonderBuild.Hands

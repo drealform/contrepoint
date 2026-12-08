@@ -73,8 +73,14 @@ describe('resolveBrainLaunch Godot host', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('starts the WPF Brain unless appKind is godot', () => {
+  it('starts the WPF Brain unless appKind is godot (Windows)', { skip: process.platform !== 'win32' }, () => {
     assert.equal(resolveBrainLaunch(context(), noop, source({}, { GODOT: editor })), null);
+  });
+
+  it('starts the Godot Brain without appKind off Windows, where WPF does not run', { skip: process.platform === 'win32' }, () => {
+    const launch = resolveBrainLaunch(context(), noop, source({}, { GODOT: editor }));
+
+    assert.deepEqual(launch, { host: 'godot', exe: editor, args: ['--path', project, '--', GODOT_BRAIN_ARG], cwd: project });
   });
 
   it('runs the project from source with the editor from the GODOT environment variable', () => {
