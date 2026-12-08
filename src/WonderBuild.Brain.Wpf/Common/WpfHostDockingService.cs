@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using WonderBuild.Brain.Wpf.Interop;
 using WonderBuild.Presentation.Abstractions;
@@ -53,6 +54,14 @@ public sealed class WpfHostDockingService : IHostDockingService
         }
 
         Window?.BringToFrontAndFocus();
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> ConfirmCloseAsync()
+    {
+        var targetWindow = Window;
+        if (targetWindow is not MainWindow main) return Task.FromResult(true);
+        return Task.FromResult(main.Dispatcher.CheckAccess() ? main.ConfirmExit() : main.Dispatcher.Invoke(main.ConfirmExit));
     }
 
     public void RequestClose()

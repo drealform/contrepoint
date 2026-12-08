@@ -59,6 +59,11 @@ public static class SettingsTabIcons
         "M7.45,5.1 A0.55,0.55 0 1,1 8.55,5.1 A0.55,0.55 0 1,1 7.45,5.1 Z " +
         "M8,7.3 L8,11.2";
 
+    /// <summary>Licence: a key, its bow, shaft and two bits.</summary>
+    public const string Licence =
+        "M1.9,8 A2.6,2.6 0 1,1 7.1,8 A2.6,2.6 0 1,1 1.9,8 Z " +
+        "M7.1,8 L14.6,8 M12,8 L12,10.6 M14.6,8 L14.6,10.2";
+
     /// <summary>The icon as a standalone SVG drawn in <paramref name="strokeHex"/> (e.g. "#FFFFFF").</summary>
     public static string ToSvg(string pathData, string strokeHex) =>
         $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{Size}\" height=\"{Size}\" viewBox=\"0 0 {Size} {Size}\">" +

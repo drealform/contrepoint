@@ -161,6 +161,8 @@
     <sys:Boolean x:Key="UseThemeColorForGraphEdges" xmlns:sys="clr-namespace:System;assembly=mscorlib">True</sys:Boolean>
     <Color x:Key="TaskRootBorderColor">#F2F2F2</Color>
     <Color x:Key="MutationReadyBorderColor">#BDBDBD</Color>
+    <!-- An armed change: apart from the ready, read (selected), applied and Next colours -->
+    <Color x:Key="MutationArmedBorderColor">#FFFFFF</Color>
     <Color x:Key="MutationReadyChipBackgroundColor">#303030</Color>
     <Color x:Key="FileNodeBorderColor">#777777</Color>
     <Color x:Key="FileNodeTitleColor">#C5C5C5</Color>

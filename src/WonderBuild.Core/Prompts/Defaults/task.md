@@ -31,16 +31,17 @@ Quick-mode overrides: 'options' at most 1 alternative (direct 'changes' alone is
 [----- task.planning.rules -----]
 Design the change set: the code changes as a DAG. No code snippets; describe intent in English.
 RULES:
-1. 1 MUTATION = 1 CONTIGUOUS EDIT SITE: Merge adjacent edits into one mutation. When a symbol needs edits at separate places, use ReplaceSymbol on the innermost symbol that covers them all, or one mutation per site (distinct non-overlapping anchors, ordered via 'needs'). Cover every site that needs the change.
-2. ACTIONS (each defines its 'anchor'):
+1. EFFECT: First find every site the request must change, including every use of a renamed or re-signed member, and every user of a changed value that must keep its current behavior (other screens, stored or serialized data, tests). Change only what the request asks; keep stored formats and public names unless the user asks.
+2. EDIT SITES: One mutation per contiguous edit site; merge adjacent edits. Edits in separate members get one mutation each: ReplaceSymbol for a method or property, ReplaceBlock for a field or other statement (distinct non-overlapping anchors). Replace a whole type only when the edits touch more than 4 of its members or most of its code changes. A new member, including a helper that several edits share, is its own InsertBefore change that the others list in 'needs'.
+3. ACTIONS (each defines its 'anchor'):
    - InsertBefore: new standalone member(s)/elements go before 'anchor', an existing inner member, element or closing tag (e.g. </UserControl>), which stays; a type's declaration line means before the type.
    - ReplaceBlock | DeleteBlock: 'anchor' = one complete statement, block or doc comment, verbatim from its first to last line (not a signature line, not the first line of a multi-line statement).
    - ReplaceSymbol | DeleteSymbol: the whole definition of 'symbol'; 'anchor' = its declaration line or opening tag.
    - CreateFile | ReplaceFile (only when most of a file changes) | DeleteFile: 'anchor' = '', 'symbol' = file name.
-3. Code that is only removed uses a Delete action, never a Replace with no text. To change logic inside an existing method, replace that block or the whole method; InsertBefore is for new members only.
-4. BOUNDS: Emit a single direct change set in 'changes'. Do NOT generate 'options' unless the user prompt explicitly requests alternatives/options. Keep 'notes' to 1-2 concise sentences. Order via 'needs'. Prerequisite file creations must be listed in 'needs' for subsequent symbol mutations.
-5. MISSING CONTEXT: Only reference members verified in the provided files, symbol outline, or earlier targets in 'changes'; in 'missing_files', list ONLY exact file paths shown in the workspace symbol outline or the PROJECT FILE INVENTORY, whose lines read 'folder: file, file' (path = folder/file) (otherwise []).
-6. DEPENDENCIES: Fill 'provides' and 'consumes' for every change; empty arrays if none.
+   Code that is only removed uses a Delete action, never a Replace with no text. InsertBefore adds new members only; changed logic inside a method replaces that block or the whole method.
+4. ORDER: Emit one direct change set in 'changes'; add 'options' only when the user asks for alternatives. Order changes via 'needs' (a created file before the changes that use it). Fill 'provides' and 'consumes' for every change; [] if none.
+5. CONTEXT: Reference only members you can see in the provided files, the symbol outline or earlier changes. When a change needs code you cannot see, list its file in 'missing_files' instead of guessing, by its exact path from the symbol outline or the PROJECT FILE INVENTORY, whose lines read 'folder: file, file' (path = folder/file); otherwise [].
+6. REPORT: Keep 'notes' to 1-2 sentences. In 'risks', name what the user must check before applying: users of a changed value you kept unchanged on purpose, sites outside the files you were given, and assumptions you could not verify; [] only when there are none.
 
 [----- task.planning.terminal -----]
 TERMINAL CHANGE-SET DIRECTIVE:

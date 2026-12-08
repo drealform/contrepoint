@@ -44,11 +44,26 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     [GenProp]
     [AlsoNotify(nameof(ShowsDetail))]
+    [AlsoNotify(nameof(ShowsCompactArm))]
     [AlsoNotify(nameof(ToggleDetailText))]
     private bool _isDetailExpanded;
 
     /// <summary>The card shows code, anchor and buttons: opened by the user, or the change needs attention.</summary>
     public bool ShowsDetail => IsDetailExpanded || IsArmed || IsConflict || IsError;
+
+    /// <summary>
+    /// The next change to apply in its task (the one Arm next arms): the card shows a Next chip, and a small Arm button
+    /// while it is collapsed. Set by the staging area (StagingGraphEvaluator.RefreshNextToApply), never by the card.
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(ShowsCompactArm))]
+    private bool _isNextToApply;
+
+    /// <summary>
+    /// The collapsed Next card carries Arm &amp; Locate in its header, so the card keeps the size the user left it at;
+    /// an expanded card has it in its footer instead.
+    /// </summary>
+    public bool ShowsCompactArm => IsNextToApply && !ShowsDetail;
 
     public string ToggleDetailText => IsDetailExpanded ? "▾" : "▸";
 
@@ -69,6 +84,9 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     /// <summary>Opens Inspect (Focus Spotlight Modal) on this change.</summary>
     public ICommand? InspectCommand { get; set; }
+
+    /// <summary>Brings the editor forward with this applied change's code selected (a direct apply leaves it behind).</summary>
+    public ICommand? ShowInEditorCommand { get; set; }
 
 
     // ================= GENERATED NOTIFICATION PROPERTIES =================
@@ -116,6 +134,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     [AlsoNotify(nameof(CanLoad))]
     [AlsoNotify(nameof(RetryButtonText))]
     [AlsoNotify(nameof(ShowsDetail))]
+    [AlsoNotify(nameof(ShowsCompactArm))]
     private MutationState _state = MutationState.Pending;
 
     [GenProp]
@@ -161,6 +180,13 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     [AlsoNotify(nameof(CardStatusBadge))]
     [AlsoNotify(nameof(CardTip))]
     private bool _isMarkedDone;
+
+    /// <summary>
+    /// The code the change replaces or deletes, as the editor found it when it located or applied the change (Inspection
+    /// Focus's Before/After); null until then, for an insertion, or from an editor or history without it.
+    /// </summary>
+    [GenProp]
+    private string? _replacedText;
 
     [GenProp]
     [AlsoNotify(nameof(IsLoaded))]
@@ -382,11 +408,15 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     public string DirectApplyToolTip => IsReadOnly
         ? "Read-only snapshot of a settled plan task."
         : IsApplied
-            ? "Already applied. Use ⋯ menu to re-arm or re-apply if needed."
+            ? "Already applied. Use ⋯ menu to show it in the editor, re-arm or re-apply."
             : DirectApplyBlockedReason
               ?? (RequiresHoldToApply
-                  ? $"Complexity is '{ChallengeLevel}'. Hold button for 2 seconds to apply directly and save."
-                  : "Click to apply mutation directly in editor and save.");
+                  ? $"Complexity is '{ChallengeLevel}'. Hold button for 2 seconds to apply directly and save. {ShowLastAppliedHint}"
+                  : $"Click to apply mutation directly in editor and save. {ShowLastAppliedHint}");
+
+    /// <summary>A direct apply leaves the editor in the background: how to see the change land.</summary>
+    public const string ShowLastAppliedHint =
+        "You stay here; ⇧L in Inspect (Ctrl+Shift+L elsewhere) shows it in the editor.";
 
     public string SearchAnchorDisplay => MutationBadgeFormatter.FormatMultiLineAnchor(SearchAnchor);
 
@@ -415,7 +445,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
         MutationState.Error => string.IsNullOrWhiteSpace(ErrorMessage) ? "✖ Failed (Click Retry)" : $"✖ {ErrorMessage}",
         MutationState.Active => "Active in Focus",
         MutationState.Copied => IsDeleteFile ? "Pending Delete Confirmation" : "Ready to Paste (in clipboard)",
-        MutationState.Applied => IsMarkedDone ? "✓ Marked done" : "✓ Applied",
+        MutationState.Applied => IsMarkedDone ? "✓ Done (M)" : "✓ Applied",
         MutationState.Skipped => "↷ Skipped",
         MutationState.Conflict => string.IsNullOrWhiteSpace(ErrorMessage) ? "⚠ Conflict" : $"⚠ {ErrorMessage}",
         _ when IsLoaded => WithValidationWarning(IsDeleteFile
@@ -439,7 +469,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
         MutationState.Error => string.IsNullOrWhiteSpace(ErrorMessage) ? "✖ ERROR" : $"✖ {ErrorMessage}",
         MutationState.Active => "▶ ACTIVE",
         MutationState.Copied => IsDeleteFile ? "CONFIRM DELETE" : "✓ COPIED",
-        MutationState.Applied => IsMarkedDone ? "✓ MARKED DONE" : "✓ APPLIED",
+        MutationState.Applied => IsMarkedDone ? "✓ DONE (M)" : "✓ APPLIED",
         MutationState.Skipped => "↷ SKIPPED",
         MutationState.Conflict => "⚠ CONFLICT",
         _ when IsLoaded => string.IsNullOrWhiteSpace(ValidationWarning) ? "◈ READY" : "⚠ READY?",

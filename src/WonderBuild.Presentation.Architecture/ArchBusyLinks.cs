@@ -11,7 +11,8 @@ namespace WonderBuild.Presentation.Architecture;
 /// <see cref="BusyAbove"/> other cards is busy and shows only its <see cref="KeepTop"/> strongest links (by reference
 /// count), whether or not the card at the other end is busy: a hub's lines are what crowd the canvas. A link between two
 /// busy cards stays when it is one of either card's strongest. Every card also shows its own strongest link, even
-/// into a busy card (a small project's main dependency), so no card is left floating. The hidden links are marked <see cref="StagingEdge.IsCollapsible"/>: hidden until a card
+/// into a busy card (a small project's main dependency), so no card is left floating. Thin links (a handful of
+/// references on a map of hundreds) hide too, when both their cards keep another line. The hidden links are marked <see cref="StagingEdge.IsCollapsible"/>: hidden until a card
 /// they touch is hovered or selected (<see cref="ArchNavigation"/> flips <see cref="StagingEdge.IsHidden"/>), and
 /// counted on the cards' badges. Only code dependencies are ever hidden: divergences, forbidden dependencies and links
 /// touching staged changes always show.
@@ -20,6 +21,12 @@ internal static class ArchBusyLinks
 {
     public const int BusyAbove = 5;
     public const int KeepTop = 3;
+
+    /// <summary>A thin link (<see cref="HideThinLinks"/>): this many references or fewer...</summary>
+    public const int ThinAtMost = 4;
+
+    /// <summary>...and at most 1/20 of the map's strongest link.</summary>
+    public const int ThinShareOf = 20;
 
     private sealed class Link
     {
@@ -32,8 +39,11 @@ internal static class ArchBusyLinks
         public IStagingVertex Other(IStagingVertex v) => ReferenceEquals(v, A) ? B : A;
     }
 
-    /// <summary>Marks the graph's collapsible links and sets the cards' badges; <paramref name="enabled"/> false clears both.</summary>
-    public static void Apply(StagingGraph graph, bool enabled)
+    /// <summary>
+    /// Marks the graph's collapsible links and sets the cards' badges; <paramref name="enabled"/> false clears both.
+    /// When <paramref name="hideAll"/> is true (a large file folder grid), every non-protected link waits for hover or select.
+    /// </summary>
+    public static void Apply(StagingGraph graph, bool enabled, bool hideAll = false)
     {
         var dependencies = graph.Edges.OfType<StagingEdge>().Where(e => e.Kind == StagingEdgeKind.Dependency).ToList();
         foreach (var edge in dependencies)
@@ -66,26 +76,35 @@ internal static class ArchBusyLinks
             if (IsStaged(edge.Source) || IsStaged(edge.Target)) link.Protected = true;
         }
 
-        // Each busy card's strongest links; a link touching a busy card is hidden unless a busy end keeps it.
-        IEnumerable<Link> Strongest(IStagingVertex card, IEnumerable<Link> own) =>
-            own.OrderByDescending(l => l.Weight).ThenBy(l => NodeId(l.Other(card)), StringComparer.OrdinalIgnoreCase);
-        var busy = new HashSet<IStagingVertex>(linksOf.Where(p => p.Value.Count > BusyAbove).Select(p => p.Key));
-        var kept = new HashSet<Link>();
-        foreach (var card in busy)
+        if (hideAll)
         {
-            foreach (var link in Strongest(card, linksOf[card]).Take(KeepTop)) kept.Add(link);
+            foreach (var link in links.Values) link.Hidden = !link.Protected;
         }
-        foreach (var link in links.Values)
+        else
         {
-            bool touchesBusy = busy.Contains(link.A) || busy.Contains(link.B);
-            link.Hidden = touchesBusy && !link.Protected && !kept.Contains(link);
-        }
+            // Each busy card's strongest links; a link touching a busy card is hidden unless a busy end keeps it.
+            IEnumerable<Link> Strongest(IStagingVertex card, IEnumerable<Link> own) =>
+                own.OrderByDescending(l => l.Weight).ThenBy(l => NodeId(l.Other(card)), StringComparer.OrdinalIgnoreCase);
+            var busy = new HashSet<IStagingVertex>(linksOf.Where(p => p.Value.Count > BusyAbove).Select(p => p.Key));
+            var kept = new HashSet<Link>();
+            foreach (var card in busy)
+            {
+                foreach (var link in Strongest(card, linksOf[card]).Take(KeepTop)) kept.Add(link);
+            }
+            foreach (var link in links.Values)
+            {
+                bool touchesBusy = busy.Contains(link.A) || busy.Contains(link.B);
+                link.Hidden = touchesBusy && !link.Protected && !kept.Contains(link);
+            }
 
-        // Every card shows its own strongest link, even into a busy card: a small project's main dependency (LiteDb's
-        // 12 refs into Core) is the line that says what it is, and it also means no card is left without a line.
-        foreach (var (card, own) in linksOf)
-        {
-            Strongest(card, own).First().Hidden = false;
+            // Every card shows its own strongest link, even into a busy card: a small project's main dependency (LiteDb's
+            // 12 refs into Core) is the line that says what it is, and it also means no card is left without a line.
+            foreach (var (card, own) in linksOf)
+            {
+                Strongest(card, own).First().Hidden = false;
+            }
+
+            HideThinLinks(links.Values, linksOf);
         }
 
         foreach (var link in links.Values.Where(l => l.Hidden))
@@ -106,11 +125,37 @@ internal static class ArchBusyLinks
             int uses = hidden.Count(l => l.Edges.Any(e => ReferenceEquals(e.Source, card) || (e.IsTwoWay && ReferenceEquals(e.Target, card))));
             int usedBy = hidden.Count(l => l.Edges.Any(e => ReferenceEquals(e.Target, card) || (e.IsTwoWay && ReferenceEquals(e.Source, card))));
             badged.HiddenLinksText = FormatBadge(hidden.Count, uses, usedBy);
-            badged.HiddenLinksToolTip = FormatToolTip(hidden.Count, uses, usedBy);
+            badged.HiddenLinksToolTip = FormatToolTip(hidden.Count, uses, usedBy, hideAll);
         }
     }
 
-    /// <summary>"←2 →1": hidden links from cards that use this one (←), then to cards it uses (→); a zero side is left out.</summary>
+    /// <summary>
+    /// Hides the map's thin links: at most <see cref="ThinAtMost"/> references and at most 1/<see cref="ThinShareOf"/> of
+    /// the map's strongest link (Orchestration's 4 refs into a group beside Core's 427), between two cards that both keep
+    /// another line. Weakest first, so a card never loses its last line. A map of small weights (a project's files, where
+    /// a link counts types) has no link that thin next to its strongest, so nothing changes there.
+    /// </summary>
+    private static void HideThinLinks(IEnumerable<Link> links, Dictionary<IStagingVertex, List<Link>> linksOf)
+    {
+        var all = links.ToList();
+        int strongest = all.Count == 0 ? 0 : all.Max(l => l.Weight);
+        var thin = all
+            .Where(l => !l.Hidden && !l.Protected && l.Weight <= ThinAtMost && l.Weight * ThinShareOf <= strongest)
+            .OrderBy(l => l.Weight)
+            .ThenBy(l => NodeId(l.A), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(l => NodeId(l.B), StringComparer.OrdinalIgnoreCase);
+        bool KeepsAnother(IStagingVertex card, Link link) => linksOf[card].Any(l => !l.Hidden && !ReferenceEquals(l, link));
+        foreach (var link in thin)
+        {
+            if (KeepsAnother(link.A, link) && KeepsAnother(link.B, link)) link.Hidden = true;
+        }
+    }
+
+    /// <summary>
+    /// "←2 →1": hidden links from cards that use this one (←), then to cards it uses (→); a zero side is left out. Each
+    /// front end draws a circled plus before it (a shape, not the ⊕ character, which most UI fonts draw too small), so
+    /// the badge reads as links beyond the ones drawn, not as arrows of the map.
+    /// </summary>
     internal static string FormatBadge(int hidden, int uses, int usedBy)
     {
         var parts = new List<string>();
@@ -119,12 +164,13 @@ internal static class ArchBusyLinks
         return string.Join(" ", parts);
     }
 
-    internal static string FormatToolTip(int hidden, int uses, int usedBy)
+    internal static string FormatToolTip(int hidden, int uses, int usedBy, bool hideAll = false)
     {
         var split = new List<string>();
         if (uses > 0) split.Add($"it uses {uses}");
         if (usedBy > 0) split.Add($"{usedBy} use{(usedBy == 1 ? "s" : "")} it");
-        return $"{hidden} minor link{(hidden == 1 ? "" : "s")} hidden to keep the map readable ({string.Join(", ", split)}).\n" +
+        string kind = hideAll ? "link" : "minor link";
+        return $"{hidden} {kind}{(hidden == 1 ? "" : "s")} hidden to keep the map readable ({string.Join(", ", split)}).\n" +
                "Hover or select the card to show them; Links › All shows every link.";
     }
 

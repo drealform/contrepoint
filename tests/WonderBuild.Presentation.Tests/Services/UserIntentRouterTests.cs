@@ -20,6 +20,7 @@ public sealed class UserIntentRouterTests
     [InlineData(AppKey.Left)]
     [InlineData(AppKey.Right)]
     [InlineData(AppKey.R)]
+    [InlineData(AppKey.B)]
     public void FocusModalShortcuts_WhenModalInactive_DoNotExecute(AppKey key)
     {
         var sp = CreateServices();

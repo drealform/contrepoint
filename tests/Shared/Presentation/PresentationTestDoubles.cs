@@ -43,6 +43,16 @@ internal sealed class DummyHostDockingService : IHostDockingService
     public void RequestFocus() => FocusRequested = true;
     public void RequestClose() => CloseRequested = true;
     public void FocusHost() => HostFocused = true;
+
+    /// <summary>What the user answers the exit question with (an editor's close request).</summary>
+    public bool ConfirmCloseAnswer { get; set; } = true;
+    public int ConfirmCloseCount { get; private set; }
+
+    public Task<bool> ConfirmCloseAsync()
+    {
+        ConfirmCloseCount++;
+        return Task.FromResult(ConfirmCloseAnswer);
+    }
     public void SetHostWorkspace(string? workspaceName) { }
 }
 
@@ -92,16 +102,33 @@ internal sealed class FakeMutationStagingDispatcher : IMutationStagingDispatcher
     /// <summary>When set, each locate waits on it before answering (to hold locates open at once).</summary>
     public Func<Task>? StageAndLocateGate { get; set; }
 
-    public async Task<bool> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default)
+    /// <summary>Whether the last locate was asked to bring the editor forward.</summary>
+    public bool LastLocateBroughtEditorForward { get; private set; }
+
+    /// <summary>The code a successful locate reports the change replaces (the editor's replacedText).</summary>
+    public string? LocatedReplacedText { get; set; }
+
+    /// <summary>What a read of the replaced code answers (Inspection Focus before Arm &amp; Locate); the items asked for.</summary>
+    public string? ReadReplacedText { get; set; }
+    public List<MutationItemState> ReadReplacedTextItems { get; } = new();
+
+    public Task<string?> ReadReplacedTextAsync(MutationItemState item, CancellationToken ct = default)
+    {
+        ReadReplacedTextItems.Add(item);
+        return Task.FromResult(ReadReplacedText);
+    }
+
+    public async Task<WonderBuild.Core.Ipc.LocateMutationResultPayload> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default, bool bringEditorForward = true)
     {
         StageAndLocateCallCount++;
+        LastLocateBroughtEditorForward = bringEditorForward;
         LastStagedItem = item;
         LastStagedToken = armSessionToken;
         if (LocateConflictReason != null) throw new WonderBuild.Core.Ipc.MutationConflictException(LocateConflictReason);
         LastBaselineText = baselines?.SelectForSend(item.Id, item.FilePath, item.FilePath)?.Text;
         if (StageAndLocateGate != null) await StageAndLocateGate();
         DuringStageAndLocate?.Invoke(item, armSessionToken);
-        return StageAndLocateResult;
+        return new WonderBuild.Core.Ipc.LocateMutationResultPayload(StageAndLocateResult, StageAndLocateResult ? LocatedReplacedText : null);
     }
 
     public bool DirectApplyResult { get; set; } = true;
@@ -129,7 +156,8 @@ internal sealed class FakeMutationStagingDispatcher : IMutationStagingDispatcher
             WasReverted: !DirectApplyResult,
             FailureStage: DirectApplyResult ? null : DirectApplyFailureStage,
             Reason: DirectApplyFailureReason,
-            NextBaselineText: DirectApplyResult ? NextBaselineText : null));
+            NextBaselineText: DirectApplyResult ? NextBaselineText : null,
+            ReplacedText: DirectApplyResult ? LocatedReplacedText : null));
     }
 
     /// <summary>Runs while a disarm is in the editor: where a sync from the staging graph can land.</summary>
@@ -165,11 +193,36 @@ internal sealed class FakeMutationStagingDispatcher : IMutationStagingDispatcher
         LastPeekedAction = action;
         return Task.FromResult(PeekInEditorResult);
     }
+
+    public bool ShowAppliedResult { get; set; } = true;
+    public int ShowAppliedCallCount { get; private set; }
+    public string? LastShownAppliedCode { get; private set; }
+    public string? LastShownFilePath { get; private set; }
+
+    public Task<bool> ShowAppliedInEditorAsync(
+        string filePath,
+        string? appliedCode,
+        string? searchAnchor,
+        string? targetSymbol,
+        MutationAction action,
+        CancellationToken ct = default)
+    {
+        ShowAppliedCallCount++;
+        LastShownFilePath = filePath;
+        LastShownAppliedCode = appliedCode;
+        return Task.FromResult(ShowAppliedResult);
+    }
 }
 
 internal sealed class DummySettingsDialogService : ISettingsDialogService
 {
-    public bool? ShowDialog() => true;
+    public List<string?> OpenedTabs { get; } = new();
+
+    public bool? ShowDialog(string? startTab = null)
+    {
+        OpenedTabs.Add(startTab);
+        return true;
+    }
 }
 
 internal sealed class DummyHydrationFilesDialogService : IHydrationFilesDialogService

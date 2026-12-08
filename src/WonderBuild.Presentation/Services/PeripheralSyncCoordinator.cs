@@ -465,13 +465,40 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
     private void RequestClose()
     {
         // Hands sends the close under its current and its legacy name (so an older Brain still closes), and both reach
-        // this handler. A close from the editor skips the confirmation and cannot be cancelled, so the first one is
-        // enough; a second Close() on a closing WPF window would throw.
+        // this handler: the first one asks, a second while it is open is ignored (a second Close() on a closing WPF
+        // window would throw).
         if (Interlocked.Exchange(ref _closeRequested, 1) == 1) return;
+        _ = AnswerCloseRequestAsync();
+    }
 
-        _dispatcher.Invoke(() =>
+    /// <summary>
+    /// The editor's close: the user confirms when there is work to lose, the editor hears the answer (window/closeAnswer)
+    /// before the connection drops, then the Brain closes, or stays open and a later close asks again.
+    /// </summary>
+    private async Task AnswerCloseRequestAsync()
+    {
+        bool closing = true;
+        try
         {
-            _dockingService?.RequestClose();
-        });
+            if (_dockingService != null)
+            {
+                var docking = _dockingService;
+                closing = await (await _dispatcher.InvokeAsync(() => docking.ConfirmCloseAsync()).ConfigureAwait(false)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[Peripheral] The exit question failed; closing as the editor asked.");
+        }
+
+        await _peripheral.AnswerCloseAsync(closing).ConfigureAwait(false);
+        if (!closing)
+        {
+            Volatile.Write(ref _closeRequested, 0);
+            _dispatcher.Invoke(() => _logSink?.AppendLog("[Peripheral] The editor asked to close Contrepoint; the user chose to keep it open."));
+            return;
+        }
+
+        _dispatcher.Invoke(() => _dockingService?.RequestClose());
     }
 }

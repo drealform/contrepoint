@@ -13,6 +13,7 @@ public static class SettingsTabIconGeometry
     public static Geometry Workspace { get; } = Create(SettingsTabIcons.Workspace);
     public static Geometry Appearance { get; } = Create(SettingsTabIcons.Appearance);
     public static Geometry About { get; } = Create(SettingsTabIcons.About);
+    public static Geometry Licence { get; } = Create(SettingsTabIcons.Licence);
 
     private static Geometry Create(string pathData)
     {

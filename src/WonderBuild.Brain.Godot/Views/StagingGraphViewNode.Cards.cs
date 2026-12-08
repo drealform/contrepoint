@@ -94,21 +94,20 @@ public partial class StagingGraphViewNode
             row.AddChild(ask);
         }
 
-        if (root.HasHydratedFiles && root.ShowHydrationFilesCommand != null)
-        {
-            var hydrationButton = CreateCommandButton(root.HydratedFilesBadgeText, root.ShowHydrationFilesCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.HydratedFiles");
-            StagingGraphStyleKit.ApplySecondaryButton(hydrationButton, brushes, 8, 1);
-            hydrationButton.AddThemeFontOverride("font", GodotFonts.Bold);
-            hydrationButton.TooltipText = "View workspace files hydrated into LLM context";
-            row.AddChild(hydrationButton);
-        }
-
         if (root.CanLoadUnloaded && root.LoadUnloadedMutationsCommand != null)
         {
             var loadButton = CreateCommandButton(root.UnloadedMutationsButtonText, root.LoadUnloadedMutationsCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.LoadChanges");
             ApplyPrimaryAccentButton(loadButton, brushes);
             loadButton.TooltipText = "Load and synthesize all currently unloaded mutations in the active alternative.";
             row.AddChild(loadButton);
+        }
+
+        if (root.CanRetryFailed && root.RetryFailedMutationsCommand != null)
+        {
+            var retryButton = CreateCommandButton(root.FailedMutationsButtonText, root.RetryFailedMutationsCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.RetryFailed");
+            ApplyPrimaryAccentButton(retryButton, brushes);
+            retryButton.TooltipText = ChangeSetRootVertex.RetryFailedToolTip;
+            row.AddChild(retryButton);
         }
 
         if (root.IsDone)
@@ -122,48 +121,88 @@ public partial class StagingGraphViewNode
 
         if (!string.IsNullOrWhiteSpace(root.ArchitecturalNotes))
         {
-            var notes = CreateWrappedLabel(root.ArchitecturalNotes, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont(root.DescriptionFontFamily));
+            // At most 15 lines ("…"); Copy all has the rest.
+            var notes = CreateWrappedLabel(root.ArchitecturalNotesShown, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont(root.DescriptionFontFamily));
             notes.AddThemeConstantOverride("line_spacing", 3);
             vbox.AddChild(notes);
+            if (root.OffersCopyArchitecturalNotes)
+            {
+                var copyAll = CreateCommandButton(TextClamp.CopyAllLabel, root.CopyArchitecturalNotesCommand!, null, HeaderButtonHeight, 10)
+                    .WithAutomationId("Graph.Root.CopyNotes");
+                copyAll.TooltipText = TextClamp.CopyAllToolTip;
+                copyAll.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+                StagingGraphStyleKit.ApplySecondaryButton(copyAll, brushes, 8, 1);
+                LineIconTextures.SetButtonIcon(copyAll, LineIcons.Folios, 11);
+                vbox.AddChild(copyAll);
+            }
         }
 
         // Where this change set lands on the architecture map (redrawn with the card: any root change rebuilds it).
         AddArchImpactLine(vbox, root, brushes);
 
-        if (root.OffersRevision) vbox.AddChild(BuildRevisionRow(root.Revision!, brushes));
+        BuildRootActions(vbox, root, brushes);
 
         SubscribeVertexRefresh(root);
         return card;
     }
 
     /// <summary>
-    /// The change set's revision note and Revise, offered while the change set has changes left to apply. Closed behind
-    /// "Revise…"; Push back on a challenge opens it with the challenge in the note. The note is typed here and lives on
-    /// its own object, so typing never rebuilds the card; opening or closing it does (the card changes size).
+    /// The card's bottom row: Arm next, Revise… and the "⋯" menu (Regenerate, the hydrated files). Revise is offered
+    /// while the change set has changes left to apply; Push back on a challenge opens its note with the challenge in it.
+    /// The open note takes its own row under the buttons.
     /// </summary>
-    private Control BuildRevisionRow(ChangeSetRevisionNote revision, StagingGraphBrushSet brushes)
+    private void BuildRootActions(VBoxContainer vbox, ChangeSetRootVertex root, StagingGraphBrushSet brushes)
     {
-        void OnRevisionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        var revision = root.OffersRevision ? root.Revision : null;
+        if (revision != null)
         {
-            if (e.PropertyName == nameof(ChangeSetRevisionNote.IsOpen))
+            void OnRevisionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
             {
-                _focusRevisionNote = revision.IsOpen;
-                QueueRebuild();
+                if (e.PropertyName == nameof(ChangeSetRevisionNote.IsOpen))
+                {
+                    _focusRevisionNote = revision.IsOpen;
+                    QueueRebuild();
+                }
             }
+
+            revision.PropertyChanged += OnRevisionChanged;
+            _cardTeardowns.Add(() => revision.PropertyChanged -= OnRevisionChanged);
         }
 
-        revision.PropertyChanged += OnRevisionChanged;
-        _cardTeardowns.Add(() => revision.PropertyChanged -= OnRevisionChanged);
-
-        if (!revision.IsOpen)
+        if (root.HasActionRow)
         {
-            var open = CreateCommandButton("Revise…", revision.OpenCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.OpenRevision");
-            StagingGraphStyleKit.ApplySecondaryButton(open, brushes, 8, 1);
-            open.TooltipText = "Run this task again with a note on what should change";
-            open.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-            return open;
+            var actions = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+            actions.AddThemeConstantOverride("separation", 4);
+
+            if (root.CanArmNext && root.ArmNextCommand != null)
+            {
+                var armNext = CreateCommandButton(root.ArmNextButtonText, root.ArmNextCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.ArmNext");
+                ApplyPrimaryAccentButton(armNext, brushes);
+                armNext.TooltipText = root.ArmNextToolTip;
+                actions.AddChild(armNext);
+            }
+
+            if (revision is { IsOpen: false })
+            {
+                var open = CreateCommandButton("Revise…", revision.OpenCommand, null, HeaderButtonHeight, 10).WithAutomationId("Graph.ChangeSet.OpenRevision");
+                StagingGraphStyleKit.ApplySecondaryButton(open, brushes, 8, 1);
+                open.TooltipText = "Run this task again with a note on what should change";
+                actions.AddChild(open);
+            }
+
+            if (root.OffersMoreMenu) actions.AddChild(BuildRootMenu(root, brushes));
+            vbox.AddChild(actions);
         }
 
+        if (revision is { IsOpen: true }) vbox.AddChild(BuildRevisionNoteRow(revision, brushes));
+    }
+
+    /// <summary>
+    /// The open revision note with Revise and ✕. The note is typed here and lives on its own object, so typing never
+    /// rebuilds the card; opening or closing it does (the card changes size).
+    /// </summary>
+    private Control BuildRevisionNoteRow(ChangeSetRevisionNote revision, StagingGraphBrushSet brushes)
+    {
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
         var note = new LineEdit
         {
@@ -206,6 +245,59 @@ public partial class StagingGraphViewNode
         close.TooltipText = "Close (the note is kept)";
         row.AddChild(close);
         return row;
+    }
+
+    /// <summary>The Task Root's "⋯" menu: Regenerate task and Regenerate without earlier changes (while offered), the hydrated files.</summary>
+    private MenuButton BuildRootMenu(ChangeSetRootVertex root, StagingGraphBrushSet brushes)
+    {
+        var menu = new MenuButton { Text = "⋯", TooltipText = "More for this change set" };
+        StagingGraphStyleKit.ApplySecondaryButton(menu, brushes, 8, 1);
+        menu.CustomMinimumSize = new Vector2(0, HeaderButtonHeight);
+        var popup = menu.GetPopup();
+        GodotStyleFactory.ApplyPopupMenuStyle(popup);
+        var commands = new List<System.Windows.Input.ICommand>();
+
+        void Add(string label, System.Windows.Input.ICommand command, string toolTip)
+        {
+            int id = commands.Count;
+            commands.Add(command);
+            popup.AddItem(label, id);
+            int index = popup.GetItemIndex(id);
+            popup.SetItemDisabled(index, !command.CanExecute(null));
+            popup.SetItemTooltip(index, toolTip);
+        }
+
+        void Populate()
+        {
+            popup.Clear();
+            commands.Clear();
+            if (root.OffersRegenerateNow)
+            {
+                Add(ChangeSetRootVertex.RegenerateLabel, root.RegenerateCommand!, ChangeSetRootVertex.RegenerateToolTip);
+                if (root.RegenerateWithoutEarlierChangesCommand is { } without)
+                    Add(ChangeSetRootVertex.RegenerateWithoutEarlierChangesLabel, without, ChangeSetRootVertex.RegenerateWithoutEarlierChangesToolTip);
+            }
+            if (root.OffersHydratedFiles)
+            {
+                if (commands.Count > 0) popup.AddSeparator();
+                Add(root.HydratedFilesBadgeText, root.ShowHydrationFilesCommand!, ChangeSetRootVertex.HydratedFilesToolTip);
+            }
+        }
+
+        void Execute(long id)
+        {
+            if (id < 0 || id >= commands.Count || !commands[(int)id].CanExecute(null)) return;
+            commands[(int)id].Execute(null);
+        }
+
+        menu.AboutToPopup += Populate;
+        popup.IdPressed += Execute;
+        _cardTeardowns.Add(() =>
+        {
+            if (IsInstanceValid(menu)) menu.AboutToPopup -= Populate;
+            if (IsInstanceValid(popup)) popup.IdPressed -= Execute;
+        });
+        return menu.WithAutomationId("Graph.ChangeSet.RunMenu", "More for this change set");
     }
 
     // ================= PROACTIVE DEFENSE HUB =================

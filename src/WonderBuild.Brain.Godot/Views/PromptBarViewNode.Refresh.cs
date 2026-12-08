@@ -87,10 +87,10 @@ public partial class PromptBarViewNode
             _statusLabel.Text = Truncate(status, StatusMaxChars);
         }
 
-        _workingSpinner.Visible = _viewModel.IsGenerating;
+        _workingSpinner.Visible = _viewModel.IsWorking;
 
         string phase = _viewModel.ActivePhaseLabel ?? string.Empty;
-        _phaseLabel.Visible = _viewModel.IsGenerating && phase.Length > 0;
+        _phaseLabel.Visible = _viewModel.IsWorking && phase.Length > 0;
         if (!string.Equals(_phaseLabel.Text, phase, StringComparison.Ordinal))
         {
             _phaseLabel.Text = phase;
@@ -252,9 +252,8 @@ public partial class PromptBarViewNode
 
         // One chip for folder scopes and pinned map nodes; the tooltip says what the next run will read.
         string display = _agentConfig.ScopeChipText ?? string.Empty;
-        _scopeButtonContent.SetLeadText(_agentConfig.IsQuickMode
-            ? SymbolGlyphs.Quick + " " + SymbolGlyphs.Scope + " "
-            : SymbolGlyphs.Scope + " ");
+        // Quick mode changes how the run behaves, so it is named in words (amber) rather than by a sign; "Scope:" says the rest.
+        _scopeButtonContent.SetLeadText(_agentConfig.IsQuickMode ? QuickChipLead : string.Empty);
         _scopeButtonContent.SetText($"{Truncate(display, ScopeMaxChars)} ▾");
         _scopeMenuButton.TooltipText = display + "\n" + _agentConfig.RunScopePreviewText;
         _scopeMenuButton.AccessibilityName = _agentConfig.IsQuickMode ? $"{display}, Quick mode on" : display;

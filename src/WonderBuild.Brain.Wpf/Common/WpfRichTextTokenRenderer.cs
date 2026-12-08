@@ -7,6 +7,7 @@ using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Media;
 using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
 
 namespace WonderBuild.Brain.Wpf.Common;
 
@@ -85,6 +86,101 @@ public static class WpfRichTextTokenRenderer
         rtb.Document.Blocks.Add(paragraph);
         rtb.Document.PagePadding = new Thickness(6);
         rtb.Document.Background = Brushes.Transparent;
+    }
+
+    /// <summary>
+    /// One side of Before/After: <paramref name="tokens"/> highlight <paramref name="lines"/> (a row each, fillers
+    /// empty). Every row is its own paragraph, so a changed row's tint fills its width; its changed words get a stronger
+    /// tint, and on the Before side a strikethrough, so they read as deleted. Rows never wrap, so row i stays beside row
+    /// i of the other side; <paramref name="widestRow"/> (the longest row of both sides) gives both the same width, so
+    /// their tints end at the same place.
+    /// </summary>
+    public static void RenderDiffSide(IReadOnlyList<HighlightedToken> tokens, IReadOnlyList<DiffLine> lines, bool isBefore, int widestRow, RichTextBox rtb)
+    {
+        ArgumentNullException.ThrowIfNull(rtb);
+        ArgumentNullException.ThrowIfNull(lines);
+        rtb.Document ??= new FlowDocument();
+        rtb.Document.Blocks.Clear();
+        rtb.Document.PagePadding = new Thickness(6);
+        rtb.Document.Background = Brushes.Transparent;
+
+        var palette = ResolveCurrentPalette(rtb);
+        var accent = FindBrush(rtb, isBefore ? "AccentDangerBrush" : "AccentSuccessBrush", isBefore ? DefaultRemovedBrush : DefaultTypeBrush) is SolidColorBrush solid
+            ? solid.Color
+            : Colors.Gray;
+        var rowTint = Tint(accent, 0x2A);
+        // Removed words a little stronger than added ones: they are also struck through, which thins them.
+        var wordTint = Tint(accent, isBefore ? (byte)0x99 : (byte)0x70);
+        var fillerTint = Tint(FindBrush(rtb, "TextMutedBrush", DefaultPlainBrush) is SolidColorBrush muted ? muted.Color : Colors.Gray, 0x12);
+
+        // Each character's brush, from the tokens (the side's text is its rows joined by line breaks).
+        var brushes = new List<Brush>();
+        foreach (var token in tokens ?? Array.Empty<HighlightedToken>())
+        {
+            if (string.IsNullOrEmpty(token.Text)) continue;
+            var brush = ResolveBrushForScope(token.ScopeName, palette);
+            for (int k = 0; k < token.Text.Length; k++) brushes.Add(brush);
+        }
+
+        var family = rtb.FontFamily ?? new FontFamily("Consolas, Cascadia Code, Courier New");
+        int offset = 0;
+        foreach (var line in lines)
+        {
+            var paragraph = new Paragraph { FontFamily = family, Margin = new Thickness(0) };
+            BindingOperations.SetBinding(paragraph, Block.LineHeightProperty, new Binding(nameof(TextElement.FontSize))
+            {
+                RelativeSource = RelativeSource.Self,
+                Converter = CodeLineHeight
+            });
+            paragraph.Background = line.Kind switch
+            {
+                DiffLineKind.Removed or DiffLineKind.Added or DiffLineKind.Changed => rowTint,
+                DiffLineKind.Filler => fillerTint,
+                _ => null
+            };
+
+            int start = 0;
+            while (start < line.Text.Length)
+            {
+                var brush = BrushAt(offset + start);
+                bool changed = InChange(line, start);
+                int end = start + 1;
+                while (end < line.Text.Length && ReferenceEquals(BrushAt(offset + end), brush) && InChange(line, end) == changed) end++;
+                var run = new Run(line.Text[start..end]) { Foreground = brush };
+                if (changed)
+                {
+                    run.Background = wordTint;
+                    if (isBefore) run.TextDecorations = TextDecorations.Strikethrough;
+                }
+                paragraph.Inlines.Add(run);
+                start = end;
+            }
+            rtb.Document.Blocks.Add(paragraph);
+            offset += line.Text.Length + 1;
+        }
+
+        // No wrapping: a wrapped row would push every row under it out of line with the other side.
+        rtb.Document.PageWidth = Math.Max(400, widestRow * rtb.FontSize * 0.62 + 40);
+
+        Brush BrushAt(int index) => index < brushes.Count ? brushes[index] : palette.PlainText;
+    }
+
+    private static readonly SolidColorBrush DefaultRemovedBrush = FreezeBrush(0xE0, 0x6C, 0x75);
+
+    private static bool InChange(DiffLine line, int column)
+    {
+        foreach (var span in line.Changes)
+        {
+            if (column >= span.Start && column < span.Start + span.Length) return true;
+        }
+        return false;
+    }
+
+    private static SolidColorBrush Tint(Color color, byte alpha)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
     }
 
     private sealed class CodeLineHeightConverter : IValueConverter

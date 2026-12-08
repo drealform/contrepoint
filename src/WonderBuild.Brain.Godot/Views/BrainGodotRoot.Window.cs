@@ -111,6 +111,25 @@ public partial class BrainGodotRoot
     /// <summary>Hands closing the Brain: no question, as WPF's CloseFromPeripheral.</summary>
     private void CloseFromHost() => CloseWindow(confirm: false);
 
+    /// <summary>
+    /// Asks before exiting when there is work to lose (a running prompt, prompts or changes since startup); true when
+    /// there is nothing to lose or the user chose Exit. The window's own close and the editor's close request both ask it.
+    /// </summary>
+    private async Task<bool> ConfirmExitAsync()
+    {
+        if (_viewModel?.ShouldConfirmClose() != true) return true;
+        string message = _viewModel.IsGenerating
+            ? "A prompt is currently being executed. Are you sure you want to cancel and exit Contrepoint?"
+            : "Prompts or changes were made since startup. Are you sure you want to exit Contrepoint?";
+        return await _promptDialog.ShowConfirmAsync(
+            "Confirm Exit",
+            message,
+            _lifetime.Token,
+            confirmText: "Exit",
+            cancelText: "Cancel",
+            isDestructive: true);
+    }
+
     private async void CloseWindow(bool confirm)
     {
         if (_closing || _lifetime.IsCancellationRequested) return;
@@ -118,22 +137,10 @@ public partial class BrainGodotRoot
         var cancellationToken = _lifetime.Token;
         try
         {
-            if (confirm && _viewModel?.ShouldConfirmClose() == true)
+            if (confirm && !await ConfirmExitAsync())
             {
-                string message = _viewModel.IsGenerating
-                    ? "A prompt is currently being executed. Are you sure you want to cancel and exit Contrepoint?"
-                    : "Prompts or changes were made since startup. Are you sure you want to exit Contrepoint?";
-                if (!await _promptDialog.ShowConfirmAsync(
-                        "Confirm Exit",
-                        message,
-                        cancellationToken,
-                        confirmText: "Exit",
-                        cancelText: "Cancel",
-                        isDestructive: true))
-                {
-                    _closing = false;
-                    return;
-                }
+                _closing = false;
+                return;
             }
 
             await Task.WhenAll(

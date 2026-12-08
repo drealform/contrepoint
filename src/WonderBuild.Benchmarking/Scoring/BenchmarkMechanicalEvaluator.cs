@@ -8,7 +8,8 @@ namespace WonderBuild.Benchmarking.Scoring;
 /// <summary>Scores a model response against a benchmark fixture without an LLM judge; Hydration and PlanGoal are scored here, change sets and code in their own evaluators.</summary>
 public static class BenchmarkMechanicalEvaluator
 {
-    public static BenchmarkMechanicalResult Evaluate(BenchmarkFixture fixture, string rawResponse)
+    /// <param name="firstPassRequests">For a change set scored on its terminal pass: the files the first pass asked for.</param>
+    public static BenchmarkMechanicalResult Evaluate(BenchmarkFixture fixture, string rawResponse, IReadOnlyList<string>? firstPassRequests = null)
     {
         ArgumentNullException.ThrowIfNull(fixture);
 
@@ -21,7 +22,7 @@ public static class BenchmarkMechanicalEvaluator
         {
             BenchmarkCategory.Hydration => EvaluateHydration(fixture, rawResponse),
             BenchmarkCategory.PlanGoal => EvaluatePlanGoal(fixture, rawResponse),
-            BenchmarkCategory.PlanChangeSet => ChangeSetMechanicalEvaluator.Evaluate(fixture, rawResponse),
+            BenchmarkCategory.PlanChangeSet => ChangeSetMechanicalEvaluator.Evaluate(fixture, rawResponse, firstPassRequests),
             BenchmarkCategory.CodingSingle => CodingMechanicalEvaluator.EvaluateSingle(fixture, rawResponse),
             BenchmarkCategory.CodingBatch => CodingMechanicalEvaluator.EvaluateBatch(fixture, rawResponse),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture), fixture.Category, "Unsupported benchmark category.")

@@ -137,6 +137,7 @@ public partial class SettingsModalViewNode : Control
         ApplyModalChromeTheme();
         ApplyTabTheme();
         PopulateFromViewModel();
+        SelectStartTab(viewModel.StartTab);
         GodotVfxHelper.PlayPopIn(_modalCard, 0.20);
     }
 
@@ -153,6 +154,7 @@ public partial class SettingsModalViewNode : Control
         ClearWorkspaceItemSubscriptions();
         ClearScopeItemSubscriptions();
         ClearDynamicSectionSubscriptions();
+        ClearLicenceSubscription();
 
         if (_viewModel != null)
         {
@@ -281,6 +283,7 @@ public partial class SettingsModalViewNode : Control
         _cancelBtn.TooltipText = "Discard changes (Esc)";
         _aboutVersionLabel.AddThemeFontOverride("font", GodotFonts.Mono);
 
+        CreateLicenceTab();
         SetTabTitles();
         AddSectionHeaderIcon("OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot/AudioSectionLabel", SettingsTabIcons.Audio);
         WireProfilesTabEvents();

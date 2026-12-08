@@ -120,4 +120,34 @@ public sealed class ArchQuickAskMapTests
         Assert.Contains("Depended on by: WonderBuild.Architecture.", map);
         Assert.DoesNotContain("How this map is made", map);
     }
+
+    [Fact]
+    public void QuickAskContext_OutlinesFoldersForUnmapped_SplitsFullAndOutlineForMapped_AndOutlinesNeighborsForSteps()
+    {
+        static ArchAnchor Anchor(string file) => new(file, "T.M", "Method", "h");
+        static ArchStepNode Step(string id, params string[] files) =>
+            new(id, "sub:a", id, "does " + id, Anchors: files.Select(Anchor).ToList());
+        static WorkspaceArchitectureRecord Record(params ArchSubsystemNode[] subs) =>
+            new("ws", "C:/ws", subs, Array.Empty<ArchSubsystemEdge>());
+
+        var unmappedSub = new ArchSubsystemNode("sub:a", "A", "The A project.", new[] { "src/A/**" }, "src/A");
+        var unmappedCtx = ArchRecordQueries.BuildQuickAskContext(Record(unmappedSub), "sub:a")!;
+        Assert.Empty(unmappedCtx.AnchoredFiles);
+        Assert.Equal(new[] { "src/A/**" }, unmappedCtx.OutlinePatterns);
+        Assert.Equal("Outline of its folders", unmappedCtx.OutlineHeading);
+
+        var eightSteps = Enumerable.Range(1, 8).Select(i => Step($"s{i}", $"src/A/F{i}.cs")).ToList();
+        var mappedSub = unmappedSub with { Level1Graph = new ArchLevel1Graph("sub:a", eightSteps, Array.Empty<ArchStepEdge>()) };
+        var mappedCtx = ArchRecordQueries.BuildQuickAskContext(Record(mappedSub), "sub:a")!;
+        Assert.Equal(ArchRecordQueries.QuickAskFullFiles, mappedCtx.AnchoredFiles.Count);
+        Assert.Equal(new[] { "src/A/F7.cs", "src/A/F8.cs" }, mappedCtx.OutlinePatterns);
+
+        var chainSteps = new[] { Step("s1", "src/A/In.cs"), Step("s2", "src/A/Me.cs"), Step("s3", "src/A/Out.cs", "src/A/Me.cs"), Step("s4", "src/A/Far.cs") };
+        var chainEdges = new[] { new ArchStepEdge("e1", "s1", "s2"), new ArchStepEdge("e2", "s2", "s3"), new ArchStepEdge("e3", "s3", "s4") };
+        var chainSub = unmappedSub with { Level1Graph = new ArchLevel1Graph("sub:a", chainSteps, chainEdges) };
+        var stepCtx = ArchRecordQueries.BuildQuickAskContext(Record(chainSub), "s2")!;
+        Assert.Equal(new[] { "src/A/Me.cs" }, stepCtx.AnchoredFiles);
+        Assert.Equal(new[] { "src/A/In.cs", "src/A/Out.cs" }, stepCtx.OutlinePatterns);
+        Assert.Equal("Outline of the neighboring steps' files", stepCtx.OutlineHeading);
+    }
 }

@@ -13,11 +13,12 @@ public sealed class ChangeSetSoftValidatorTests
         string anchor = "Margin=\"16,12\"",
         MutationAction action = MutationAction.ReplaceBlock,
         IReadOnlyList<string>? consumes = null,
-        IReadOnlyList<string>? provides = null) => new(
+        IReadOnlyList<string>? provides = null,
+        string symbol = "Foo") => new(
         Id: id,
         FilePath: path,
         Description: "test",
-        TargetSymbol: "Foo",
+        TargetSymbol: symbol,
         Action: action,
         SearchAnchor: anchor,
         Consumes: consumes,
@@ -54,6 +55,51 @@ public sealed class ChangeSetSoftValidatorTests
 
         Assert.NotNull(warning);
         Assert.Contains(expected, warning);
+    }
+
+    private const string TestClassFile = """
+        namespace Demo.Tests;
+
+        public sealed class BadgeFormatterTests
+        {
+            [Fact]
+            public void A()
+            {
+                Run();
+            }
+
+            [Fact]
+            public void B()
+            {
+                Run();
+            }
+        }
+
+        """;
+
+    [Theory]
+    [InlineData("BadgeFormatterTests", "}")]
+    [InlineData("Demo.Tests.BadgeFormatterTests", "}")]
+    [InlineData("BadgeFormatterTests", "};")]
+    public void EvaluateAnchorWarning_ClosingBraceOnDeclaredType_IsUnique(string symbol, string anchor)
+    {
+        var contents = new Dictionary<string, string> { ["src/App.cs"] = TestClassFile };
+
+        Assert.Null(ChangeSetSoftValidator.EvaluateAnchorWarning(
+            MakeTarget(anchor: anchor, action: MutationAction.InsertBefore, symbol: symbol), contents));
+    }
+
+    [Theory]
+    [InlineData("BadgeFormatterTests.C", MutationAction.InsertBefore)]
+    [InlineData("MissingType", MutationAction.InsertBefore)]
+    [InlineData("BadgeFormatterTests", MutationAction.ReplaceBlock)]
+    public void EvaluateAnchorWarning_ClosingBraceOtherwise_StaysAmbiguous(string symbol, MutationAction action)
+    {
+        var contents = new Dictionary<string, string> { ["src/App.cs"] = TestClassFile };
+
+        var warning = ChangeSetSoftValidator.EvaluateAnchorWarning(MakeTarget(anchor: "}", action: action, symbol: symbol), contents);
+
+        Assert.Equal("anchor matches 3 locations in file", warning);
     }
 
     [Fact]
@@ -352,6 +398,27 @@ public sealed class ChangeSetSoftValidatorTests
             "whole-symbol code repeats the file header; expected only the symbol definition",
             ChangeSetSoftValidator.EvaluateFileHeaderRepeatWarning(MakeScope(), contents, ScopeSnippet(fullFileCode)));
         Assert.Null(ChangeSetSoftValidator.EvaluateFileHeaderRepeatWarning(MakeScope(), contents, ScopeSnippet(symbolOnlyCode)));
+    }
+
+    [Fact]
+    public void EvaluateLargeReplaceWarning_LargeTypeCopiedForAFewEdits_Warns_AndASmallOrRewrittenOneDoesNot()
+    {
+        static string Class(int fields, Func<int, string> field) =>
+            "public sealed class Coordinator\n{\n" + string.Concat(Enumerable.Range(0, fields).Select(i => $"    {field(i)}\n")) + "}";
+        var contents = new Dictionary<string, string> { [ScopeFilePath] = "using System;\n\n" + Class(200, i => $"int _f{i};") };
+
+        // 3 of 203 lines renamed: flagged.
+        var renamed = Class(200, i => i < 3 ? $"int _g{i};" : $"int _f{i};");
+        Assert.Equal("replaces all 203 lines of 'Coordinator' to change 3; expected one change per edited member",
+            ChangeSetSoftValidator.EvaluateLargeReplaceWarning(MakeScope(), contents, ScopeSnippet(renamed)));
+
+        // Most of it rewritten: a large change meant to be large.
+        var rewritten = Class(200, i => i < 100 ? $"long _g{i};" : $"int _f{i};");
+        Assert.Null(ChangeSetSoftValidator.EvaluateLargeReplaceWarning(MakeScope(), contents, ScopeSnippet(rewritten)));
+
+        // A short type: never checked.
+        var small = new Dictionary<string, string> { [ScopeFilePath] = Class(20, i => $"int _f{i};") };
+        Assert.Null(ChangeSetSoftValidator.EvaluateLargeReplaceWarning(MakeScope(), small, ScopeSnippet(Class(20, i => i == 0 ? "int _g0;" : $"int _f{i};"))));
     }
 
     [Fact]

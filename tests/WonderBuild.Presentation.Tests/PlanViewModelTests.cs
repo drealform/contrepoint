@@ -27,7 +27,7 @@ public sealed class PlanViewModelTests : IDisposable
         _plans = new PlanCoordinator(_store, _executor, new NoSessions(), _executor, new NoPredecessorDelta(),
             new FixedPlanStartPolicy(new SequentialStartPolicy()), new NoPlanCompletionCheck());
         _history = new FakeHistory(_session);
-        _vm = new PlanViewModel(_plans, new PlanDrafts(_store, _plans), _drafts, new ImmediateDispatcher(), _history, new ObservableCollection<string> { "Flash", "Pro" });
+        _vm = new PlanViewModel(_plans, new PlanDrafts(_store, _plans), _drafts, new ImmediateDispatcher(), _history, new ObservableCollection<string> { "Flash", "Pro" }, saveDelay: TimeSpan.FromMilliseconds(25));
     }
 
     public void Dispose()
@@ -57,6 +57,22 @@ public sealed class PlanViewModelTests : IDisposable
             new PlanDraftOutcome(draft, Array.Empty<PlanDraftIssue>(), null));
         await _drafts.RaiseAsync(received, () => _vm.HasPlan);
         return received;
+    }
+
+    [Fact]
+    public async Task Remove_task_announces_the_task_while_it_is_still_in_the_plan()
+    {
+        await ReceiveAsync(ThreeTasks());
+        var third = _vm.Tasks[2];
+        Guid? removed = null;
+        bool stillThere = false;
+        _vm.TaskRemovedByUser += id => (removed, stillThere) = (id, _vm.Tasks.Any(t => t.Id == id));
+
+        third.RemoveCommand.Execute(null);
+
+        Assert.Equal(third.Id, removed);
+        Assert.True(stillThere);
+        Assert.DoesNotContain(third, _vm.Tasks);
     }
 
     [Fact]
@@ -316,7 +332,7 @@ public sealed class PlanViewModelTests : IDisposable
         _history.RaiseSessionChanged();
         await Eventually.WaitAsync(() => _vm.CanResume);
         Assert.Equal(waiting.Id, _vm.PlanId);
-        Assert.Equal(1, opened);
+        Assert.Equal(0, opened); // loaded, not put in front: the history restore decides what the graph shows
 
         await ReceiveAsync(ThreeTasks());
         _history.RaiseSessionChanged();
@@ -347,7 +363,7 @@ public sealed class PlanViewModelTests : IDisposable
         await ((AsyncRelayCommand)_vm.DiscardDraftCommand).ExecuteAsync();
 
         Assert.False(_vm.HasPlan);
-        await Task.Delay(500); // longer than the autosave delay
+        await Task.Delay(70); // longer than the test autosave delay (25 ms)
         Assert.Equal(PlanState.Discarded, (await _store.GetPlanAsync(received.PlanId))!.State);
 
         _history.RequestOpen(received.PlanId);
@@ -367,7 +383,7 @@ public sealed class PlanViewModelTests : IDisposable
         Assert.Null(await _plans.DeleteSessionPlansAsync(_session));
 
         await Eventually.WaitAsync(() => !_vm.HasPlan);
-        await Task.Delay(500); // longer than the autosave delay
+        await Task.Delay(70); // longer than the test autosave delay (25 ms)
         Assert.Null(await _store.GetPlanAsync(received.PlanId));
     }
 
@@ -743,7 +759,13 @@ public sealed class PlanViewModelTests : IDisposable
         }
 
         Assert.Empty(ActionsIn(PlanTaskStatus.Generating)); // not the run going on (e.g. left by a crash): nothing to stop
-        Assert.Equal(new[] { "Complete", "Mark applied", "Reject task" }, ActionsIn(PlanTaskStatus.Staged));
+        Assert.Equal(new[] { "Complete", "Mark applied", "Regenerate", "Reject task" }, ActionsIn(PlanTaskStatus.Staged));
+        Assert.True(task.CanRegenerate); // a staged change set can be made again from the start
+        // The graph card: the first as a button, the others behind "⋯".
+        Assert.Equal("Complete", task.PrimaryRunAction?.Label);
+        Assert.Equal(new[] { "Mark applied", "Regenerate", "Reject task" }, task.MoreRunActions.Select(a => a.Label));
+        Assert.True(task.HasMoreRunActions);
+        Assert.Contains(nameof(PlanTaskItemViewModel.MoreRunActions), announced);
         Assert.Equal(new[] { "Mark applied", "Reject task" }, ActionsIn(PlanTaskStatus.Completed));
         Assert.True(task.IsActive);
         Assert.StartsWith("Completed", task.StatusText);

@@ -50,6 +50,7 @@ public partial class FocusSpotlightModalViewNode : Control
             _locateAndCopyBtn, "[Space] ", new Color(WpfColors.PrimaryButtonForeground, 0.85f), 11, WpfColors.PrimaryButtonForeground, 13,
             padX: 16, leadFont: GodotFonts.Mono, minWidth: 140f);
         _locate.SetText("Arm & Locate");
+        SoftenLocateButton();
         WireButton(_locateAndCopyBtn, OnLocateAndCopyPressed);
 
         WireDirectApplyButton();
@@ -171,6 +172,12 @@ public partial class FocusSpotlightModalViewNode : Control
                 break;
             case ReDirectApplyMenuId:
                 if (_viewModel?.ReDirectApplyCommand.CanExecute(null) == true) _viewModel.ReDirectApplyCommand.Execute(null);
+                break;
+            case ShowLastAppliedMenuId:
+                if (_viewModel?.ShowLastAppliedCommand.CanExecute(null) == true) _viewModel.ShowLastAppliedCommand.Execute(null);
+                break;
+            case DirectApplyAndShowMenuId:
+                if (_viewModel?.DirectApplyAndShowCommand.CanExecute(null) == true) _viewModel.DirectApplyAndShowCommand.Execute(null);
                 break;
         }
     }

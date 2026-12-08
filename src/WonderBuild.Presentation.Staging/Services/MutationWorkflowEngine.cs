@@ -155,10 +155,12 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     private Task OneTransitionAsync(Func<Task> transition, CancellationToken ct) =>
         OneTransitionAsync(async () => { await transition(); return true; }, ct);
 
-    public Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default) =>
-        OneTransitionAsync(() => ArmCoreAsync(id, ct), ct);
+    public Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default) => ArmAsync(id, bringEditorForward: true, ct);
 
-    private async Task<bool> ArmCoreAsync(ScopedMutationId id, CancellationToken ct)
+    public Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct = default) =>
+        OneTransitionAsync(() => ArmCoreAsync(id, bringEditorForward, ct), ct);
+
+    private async Task<bool> ArmCoreAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct)
     {
         var target = FindItem(id);
         if (target == null)
@@ -191,9 +193,12 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         BeginArmInFlight(id, previousToken, armToken);
 
         bool staged;
+        string? replacedText;
         try
         {
-            staged = await _stagingDispatcher.StageAndLocateAsync(target, armToken, _baselines, ct);
+            var located = await _stagingDispatcher.StageAndLocateAsync(target, armToken, _baselines, ct, bringEditorForward);
+            staged = located.Success;
+            replacedText = located.ReplacedText;
         }
         catch (MutationConflictException ex)
         {
@@ -232,7 +237,8 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         {
             State = MutationLifecycleState.Armed,
             CurrentArmSessionToken = armToken,
-            StateReason = latest.IsBlockedByDiscardedPrerequisite ? latest.StateReason : null
+            StateReason = latest.IsBlockedByDiscardedPrerequisite ? latest.StateReason : null,
+            ReplacedText = replacedText ?? latest.ReplacedText
         };
 
         UpdateItemInternal(updated);
@@ -353,7 +359,8 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         {
             State = MutationLifecycleState.Applied,
             CurrentArmSessionToken = null,
-            StateReason = applyResult.Reason ?? "Applied directly"
+            StateReason = applyResult.Reason ?? "Applied directly",
+            ReplacedText = applyResult.ReplacedText ?? target.ReplacedText
         };
 
         // The editor's status event for this apply usually arrives before this response. It has then recorded the next

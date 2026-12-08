@@ -75,6 +75,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
         Profiles.Clear();
 
         _loadedKeys.Clear();
+        string[] profileNames = settings.AgentProfiles.Select(p => p.ProfileName).ToArray();
         foreach (var profile in settings.AgentProfiles)
         {
             var itemVm = new AgentProfileItemViewModel(profile);
@@ -86,7 +87,9 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             string stored;
             try
             {
-                stored = _settingsManager.GetStoredProfileApiKey(profile.ProfileName) ?? string.Empty;
+                stored = _settingsManager.GetStoredProfileApiKey(profile.ProfileName, profileNames) ?? string.Empty;
+                if (stored.Length == 0)
+                    _ = UserSettingsManager.FindProfileKeyEnvironmentVariable(profile.ProfileName, profileNames);
             }
             catch (SecretStoreException ex)
             {
@@ -113,6 +116,16 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
         settings.AgentProfiles = Profiles.Select(p => p.ToConfig()).ToList();
     }
 
+    public void PrepareSave()
+    {
+        string[] names = Profiles.Select(p => p.ProfileName).ToArray();
+        var duplicate = names.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
+        if (duplicate != null)
+            throw new SecretStoreException($"Multiple profiles are named '{duplicate.Key}'. Give each profile a distinct name before saving its key.");
+
+        _settingsManager.DiscardResolvedProfileKeyAliases(_loadedKeys.Values.Select(p => p.ProfileName), names);
+    }
+
     /// <summary>
     /// Writes only what the user changed: a new or edited key is stored, a cleared one is deleted, a renamed
     /// profile's key moves to the new name, and a deleted profile's key is deleted with it.
@@ -121,15 +134,15 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     {
         DeleteKeysOfRemovedProfiles();
 
+        var namesInUse = Profiles.Select(profile => profile.ProfileName).ToHashSet(StringComparer.Ordinal);
         foreach (var profile in Profiles)
         {
             var (loadedName, loadedKey) = _loadedKeys.TryGetValue(profile, out var loaded) ? loaded : (profile.ProfileName, string.Empty);
             bool renamed = !string.Equals(loadedName, profile.ProfileName, StringComparison.Ordinal);
             if (!renamed && string.Equals(loadedKey, profile.ApiKey, StringComparison.Ordinal)) continue;
 
-            // The old name first: both names can map to the same stored entry.
-            if (renamed) WriteKey(loadedName, string.Empty);
-            WriteKey(profile.ProfileName, profile.ApiKey);
+            _settingsManager.SetProfileApiKey(profile.ProfileName, profile.ApiKey);
+            if (renamed && !namesInUse.Contains(loadedName)) _settingsManager.SetProfileApiKey(loadedName, string.Empty);
             _loadedKeys[profile] = (profile.ProfileName, profile.ApiKey);
         }
 
@@ -145,37 +158,16 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
         var removed = _loadedKeys.Keys.Where(item => !Profiles.Contains(item)).ToList();
         if (removed.Count == 0) return;
 
-        var namesInUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var profile in Profiles)
-        {
-            namesInUse.UnionWith(SecretNames(_loadedKeys.TryGetValue(profile, out var loaded) ? loaded.ProfileName : profile.ProfileName));
-            namesInUse.UnionWith(SecretNames(profile.ProfileName));
-        }
+        var loadedNamesInUse = Profiles.Where(_loadedKeys.ContainsKey)
+            .Select(profile => _loadedKeys[profile].ProfileName).ToHashSet(StringComparer.Ordinal);
 
         foreach (var item in removed)
         {
-            foreach (string name in SecretNames(_loadedKeys[item].ProfileName))
-            {
-                if (!namesInUse.Contains(name)) _settingsManager.SetSecret(name, string.Empty);
-            }
+            string name = _loadedKeys[item].ProfileName;
+            if (!loadedNamesInUse.Contains(name)) _settingsManager.SetProfileApiKey(name, string.Empty);
             _loadedKeys.Remove(item);
         }
     }
-
-    /// <summary>
-    /// Stores the key under its one name and removes a copy under the legacy name, or deletes both when it is empty.
-    /// </summary>
-    private void WriteKey(string profileName, string apiKey)
-    {
-        string name = ProfileApiKeyNames.Stored(profileName);
-        string legacy = ProfileApiKeyNames.Legacy(profileName);
-
-        _settingsManager.SetSecret(name, apiKey);
-        // On Windows the two names can be the same entry (its files ignore case): clearing it would undo the write.
-        if (!string.Equals(name, legacy, StringComparison.OrdinalIgnoreCase)) _settingsManager.SetSecret(legacy, string.Empty);
-    }
-
-    private static string[] SecretNames(string profileName) => ProfileApiKeyNames.For(profileName);
 
     public void ResetToDefaults()
     {

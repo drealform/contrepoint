@@ -34,6 +34,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public AboutSettingsSectionViewModel AboutSection { get; }
     public WorkspaceSettingsSectionViewModel WorkspaceSection { get; }
 
+    /// <summary>Settings › Licence; null where licensing is not registered (tests that build sections by hand).</summary>
+    public LicenseSettingsSectionViewModel? LicenseSection { get; }
+
+    /// <summary>The tab to open on (a <see cref="WonderBuild.Presentation.Abstractions.SettingsTabNames"/> value); null keeps the usual one.</summary>
+    public string? StartTab { get; set; }
+
     public SettingsViewModel(
         LlmServiceFactory llmFactory,
         IEnumerable<ISettingsSectionViewModel> sections,
@@ -60,6 +66,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ?? new AboutSettingsSectionViewModel();
         WorkspaceSection = _sections.OfType<WorkspaceSettingsSectionViewModel>().FirstOrDefault()
             ?? new WorkspaceSettingsSectionViewModel();
+        LicenseSection = _sections.OfType<LicenseSettingsSectionViewModel>().FirstOrDefault();
 
         LoadAllSections();
     }
@@ -83,6 +90,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             Serilog.Log.Information("[SaveTiming] stage {Stage}: {Ms:F1} ms", name, stage.Elapsed.TotalMilliseconds);
             stage.Restart();
+        }
+
+        try
+        {
+            ProfilesSection.PrepareSave();
+        }
+        catch (SecretStoreException ex)
+        {
+            SaveError = ex.Message;
+            return;
         }
 
         await _settingsManager.UpdateAsync(settings =>

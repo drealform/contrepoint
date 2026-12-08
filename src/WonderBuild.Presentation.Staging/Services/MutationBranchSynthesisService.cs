@@ -81,7 +81,8 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
         ScopedMutationId targetId,
         IStagingSynthesisTarget coordinator,
         IAgentProfileProvider agentConfig,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? contextFiles = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId.MutationId);
         ArgumentNullException.ThrowIfNull(coordinator);
@@ -151,15 +152,17 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 new[] { retryTarget }
             );
 
-            // Reuse the exact Session Ledger & Run Context (including all hydrated files) from the planning run
+            // The planning run's context while it is this change set's, else its files read again (ResolveContextAsync).
             LedgerSnapshot ledger;
             RunSegment runSegment;
             FileBaseline? generatedFrom = null;
 
-            if (_promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) && cachedLedger != null && cachedRun != null)
+            if (await ResolveContextAsync(contextFiles, new[] { vertex.FilePath }, ct) is { } resolved)
             {
-                ledger = cachedLedger;
-                runSegment = cachedRun;
+                ledger = resolved.Ledger;
+                runSegment = resolved.Run;
+                // INVARIANT: a change's own baseline is the text it was generated from: the file as read again.
+                if (resolved.ReadFiles.TryGetValue(vertex.FilePath, out var own)) generatedFrom = own with { MutationId = FileBaselineStore.Key(targetId) };
             }
             else
             {
@@ -391,7 +394,8 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
         string taskTitle,
         IStagingSynthesisTarget coordinator,
         IAgentProfileProvider agentConfig,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? contextFiles = null)
     {
         ArgumentNullException.ThrowIfNull(mutations);
         ArgumentNullException.ThrowIfNull(coordinator);
@@ -420,13 +424,6 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 _logSink?.AppendLog($"[{DateTime.Now:HH:mm:ss}] [ERROR] Cannot instantiate client for profile '{profile.ProfileName}'{(clientError == null ? "." : $": {clientError}")}");
                 return;
             }
-
-            ActiveFileData? activeDoc = null;
-            if (_peripheral != null)
-            {
-                activeDoc = await _peripheral.GetActiveEditorContextAsync(ct);
-            }
-            var context = activeDoc?.Content ?? string.Empty;
 
             var targetsDto = new List<TargetChangeItem>(mutations.Count);
             foreach (var m in mutations)
@@ -458,21 +455,48 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 targetsDto
             );
 
+            // The planning run's context while it is this change set's, else its files read again (ResolveContextAsync);
+            // with no file known at all, the cached context or the active editor's document as before.
             LedgerSnapshot ledger;
             RunSegment runSegment;
+            var resolved = await ResolveContextAsync(contextFiles, mutations.Select(m => m.FilePath), ct);
 
-            if (_promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) && cachedLedger != null && cachedRun != null)
+            if (resolved != null)
+            {
+                ledger = resolved.Ledger;
+                runSegment = resolved.Run;
+            }
+            else if (_promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) && cachedLedger != null && cachedRun != null)
             {
                 ledger = cachedLedger;
                 runSegment = cachedRun;
             }
             else
             {
+                var activeDoc = _peripheral != null ? await _peripheral.GetActiveEditorContextAsync(ct) : null;
                 ledger = new LedgerSnapshot(
                     L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
                     L1_WorkspaceKnowledge: string.Empty
                 );
-                runSegment = new RunSegment(R0_BaseContext: context);
+                runSegment = new RunSegment(R0_BaseContext: activeDoc?.Content ?? string.Empty);
+            }
+
+            // A change generated from files read again keeps the text it was generated from as its baseline.
+            var byId = new Dictionary<string, MutationVertex>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in mutations)
+            {
+                byId[m.Id] = m;
+                byId[m.ScopedId.ToString()] = m;
+            }
+            void Update(MutationCodeResult result)
+            {
+                if (resolved != null && result.Succeeded && !string.IsNullOrWhiteSpace(result.ReplacementCode) &&
+                    byId.TryGetValue(result.TargetId ?? string.Empty, out var change) &&
+                    resolved.ReadFiles.TryGetValue(change.FilePath, out var file))
+                {
+                    coordinator.StoreChangeBaseline(change.ScopedId, file.FilePath, file.Text);
+                }
+                coordinator.UpdateMutationResult(result);
             }
 
             var synthesisPhase = new MutationSynthesisPhase(JsonOptions, _prompts, promptSet: TaskPromptSet.ForChanges(targetsDto.Select(t => t.Description)));
@@ -480,7 +504,8 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
 
             try
             {
-                _logSink?.AppendLog($"[{DateTime.Now:HH:mm:ss}] Synthesizing {mutations.Count} unloaded mutation(s) for '{taskTitle}'...");
+                string contextNote = resolved == null ? "no file context" : resolved.ReadFiles.Count > 0 ? $"{resolved.ReadFiles.Count} file(s) read again" : "the planning run's context";
+                _logSink?.AppendLog($"[{DateTime.Now:HH:mm:ss}] Synthesizing {mutations.Count} mutation(s) for '{taskTitle}' ({contextNote})...");
 
                 await foreach (var progress in synthesisPhase.ExecuteAsync(
                     client,
@@ -489,7 +514,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                     runSegment,
                     batchOutline,
                     targetsDto,
-                    userPrompt: $"Synthesize unloaded mutations: {taskTitle}",
+                    userPrompt: $"Synthesize mutations: {taskTitle}",
                     isFallback: false,
                     cachedContentName: ledger.SessionPrefixHash,
                     snippetLookup: snippetLookup,
@@ -498,7 +523,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 {
                     if (progress.StructuredPayload is MutationCodeResult mutResult)
                     {
-                        coordinator.UpdateMutationResult(mutResult);
+                        Update(mutResult);
                     }
                     else if (progress.StructuredPayload is WonderBuild.Core.History.ModelOutputEvent modelOutput)
                     {
@@ -508,7 +533,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                     {
                         foreach (var mut in batchSchema.Mutations)
                         {
-                            coordinator.UpdateMutationResult(mut);
+                            Update(mut);
                         }
                     }
 
@@ -535,6 +560,51 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
         {
             DecrementBusy();
         }
+    }
+
+    /// <summary>The run context code is generated in, and the files read again for it (empty when the cache is used).</summary>
+    private sealed record SynthesisContext(LedgerSnapshot Ledger, RunSegment Run, IReadOnlyDictionary<string, FileBaseline> ReadFiles);
+
+    /// <summary>
+    /// The context for generating the code of changes in <paramref name="targetFiles"/> of a change set that read
+    /// <paramref name="contextFiles"/> (its hydrated files): the cached run context while it holds every one of them (the
+    /// run that planned the change set, still in memory), else those files read again from disk. The cache holds only
+    /// the latest run, so after a restart or once another task ran it is another task's or empty, and is not used.
+    /// Null when no file is known or none can be read.
+    /// </summary>
+    private async Task<SynthesisContext?> ResolveContextAsync(IReadOnlyList<string>? contextFiles, IEnumerable<string> targetFiles, CancellationToken ct)
+    {
+        var wanted = (contextFiles ?? Array.Empty<string>()).Concat(targetFiles)
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (wanted.Count == 0) return null;
+
+        if (_promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) &&
+            cachedLedger != null && cachedRun != null && HoldsAll(cachedRun, wanted))
+        {
+            return new SynthesisContext(cachedLedger, cachedRun, new Dictionary<string, FileBaseline>());
+        }
+
+        var read = new Dictionary<string, FileBaseline>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in wanted)
+        {
+            if (await ReadRetryTargetAsync(path, ct) is { } file) read[path] = file;
+        }
+        if (read.Count == 0) return null;
+
+        var ledger = new LedgerSnapshot(
+            L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
+            L1_WorkspaceKnowledge: string.Empty);
+        string files = WorkspaceHydrationPhase.Compose(read.Select(f => (f.Key, f.Value.Text)).ToList(), null);
+        return new SynthesisContext(ledger, new RunSegment(R0_BaseContext: files), read);
+    }
+
+    /// <summary>Whether the run's context names every one of <paramref name="files"/> (as its file headers show them).</summary>
+    internal static bool HoldsAll(RunSegment run, IEnumerable<string> files)
+    {
+        string text = $"{run.R0_BaseContext}\n{run.R1_ReboundContext}".Replace('\\', '/');
+        return files.All(f => text.Contains(f.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase));
     }
 
     private void IncrementBusy()

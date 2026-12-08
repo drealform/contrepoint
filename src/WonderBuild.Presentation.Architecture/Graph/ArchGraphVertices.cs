@@ -682,7 +682,7 @@ public sealed partial class ArchStructuralFileVertex : StagingVertexBase, IArchP
     private bool _isSelected;
 
     /// <summary>One display line for a slim card ("4 projects", "31 files · 9 steps", "3 anchors").</summary>
-    public string CardMetaText { get; init; } = string.Empty;
+    public string CardMetaText { get; set; } = string.Empty;
 
     /// <summary>The card's one status badge (see <see cref="ArchStatusBadgeKind"/> for the order), or null.</summary>
     public string? StatusBadgeText { get; init; }
@@ -712,8 +712,10 @@ public sealed partial class ArchFolderLabelVertex : StagingVertexBase, IArchPosi
 
     public string NodeId { get; init; } = string.Empty;
 
-    /// <summary>The folder inside the project ("Context/", or "./" for the project's own folder).</summary>
+    /// <summary>The folder inside the project ("Context/", or "./" for the project's own folder), or a section heading such as "No links in this project".</summary>
     public string FolderPath { get; init; } = string.Empty;
+    public string KindLabel { get; init; } = "Folder";
+    public string? Summary { get; init; }
     public int FileCount { get; init; }
 
     public string Label => $"{FolderPath} · {FileCount} file{(FileCount == 1 ? string.Empty : "s")}";

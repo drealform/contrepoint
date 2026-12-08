@@ -39,7 +39,9 @@ public sealed class PromptCatalogServiceTests : IDisposable
         File.WriteAllText(path, text.Replace(oldText, newText, StringComparison.Ordinal));
     }
 
-    private static string Default(string id) => PromptCatalogService.LoadDefaults(userFolder: Path.GetTempPath()).Get(id);
+    private static readonly IPromptCatalog ShippedCatalog = PromptCatalogService.LoadDefaults(userFolder: Path.GetTempPath());
+
+    private static string Default(string id) => ShippedCatalog.Get(id);
 
     // --- Defaults ---
 

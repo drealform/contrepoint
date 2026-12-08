@@ -118,6 +118,18 @@ public sealed class TaskStagingSession
 
     public IReadOnlyList<MutationVertex> ActiveQueue => Queue.OrderedQueue;
 
+    /// <summary>
+    /// The change armed or applied last: the next change to apply is the first open one after it (ApplyCursor). Null
+    /// for a change set just loaded, which starts at its first open change.
+    /// </summary>
+    public ScopedMutationId? ApplyCursorAfter { get; private set; }
+
+    /// <summary>A change was armed or applied: the next change to apply is looked for after it.</summary>
+    public void NoteHandled(ScopedMutationId id) => ApplyCursorAfter = id;
+
+    /// <summary>The change Arm next arms and the graph marks Next (never the armed one), or null when none is left.</summary>
+    public MutationVertex? NextToApply => ActiveQueue.FirstOrDefault(m => m.IsNextToApply);
+
     public void NotifyChanged() => Changed?.Invoke();
 
     /// <summary>The alternative branches on the graph.</summary>
@@ -153,6 +165,7 @@ public sealed class TaskStagingSession
     {
         ChangeSet = plan;
         Baselines.Reset(plan.FileBaselines);
+        ApplyCursorAfter = null;
         if (!restoring)
         {
             _wasSettled = false;
@@ -183,6 +196,7 @@ public sealed class TaskStagingSession
         ChangeSet = null;
         Baselines.Reset(null);
         LastAgentResponse = null;
+        ApplyCursorAfter = null;
         _wasSettled = false;
         PreferredOrientation = null;
         BookmarkedChange = null;
@@ -192,11 +206,13 @@ public sealed class TaskStagingSession
 
     public void SyncEngine() => Engine.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(ActiveQueue));
 
-    /// <summary>Refreshes prerequisite locks and completion, and announces when the task has just settled.</summary>
+    /// <summary>Refreshes prerequisite locks, completion and the next change to apply, and announces when the task has just settled.</summary>
     public void RefreshCompletion()
     {
-        StagingGraphEvaluator.RefreshPrerequisiteLocks(ActiveQueue);
-        StagingGraphEvaluator.RefreshCompletion(Graph, ActiveQueue);
+        var queue = ActiveQueue;
+        StagingGraphEvaluator.RefreshPrerequisiteLocks(queue);
+        StagingGraphEvaluator.RefreshCompletion(Graph, queue);
+        StagingGraphEvaluator.RefreshNextToApply(Graph, queue, AllMutationVertices(), Engine.CurrentlyArmedItem?.Id ?? ApplyCursorAfter);
 
         bool settled = ActiveQueue.Any(m => m.IsApplied) &&
                        ActiveQueue.All(m => m.IsApplied || m.IsRejected || m.State is MutationState.Skipped or MutationState.Conflict or MutationState.Error);

@@ -25,5 +25,20 @@ public enum UserIntentAction
     RetryFocus,
     PeekInEditorFocus,
 
-    AppendProblemsToPrompt
+    /// <summary>Brings the editor forward on the change a direct apply wrote last (⇧L in Inspect, Ctrl+Shift+L anywhere).</summary>
+    ShowLastApplied,
+
+    AppendProblemsToPrompt,
+
+    /// <summary>Arm &amp; Locate on the shown task's next change, without Inspection Focus (Ctrl+Shift+Space).</summary>
+    ArmNext,
+
+    /// <summary>Hides the next change the HUD offers after an apply (Esc).</summary>
+    DismissNextArmed,
+
+    /// <summary>Rejects the armed change outside Inspection Focus (X, Delete or S, as in Inspect); the chain arms the next.</summary>
+    DiscardArmed,
+
+    /// <summary>Inspection Focus's Before/After: the anchor beside the new code, as a diff (B).</summary>
+    ToggleBeforeFocus
 }

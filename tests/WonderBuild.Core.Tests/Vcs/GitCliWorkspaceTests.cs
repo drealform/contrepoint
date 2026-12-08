@@ -3,13 +3,13 @@ using WonderBuild.Core.Vcs;
 
 namespace WonderBuild.Core.Tests.Vcs;
 
-/// <summary>Boundary tests: real git against throw-away repositories in the temp folder.</summary>
-public sealed class GitCliWorkspaceTests : IDisposable
+/// <summary>Shared temp-repo plumbing for <see cref="GitCliWorkspace"/> real-git tests.</summary>
+public abstract class GitCliWorkspaceTestBase : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"WB_Git_{Guid.NewGuid():N}");
-    private readonly GitCliWorkspace _git = new();
+    protected readonly string _root = Path.Combine(Path.GetTempPath(), $"WB_Git_{Guid.NewGuid():N}");
+    protected readonly GitCliWorkspace _git = new();
 
-    public GitCliWorkspaceTests()
+    protected GitCliWorkspaceTestBase()
     {
         Directory.CreateDirectory(_root);
     }
@@ -33,26 +33,30 @@ public sealed class GitCliWorkspaceTests : IDisposable
         }
     }
 
-    private string InitRepo(string? folder = null)
+    protected string InitRepo(string? folder = null, string? extraConfig = null)
     {
         string dir = folder ?? _root;
         Directory.CreateDirectory(dir);
         Git(dir, "init", "-q", "-b", "main");
-        Git(dir, "config", "user.name", "WonderBuild Test");
-        Git(dir, "config", "user.email", "test@example.invalid");
-        Git(dir, "config", "commit.gpgsign", "false");
-        Git(dir, "config", "core.autocrlf", "false");
+        AppendGitConfig(dir,
+            "[user]\n\tname = WonderBuild Test\n\temail = test@example.invalid\n" +
+            "[commit]\n\tgpgsign = false\n" +
+            "[core]\n\tautocrlf = false\n" +
+            (extraConfig ?? string.Empty));
         return dir;
     }
 
-    private static string Git(string dir, params string[] args)
+    protected static void AppendGitConfig(string dir, string configSection) =>
+        File.AppendAllText(Path.Combine(dir, ".git", "config"), "\n" + configSection);
+
+    protected static string Git(string dir, params string[] args)
     {
         var result = RunGit(dir, args);
         Assert.True(result.ExitCode == 0, $"git {string.Join(' ', args)}: {result.Error}");
         return result.Output.Trim();
     }
 
-    private static (int ExitCode, string Output, string Error) RunGit(string dir, params string[] args)
+    protected static (int ExitCode, string Output, string Error) RunGit(string dir, params string[] args)
     {
         var info = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         info.ArgumentList.Add("-C");
@@ -65,20 +69,91 @@ public sealed class GitCliWorkspaceTests : IDisposable
         return (p.ExitCode, output, error);
     }
 
-    private void Write(string relative, string content)
+    protected void Write(string relative, string content)
     {
         string path = Path.Combine(_root, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
     }
 
-    private void CommitBaseline()
+    protected void CommitBaseline()
     {
         Write("a.txt", "one\n");
         Git(_root, "add", "-A");
         Git(_root, "commit", "-q", "-m", "baseline");
     }
+}
 
+/// <summary>Pure unit tests for <see cref="GitCliWorkspace"/> (no git subprocesses; always run locally).</summary>
+public sealed class GitCliWorkspaceUnitTests : GitCliWorkspaceTestBase
+{
+    [Theory]
+    [InlineData("HEAD")]
+    [InlineData("--abort")]
+    [InlineData("abc")]
+    [InlineData("0123456g")]
+    public async Task ShaArguments_AreValidated(string sha)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _git.RevertAsync(_root, sha));
+        await Assert.ThrowsAsync<ArgumentException>(() => _git.GetCommitFilesAsync(_root, sha));
+    }
+
+    [Fact]
+    public void ResolveGitExecutable_SkipsPathEntriesInsideTheWorkspaceAndRelativeOnes()
+    {
+        string planted = Path.Combine(_root, "tools");
+        Directory.CreateDirectory(planted);
+        File.WriteAllText(Path.Combine(planted, OperatingSystem.IsWindows() ? "git.exe" : "git"), "not git");
+        string realPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        var git = new GitCliWorkspace(
+            () => string.Join(Path.PathSeparator, planted, ".", "tools", realPath), TimeSpan.FromSeconds(30));
+
+        string resolved = git.ResolveGitExecutable(_root);
+
+        Assert.False(resolved.StartsWith(_root, StringComparison.OrdinalIgnoreCase), resolved);
+    }
+
+    [Fact]
+    public void ResolveGitExecutable_SkipsMalformedPathEntries_AndHandlesDriveRootWorkspace()
+    {
+        string realPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        string malformed = "C:\\bad\0entry";
+        var git = new GitCliWorkspace(
+            () => string.Join(Path.PathSeparator, malformed, realPath), TimeSpan.FromSeconds(30));
+
+        string resolved = git.ResolveGitExecutable(_root);
+        Assert.True(File.Exists(resolved), resolved);
+
+        string otherDriveRoot = string.Equals(Path.GetPathRoot(resolved), @"Z:\", StringComparison.OrdinalIgnoreCase) ? @"Y:\" : @"Z:\";
+        Assert.Equal(resolved, git.ResolveGitExecutable(otherDriveRoot));
+    }
+
+    [Fact]
+    public async Task MissingGit_ThrowsAClearError()
+    {
+        var git = new GitCliWorkspace(() => _root, TimeSpan.FromSeconds(30));
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => git.GetStatusAsync(_root));
+
+        Assert.Contains("git was not found on PATH", error.Message);
+    }
+
+    [Fact]
+    public void ParsePorcelainStatus_ReadsRenamesAndUntracked()
+    {
+        var changes = GitCliWorkspace.ParsePorcelainStatus("R  new.cs\0old.cs\0 M b.cs\0?? c d.cs\0");
+
+        Assert.Equal(new[] { "R new.cs", "M b.cs", "? c d.cs" }, changes.Select(c => $"{c.Status} {c.Path}"));
+    }
+}
+
+/// <summary>
+/// Real-git commit/status/diff boundary tests. Split into parallel classes and excluded from default local runs via
+/// <c>Category=Git</c>; run on demand with <c>dotnet test --filter Category=Git</c> (CI runs all tests).
+/// </summary>
+[Trait("Category", "Git")]
+public sealed class GitCliCommitAndStatusTests : GitCliWorkspaceTestBase
+{
     [Fact]
     public async Task CommitAll_OnNewRepository_CommitsUntrackedFilesAndKeepsIgnoredOnes()
     {
@@ -184,6 +259,43 @@ public sealed class GitCliWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task DescribeChanges_LeavesOutSecretLikeContent_AndCaps()
+    {
+        InitRepo();
+        Write("a.txt", "one\n");
+        Write(".env", "TOKEN=old\n");
+        Write("AppSecrets.json", "SECRET=old\n");
+        Write("Cert.KEY", "KEY=old\n");
+        Git(_root, "add", "-A");
+        Git(_root, "commit", "-q", "-m", "baseline");
+        Write("a.txt", "visible change\n");
+        Write(".env", "TOKEN=new-secret\n");
+        Write("AppSecrets.json", "SECRET=new-app-secret\n");
+        Write("Cert.KEY", "KEY=new-key-secret\n");
+        Write("untracked.txt", "untracked body\n");
+
+        string text = await _git.DescribeChangesAsync(_root, 100_000);
+
+        Assert.Contains("M .env", text);
+        Assert.Contains("M AppSecrets.json", text);
+        Assert.Contains("M Cert.KEY", text);
+        Assert.Contains("? untracked.txt", text);
+        Assert.Contains("+visible change", text);
+        Assert.DoesNotContain("new-secret", text);
+        Assert.DoesNotContain("new-app-secret", text);
+        Assert.DoesNotContain("new-key-secret", text);
+        Assert.DoesNotContain("untracked body", text);
+
+        string capped = await _git.DescribeChangesAsync(_root, 40);
+        Assert.Equal(40, capped.Length);
+        Assert.EndsWith("[diff truncated]", capped);
+    }
+}
+
+[Trait("Category", "Git")]
+public sealed class GitCliRevertTests : GitCliWorkspaceTestBase
+{
+    [Fact]
     public async Task Revert_UndoesTheCommitWithANewCommit()
     {
         InitRepo();
@@ -202,8 +314,7 @@ public sealed class GitCliWorkspaceTests : IDisposable
     [Fact]
     public async Task Revert_WithReferenceStyleConfigured_IsStillFoundBySha()
     {
-        InitRepo();
-        Git(_root, "config", "revert.reference", "true");
+        InitRepo(extraConfig: "[revert]\n\treference = true\n");
         CommitBaseline();
         Write("a.txt", "changed\n");
         var commit = await _git.CommitAllAsync(_root, "Change a");
@@ -223,7 +334,6 @@ public sealed class GitCliWorkspaceTests : IDisposable
         Write("a.txt", "changed\n");
         var commit = await _git.CommitAllAsync(_root, "Change a");
         using var cts = new CancellationTokenSource();
-        // The PATH lookup runs before every git process: the first one after HEAD moved is the revert's read-back.
         string? path = Environment.GetEnvironmentVariable("PATH");
         var git = new GitCliWorkspace(() =>
         {
@@ -299,53 +409,6 @@ public sealed class GitCliWorkspaceTests : IDisposable
         Assert.Equal(conflictText, File.ReadAllText(Path.Combine(_root, "a.txt")));
     }
 
-    [Theory]
-    [InlineData("HEAD")]
-    [InlineData("--abort")]
-    [InlineData("abc")]
-    [InlineData("0123456g")]
-    public async Task ShaArguments_AreValidated(string sha)
-    {
-        InitRepo();
-        CommitBaseline();
-
-        await Assert.ThrowsAsync<ArgumentException>(() => _git.RevertAsync(_root, sha));
-        await Assert.ThrowsAsync<ArgumentException>(() => _git.GetCommitFilesAsync(_root, sha));
-    }
-
-    [Fact]
-    public async Task DescribeChanges_LeavesOutSecretLikeContent_AndCaps()
-    {
-        InitRepo();
-        Write("a.txt", "one\n");
-        Write(".env", "TOKEN=old\n");
-        Write("AppSecrets.json", "SECRET=old\n");
-        Write("Cert.KEY", "KEY=old\n");
-        Git(_root, "add", "-A");
-        Git(_root, "commit", "-q", "-m", "baseline");
-        Write("a.txt", "visible change\n");
-        Write(".env", "TOKEN=new-secret\n");
-        Write("AppSecrets.json", "SECRET=new-app-secret\n");
-        Write("Cert.KEY", "KEY=new-key-secret\n");
-        Write("untracked.txt", "untracked body\n");
-
-        string text = await _git.DescribeChangesAsync(_root, 100_000);
-
-        Assert.Contains("M .env", text);
-        Assert.Contains("M AppSecrets.json", text);
-        Assert.Contains("M Cert.KEY", text);
-        Assert.Contains("? untracked.txt", text);
-        Assert.Contains("+visible change", text);
-        Assert.DoesNotContain("new-secret", text);
-        Assert.DoesNotContain("new-app-secret", text);
-        Assert.DoesNotContain("new-key-secret", text);
-        Assert.DoesNotContain("untracked body", text);
-
-        string capped = await _git.DescribeChangesAsync(_root, 40);
-        Assert.Equal(40, capped.Length);
-        Assert.EndsWith("[diff truncated]", capped);
-    }
-
     [Fact]
     public async Task Revert_WithUnknownSha_ThrowsGitErrorWithoutAbortClaim()
     {
@@ -357,57 +420,11 @@ public sealed class GitCliWorkspaceTests : IDisposable
         Assert.Equal("revert", error.Command);
         Assert.DoesNotContain("could not be aborted", error.Message);
     }
+}
 
-    [Fact]
-    public void ResolveGitExecutable_SkipsPathEntriesInsideTheWorkspaceAndRelativeOnes()
-    {
-        string planted = Path.Combine(_root, "tools");
-        Directory.CreateDirectory(planted);
-        File.WriteAllText(Path.Combine(planted, OperatingSystem.IsWindows() ? "git.exe" : "git"), "not git");
-        string realPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        var git = new GitCliWorkspace(
-            () => string.Join(Path.PathSeparator, planted, ".", "tools", realPath), TimeSpan.FromSeconds(30));
-
-        string resolved = git.ResolveGitExecutable(_root);
-
-        Assert.False(resolved.StartsWith(_root, StringComparison.OrdinalIgnoreCase), resolved);
-    }
-
-    [Fact]
-    public void ResolveGitExecutable_SkipsMalformedPathEntries_AndHandlesDriveRootWorkspace()
-    {
-        string realPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        string malformed = "C:\\bad\0entry";
-        var git = new GitCliWorkspace(
-            () => string.Join(Path.PathSeparator, malformed, realPath), TimeSpan.FromSeconds(30));
-
-        string resolved = git.ResolveGitExecutable(_root);
-        Assert.True(File.Exists(resolved), resolved);
-
-        // Use a drive root other than the drive hosting git.exe so the drive-root separator check runs without skipping git itself.
-        string otherDriveRoot = string.Equals(Path.GetPathRoot(resolved), @"Z:\", StringComparison.OrdinalIgnoreCase) ? @"Y:\" : @"Z:\";
-        Assert.Equal(resolved, git.ResolveGitExecutable(otherDriveRoot));
-    }
-
-    [Fact]
-    public async Task MissingGit_ThrowsAClearError()
-    {
-        InitRepo();
-        var git = new GitCliWorkspace(() => _root, TimeSpan.FromSeconds(30));
-
-        var error = await Assert.ThrowsAsync<GitCommandException>(() => git.GetStatusAsync(_root));
-
-        Assert.Contains("git was not found on PATH", error.Message);
-    }
-
-    [Fact]
-    public void ParsePorcelainStatus_ReadsRenamesAndUntracked()
-    {
-        var changes = GitCliWorkspace.ParsePorcelainStatus("R  new.cs\0old.cs\0 M b.cs\0?? c d.cs\0");
-
-        Assert.Equal(new[] { "R new.cs", "M b.cs", "? c d.cs" }, changes.Select(c => $"{c.Status} {c.Path}"));
-    }
-
+[Trait("Category", "Git")]
+public sealed class GitCliPushTests : GitCliWorkspaceTestBase
+{
     [Fact]
     public async Task GetPushPreview_AndPush_PushesCommitsToUpstream()
     {
@@ -485,9 +502,7 @@ public sealed class GitCliWorkspaceTests : IDisposable
 
         string other = Path.Combine(_root, "other");
         Git(_root, "clone", "-q", bare, other);
-        Git(other, "config", "user.name", "WonderBuild Test");
-        Git(other, "config", "user.email", "test@example.invalid");
-        Git(other, "config", "commit.gpgsign", "false");
+        AppendGitConfig(other, "[user]\n\tname = WonderBuild Test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n");
         File.WriteAllText(Path.Combine(other, "other.txt"), "remote\n");
         Git(other, "add", "-A");
         Git(other, "commit", "-q", "-m", "remote commit");

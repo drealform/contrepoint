@@ -6,7 +6,7 @@ using WonderBuild.Presentation.Architecture;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Remap flow: a mapped flow mapped again from its code, keeping the user's corrections.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabMappingTests : ArchTabTestBase
 {
     private const string RemapAnswer = """
         ```json

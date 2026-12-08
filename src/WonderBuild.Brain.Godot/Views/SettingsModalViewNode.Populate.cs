@@ -81,6 +81,7 @@ public partial class SettingsModalViewNode : Control
 
         PopulateProfilesTab();
         PopulateWorkspaceTab();
+        PopulateLicenceTab();
         PopulateAboutTab();
     }
 

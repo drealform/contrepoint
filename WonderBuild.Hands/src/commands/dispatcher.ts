@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { CommandRouter, requireParam } from '../ipc/commandRouter';
 import { handleGetDiagnostics } from './diagnosticsCommands';
 import { handleGetProblems } from './problemsCommands';
-import { LocateMutationPayload, DisarmMutationPayload } from '../ipc/types';
+import { LocateMutationPayload, DisarmMutationPayload, LocateMutationResultPayload } from '../ipc/types';
 import {
   handleGetActiveFile,
   handleReadFile,
@@ -20,6 +20,7 @@ import {
   handleJumpAndPaste,
   handleNavigateAndSelect,
   locateAndPrepareMutation,
+  readReplacedText,
   applyMutationDirectly,
   handleDisarmMutation
 } from './editorCommands';
@@ -28,6 +29,7 @@ import { handleGetSymbolCallEdges } from './archCallEdges';
 import { handleListDirtyFiles, handleSaveAll, handleShowCommitChanges } from './scmCommands';
 import { handleGetHostInfo } from './hostInfo';
 import { editQueue } from './editQueue';
+import { receiveCloseAnswer } from '../launcher/closeRequest';
 import { logger } from '../core/logger';
 
 const activateWindowCommand = 'workbench.action.activateWindowWithToken';
@@ -52,6 +54,7 @@ export function createConfiguredRouter(): CommandRouter {
 
   router
     .register('host/getInfo', () => handleGetHostInfo(automationWindow))
+    .register('window/closeAnswer', (params) => receiveCloseAnswer(params))
     .register('editor/supportsWindowActivation', () => supportsWindowActivation(automationWindow))
     .register(['workspace/getActiveFile', 'GET_ACTIVE_FILE'], () =>
       handleGetActiveFile()
@@ -89,8 +92,16 @@ export function createConfiguredRouter(): CommandRouter {
       requireParam(payload?.mutationId, 'mutationId');
       requireParam(payload?.filePath, 'filePath');
       requireParam(payload?.action, 'action');
-      await editQueue.run((ticket) => locateAndPrepareMutation(payload, ticket), true);
-      return { success: true };
+      const replacedText = await editQueue.run((ticket) => locateAndPrepareMutation(payload, ticket), true);
+      const result: LocateMutationResultPayload = { success: true, replacedText };
+      return result;
+    })
+    .register('editor/readReplacedText', async (params) => {
+      // Read-only: nothing is shown, selected or armed, so it does not wait in the edit queue.
+      const payload = params as LocateMutationPayload;
+      requireParam(payload?.filePath, 'filePath');
+      requireParam(payload?.action, 'action');
+      return await readReplacedText(payload);
     })
     .register('editor/activateWindow', async (params) => {
       const token: unknown = params?.activationToken;

@@ -21,6 +21,8 @@ public sealed class StagingGraphBrushSet
     /// <summary>The task root card's border and a ready (loaded) mutation card's border (TaskRootBorderColor / MutationReadyBorderColor in WPF).</summary>
     public required Color TaskRootBorder { get; init; }
     public required Color MutationReadyBorder { get; init; }
+    /// <summary>An armed change's border, glow and ARMED chip: apart from the ready, read (selected), applied and Next colours (MutationArmedBorderColor in WPF).</summary>
+    public required Color MutationArmedBorder { get; init; }
     /// <summary>The READY chip's background: a dark tint of <see cref="MutationReadyBorder"/> (MutationReadyChipBackgroundColor in WPF).</summary>
     public required Color MutationReadyChipBackground { get; init; }
     /// <summary>A file node's border and title (FileNodeBorderColor / FileNodeTitleColor in WPF).</summary>
@@ -102,6 +104,12 @@ public sealed class StagingGraphBrushSet
     public required Color NodePlateDivider { get; init; }
 
     public Color TextBright => WpfColors.TextBright;
+
+    /// <summary>
+    /// Text on a filled primary or danger button. The same as <see cref="TextBright"/> on a dark theme; white on a light
+    /// one, whose bright text is near-black and unreadable on the blue or red fill.
+    /// </summary>
+    public Color PrimaryButtonForeground => WpfColors.PrimaryButtonForeground;
     public Color TextSubtleLabel => WpfColors.TextMuted;
     public Color TextDisabled => WpfColors.TextDisabled;
     public Color ControlDarkDisabled => WpfColors.ControlDarkDisabled;
@@ -168,7 +176,7 @@ public sealed class StagingGraphBrushSet
 
     private static StagingGraphBrushSet CreateCopernicus() => new()
     {
-        CanvasBackground = H("#090C12"), SurfaceBackground = H("#0E121A"), MutationReadyChipBackground = H("#3A1428"), FileNodeBorder = H("#64748B"), FileNodeTitle = H("#CBD5E1"), WarningBadgeBackground = H("#3A1E0A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#D4AF37"), MutationReadyBorder = H("#F472B6"), TaskStripAxis = H("#2E3C56"), TaskStripAccent = H("#4A90D9"), TaskStripGlow = H("#0284C7"), TaskStripFailed = H("#F14C4C"), TaskStripLabel = H("#94A3B8"), TaskStripLabelSeparator = H("#64748B"), TaskStripLabelSelected = H("#F1F5F9"), TaskStripLabelHover = H("#CBD5E1"), ScopeBadgeCreateBorder = H("#2E7D5B"), ScopeBadgeCreateText = H("#5EEAD4"), ScopeBadgeDeleteBorder = H("#8A2525"), ScopeBadgeDeleteText = H("#F87171"), TitleBarBackground = H("#161C28"), PanelBackground = H("#121824"), ControlDarkBackground = H("#1A2232"),
+        CanvasBackground = H("#090C12"), SurfaceBackground = H("#0E121A"), MutationReadyChipBackground = H("#3A1428"), FileNodeBorder = H("#64748B"), FileNodeTitle = H("#CBD5E1"), WarningBadgeBackground = H("#3A1E0A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#D4AF37"), MutationReadyBorder = H("#F472B6"), MutationArmedBorder = H("#00F0FF"), TaskStripAxis = H("#2E3C56"), TaskStripAccent = H("#4A90D9"), TaskStripGlow = H("#0284C7"), TaskStripFailed = H("#F14C4C"), TaskStripLabel = H("#94A3B8"), TaskStripLabelSeparator = H("#64748B"), TaskStripLabelSelected = H("#F1F5F9"), TaskStripLabelHover = H("#CBD5E1"), ScopeBadgeCreateBorder = H("#2E7D5B"), ScopeBadgeCreateText = H("#5EEAD4"), ScopeBadgeDeleteBorder = H("#8A2525"), ScopeBadgeDeleteText = H("#F87171"), TitleBarBackground = H("#161C28"), PanelBackground = H("#121824"), ControlDarkBackground = H("#1A2232"),
         BrassMuted = H("#8C6D37"), BrassBright = H("#C5A059"), GoldSolar = H("#D4AF37"), Starlight = H("#E5C07B"),
         BorderMuted = H("#353E50"), BorderDark = H("#232B3A"),
         AccentPrimary = H("#007ACC"), AccentLight = H("#A6D1F5"), AccentSuccess = H("#4EC9B0"), AccentWarning = H("#FB923C"), AccentDanger = H("#F14C4C"),
@@ -194,7 +202,7 @@ public sealed class StagingGraphBrushSet
 
     private static StagingGraphBrushSet CreateAstrolabe() => new()
     {
-        CanvasBackground = H("#0A0806"), SurfaceBackground = H("#13100B"), MutationReadyChipBackground = H("#10283A"), FileNodeBorder = H("#5F9E8C"), FileNodeTitle = H("#8FCFBF"), WarningBadgeBackground = H("#3A1E0A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#E3B648"), MutationReadyBorder = H("#7DD3FC"), TaskStripAxis = H("#4A3A22"), TaskStripAccent = H("#E5B45A"), TaskStripGlow = H("#B45309"), TaskStripFailed = H("#EF4444"), TaskStripLabel = H("#A8A29E"), TaskStripLabelSeparator = H("#78716C"), TaskStripLabelSelected = H("#FAF5EB"), TaskStripLabelHover = H("#D6D3D1"), ScopeBadgeCreateBorder = H("#65A30D"), ScopeBadgeCreateText = H("#A3E635"), ScopeBadgeDeleteBorder = H("#9A4A1C"), ScopeBadgeDeleteText = H("#FB923C"), TitleBarBackground = H("#1D1710"), PanelBackground = H("#1A150E"), ControlDarkBackground = H("#241D14"),
+        CanvasBackground = H("#0A0806"), SurfaceBackground = H("#13100B"), MutationReadyChipBackground = H("#10283A"), FileNodeBorder = H("#5F9E8C"), FileNodeTitle = H("#8FCFBF"), WarningBadgeBackground = H("#3A1E0A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#E3B648"), MutationReadyBorder = H("#7DD3FC"), MutationArmedBorder = H("#E879F9"), TaskStripAxis = H("#4A3A22"), TaskStripAccent = H("#E5B45A"), TaskStripGlow = H("#B45309"), TaskStripFailed = H("#EF4444"), TaskStripLabel = H("#A8A29E"), TaskStripLabelSeparator = H("#78716C"), TaskStripLabelSelected = H("#FAF5EB"), TaskStripLabelHover = H("#D6D3D1"), ScopeBadgeCreateBorder = H("#65A30D"), ScopeBadgeCreateText = H("#A3E635"), ScopeBadgeDeleteBorder = H("#9A4A1C"), ScopeBadgeDeleteText = H("#FB923C"), TitleBarBackground = H("#1D1710"), PanelBackground = H("#1A150E"), ControlDarkBackground = H("#241D14"),
         BrassMuted = H("#8C6A32"), BrassBright = H("#CFA352"), GoldSolar = H("#E3B648"), Starlight = H("#F5DC96"),
         BorderMuted = H("#4F3C22"), BorderDark = H("#332615"),
         AccentPrimary = H("#8C6A32"), AccentLight = H("#F5DC96"), AccentSuccess = H("#56B895"), AccentWarning = H("#FB923C"), AccentDanger = H("#D9534F"),
@@ -220,7 +228,7 @@ public sealed class StagingGraphBrushSet
 
     private static StagingGraphBrushSet CreateCellarius() => new()
     {
-        CanvasBackground = H("#05070B"), SurfaceBackground = H("#0C0F17"), MutationReadyChipBackground = H("#0E2E38"), FileNodeBorder = H("#6B7A99"), FileNodeTitle = H("#B8C4D8"), WarningBadgeBackground = H("#33190A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#E8B948"), MutationReadyBorder = H("#67E8F9"), TaskStripAxis = H("#3A2A36"), TaskStripAccent = H("#93C5FD"), TaskStripGlow = H("#2C78B8"), TaskStripFailed = H("#F87171"), TaskStripLabel = H("#94A3B8"), TaskStripLabelSeparator = H("#64748B"), TaskStripLabelSelected = H("#F1F5F9"), TaskStripLabelHover = H("#CBD5E1"), ScopeBadgeCreateBorder = H("#2E8B62"), ScopeBadgeCreateText = H("#34D399"), ScopeBadgeDeleteBorder = H("#9B2C2C"), ScopeBadgeDeleteText = H("#F87171"), TitleBarBackground = H("#141927"), PanelBackground = H("#111521"), ControlDarkBackground = H("#181E2D"),
+        CanvasBackground = H("#05070B"), SurfaceBackground = H("#0C0F17"), MutationReadyChipBackground = H("#0E2E38"), FileNodeBorder = H("#6B7A99"), FileNodeTitle = H("#B8C4D8"), WarningBadgeBackground = H("#33190A"), WarningBadgeBorder = H("#FB923C"), WarningBadgeIcon = H("#FDBA74"), WarningBadgeText = H("#FED7AA"), TaskRootBorder = H("#E8B948"), MutationReadyBorder = H("#67E8F9"), MutationArmedBorder = H("#E879F9"), TaskStripAxis = H("#3A2A36"), TaskStripAccent = H("#93C5FD"), TaskStripGlow = H("#2C78B8"), TaskStripFailed = H("#F87171"), TaskStripLabel = H("#94A3B8"), TaskStripLabelSeparator = H("#64748B"), TaskStripLabelSelected = H("#F1F5F9"), TaskStripLabelHover = H("#CBD5E1"), ScopeBadgeCreateBorder = H("#2E8B62"), ScopeBadgeCreateText = H("#34D399"), ScopeBadgeDeleteBorder = H("#9B2C2C"), ScopeBadgeDeleteText = H("#F87171"), TitleBarBackground = H("#141927"), PanelBackground = H("#111521"), ControlDarkBackground = H("#181E2D"),
         BrassMuted = H("#A65E46"), BrassBright = H("#DC8E68"), GoldSolar = H("#E8B948"), Starlight = H("#F7DFAC"),
         BorderMuted = H("#4A3432"), BorderDark = H("#2E2022"),
         AccentPrimary = H("#2C78B8"), AccentLight = H("#93C5FD"), AccentSuccess = H("#56C8A8"), AccentWarning = H("#FB923C"), AccentDanger = H("#E05252"),
@@ -257,6 +265,7 @@ public sealed class StagingGraphBrushSet
         WarningBadgeText = H("#FAD6B1"),
         TaskRootBorder = H("#C5DF83"),
         MutationReadyBorder = H("#8FC8F5"),
+        MutationArmedBorder = H("#00F0FF"),
         TaskStripAxis = H("#50455D"),
         TaskStripAccent = H("#B5CF75"),
         TaskStripGlow = H("#819853"),
@@ -383,6 +392,7 @@ public sealed class StagingGraphBrushSet
         GoldSolar = H("#F2F2F2"),
         MutationAnchorBackground = H("#171717"),
         MutationReadyBorder = H("#BDBDBD"),
+        MutationArmedBorder = H("#FFFFFF"),
         MutationReadyChipBackground = H("#303030"),
         NodeHeaderBackground = H("#272727"),
         NodePlateDivider = H("#515151"),
@@ -441,7 +451,7 @@ public sealed class StagingGraphBrushSet
     {
         // The success chips and the "plan completed" banner: a pale green, as WPF's Tabula Rasa (not the dark default).
         RecommendedBadgeBackground = H("#DCFCE7"),
-        CanvasBackground = H("#F2F4F7"), SurfaceBackground = H("#F8FAFC"), MutationReadyChipBackground = H("#FCE7F3"), FileNodeBorder = H("#475569"), FileNodeTitle = H("#334155"), WarningBadgeBackground = H("#FFEDD5"), WarningBadgeBorder = H("#EA580C"), WarningBadgeIcon = H("#C2410C"), WarningBadgeText = H("#9A3412"), TaskRootBorder = H("#A16207"), MutationReadyBorder = H("#BE185D"), TaskStripAxis = H("#94A3B8"), TaskStripAccent = H("#0284C7"), TaskStripGlow = H("#0284C7"), TaskStripFailed = H("#DC2626"), TaskStripLabel = H("#64748B"), TaskStripLabelSeparator = H("#94A3B8"), TaskStripLabelSelected = H("#0F172A"), TaskStripLabelHover = H("#334155"), ScopeBadgeCreateBorder = H("#16A34A"), ScopeBadgeCreateText = H("#15803D"), ScopeBadgeDeleteBorder = H("#DC2626"), ScopeBadgeDeleteText = H("#B91C1C"), TitleBarBackground = H("#E5E7EB"), PanelBackground = H("#F1F5F9"), ControlDarkBackground = H("#E2E8F0"),
+        CanvasBackground = H("#F2F4F7"), SurfaceBackground = H("#F8FAFC"), MutationReadyChipBackground = H("#FCE7F3"), FileNodeBorder = H("#475569"), FileNodeTitle = H("#334155"), WarningBadgeBackground = H("#FFEDD5"), WarningBadgeBorder = H("#EA580C"), WarningBadgeIcon = H("#C2410C"), WarningBadgeText = H("#9A3412"), TaskRootBorder = H("#A16207"), MutationReadyBorder = H("#BE185D"), MutationArmedBorder = H("#0284C7"), TaskStripAxis = H("#94A3B8"), TaskStripAccent = H("#0284C7"), TaskStripGlow = H("#0284C7"), TaskStripFailed = H("#DC2626"), TaskStripLabel = H("#64748B"), TaskStripLabelSeparator = H("#94A3B8"), TaskStripLabelSelected = H("#0F172A"), TaskStripLabelHover = H("#334155"), ScopeBadgeCreateBorder = H("#16A34A"), ScopeBadgeCreateText = H("#15803D"), ScopeBadgeDeleteBorder = H("#DC2626"), ScopeBadgeDeleteText = H("#B91C1C"), TitleBarBackground = H("#E5E7EB"), PanelBackground = H("#F1F5F9"), ControlDarkBackground = H("#E2E8F0"),
         BrassMuted = H("#8C6D37"), BrassBright = H("#A17A34"), GoldSolar = H("#B45309"), Starlight = H("#92400E"),
         BorderMuted = H("#CBD5E1"), BorderDark = H("#E2E8F0"),
         AccentPrimary = H("#007ACC"), AccentLight = H("#0369A1"), AccentSuccess = H("#0F766E"), AccentWarning = H("#EA580C"), AccentDanger = H("#DC2626"),

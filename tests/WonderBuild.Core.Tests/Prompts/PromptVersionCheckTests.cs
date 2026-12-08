@@ -15,18 +15,27 @@ public sealed class PromptVersionCheckTests : IDisposable
     private static readonly DateTime Now = new(2026, 11, 18, 10, 0, 0);
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "wb-prompt-versions-" + Guid.NewGuid().ToString("N"));
-    private readonly string _defaults;
     private readonly string _userFolder;
+    private string _defaults = PromptCatalogService.BinDefaultsFolder;
 
     public PromptVersionCheckTests()
     {
-        _defaults = Path.Combine(_root, "defaults");
         _userFolder = Path.Combine(_root, "prompts");
-        Directory.CreateDirectory(_defaults);
-        foreach (string file in PromptDefinitions.FileNames)
+    }
+
+    private string EnsureMutableDefaults()
+    {
+        if (string.Equals(_defaults, PromptCatalogService.BinDefaultsFolder, StringComparison.Ordinal))
         {
-            File.Copy(Path.Combine(PromptCatalogService.BinDefaultsFolder, file), Path.Combine(_defaults, file));
+            string copy = Path.Combine(_root, "defaults");
+            Directory.CreateDirectory(copy);
+            foreach (string file in PromptDefinitions.FileNames)
+            {
+                File.Copy(Path.Combine(PromptCatalogService.BinDefaultsFolder, file), Path.Combine(copy, file));
+            }
+            _defaults = copy;
         }
+        return _defaults;
     }
 
     public void Dispose()
@@ -64,7 +73,7 @@ public sealed class PromptVersionCheckTests : IDisposable
         File.WriteAllText(path, text.Replace(oldText, newText, StringComparison.Ordinal));
     }
 
-    private void ChangeShipped(string oldText, string newText) => Replace(Path.Combine(_defaults, PromptDefinitions.PlanFile), oldText, newText);
+    private void ChangeShipped(string oldText, string newText) => Replace(Path.Combine(EnsureMutableDefaults(), PromptDefinitions.PlanFile), oldText, newText);
 
     private void EditUser(string oldText, string newText) => Replace(PlanPath, oldText, newText);
 
@@ -375,7 +384,7 @@ public sealed class PromptVersionCheckTests : IDisposable
 
         Assert.Equal(0, update.WrittenCount);
         Assert.Null(update.BackupPath);
-        Assert.Equal(["defaults", "prompts"], Directory.GetDirectories(_root).Select(Path.GetFileName).Order());
+        Assert.Equal(["prompts"], Directory.GetDirectories(_root).Select(Path.GetFileName).Order());
     }
 
     [Fact]

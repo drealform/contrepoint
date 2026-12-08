@@ -283,6 +283,7 @@ public partial class BrainGodotRoot
         _focusSpotlightModal?.ApplyTheme();
         _activeArmingHudView?.ApplyTheme();
         _promptCompositionView?.ApplyTheme();
+        ApplyLicenceReminderTheme();
         StagingGraphStyleKit.ApplySecondaryButton(_returnToLatestBtn, brushes, 10, 0);
 
         var tabUnselected = CreateTabStyle(brushes.PanelBackground, brushes.BorderDark, 1);

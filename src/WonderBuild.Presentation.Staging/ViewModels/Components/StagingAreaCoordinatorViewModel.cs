@@ -63,6 +63,12 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
     /// <summary>The shown change set's Revise: the same task again, changed as the note says.</summary>
     public event Action<string>? RevisionRequested;
 
+    /// <summary>
+    /// The shown change set's Regenerate: the same task run again from the start, its change set made anew (with
+    /// <c>true</c>, without the changes of the tasks it needs that are not on disk yet).
+    /// </summary>
+    public event Action<bool>? RegenerateRequested;
+
     /// <summary>Quick Ask about a change, or about the change set (null).</summary>
     public event Action<ScopedMutationId?>? QuickAskRequested;
     public event Action<string>? StatusReported;

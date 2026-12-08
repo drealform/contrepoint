@@ -45,8 +45,15 @@ public sealed class EditCommands
         .Register("editor/locateMutation", async (p, ct) =>
         {
             var change = Change.Read(p);
-            await _queue.RunAsync(async ticket => { await LocateAsync(change, ticket, ct).ConfigureAwait(false); return true; }, abortable: true).ConfigureAwait(false);
-            return new { success = true };
+            string? replacedText = await _queue.RunAsync(async ticket => await LocateAsync(change, ticket, ct).ConfigureAwait(false), abortable: true).ConfigureAwait(false);
+            return new LocateMutationResultPayload(true, replacedText);
+        })
+        .Register("editor/readReplacedText", async (p, ct) =>
+        {
+            // Read-only: nothing is shown, selected or armed, so it does not wait in the edit queue.
+            var change = Change.Read(p);
+            string? replacedText = await ReadReplacedTextAsync(change, ct).ConfigureAwait(false);
+            return new LocateMutationResultPayload(replacedText != null, replacedText);
         })
         .Register("editor/applyMutation", async (p, ct) =>
         {
@@ -78,19 +85,43 @@ public sealed class EditCommands
 
     // --- Arm & Locate ---
 
-    private async Task LocateAsync(Change change, EditTicket ticket, CancellationToken ct)
+    /// <summary>
+    /// The code the change would replace or delete as the file is now, found as Arm &amp; Locate finds it but without
+    /// showing, selecting, copying or arming anything (Inspection Focus's Before/After before the change is armed). Null
+    /// when it is not found, for an insertion, or for a whole-file creation or deletion.
+    /// </summary>
+    private async Task<string?> ReadReplacedTextAsync(Change change, CancellationToken ct)
+    {
+        if (change.Traits.IsInsert || change.Traits.Action is "CreateFile" or "DeleteFile") return null;
+
+        string path = await _files.RequireAllowedAsync(change.FilePath, ct).ConfigureAwait(false);
+        var open = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
+        if (open == null && !File.Exists(path)) return null;
+        var document = open ?? new OpenDocument(path, File.ReadAllText(path), 0, LanguageIds.Of(path), false);
+
+        var symbols = await SymbolMap.DocumentSymbolsAsync(_editor, path, document.Text, ct).ConfigureAwait(false);
+        var plan = await PlanAsync(document, symbols, change, "arm", ct).ConfigureAwait(false);
+        if (!plan.Ok || plan.IsDegradedSignatureOnly) return null;
+        return MutationTracker.TextIn(document.Text, plan.EditRange);
+    }
+
+    /// <summary>
+    /// Locates the change, selects it and arms it. Returns the code it replaces or deletes as found (Inspection Focus's
+    /// Before/After); null for an insertion or a whole-file creation or deletion.
+    /// </summary>
+    private async Task<string?> LocateAsync(Change change, EditTicket ticket, CancellationToken ct)
     {
         _log($"=== Locate [{change.MutationId}] {change.Traits.Action} ===");
         if (change.Traits.Action is "CreateFile" or "DeleteFile" && !ticket.TryCommit()) throw TimeLimit("armed");
         if (change.Traits.Action == "CreateFile")
         {
             await ArmCreateFileAsync(change, ct).ConfigureAwait(false);
-            return;
+            return null;
         }
         if (change.Traits.Action == "DeleteFile")
         {
             await ArmDeleteFileAsync(change, ct).ConfigureAwait(false);
-            return;
+            return null;
         }
 
         string path = await _files.RequireAllowedAsync(change.FilePath, ct).ConfigureAwait(false);
@@ -147,6 +178,7 @@ public sealed class EditCommands
         _tracker.Arm(Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version), plan.EditRange);
         _tracker.OnApplied(change.MutationId, ClearHighlights);
         _log($"Armed [{change.MutationId}] in {path} at lines {plan.EditRange.Start.Line + 1}-{plan.EditRange.End.Line + 1} ({plan.Source}).");
+        return change.Traits.IsInsert ? null : MutationTracker.TextIn(document.Text, plan.EditRange);
     }
 
     private async Task ArmCreateFileAsync(Change change, CancellationToken ct)
@@ -324,7 +356,8 @@ public sealed class EditCommands
             _tracker.Arm(Armed(change, path, plan.Text, nextBaseline, appliedVersion.Value));
             _tracker.Complete("Applied directly");
             _log($"Applied [{change.MutationId}] directly: verified and saved.");
-            return new ApplyMutationResultPayload(true, false, null, "Applied directly and verified AST integrity.", nextBaseline);
+            string? replacedText = change.Traits.IsInsert ? null : MutationTracker.TextIn(originalText, plan.EditRange);
+            return new ApplyMutationResultPayload(true, false, null, "Applied directly and verified AST integrity.", nextBaseline, replacedText);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

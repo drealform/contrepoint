@@ -1,7 +1,9 @@
 using WonderBuild.Architecture;
+using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level0;
 using WonderBuild.Architecture.Runs;
 using WonderBuild.Architecture.Staleness;
+using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Vcs;
 
@@ -275,21 +277,6 @@ public sealed class ArchSubsystemMembershipTests
         Assert.Equal(1, result.CoverageByNodeId["sub:root"].TotalCount);
     }
 
-    private sealed class BranchGitStub : IWorkspaceGit
-    {
-        public string? Branch { get; set; }
-
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult(Branch);
-    }
-
     [Fact]
     public async Task BranchSwitch_AfterLevel0Refresh_StillNoticesLevel1GraphsSyncedOnTheOldBranch()
     {
@@ -314,7 +301,7 @@ public sealed class ArchSubsystemMembershipTests
         var refreshed = builder.Build("ws-branch", map, existing: onMain, syncedBranch: "feature");
         Assert.Equal("feature", refreshed.SyncedBranch);
 
-        var git = new BranchGitStub { Branch = "feature" };
+        var git = new FakeWorkspaceGit { Branch = "feature" };
         var report = await new ArchStalenessEvaluator(git).EvaluateAsync(true, refreshed, map, workspaceRoot: "C:/Fake");
 
         Assert.True(report.IsBranchMismatch);
@@ -328,5 +315,46 @@ public sealed class ArchSubsystemMembershipTests
         var back = await new ArchStalenessEvaluator(git).EvaluateAsync(true, refreshed, map, workspaceRoot: "C:/Fake");
         Assert.False(back.IsBranchMismatch);
         Assert.Null(back.GitBaselineNotice);
+    }
+
+    [Fact]
+    public void A_mapped_subsystem_kept_while_the_editor_indexes_still_owns_new_files_in_its_folder()
+    {
+        var existing = new WorkspaceArchitectureRecord("ws", null, new[]
+        {
+            new ArchSubsystemNode("sub:gen", "Generators", "s", new[] { "src/Gen/**" }, "src/Gen",
+                Level1Graph: new ArchLevel1Graph("sub:gen", new[] { new ArchStepNode("step:make", "sub:gen", "Make", "m") }, Array.Empty<ArchStepEdge>()))
+        }, Array.Empty<ArchSubsystemEdge>());
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 10) })
+        });
+
+        var record = new DeterministicLevel0Builder().Build("ws", map, existing);
+
+        Assert.Contains(record.Subsystems, s => s.Id == "sub:gen");
+        Assert.Equal("sub:gen", ArchSubsystemMembership.For(record, map).OwnerOf("src/Gen/NewGenerator.cs"));
+    }
+
+    [Fact]
+    public void A_file_under_a_second_workspace_root_is_read()
+    {
+        string first = Directory.CreateTempSubdirectory("arch-root1-").FullName;
+        string second = Directory.CreateTempSubdirectory("arch-root2-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(second, "lib"));
+            File.WriteAllText(Path.Combine(second, "lib", "Tool.cs"), "class Tool { }");
+
+            string? text = ArchAnchorFactory.ReadFileTextCached(
+                "lib/Tool.cs", first, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase), provider: null, new[] { first, second });
+
+            Assert.Equal("class Tool { }", text);
+        }
+        finally
+        {
+            Directory.Delete(first, recursive: true);
+            Directory.Delete(second, recursive: true);
+        }
     }
 }

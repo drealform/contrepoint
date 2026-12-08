@@ -163,11 +163,30 @@ you, in the file you already know.
 
 **Manual apply is the default way to work, not a fallback.**
 
-1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the first open change, then `Space` (**Arm & Locate**).
+1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the next open change (the armed one, else the one
+   after the change you armed or applied last; the first one to start with), then `Space` (**Arm & Locate**).
    The app puts the new code on the clipboard; VS Code opens the file and selects the code it replaces.
 2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like.
 3. **Save** (`Ctrl+S`). The change is marked applied, focus returns to the app, and the next change is ready.
    Nothing is marked applied until you save.
+4. After the task's last change, Inspection Focus shows a completion card: what happened to the changes and, in a plan,
+   the next task. `Ctrl+Space` goes on to its first change, or opens the task to run it when it has none yet; `Esc` closes
+   the card.
+
+**Without Inspection Focus.** Read the change on the graph and arm it from there. The next change to apply has a
+**NEXT** chip and, while its card is collapsed, a small **☞ Arm** button (cards stay as you left them).
+`Ctrl+Shift+Space` (or **☞ Arm next** on the task's root card) arms it straight away.
+
+**Arming chains.** Once you save the armed change (or mark it done or reject it), the app comes forward as always, and
+the next change is already armed: its code is on the clipboard and VS Code has its target selected in the background.
+Its card is open on the graph and brought into view, marked **◉ ARMED** with a border and glow in the theme's armed colour (kept apart
+from the selected card's), and Inspection Focus shows it when you work there, so you read the intent and the code
+first. `Space` then takes you to it in VS Code, on the graph as in Inspection Focus (`Ctrl+Shift+Space` while you
+type in a text field); `D` disarms it, `M` marks it done and `X` rejects it. An armed card returns to
+the state you left it in once it is applied or disarmed. The chain stops when you disarm or nothing is left; closing
+Inspection Focus does not stop it. When the next change cannot be armed yet (its code is still loading, or VS Code
+refused it), the HUD offers **Arm next** instead (`Esc` hides it). "Next" is the first open change after the one you
+armed or applied last, wrapping around.
 
 Why by hand? One paste costs a second, and for that second you see exactly which code leaves and which arrives, in its
 real surroundings. That is what keeps the map of the system in your head rather than in a diff you skim afterwards. It
@@ -183,6 +202,15 @@ watch land.
 * The setting **Limit Direct Apply** (Settings → Pipeline, on by default) goes further: Direct Apply is off for Complex
   tasks, and pauses for Moderate tasks once you have applied five of them within 30 minutes. Arm & Locate always stays
   available.
+
+Direct Apply leaves you in the app: VS Code gets the change in the background, and Inspection Focus moves on to the
+next change. To see what landed, press `Shift+L` in Inspection Focus (`Ctrl+Shift+L` elsewhere, or **◎ Show last
+applied** under `⋯`): VS Code comes forward with the applied code selected. **Apply & see** under `⋯` does both at once,
+for one-click changes only (it never skips the hold). An applied card's `⋯` has **◎ Show in editor**.
+
+A failed apply leaves you in the app too, with the reason on the change, unless it touched the file: an edit made and
+then undone because it failed its check brings VS Code forward, with the spot selected and a warning saying why, and so
+does an edit that could not be undone, since only you can fix the file there.
 
 The lock is a seat belt you choose to wear. Complex work is where an unread change costs the most,
 so the default nudges you back to the paste. If that does not fit how you work, turn the setting off and Direct Apply
@@ -451,7 +479,7 @@ graph you can act on instead of a wall of text to parse.
   and committed. Review every change before you apply or commit it.
 * **No promise of fixes or support.** Bug fixes, updates and answers to questions come when they come, or not at all.
 * **Pay what you want (suggested $15; $0 is fine).** Any checkout, $0 included, gets you a licence key that registers your copy,
-  ends the trial reminders and unlocks a few extra themes; nothing in your work is ever locked. It supports development, but does not buy support or guaranteed fixes and updates. This does not affect
+  ends the trial reminders and unlocks the key benefits (the Copernican Heliocentric and Spinoza's Conatus graph themes, the Campanile Bells and Glass Armonica sounds); register it in Settings › Licence; nothing in your work is ever locked. It supports development, but does not buy support or guaranteed fixes and updates. This does not affect
   any rights you have by law as a consumer.
 * **Keys and builds.** API keys stay on your machine, in your OS's key store, and go only to the profile's provider;
   nothing is sent to us. Release files are built by GitHub from the public source and published with their SHA-256

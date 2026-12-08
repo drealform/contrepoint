@@ -24,6 +24,12 @@ Existing members (Type.Member) the request renames, removes, or changes the sign
 [----- schema.changeset.missing.files -----]
 Workspace-relative POSIX file paths (forward slashes, never absolute or backslashes) whose source code is missing from context but required to design the change set accurately; empty array [] if context is sufficient
 
+[----- schema.changeset.notes -----]
+1-2 sentences: the approach
+
+[----- schema.changeset.risks -----]
+What the user must check before applying (see REPORT in the rules); [] only when there are none
+
 [----- schema.mutation.id -----]
 Short unique id of this change, referenced by 'needs'
 

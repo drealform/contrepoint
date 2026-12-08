@@ -30,7 +30,11 @@ public sealed class BenchmarkPromptBuilder
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
     }
 
-    public ComposedPrompt Build(BenchmarkFixture fixture, ModelProviderConfig profile, string? reasoningEffort)
+    /// <summary>
+    /// The prompt the app sends for this fixture. <paramref name="terminalPass"/> (change sets only) is the app's second,
+    /// terminal planning pass, which the app runs after the first pass asked for files: no more files are loaded.
+    /// </summary>
+    public ComposedPrompt Build(BenchmarkFixture fixture, ModelProviderConfig profile, string? reasoningEffort, bool terminalPass = false)
     {
         ArgumentNullException.ThrowIfNull(fixture);
         ArgumentNullException.ThrowIfNull(profile);
@@ -48,7 +52,7 @@ public sealed class BenchmarkPromptBuilder
         {
             BenchmarkCategory.Hydration => BuildHydration(fixture, ledger, forcedTools, sendSchemaInPrompt),
             BenchmarkCategory.PlanGoal => BuildPlanGoal(fixture, ledger, forcedTools, sendSchemaInPrompt),
-            BenchmarkCategory.PlanChangeSet => BuildChangeSet(fixture, ledger, forcedTools, sendSchemaInPrompt),
+            BenchmarkCategory.PlanChangeSet => BuildChangeSet(fixture, ledger, forcedTools, sendSchemaInPrompt, terminalPass),
             BenchmarkCategory.CodingSingle => BuildCodingSingle(fixture, ledger, forcedTools, sendSchemaInPrompt),
             BenchmarkCategory.CodingBatch => BuildCodingBatch(fixture, ledger, forcedTools, sendSchemaInPrompt),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture), fixture.Category, "Unsupported benchmark category.")
@@ -87,12 +91,12 @@ public sealed class BenchmarkPromptBuilder
             sendJsonSchemaInPrompt: sendSchemaInPrompt);
     }
 
-    private ComposedPrompt BuildChangeSet(BenchmarkFixture fixture, LedgerSnapshot ledger, bool forcedTools, bool sendSchemaInPrompt)
+    private ComposedPrompt BuildChangeSet(BenchmarkFixture fixture, LedgerSnapshot ledger, bool forcedTools, bool sendSchemaInPrompt, bool terminalPass)
     {
         string r0 = BuildOutlineContext(fixture, includeHydratedFiles: true);
         var runSegment = new RunSegment(R0_BaseContext: r0);
         var outputSpec = OrchestrationToolSpecs.SubmitChangeSet(_prompts);
-        string directive = TaskPlanningPhase.BuildPlannerDirective(_prompts, fixture.IsQuickMode);
+        string directive = TaskPlanningPhase.BuildPlannerDirective(_prompts, fixture.IsQuickMode, isTerminalPass: terminalPass);
         if (fixture.HydratedFiles is { Count: > 0 })
         {
             string loadedList = string.Join(", ", fixture.HydratedFiles.Keys);
@@ -107,8 +111,8 @@ public sealed class BenchmarkPromptBuilder
         return PromptLayoutComposer.Compose(
             ledger, runSegment, tail,
             supportsForcedTools: forcedTools,
-            phaseId: PipelinePhases.Planning,
-            phaseName: PipelinePhases.PlanningName,
+            phaseId: terminalPass ? PipelinePhases.PlanningPass2 : PipelinePhases.Planning,
+            phaseName: terminalPass ? PipelinePhases.PlanningPass2Name : PipelinePhases.PlanningName,
             sendJsonSchemaInPrompt: sendSchemaInPrompt);
     }
 

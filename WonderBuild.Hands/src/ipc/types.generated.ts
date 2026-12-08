@@ -105,6 +105,12 @@ export interface ApplyMutationResultPayload {
   failureStage?: string | null;
   reason?: string | null;
   nextBaselineText?: string | null;
+  replacedText?: string | null;
+}
+
+export interface LocateMutationResultPayload {
+  success: boolean;
+  replacedText?: string | null;
 }
 
 export interface MutationStatusEventPayload {

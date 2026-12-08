@@ -23,4 +23,9 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\Presentation\*.cs" LinkBase="Shared\Presentation" />
   </ItemGroup>
+
+  <!-- Real-git tests (Category=Git) are excluded from default local runs; run on demand with the filter Category=Git (CI runs all tests automatically). -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) and '$(VSTestTestCaseFilter)' == '' and '$(CI)' != 'true'">
+    <VSTestTestCaseFilter>Category!=Git</VSTestTestCaseFilter>
+  </PropertyGroup>
 </Project>

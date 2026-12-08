@@ -391,8 +391,8 @@ internal sealed partial class ArchViewProjector
             var card = Link(ArchRoomLinkKind.Door, n.Room, opensAt, x, y, up, besideStep.NodeId, far, outTo, inFrom);
             lastDoor = card;
 
-            if (n.ExpandedFrom != null) graph.AddEdge(new StagingEdge(n.ExpandedFrom, card, NormalEdgeColorHex) { Kind = StagingEdgeKind.PlanNeed });
-            if (n.EnteredAt != null) graph.AddEdge(new StagingEdge(card, n.EnteredAt, NormalEdgeColorHex) { Kind = StagingEdgeKind.PlanNeed });
+            if (n.ExpandedFrom != null) graph.AddEdge(new StagingEdge(n.ExpandedFrom, card, NormalEdgeColorHex) { Kind = StagingEdgeKind.ArchHop });
+            if (n.EnteredAt != null) graph.AddEdge(new StagingEdge(card, n.EnteredAt, NormalEdgeColorHex) { Kind = StagingEdgeKind.ArchHop });
             // A ghost hangs from its room's card: a thin link, no arrow.
             foreach (var ghost in ghosts.Values) graph.AddEdge(new StagingEdge(ghost, card, NormalEdgeColorHex) { Kind = StagingEdgeKind.Structure });
             // One edge per step each way and ghost or card.
@@ -563,12 +563,26 @@ internal sealed partial class ArchViewProjector
         var sub = ArchRecordQueries.FindSubsystem(record, steps[0].SubsystemId);
         if (ArchRoomTree.From(sub?.Level1Graph) != null && _navigation.ActiveFlowOf(sub) == null) return;
 
-        var plan = ArchJumpPlanner.Plan(placed, graph.Edges.OfType<StagingEdge>().ToList());
+        var allEdges = graph.Edges.OfType<StagingEdge>().ToList();
+        var plan = ArchJumpPlanner.Plan(placed, allEdges);
+        var moved = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
+
         // A step whose one link would become a jump has nothing else holding it where it is: it moves beside the step
         // it is linked to instead, and the edge stays an edge (then the jumps are planned again).
-        if (MoveLoneJumpTargets(graph, placed, plan))
+        if (MoveLoneJumpTargets(graph, placed, plan, moved))
         {
-            plan = ArchJumpPlanner.Plan(placed, graph.Edges.OfType<StagingEdge>().ToList());
+            plan = ArchJumpPlanner.Plan(placed, allEdges);
+        }
+        // A jump a short move of its far step undoes (a curve grazing a card): the step moves instead.
+        var nudged = ArchJumpPlanner.NudgeTargets(placed, allEdges, plan);
+        if (nudged.Count > 0)
+        {
+            foreach (var (id, pos) in nudged) moved[id] = pos;
+            plan = ArchJumpPlanner.Plan(placed, allEdges);
+        }
+        if (moved.Count > 0)
+        {
+            PersistPlacedPositions?.Invoke(moved);
         }
 
         foreach (var card in plan)
@@ -594,12 +608,16 @@ internal sealed partial class ArchViewProjector
 
     /// <summary>
     /// Moves each jump's far step that has no other link (its one edge is the jump's) beside the step it is linked to:
-    /// right of a caller, left of a step it calls, at the nearest free spot, and saves the new spot. Returns whether any
-    /// moved. A step with other links stays: moving it would stretch those.
+    /// right of a caller, left of a step it calls, at the nearest free spot, recording the moved spots in
+    /// <paramref name="moved"/>. Returns whether any moved. A step with other links stays: moving it would stretch those.
     /// </summary>
-    private bool MoveLoneJumpTargets(StagingGraph graph, IReadOnlyList<IArchPositionedVertex> placed, IReadOnlyList<ArchJumpCard> plan)
+    private static bool MoveLoneJumpTargets(
+        StagingGraph graph,
+        IReadOnlyList<IArchPositionedVertex> placed,
+        IReadOnlyList<ArchJumpCard> plan,
+        Dictionary<string, (double X, double Y)> moved)
     {
-        var moved = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
+        int before = moved.Count;
         foreach (var card in plan)
         {
             if (card.Far is not ArchStepVertex far || card.Anchors.Count != 1 || moved.ContainsKey(far.NodeId)) continue;
@@ -616,9 +634,7 @@ internal sealed partial class ArchViewProjector
             moved[far.NodeId] = (far.SavedX.Value, far.SavedY.Value);
         }
 
-        if (moved.Count == 0) return false;
-        PersistPlacedPositions?.Invoke(moved);
-        return true;
+        return moved.Count > before;
     }
 
     private ArchRoomLinkVertex JumpVertex(ArchJumpCard card)

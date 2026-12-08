@@ -180,7 +180,7 @@ public enum ArchLegendSwatch
     /// <summary>A Decision step card: gold border with diamond notches on its sides (ArchStepKindColors.Decision).</summary>
     DecisionStep,
 
-    /// <summary>A Boundary step card: cyan border with thick left and right sides (ArchStepKindColors.Boundary).</summary>
+    /// <summary>A Boundary step card: periwinkle border with thick left and right sides (ArchStepKindColors.Boundary).</summary>
     BoundaryStep,
 
     /// <summary>An Error handler step card: rose border (ArchStepKindColors.ErrorHandler).</summary>

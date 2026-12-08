@@ -106,8 +106,15 @@ public sealed partial class SessionHistoryViewModel
     private async Task<bool> SwitchTaskCommandAsync(Guid taskId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (!CanOpenTaskFromHistory) return false;
         if (_historyBridge.CurrentViewingTaskId == taskId && SelectedTaskTab?.Id == taskId) return true;
+        if (!CanOpenTaskFromHistory)
+        {
+            // Said, not swallowed: a click on the timeline that does nothing must say what holds it.
+            string notice = $"Cannot switch task: {_historyBridge.Gate.LockReason ?? "the session is busy"}";
+            _logSink?.AppendLog($"[Session] {notice}");
+            StatusReported?.Invoke(notice);
+            return false;
+        }
 
         try
         {

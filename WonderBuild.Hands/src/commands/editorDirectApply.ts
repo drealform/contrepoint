@@ -120,6 +120,8 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
     const effectiveRange = toVsRange(plan.locatedRange);
     const editRange = toVsRange(plan.editRange);
     const finalPayload = plan.text;
+    // What the change replaces or deletes, as found (Inspection Focus's Before/After); an insertion replaces nothing.
+    const replacedText = traits.isInsert ? undefined : document.getText(editRange);
 
     // 3. Capture Pre-Edit AST Snapshot
     const beforeSymbols = await queryDocumentSymbols(document.uri, 0);
@@ -221,7 +223,8 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
       success: true,
       wasReverted: false,
       reason: 'Applied directly and verified AST integrity.',
-      nextBaselineText
+      nextBaselineText,
+      replacedText
     };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

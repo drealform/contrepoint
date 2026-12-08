@@ -38,7 +38,17 @@ public sealed partial class SessionHistoryService : IAsyncDisposable
 
     // INVARIANT: these events are raised while _stateLock is held, so their order follows the changes. A handler
     // must not wait on this service (call it and await), or it deadlocks; post the work instead.
+    /// <summary>The active session changed in any way: another session became active, or the active one's record was
+    /// updated (a task started, token totals, rename, compaction, a task deleted).</summary>
     public event Action<SessionRecord?>? ActiveSessionChanged;
+
+    /// <summary>
+    /// Another session became active (startup, create, switch, workspace switch, the active one deleted), raised right
+    /// after <see cref="ActiveSessionChanged"/>. INVARIANT: never raised for an update of the active session's own record,
+    /// so a listener that brings things to the front (the plan to resume) does not do it again on every task start.
+    /// </summary>
+    public event Action<SessionRecord?>? ActiveSessionSwitched;
+
     public event Action<TaskRecord?>? ActiveTaskChanged;
     public event Action<Guid>? TaskDeleted;
 
@@ -65,6 +75,13 @@ public sealed partial class SessionHistoryService : IAsyncDisposable
         _contextPruner = new RollingContextPruner(_repository, retainedFullContextTaskCount);
         _retentionPruner = retentionPruner;
         _writeQueue = new HistoryWriteQueue(FlushDirtyStateAsync, debounceMs);
+    }
+
+    /// <summary>Another session is now active: <see cref="ActiveSessionChanged"/>, then <see cref="ActiveSessionSwitched"/>.</summary>
+    private void RaiseActiveSessionSwitchedLocked()
+    {
+        ActiveSessionChanged?.Invoke(_activeSession);
+        ActiveSessionSwitched?.Invoke(_activeSession);
     }
 
     public async Task InitializeAsync(string? workspaceKey = null, string? workspaceRoot = null, CancellationToken ct = default)
@@ -119,7 +136,7 @@ public sealed partial class SessionHistoryService : IAsyncDisposable
                 }
             }
 
-            ActiveSessionChanged?.Invoke(_activeSession);
+            RaiseActiveSessionSwitchedLocked();
             ActiveTaskChanged?.Invoke(_activeTask);
         }
         finally

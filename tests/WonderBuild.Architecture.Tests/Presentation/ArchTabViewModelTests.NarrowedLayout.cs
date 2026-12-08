@@ -6,7 +6,7 @@ using WonderBuild.Presentation.Architecture.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>A Level 1 view narrowed to one flow lays out and saves positions that hold for the whole graph.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
 {
     private const string MainFlow = "flow:sub:core:main", NewFlow = "flow:sub:core:new";
 
@@ -112,5 +112,106 @@ public sealed partial class ArchTabViewModelTests
         // The drawn steps are where they were saved.
         var drawn = vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().ToDictionary(s => s.NodeId);
         Assert.All(other, s => Assert.Equal((s.SavedX, s.SavedY), (drawn[s.Id].SavedX, drawn[s.Id].SavedY)));
+    }
+
+    private static Dictionary<string, ArchStepVertex> Steps(ArchTabViewModel vm) =>
+        vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().ToDictionary(v => v.NodeId);
+
+    [Fact]
+    public async Task A_project_mapped_as_several_flows_can_be_narrowed_to_one_flow_from_the_breadcrumb()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
+        });
+        const string run = "flow:sub:core:run", plan = "flow:sub:core:plan";
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:start", core, "Start run", "Starts.", FlowId: run),
+                new ArchStepNode("step:exec", core, "Execute", "Runs.", FlowId: run),
+                new ArchStepNode("step:draft", core, "Draft plan", "Drafts.", FlowId: plan),
+                new ArchStepNode("step:review", core, "Review plan", "Reviews.", FlowId: plan),
+                new ArchStepNode("step:loose", core, "Loose", "In no flow.", IsUserPinned: true)
+            },
+            new[]
+            {
+                new ArchStepEdge("e1", "step:start", "step:exec"),
+                new ArchStepEdge("e2", "step:draft", "step:review"),
+                new ArchStepEdge("e3", "step:review", "step:start")
+            },
+            MappedFiles: new[] { "src/Core/Engine.cs" },
+            Flows: new[] { new ArchLevel1Flow(run, "Run pipeline"), new ArchLevel1Flow(plan, "Plan drafting") })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        vm.ZoomInSubsystem(coreId);
+        Assert.Equal("Plan drafting", vm.Breadcrumb[^1].Label);
+        Assert.Equal(
+            new[] { "  Run pipeline · 2 steps", ArchNavigation.FlowsOverviewLabel, ArchNavigation.AllFlowsLabel },
+            vm.Breadcrumb[^1].Siblings!.Select(a => a.Label));
+        Assert.Equal(new[] { "step:draft", "step:loose", "step:review" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
+        Assert.Single(vm.ArchitectureGraph!.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Door);
+
+        vm.NavigateToNode("step:start", coreId);
+        Assert.Equal(new[] { "Plan drafting", "Run pipeline" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
+        Assert.Equal(new[] { "step:exec", "step:start" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
+        Assert.Null(vm.ArchitectureGraph!.PendingLocate);
+
+        vm.NavigateToNode("step:exec", coreId, activateTab: true);
+        var located = Assert.Single(vm.ArchitectureGraph!.PendingLocate!);
+        Assert.Equal("step:exec", ((ArchStepVertex)located).NodeId);
+        Assert.True(vm.ArchitectureGraph.PendingLocateBlinks);
+
+        vm.Breadcrumb[^3].NavigateCommand!.Execute(null);
+        Assert.Equal("Plan drafting", vm.Breadcrumb[^1].Label);
+        vm.Breadcrumb[^1].Siblings!.First(a => a.Label == ArchNavigation.AllFlowsLabel).Command.Execute(null);
+        Assert.Equal(ArchNavigation.AllFlowsLabel, vm.Breadcrumb[^1].Label);
+        Assert.Equal(5, Steps(vm).Count);
+        Assert.Equal("Run pipeline", Steps(vm)["step:start"].FlowTitle);
+    }
+
+    [Fact]
+    public async Task All_flows_shows_a_title_over_each_flow_that_follows_its_steps_and_opens_the_flow()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
+        });
+        const string run = "flow:sub:core:run", plan = "flow:sub:core:plan";
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:start", core, "Start run", "Starts.", FlowId: run, SavedX: 300, SavedY: 100),
+                new ArchStepNode("step:exec", core, "Execute", "Runs.", FlowId: run, SavedX: 650, SavedY: 140),
+                new ArchStepNode("step:draft", core, "Draft plan", "Drafts.", FlowId: plan, SavedX: 50, SavedY: 400),
+                new ArchStepNode("step:loose", core, "Loose", "In no flow.", SavedX: 50, SavedY: 700)
+            },
+            new[] { new ArchStepEdge("e1", "step:start", "step:exec") },
+            MappedFiles: new[] { "src/Core/Engine.cs" },
+            LayoutVersion: ArchLevel1Layout.Version,
+            Flows: new[] { new ArchLevel1Flow(run, "Run pipeline"), new ArchLevel1Flow(plan, "Plan drafting") })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.ZoomInSubsystem(coreId);
+        vm.Breadcrumb[^1].Siblings!.First(a => a.Label == ArchNavigation.AllFlowsLabel).Command.Execute(null);
+
+        var titles = vm.ArchitectureGraph!.Vertices.OfType<ArchLaneTitleVertex>().ToList();
+        Assert.Equal(new[] { "Run pipeline · 2 steps", "Plan drafting · 1 step" }, titles.Select(t => t.Label));
+        Assert.Equal((300.0, 100 - ArchLaneTitleVertex.OffsetAbove), (titles[0].SavedX!.Value, titles[0].SavedY!.Value));
+        Assert.Equal((50.0, 400 - ArchLaneTitleVertex.OffsetAbove), (titles[1].SavedX!.Value, titles[1].SavedY!.Value));
+
+        titles[1].OpenCommand!.Execute(null);
+        Assert.Equal("Plan drafting", vm.Breadcrumb[^1].Label);
+        Assert.Empty(vm.ArchitectureGraph!.Vertices.OfType<ArchLaneTitleVertex>());
+
+        LobbyCrumb(vm).Siblings!.First(a => a.Label.StartsWith(ArchNavigation.AllFlowsLabel, StringComparison.Ordinal)).Command.Execute(null);
+        Assert.Equal(2, vm.ArchitectureGraph!.Vertices.OfType<ArchLaneTitleVertex>().Count());
+        vm.SelectNode(ArchLaneTitleVertex.IdPrefix + run);
+        Assert.Equal("Run pipeline", vm.Breadcrumb[^1].Label);
     }
 }

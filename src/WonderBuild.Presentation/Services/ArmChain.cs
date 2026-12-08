@@ -1,0 +1,142 @@
+using System;
+using System.Threading.Tasks;
+using WonderBuild.Core.Models;
+using WonderBuild.Presentation.Abstractions;
+
+namespace WonderBuild.Presentation.Services;
+
+/// <summary>
+/// Arm &amp; Locate runs as a chain: once the armed change is applied (saved or marked done) or rejected, the task's next
+/// change (IStagingAreaCoordinator.NextToApply) is armed at once, with the editor left behind the app. The app comes
+/// forward on the apply as always, showing the armed change to read; Arm next (Space in Inspection Focus) goes to it.
+/// Any arm starts the chain, in Inspection Focus or outside it; a disarm (by the user or the editor), a conflict,
+/// another task shown, Stop, or no change left ends it.
+/// </summary>
+public sealed class ArmChain : IDisposable
+{
+    private readonly IMutationWorkflowEngine _engine;
+    private readonly IStagingAreaCoordinator _staging;
+    private readonly IDiagnosticsLogSink? _log;
+
+    // The chain's armed change: it continues once that change is both settled (applied or rejected) and released (no
+    // longer armed). The engine does the two in either order (a save settles first, Mark Done releases first).
+    private ScopedMutationId? _armedId;
+    private bool _settled;
+    private bool _released;
+    private bool _armingNext;
+
+    public ArmChain(IMutationWorkflowEngine engine, IStagingAreaCoordinator staging, IDiagnosticsLogSink? log = null)
+    {
+        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _staging = staging ?? throw new ArgumentNullException(nameof(staging));
+        _log = log;
+
+        _engine.ArmedItemChanged += OnArmedItemChanged;
+        _engine.ItemStateChanged += OnItemStateChanged;
+        _staging.SelectedSessionChanged += Stop;
+    }
+
+    /// <summary>A change was armed and the chain will arm the next one once it is applied or rejected.</summary>
+    public bool IsActive { get; private set; }
+
+    /// <summary>The chain could not arm the next change (still loading, refused by the editor): Arm next is up to the user.</summary>
+    public bool AwaitsArm => IsActive && !_armingNext && _engine.CurrentlyArmedItem == null;
+
+    /// <summary>The arm of the next change started last (completed when none is running).</summary>
+    public Task Continuation { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Raised when <see cref="IsActive"/> or <see cref="AwaitsArm"/> may have changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Ends the chain; the armed change, if any, stays armed.</summary>
+    public void Stop()
+    {
+        if (!IsActive && _armedId == null) return;
+        IsActive = false;
+        _armedId = null;
+        Changed?.Invoke();
+    }
+
+    private void OnArmedItemChanged(MutationItemState? item)
+    {
+        if (item is { State: MutationLifecycleState.Armed })
+        {
+            IsActive = true;
+            _armedId = item.Id;
+            _settled = false;
+            _released = false;
+            Changed?.Invoke();
+            return;
+        }
+
+        if (item == null && _armedId != null)
+        {
+            _released = true;
+            TryContinue();
+        }
+    }
+
+    private void OnItemStateChanged(MutationItemState item)
+    {
+        if (_armedId is not { } armed || !armed.Equals(item.Id)) return;
+
+        switch (item.State)
+        {
+            case MutationLifecycleState.Applied or MutationLifecycleState.Discarded:
+                _settled = true;
+                TryContinue();
+                break;
+            case MutationLifecycleState.Ready or MutationLifecycleState.Conflict:
+                Stop();
+                break;
+        }
+    }
+
+    private void TryContinue()
+    {
+        if (!_settled || !_released) return;
+        _armedId = null;
+        if (!IsActive) return;
+
+        if (_staging.NextToApply == null)
+        {
+            Stop();
+            return;
+        }
+
+        _armingNext = true;
+        Continuation = ArmNextAsync();
+        Changed?.Invoke();
+    }
+
+    // The arm must not run inside the engine's event: it would raise the next change's arm before the listeners after
+    // this one hear that the last one was released. The yield defers it past the event only where the event is raised
+    // on the UI thread (editor events are); elsewhere (tests, a thread-pool caller) the arm may run alongside it. So a
+    // listener subscribed after the chain must read the engine's current armed change, not the event's value (as the
+    // arming HUD does).
+    private async Task ArmNextAsync()
+    {
+        await Task.Yield();
+        try
+        {
+            if (_staging.NextToApply != null) await _staging.ArmNextAsync(bringEditorForward: false);
+        }
+        catch (Exception ex)
+        {
+            _log?.AppendLog($"[{DateTime.Now:HH:mm:ss}] [WARN] Arm next after an apply failed: {ex.Message}");
+        }
+        finally
+        {
+            _armingNext = false;
+        }
+
+        Changed?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        _engine.ArmedItemChanged -= OnArmedItemChanged;
+        _engine.ItemStateChanged -= OnItemStateChanged;
+        _staging.SelectedSessionChanged -= Stop;
+    }
+}

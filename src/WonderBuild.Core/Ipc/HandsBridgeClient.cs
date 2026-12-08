@@ -242,6 +242,23 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     [JsonRpcMethod("window/closeBrain", "CLOSE_BRAIN")]
     private void HandleCloseBrain() => CloseRequested?.Invoke();
 
+    internal const string CloseAnswerMethod = "window/closeAnswer";
+
+    /// <inheritdoc/>
+    public async Task AnswerCloseAsync(bool closing, CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return;
+        try
+        {
+            // Hands may have stopped waiting (10 s) and gone; the answer is then lost, and the Brain does as the user chose.
+            await _bridge.SendCommandAsync<object, bool>(CloseAnswerMethod, new { closing }, timeoutMs: 2000, ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.Warning(ex, "[IPC-Flow] The answer to the editor's close request was not delivered.");
+        }
+    }
+
     [JsonRpcMethod("window/hostDetaching")]
     private void HandleHostDetaching() => HostDetaching?.Invoke();
 
@@ -324,28 +341,55 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         }
     }
 
-    public async Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default)
+    public async Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default) =>
+        (await LocateMutationWithTextAsync(payload, ct).ConfigureAwait(false)).Success;
+
+    /// <summary>How long a read of the replaced code may take: the language server may still be starting.</summary>
+    private const int ReadReplacedTextTimeoutMs = 10_000;
+
+    public async Task<string?> ReadReplacedTextAsync(LocateMutationPayload payload, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        if (!_bridge.IsConnected) return null;
+
+        try
+        {
+            var res = await _bridge.SendCommandAsync<LocateMutationPayload, LocateMutationResultPayload>("editor/readReplacedText", payload, ReadReplacedTextTimeoutMs, ct).ConfigureAwait(false);
+            if (res is { IsSuccess: true, Result: { Success: true } found }) return found.ReplacedText;
+            // Not found, or an editor from before this command: Before/After waits for Arm & Locate.
+            Serilog.Log.Debug("[IPC-Mutation] No replaced code read for '{MutationId}': {Reason}", payload.MutationId, res?.Error?.Message ?? "not found");
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.Debug(ex, "[IPC-Mutation] Reading the replaced code of '{MutationId}' failed", payload.MutationId);
+            return null;
+        }
+    }
+
+    public async Task<LocateMutationResultPayload> LocateMutationWithTextAsync(LocateMutationPayload payload, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(payload);
 
         if (!_bridge.IsConnected)
         {
             NotifyStatus("Cannot locate mutation: Peripheral disconnected.", false);
-            return false;
+            return new LocateMutationResultPayload(false);
         }
 
         try
         {
-            var res = await _bridge.SendCommandAsync<LocateMutationPayload, object>("editor/locateMutation", payload, EditCommandTimeoutMs, ct).ConfigureAwait(false);
+            var res = await _bridge.SendCommandAsync<LocateMutationPayload, LocateMutationResultPayload>("editor/locateMutation", payload, EditCommandTimeoutMs, ct).ConfigureAwait(false);
             if (MutationConflictException.IsConflict(res?.Error?.Message)) throw new MutationConflictException(res!.Error!.Message);
-            if (res?.IsSuccess == true) return true;
+            // An editor from before the replaced text answers { success: true } alone: located, without it.
+            if (res?.IsSuccess == true) return new LocateMutationResultPayload(true, res.Result?.ReplacedText);
             LogUnusableAnswer("editor/locateMutation", res?.Error?.Message);
-            return false;
+            return new LocateMutationResultPayload(false);
         }
         catch (Exception ex) when (ex is not MutationConflictException)
         {
             Serilog.Log.Error(ex, "[IPC-Mutation] Exception locating mutation '{MutationId}'", payload.MutationId);
-            return false;
+            return new LocateMutationResultPayload(false);
         }
     }
 

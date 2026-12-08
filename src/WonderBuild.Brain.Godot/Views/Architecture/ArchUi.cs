@@ -30,6 +30,13 @@ internal static class ArchUi
         return (GodotStyleFactory.ParseHex(fill), GodotStyleFactory.ParseHex(text));
     }
 
+    /// <summary>The filled Unsaved badge's fill and text on the active theme (<see cref="ArchThemeColors.InProgressChipColors"/>).</summary>
+    public static (Color Fill, Color Text) InProgressChip()
+    {
+        var (fill, text) = ArchThemeColors.InProgressChipColors(WpfColors.IsLightTheme, ArchThemeColors.IsMonochrome(WpfColors.CurrentTheme));
+        return (GodotStyleFactory.ParseHex(fill), GodotStyleFactory.ParseHex(text));
+    }
+
     /// <summary>An edge colour (drawn the same on light and dark themes), muted on a monochrome theme where its cues allow.</summary>
     public static Color EdgeColor(string hex) =>
         GodotStyleFactory.ParseHex(ArchThemeColors.ForTheme(hex, lightTheme: false, ArchThemeColors.IsMonochrome(WpfColors.CurrentTheme)));

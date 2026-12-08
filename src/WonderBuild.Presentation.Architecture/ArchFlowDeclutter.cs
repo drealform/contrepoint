@@ -31,7 +31,7 @@ internal static class ArchFlowDeclutter
         set => Volatile.Write(ref _minSteps, Math.Clamp(value, 0, MaxMinSteps));
     }
 
-    // Distinct from the step kinds' accents (Decision gold, Boundary cyan, Error handler coral) and readable on the
+    // Distinct from the step kinds' accents (Decision gold, Boundary periwinkle, Error handler coral; the periwinkle sits near this blue, but marks a step kind, not a flow) and readable on the
     // dark canvas.
     internal static readonly string[] Palette =
     {

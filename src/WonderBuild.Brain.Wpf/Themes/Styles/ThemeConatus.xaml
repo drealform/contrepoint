@@ -178,6 +178,8 @@
     <!-- Task Graph Cards: the task root's border and a ready (loaded) mutation's border -->
     <Color x:Key="TaskRootBorderColor">#C5DF83</Color>
     <Color x:Key="MutationReadyBorderColor">#8FC8F5</Color>
+    <!-- An armed change: apart from the ready, read (selected), applied and Next colours -->
+    <Color x:Key="MutationArmedBorderColor">#00F0FF</Color>
     <Color x:Key="MutationReadyChipBackgroundColor">#1D2A3D</Color>
 
     <!-- Graph Roles: file node and warnings (per theme) -->

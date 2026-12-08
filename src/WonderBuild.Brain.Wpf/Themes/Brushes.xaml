@@ -141,6 +141,7 @@
     <!-- Task Graph Cards -->
     <SolidColorBrush x:Key="TaskRootBorderBrush" Color="{DynamicResource TaskRootBorderColor}"/>
     <SolidColorBrush x:Key="MutationReadyBorderBrush" Color="{DynamicResource MutationReadyBorderColor}"/>
+    <SolidColorBrush x:Key="MutationArmedBorderBrush" Color="{DynamicResource MutationArmedBorderColor}"/>
     <SolidColorBrush x:Key="MutationReadyChipBackgroundBrush" Color="{DynamicResource MutationReadyChipBackgroundColor}"/>
 
     <!-- File Node -->

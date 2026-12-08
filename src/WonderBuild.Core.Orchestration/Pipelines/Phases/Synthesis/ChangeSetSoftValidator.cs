@@ -60,6 +60,7 @@ public static class ChangeSetSoftValidator
             AppendWarning(builder, EvaluateAnchorWarning(target, fileContents));
             AppendWarning(builder, EvaluateSymbolAnchorWarning(target));
             AppendWarning(builder, EvaluateFileHeaderRepeatWarning(target, fileContents, snippetsByTargetId));
+            AppendWarning(builder, EvaluateLargeReplaceWarning(target, fileContents, snippetsByTargetId));
             AppendWarning(builder, EvaluateReplaceFileWarning(target, symbolMap, snippetsByTargetId));
             fileContents.TryGetValue(target.FilePath, out var targetFileContent);
             AppendWarning(builder, EvaluateConsumesWarning(target, symbolNames, providedSymbols, targetFileContent));
@@ -135,6 +136,56 @@ public static class ChangeSetSoftValidator
         if (string.Equals(fileHeader, FirstNonBlankLine(target.SearchAnchor), StringComparison.Ordinal)) return null;
 
         return "whole-symbol code repeats the file header; expected only the symbol definition";
+    }
+
+    /// <summary>A whole-symbol replacement this long (non-blank lines) is checked for how much of it is new.</summary>
+    public const int LargeReplaceLines = 150;
+
+    /// <summary>...and is flagged when at most 1 line in this many is not already in the file.</summary>
+    public const int LargeReplaceChangedShareOf = 10;
+
+    /// <summary>
+    /// A large whole-symbol replacement that is nearly all copied (a 600-line class rewritten to rename a field in three
+    /// places): every copied line is a chance for a silent slip, and the review shows the whole type instead of the edits.
+    /// A line counts as new when no line of the current file reads the same (trimmed); a line only moved counts as kept.
+    /// </summary>
+    public static string? EvaluateLargeReplaceWarning(
+        TargetChangeItem target,
+        IReadOnlyDictionary<string, string> fileContents,
+        IReadOnlyDictionary<string, string> snippetsByTargetId)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(fileContents);
+        ArgumentNullException.ThrowIfNull(snippetsByTargetId);
+
+        if (target.Action != MutationAction.ReplaceSymbol) return null;
+        if (!fileContents.TryGetValue(target.FilePath, out var content) || string.IsNullOrEmpty(content)) return null;
+        if (!snippetsByTargetId.TryGetValue(target.Id, out var snippet) || string.IsNullOrWhiteSpace(snippet)) return null;
+
+        var lines = NonBlankTrimmedLines(snippet);
+        if (lines.Count < LargeReplaceLines) return null;
+
+        var fileLines = new HashSet<string>(NonBlankTrimmedLines(content), StringComparer.Ordinal);
+        int changed = 0;
+        foreach (var line in lines)
+        {
+            if (!fileLines.Contains(line)) changed++;
+        }
+        if (changed * LargeReplaceChangedShareOf > lines.Count) return null;
+
+        return $"replaces all {lines.Count} lines of '{target.TargetSymbol.Trim()}' to change {changed}; " +
+               "expected one change per edited member";
+    }
+
+    private static List<string> NonBlankTrimmedLines(string text)
+    {
+        var lines = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length > 0) lines.Add(trimmed);
+        }
+        return lines;
     }
 
     /// <summary>
@@ -216,7 +267,8 @@ public static class ChangeSetSoftValidator
     /// <summary>
     /// Exact-match count of the anchor in the hydrated source. Exactly one occurrence is
     /// the only clean state; zero or many produce a warning. Unverifiable targets
-    /// (file ops, empty anchor, missing content) return null.
+    /// (file ops, empty anchor, missing content) return null. An InsertBefore anchored on a lone closing brace of a
+    /// type declared in the file is unique too: Hands places it before that type's own closing brace.
     /// </summary>
     public static string? EvaluateAnchorWarning(TargetChangeItem target, IReadOnlyDictionary<string, string> fileContents)
     {
@@ -225,6 +277,7 @@ public static class ChangeSetSoftValidator
 
         if (!IsAnchorCheckable(target)) return null;
         if (!fileContents.TryGetValue(target.FilePath, out var content) || string.IsNullOrEmpty(content)) return null;
+        if (IsTypeClosingBraceInsert(target, content)) return null;
 
         int occurrences = CountOccurrences(NormalizeLineEndings(content), NormalizeLineEndings(target.SearchAnchor));
         return occurrences switch
@@ -453,6 +506,24 @@ public static class ChangeSetSoftValidator
             }
             CollectNames(symbol.Children, names);
         }
+    }
+
+    /// <summary>
+    /// Mirrors Hands' anchorMatcher: an InsertBefore whose anchor is only "}" or "};" and whose symbol is a type
+    /// resolves to that type's own closing brace (appending a member), whatever other braces the file holds. Only the
+    /// type itself qualifies: a new member's name does not resolve, and Hands then searches the file and refuses.
+    /// </summary>
+    private static bool IsTypeClosingBraceInsert(TargetChangeItem target, string content)
+    {
+        if (target.Action != MutationAction.InsertBefore || string.IsNullOrWhiteSpace(target.TargetSymbol)) return false;
+        var anchor = target.SearchAnchor.Trim();
+        if (anchor is not ("}" or "};")) return false;
+
+        var name = ToSymbolName(target.TargetSymbol);
+        if (name.Length == 0) return false;
+        var declaration = new System.Text.RegularExpressions.Regex(
+            $@"\b(?:class|struct|record|interface|enum)\s+(?:class\s+|struct\s+)?{System.Text.RegularExpressions.Regex.Escape(name)}\b");
+        return declaration.IsMatch(content);
     }
 
     private static string NormalizeLineEndings(string text)

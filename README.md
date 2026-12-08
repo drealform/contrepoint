@@ -54,6 +54,19 @@ What that means in practice:
   leaves that method body to you (optional).
 - **Nothing is hidden:** the prompts are plain files you can edit, and you can see the context sent to the model.
 
+### For students and self-directed learners
+
+Contrepoint is not a tool for learning to program; while you are still learning the basics, type the code yourself.
+If you already read code, it works well for study and exploration:
+
+- **Find your way around an unfamiliar codebase:** the architecture map and Ask show its steps and the flow between them
+  before you touch any code.
+- **See where each change lands:** you apply changes one by one, in dependency order, in the file they belong to.
+- **Write the core yourself:** Craftsman's Stub builds the plumbing and leaves the algorithm to you.
+- **See how a coding pipeline works:** every prompt is a plain file, and you can see the context sent to the model.
+
+Pay what you want includes $0.
+
 ## How it works
 
 Contrepoint has two parts on your machine:
@@ -98,24 +111,31 @@ A model you can reach: an API key for a hosted provider, or a local model throug
 server. In VS Code and its forks, an extension for each language you work in whose language server provides document
 symbols and references; the language's usual extension does.
 
-**Status:** Contrepoint runs on Windows today. The Linux and macOS apps run from source with the Godot editor; ready
-builds for them come with the release workflow. macOS builds will be checked by CI only, not on a real Mac.
+**Status:** Contrepoint is used daily on Windows. The release workflow also builds the Linux and macOS apps and checks
+that each one starts and can keep an API key; the macOS app is checked by CI only, not on a real Mac.
 
 ## Install
 
 Until the first release is published, build from source (below).
 
-With a release:
+1. **Install the extension** (publisher `drealform`):
+   - VS Code, VSCodium, Cursor, Windsurf: **Contrepoint** in the Extensions view, or `contrepoint-vscode.vsix` from
+     the Releases page (Extensions › … › Install from VSIX).
+   - Visual Studio 2022 17.14+: Extensions › Manage Extensions, or open `contrepoint-visualstudio.vsix` from the
+     Releases page.
+2. **Start the app:** open a folder and run **Contrepoint: Show or Open App** (**Ctrl+Alt+D** on Windows, **Cmd+Alt+D**
+   on macOS, **Ctrl+Alt+Shift+D** on Linux; Tools › Contrepoint in Visual Studio). The first time, the extension shows
+   which app it will download (version, size, source, SHA-256) and asks. It then downloads the app of its own version
+   from the Releases page, checks the hash and starts it. On Windows it takes the small app when the .NET Desktop
+   Runtime 8 or later is installed; on Linux and macOS, the cross-platform app.
+3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
 
-1. Install the **Contrepoint** extension from your editor's extension view (the `drealform` publisher), or the `.vsix` from
-   this repository's Releases page.
-2. Open a folder and run **Contrepoint: Show or Open App**. Press **Ctrl+Alt+D** on Windows, **Cmd+Alt+D** on macOS, or
-   **Ctrl+Alt+Shift+D** on Linux. The extension downloads the matching app version from the Releases page, checks its
-   SHA-256 hash and starts it.
-3. In the app, open Settings › Agent Profiles, pick a provider and model, and enter its API key.
+Have the app already, or built it yourself? Choose **Use an app I have** in that question, or set
+`wb.appExecutablePath` (Windows app) or `wb.godotAppExecutablePath` (cross-platform app).
 
-The release files are not code-signed yet. On Windows, SmartScreen may ask before the first start (*More info › Run
-anyway*). On macOS, allow the app once in System Settings › Privacy & Security, or run `xattr -cr Contrepoint.app`.
+**First start:** the release files are not code-signed yet, so the system may ask once:
+- Windows: SmartScreen (*More info › Run anyway*).
+- macOS: Gatekeeper. Allow it in System Settings › Privacy & Security (*Open Anyway*), or run `xattr -cr` on the app.
 
 ## Models and API keys
 
@@ -193,13 +213,13 @@ taking our word for it.
 
 ### Release builds
 
-The release workflow is being set up; this is how releases will be made.
-
 - **Built by GitHub, not by hand:** GitHub Actions builds every release file from the tagged commit in this repository.
   Each release lists the SHA-256 hash of every file (`checksums.sha256`) and a build attestation that ties each file to
   the commit and workflow that built it.
 - **Check a download:** compare `Get-FileHash <file> -Algorithm SHA256` (PowerShell) or `sha256sum <file>` with
   `checksums.sha256`, or run `gh attestation verify <file> --repo drealform/contrepoint` with the GitHub CLI.
+- **The extension checks for you:** it downloads only from this repository's Releases page and starts the app only
+  when its SHA-256 matches the release's list.
 - **Or build it yourself** from the source and point the extension at your build (`wb.appExecutablePath`).
 - **Only these come from us:** the files on this repository's Releases page and the Contrepoint extension from the
   `drealform` publisher. A Contrepoint file from anywhere else is not ours, even if it looks the same, and we take no
@@ -211,9 +231,9 @@ Privately, as [SECURITY.md](SECURITY.md) describes; not in a public issue.
 
 ## Pricing
 
-Planned with the first release: pay what you want, suggested $15, $0 allowed, after a 14-day trial. Nothing in your
-work is ever locked. Any checkout, $0 included, gets you a licence key that registers your copy, ends the reminder and
-unlocks a few extra themes. Until then Contrepoint is free to use.
+Pay what you want, suggested $15, $0 allowed: **[get a licence key](https://buy.polar.sh/polar_cl_ecjNdHuwB8xQfGNEJE8IGMU13VnGLVgFcljbz1uUxXI)**.
+After the 14-day trial everything keeps working; a key (any amount) ends the reminder and unlocks two graph themes
+and two sound themes. Register it in Settings › Licence.
 
 ## No warranty, no guaranteed support
 
@@ -223,6 +243,11 @@ before you apply or commit it. Bug fixes, updates and support are not guaranteed
 gets you a licence key for your copy; it does not buy support or guaranteed fixes and updates. This does not affect any
 rights you have by law as a consumer. See [LICENSE](LICENSE) for the full terms, and
 [the manual](docs/manual.md#8-no-warranty-no-guaranteed-support).
+
+**Contact:** [drealform@gmail.com](mailto:drealform@gmail.com) for licence keys, payments and refunds, and for questions.
+Contrepoint is made by an independent developer: you will get an answer when I can give one, but no guaranteed response
+time.
+Bugs and ideas are best as issues; security problems go privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Documentation
 

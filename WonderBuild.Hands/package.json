@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "Connects VS Code to the Contrepoint app: it reads your workspace and applies the app's planned, verified code changes in the editor.",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",
@@ -164,11 +164,11 @@
             "godot"
           ],
           "enumDescriptions": [
-            "The Windows app (WPF) (wb.appExecutablePath, the installed or Debug build).",
-            "The cross-platform app (Godot): an exported exe (wb.godotAppExecutablePath), else the Godot project run by the Godot editor (wb.godotEditorPath or the GODOT environment variable), else the repo's artifacts/godot export."
+            "The Windows app (WPF) (wb.appExecutablePath, the installed or Debug build, else one downloaded for this version).",
+            "The cross-platform app (Godot): an exported exe (wb.godotAppExecutablePath), else the Godot project run by the Godot editor (wb.godotEditorPath or the GODOT environment variable), else the repo's artifacts/godot export, else one downloaded for this version."
           ],
           "default": "wpf",
-          "description": "Which app the Open App and Show or Open App commands start."
+          "description": "Which app the Open App and Show or Open App commands start (Windows only: on Linux and macOS it is always the cross-platform app). When none is found, the extension offers to download the app of its own version from the GitHub release, after showing what, from where and its SHA-256."
         },
         "wb.godotEditorPath": {
           "type": "string",

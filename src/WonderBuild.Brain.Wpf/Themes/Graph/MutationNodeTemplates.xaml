@@ -38,15 +38,7 @@
                             <Setter Property="BorderBrush" Value="{DynamicResource MutationReadyBorderBrush}"/>
                         </DataTrigger>
 
-                        <!-- MutationState dynamic border transitions -->
-                        <DataTrigger Binding="{Binding State}" Value="Active">
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
-                            <Setter Property="BorderThickness" Value="2.5"/>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="Copied">
-                            <Setter Property="BorderBrush" Value="{DynamicResource CodeStringBrush}"/>
-                            <Setter Property="BorderThickness" Value="2.5"/>
-                        </DataTrigger>
+                        <!-- MutationState dynamic border transitions (Armed, after Read, wins over both) -->
                         <DataTrigger Binding="{Binding State}" Value="Applied">
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
                             <Setter Property="BorderThickness" Value="2"/>
@@ -65,6 +57,13 @@
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
                             <Setter Property="BorderThickness" Value="3.5"/>
                             <Setter Property="Effect" Value="{StaticResource ReadNodeGlowEffect}"/>
+                        </DataTrigger>
+
+                        <!-- Armed (Active or Copied): the theme's armed colour and glow, set apart from Read (selected), Ready and Next -->
+                        <DataTrigger Binding="{Binding IsArmed}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource MutationArmedBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="3"/>
+                            <Setter Property="Effect" Value="{StaticResource ArmedNodeGlowEffect}"/>
                         </DataTrigger>
 
                         <!-- Inactive Branch Proposal Styling -->
@@ -166,6 +165,27 @@
                                                FontFamily="Segoe UI"/>
                                 </Border>
 
+                                <!-- Armed Chip (visible only on the armed change): the state in words, not by colour alone -->
+                                <Border AutomationProperties.AutomationId="Graph.Change.ArmedChip"
+                                        Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource MutationArmedBorderBrush}"
+                                        Margin="0,0,4,0"
+                                        ToolTip="Armed: copy or edit it in the editor and save, or Mark Done; Space goes to it, D disarms, M marks it done, X rejects it"
+                                        Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="◉ ARMED" Foreground="{DynamicResource MutationArmedBorderBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+
+                                <!-- Next Chip (visible only on the next change to apply) -->
+                                <Border AutomationProperties.AutomationId="Graph.Change.NextChip"
+                                        Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource PrimaryButtonBorderBrush}"
+                                        Background="{DynamicResource PrimaryButtonBackgroundBrush}"
+                                        Margin="0,0,4,0"
+                                        ToolTip="The next change to apply: Arm next (Ctrl+Shift+Space) arms it"
+                                        Visibility="{Binding IsNextToApply, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="NEXT" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+
                                 <!-- Rejected Badge (visible only when rejected/restored) -->
                                 <Border Style="{StaticResource NodeMetaChipBorderStyle}"
                                         BorderBrush="{DynamicResource RejectedBadgeBorderBrush}"
@@ -259,6 +279,27 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                     </Border>
+                                <!-- Compact Arm: Arm & Locate on the collapsed Next card, which keeps its size -->
+                                <Button AutomationProperties.AutomationId="Graph.Change.CompactArm" Content="☞ Arm"
+                                        Command="{Binding ApproveCommand}"
+                                        IsEnabled="{Binding CanArm}"
+                                        ToolTipService.ShowOnDisabled="True"
+                                        ToolTip="{Binding ArmToolTip}"
+                                        Style="{DynamicResource PrimaryDarkButtonStyle}"
+                                        Height="20"
+                                        FontSize="{DynamicResource AppFontSize.10}"
+                                        FontWeight="SemiBold"
+                                        Padding="8,1"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <Button.Visibility>
+                                        <MultiBinding Converter="{StaticResource MutationCardPartVisibilityConverter}" ConverterParameter="collapsed">
+                                            <Binding ElementName="MutationCardRoot" Path="Tag"/>
+                                            <Binding Path="ShowsDetail"/>
+                                            <Binding Path="IsNextToApply"/>
+                                        </MultiBinding>
+                                    </Button.Visibility>
+                                </Button>
                                 <!-- Detail Toggle: shows or hides the anchor, code and action footer -->
                                 <Button AutomationProperties.AutomationId="Graph.Change.ToggleDetails" Content="{Binding ToggleDetailText}"
                                         Command="{Binding ToggleDetailCommand}"

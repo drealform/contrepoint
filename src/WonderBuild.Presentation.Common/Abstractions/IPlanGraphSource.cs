@@ -76,6 +76,16 @@ public interface IPlanGraphSource : INotifyPropertyChanged
 
     /// <summary>Tasks were added, removed, reordered, re-linked or changed state: the graph is rebuilt.</summary>
     event Action? StructureChanged;
+
+    /// <summary>
+    /// The user is removing the task with this id (Remove task), raised before <see cref="StructureChanged"/> rebuilds the
+    /// graph without it: its card may disintegrate.
+    /// </summary>
+    event Action<Guid>? TaskRemovedByUser
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>The saved change set of a task's run, for showing it read-only under its plan task.</summary>

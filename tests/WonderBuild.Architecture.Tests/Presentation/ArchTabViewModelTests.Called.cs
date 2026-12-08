@@ -4,7 +4,7 @@ using WonderBuild.Presentation.Architecture;
 
 namespace WonderBuild.Architecture.Tests.Presentation;
 
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabMappingTests : ArchTabTestBase
 {
     [Fact]
     public async Task Uncovered_files_the_mapped_steps_use_are_listed_first_and_get_a_cheaper_map_action()
@@ -125,7 +125,7 @@ public sealed partial class ArchTabViewModelTests
             (_, _, _, _, _) => Task.FromException<(string, WonderBuild.Core.Llm.TokenUsageInfo?)>(new InvalidOperationException("unused")),
             new FakePromptCatalog());
         var harness = CreateHarness(enableArchDag: true, repo: repo, extraction: extraction, profile: TestProfile);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(new WorkspaceSymbolMapPayload(new[]
         {
             new FileSymbolOutline("src/Other/Thing.cs", new[] { new OutlineSymbol("Thing", "class", 1, 20) })
@@ -139,7 +139,7 @@ public sealed partial class ArchTabViewModelTests
 
         harness.Bridge.WorkspaceKey = "ws-other";
         harness.Bridge.RaiseWorkspaceChanged();
-        for (int i = 0; i < 200 && vm.CurrentArchitecture?.WorkspaceKey != "ws-other"; i++) await Task.Delay(25);
+        await WaitForWorkspaceAsync(vm, "ws-other");
         Assert.Equal("ws-other", vm.CurrentArchitecture?.WorkspaceKey);
         Assert.Null(ArchRecordQueries.FindSubsystem(vm.CurrentArchitecture!, coreId));
 

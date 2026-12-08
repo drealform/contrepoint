@@ -3,7 +3,9 @@ using System.Linq;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
+using WonderBuild.Core.Orchestration.Pipelines.Stages;
 using WonderBuild.Core.Orchestration.Schemas;
+using WonderBuild.Tests.Shared;
 using Xunit;
 
 namespace WonderBuild.Core.Orchestration.Tests.Pipelines;
@@ -127,5 +129,17 @@ public sealed class GeneratedFileTargetFilterTests
 
         Assert.Same(outline, GeneratedFileTargetFilter.DropGeneratedTargets(outline, Array.Empty<string>(), out var dropped));
         Assert.Empty(dropped);
+    }
+
+    [Fact]
+    public void AlreadyLoadedNote_NamesTheFilesWorkspaceRelative()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wb-gen-root");
+        var map = new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), root);
+
+        string note = PlanningStage.AlreadyLoadedNote(TestPrompts.Catalog, new[] { Path.Combine(root, "src", "ipc", "types.generated.ts") }, map);
+
+        Assert.Contains("src/ipc/types.generated.ts", note);
+        Assert.DoesNotContain(root.Replace('\\', '/'), note.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -128,6 +128,7 @@ public static class AppLogger
             .CreateLogger();
 
         Log.Information("=== {AppInfo} ===", BuildInfo.GetDisplayString("Contrepoint"));
+        Log.Information("Runtime: {Runtime}", BuildInfo.GetRuntimeString());
         Log.Information("Contrepoint Logger initialized at: {LogDir}", baseDir);
         PromptLogger.Information("=== Contrepoint Prompts & Full Answers Logger Initialized at: {PromptLogDir} ===", baseDir);
     }

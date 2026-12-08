@@ -266,38 +266,120 @@ public sealed class UserSettingsManager
         string? stored = GetStoredProfileApiKey(profileName);
         if (stored != null) return stored;
 
-        string? variable = FindSecretEnvironmentVariable(ProfileApiKeyNames.Stored(profileName))
-                           ?? FindSecretEnvironmentVariable(ProfileApiKeyNames.Legacy(profileName));
+        string? variable = FindProfileKeyEnvironmentVariable(profileName, Current.AgentProfiles.Select(p => p.ProfileName));
         return variable == null ? string.Empty : Environment.GetEnvironmentVariable(variable) ?? string.Empty;
     }
+
+    private static StringComparer SecretAccountComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    public void SetProfileApiKey(string profileName, string value)
+    {
+        string account = ProfileApiKeyNames.Keyring(profileName);
+        if (!string.IsNullOrWhiteSpace(value)) SetSecret(account, value);
+
+        foreach (string alias in ProfileApiKeyNames.For(profileName).Distinct(SecretAccountComparer))
+        {
+            _secrets.Delete(alias);
+        }
+
+        if (string.IsNullOrWhiteSpace(value)) _secrets.Delete(account);
+    }
+
+    public void DiscardResolvedProfileKeyAliases(IEnumerable<string> previousProfiles, IEnumerable<string> nextProfiles)
+    {
+        var stillShared = SharedProfileKeyAliases(nextProfiles);
+        foreach (string alias in SharedProfileKeyAliases(previousProfiles))
+        {
+            if (!stillShared.Contains(alias)) _secrets.Delete(alias);
+        }
+    }
+
+    private static HashSet<string> SharedProfileKeyAliases(IEnumerable<string> profileNames) =>
+        profileNames.Distinct(StringComparer.Ordinal)
+            .SelectMany(name => ProfileApiKeyNames.For(name).Distinct(SecretAccountComparer))
+            .GroupBy(alias => alias, SecretAccountComparer)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet(SecretAccountComparer);
 
     /// <summary>
     /// The profile's stored API key, or null when none is stored. Never reads the environment. A key that older saves
     /// kept only under the legacy name is moved to the one stored name on the way.
     /// </summary>
-    public string? GetStoredProfileApiKey(string profileName)
+    public string? GetStoredProfileApiKey(string profileName, IEnumerable<string>? profileNames = null)
     {
-        string name = ProfileApiKeyNames.Stored(profileName);
-        string legacy = ProfileApiKeyNames.Legacy(profileName);
+        profileNames ??= Current.AgentProfiles.Select(p => p.ProfileName);
+        string[] names = profileNames.ToArray();
+        if (names.Count(name => string.Equals(name, profileName, StringComparison.OrdinalIgnoreCase)) > 1)
+            throw new SecretStoreException($"Multiple profiles are named '{profileName}'. Give each profile a distinct name in Settings.");
 
+        string name = ProfileApiKeyNames.Keyring(profileName);
         string? stored = _secrets.Get(name);
-        if (stored != null || string.Equals(name, legacy, StringComparison.Ordinal)) return stored;
+        if (stored != null) return stored;
 
-        string? old = _secrets.Get(legacy);
-        if (old == null) return null;
+        return ReadHistoricalProfileKey(profileName, name, names);
+    }
 
+    private string? ReadHistoricalProfileKey(string profileName, string account, string[] profileNames)
+    {
+        var otherAccounts = OtherProfileKeyAliases(profileName, profileNames, SecretAccountComparer);
+        bool ambiguous = false;
+        var aliases = ProfileApiKeyNames.For(profileName).Distinct(SecretAccountComparer).ToArray();
+        foreach (string alias in aliases)
+        {
+            string? old = _secrets.Get(alias);
+            if (old == null) continue;
+            if (otherAccounts.Contains(alias))
+            {
+                ambiguous = true;
+                continue;
+            }
+
+            MigrateProfileKey(account, old, alias, aliases, otherAccounts);
+            return old;
+        }
+
+        if (ambiguous) throw AmbiguousProfileKey(profileName);
+        return null;
+    }
+
+    private void MigrateProfileKey(string account, string value, string source, string[] aliases, HashSet<string> otherAccounts)
+    {
         try
         {
-            _secrets.Set(name, old);
-            // On Windows the two names can be the same entry (its files ignore case): deleting would remove the copy.
-            if (!string.Equals(name, legacy, StringComparison.OrdinalIgnoreCase)) _secrets.Delete(legacy);
+            _secrets.Set(account, value);
+            foreach (string alias in aliases)
+            {
+                if (!otherAccounts.Contains(alias)) _secrets.Delete(alias);
+            }
         }
         catch (SecretStoreException ex)
         {
-            Serilog.Log.Warning(ex, "[Secrets] The key under {Legacy} could not be moved to {Name}; it is read from the old name.", legacy, name);
+            Serilog.Log.Warning(ex, "[Secrets] The key under {Legacy} could not be fully migrated.", source);
         }
-        return old;
     }
+
+    public static string? FindProfileKeyEnvironmentVariable(string profileName, IEnumerable<string> profileNames)
+    {
+        var otherVariables = OtherProfileKeyAliases(profileName, profileNames, StringComparer.OrdinalIgnoreCase);
+        bool ambiguous = false;
+        foreach (string alias in ProfileApiKeyNames.For(profileName))
+        {
+            string? variable = FindSecretEnvironmentVariable(alias);
+            if (variable == null) continue;
+            if (!otherVariables.Contains(variable)) return variable;
+            ambiguous = true;
+        }
+        if (ambiguous) throw AmbiguousProfileKey(profileName);
+        return null;
+    }
+
+    private static HashSet<string> OtherProfileKeyAliases(string profileName, IEnumerable<string> profileNames, StringComparer comparer) =>
+        profileNames.Where(name => !string.Equals(name, profileName, StringComparison.Ordinal))
+            .SelectMany(ProfileApiKeyNames.For).ToHashSet(comparer);
+
+    private static SecretStoreException AmbiguousProfileKey(string profileName) =>
+        new($"An older key or environment variable for '{profileName}' is shared by multiple profiles. Enter the key for this profile again in Settings.");
 
     /// <summary>
     /// The environment variable that holds this secret (e.g. OPENAI_API_KEY), or null when none is set. Its value is

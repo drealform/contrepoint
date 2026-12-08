@@ -1,7 +1,8 @@
 using WonderBuild.Architecture;
-using WonderBuild.Architecture.Llm;
-
 using WonderBuild.Architecture.Level1;
+using WonderBuild.Architecture.Llm;
+using WonderBuild.Core.Ipc;
+
 namespace WonderBuild.Architecture.Tests.Llm;
 
 /// <summary>The additive merge of Map the rest: nothing mapped changes, new steps join as new flows.</summary>
@@ -131,5 +132,30 @@ public sealed class ArchAppendLevel1Tests
         var again = ArchPatchReconciler.AppendLevel1(merged, new ArchLevel1Graph("sub:core", Array.Empty<ArchStepNode>(), Array.Empty<ArchStepEdge>()),
             new[] { new ArchCheckedFile("src/IQ.cs", "h3"), new ArchCheckedFile("src/R.cs", "h4") });
         Assert.Equal(new[] { ("src/IQ.cs", "h3"), ("src/R.cs", "h4") }, again.NoStepFiles!.Select(f => (f.RelativeFilePath, f.OutlineHash)));
+    }
+
+    [Fact]
+    public void RestFiles_ExcludesNonBehaviorFiles_AndSkipsUnchangedNoStepFiles()
+    {
+        static FileSymbolOutline Outline(string path, params OutlineSymbol[] symbols) => new(path, symbols);
+        static OutlineSymbol Type(string name, string kind, params OutlineSymbol[] members) => new(name, kind, 1, 20, members);
+        static OutlineSymbol Method(string name) => new(name, "method", 2, 5);
+
+        Assert.True(ArchRestFiles.NeverBehavior("src/Db/Schema.Designer.cs", new FileSymbolOutline("x", new[] { Type("Schema", "class", Method("Build()")) }, IsGenerated: true)));
+        Assert.True(ArchRestFiles.NeverBehavior("src/Migrations/20260901_Initial.cs", Outline("x", Type("Initial", "class", Method("Up()"), Method("Down()")))));
+        Assert.True(ArchRestFiles.NeverBehavior("src/Services/IMapper.cs", Outline("x", Type("App", "namespace", Type("IMapper", "interface", Method("Map()"))))));
+        Assert.True(ArchRestFiles.NeverBehavior("src/Models/Status.cs", Outline("x", Type("Status", "enum"), Type("IStatusSource", "interface"))));
+        Assert.False(ArchRestFiles.NeverBehavior("src/Services/Mapper.cs", Outline("x", Type("IMapper", "interface"), Type("Mapper", "class", Method("Map()")))));
+        Assert.False(ArchRestFiles.NeverBehavior("src/Migrations.cs", Outline("x", Type("Migrations", "class", Method("Run()")))));
+        Assert.False(ArchRestFiles.NeverBehavior("src/Unknown.cs", null));
+
+        var service = Outline("src/Status.cs", Type("StatusService", "class", Method("Get()")));
+        var noStep = new[] { new ArchCheckedFile("src/Status.cs", ArchRestFiles.OutlineHash(service)) };
+        var outlines = new Dictionary<string, FileSymbolOutline> { ["src/Status.cs"] = service, ["src/Other.cs"] = Outline("src/Other.cs", Type("Other", "class", Method("Run()"))) };
+
+        Assert.Equal(new[] { "src/Other.cs" }, ArchRestFiles.Filter(new[] { "src/Status.cs", "src/Other.cs" }, noStep, f => outlines.GetValueOrDefault(f)));
+
+        outlines["src/Status.cs"] = Outline("src/Status.cs", Type("StatusService", "class", Method("Get()"), Method("List()")));
+        Assert.Equal(new[] { "src/Status.cs", "src/Other.cs" }, ArchRestFiles.Filter(new[] { "src/Status.cs", "src/Other.cs" }, noStep, f => outlines.GetValueOrDefault(f)));
     }
 }

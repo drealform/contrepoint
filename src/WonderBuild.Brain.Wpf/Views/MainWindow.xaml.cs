@@ -131,26 +131,33 @@ public partial class MainWindow : Window
         Close();
     }
 
+    /// <summary>
+    /// Asks before exiting when there is work to lose (a running prompt, prompts or changes since startup); true when
+    /// there is nothing to lose or the user said Yes. The window's own close and the editor's close request both ask it.
+    /// </summary>
+    public bool ConfirmExit()
+    {
+        if (!_viewModel.ShouldConfirmClose()) return true;
+
+        var message = _viewModel.IsGenerating
+            ? "A prompt is currently being executed. Are you sure you want to cancel and exit Contrepoint?"
+            : "Prompts or changes were made since startup. Are you sure you want to exit Contrepoint?";
+
+        var result = MessageBox.Show(
+            this,
+            message,
+            "Confirm Exit",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        return result == MessageBoxResult.Yes;
+    }
+
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
-        if (!_bypassCloseConfirmation && _viewModel.ShouldConfirmClose())
+        if (!_bypassCloseConfirmation && !ConfirmExit())
         {
-            var message = _viewModel.IsGenerating
-                ? "A prompt is currently being executed. Are you sure you want to cancel and exit Contrepoint?"
-                : "Prompts or changes were made since startup. Are you sure you want to exit Contrepoint?";
-
-            var result = MessageBox.Show(
-                this,
-                message,
-                "Confirm Exit",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-
-            if (result != MessageBoxResult.Yes)
-            {
-                e.Cancel = true;
-                return;
-            }
+            e.Cancel = true;
+            return;
         }
 
         _windowPlacement?.Save();
@@ -173,7 +180,7 @@ public partial class MainWindow : Window
         if (DataContext is MainWindowViewModel vm)
         {
             var shortcut = WpfInputMapper.ToShortcut(e.Key, Keyboard.Modifiers);
-            if (shortcut.HasValue && vm.Intents.TryExecuteShortcut(shortcut.Value))
+            if (shortcut.HasValue && vm.Intents.TryExecuteShortcut(shortcut.Value, textFieldFocused: IsTextFieldFocused()))
             {
                 e.Handled = true;
                 return;
@@ -182,6 +189,14 @@ public partial class MainWindow : Window
 
         base.OnPreviewKeyDown(e);
     }
+
+    private static bool IsTextFieldFocused() => Keyboard.FocusedElement switch
+    {
+        System.Windows.Controls.Primitives.TextBoxBase { IsReadOnly: false } => true,
+        System.Windows.Controls.PasswordBox => true,
+        System.Windows.Controls.ComboBox { IsEditable: true } => true,
+        _ => false
+    };
 
     // ================= TITLE BAR DRAGGING & CAPTION BUTTONS =================
 

@@ -380,7 +380,8 @@ public sealed class MutationTracker : IDisposable
         return new TextRange(start, new TextPosition(endLine, endCharacter));
     }
 
-    private static string TextIn(string text, TextRange range)
+    /// <summary>The text of <paramref name="range"/> in <paramref name="text"/>, line endings normalized.</summary>
+    internal static string TextIn(string text, TextRange range)
     {
         string[] lines = ChangeText.Normalize(text).Split('\n');
         if (range.Start.Line >= lines.Length) return "";

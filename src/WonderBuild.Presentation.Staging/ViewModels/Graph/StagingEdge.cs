@@ -103,6 +103,16 @@ public sealed class StagingEdge : Edge<IStagingVertex>, INotifyPropertyChanged
     public int Weight { get; init; }
 
     /// <summary>
+    /// A plan need the graph already shows through other needs (C needs B and A, B needs A: C → A is implied). It is
+    /// hidden (<see cref="IsHidden"/>) and shown faint while a task card it joins is pointed at, so a plan whose tasks
+    /// each need all earlier ones reads as one chain.
+    /// </summary>
+    public bool IsImpliedNeed { get; init; }
+
+    /// <summary>A plan link into a task that ran and was settled: drawn dim and without its moving pulse.</summary>
+    public bool IsQuiet { get; init; }
+
+    /// <summary>
     /// A minor link between two busy cards: the Architecture tab hides it (<see cref="IsHidden"/>) until a card it
     /// touches is hovered or selected, and counts it on the cards' badges instead.
     /// </summary>

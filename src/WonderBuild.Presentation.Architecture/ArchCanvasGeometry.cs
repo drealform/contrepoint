@@ -71,6 +71,7 @@ internal static class ArchCanvasGeometry
         {
             ArchStepVertex s => (ArchLevel1Layout.StepCardWidth, ArchLevel1Layout.HeightOf(s)),
             ArchPortalVertex => (ArchLevel1Layout.PortalCardWidth, ArchLevel1Layout.PortalCardHeight),
+            ArchStructuralFileVertex f => ArchFileGridLayout.CardSize(f),
             ArchRoomLinkVertex { Kind: ArchRoomLinkKind.Jump } => (ArchRoomLinkVertex.JumpWidth, ArchRoomLinkVertex.JumpHeight),
             ArchRoomLinkVertex link => link.CardSize,
             IStagingLayoutHints hints => hints.DefaultLayoutSize,

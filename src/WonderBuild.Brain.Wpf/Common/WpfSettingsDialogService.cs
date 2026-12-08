@@ -14,9 +14,10 @@ public sealed class WpfSettingsDialogService : ISettingsDialogService
         _viewModelFactory = viewModelFactory ?? throw new ArgumentNullException(nameof(viewModelFactory));
     }
 
-    public bool? ShowDialog()
+    public bool? ShowDialog(string? startTab = null)
     {
         var viewModel = _viewModelFactory();
+        viewModel.StartTab = startTab;
         var window = new SettingsWindow(viewModel)
         {
             Owner = Application.Current?.MainWindow

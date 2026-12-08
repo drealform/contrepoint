@@ -155,4 +155,71 @@ public sealed class ReverseAnchorIndexTests
         Assert.False(stop.IsFileLevel);
         Assert.Equal(new[] { "step:start", "step:stop" }, index.ResolveChipsForFile(file, new[] { "Engine.Start", "Engine.Stop" }).Select(c => c.StepId));
     }
+
+    private static WorkspaceArchitectureRecord BlastArchitecture(params string[] pinnedIds)
+    {
+        var coreGraph = new ArchLevel1Graph(
+            SubsystemId: "sub:core",
+            Steps: new[]
+            {
+                new ArchStepNode("step:validate", "sub:core", "Validate", "Validates", ArchStepKind.Decision,
+                    new[] { new ArchAnchor("src/Core/Validator.cs", "Validator.Validate", "method", "h1") }),
+                new ArchStepNode("step:store", "sub:core", "Store", "Stores", ArchStepKind.Step,
+                    new[] { new ArchAnchor("src/Core/Store.cs", "Store.Save", "method", "h2") })
+            },
+            Edges: Array.Empty<ArchStepEdge>());
+
+        return new WorkspaceArchitectureRecord(
+            WorkspaceKey: "ws-blast",
+            WorkspaceRoot: null,
+            Subsystems: new[]
+            {
+                new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core", Level1Graph: coreGraph),
+                new ArchSubsystemNode("sub:ui", "UI", "UI", new[] { "src/UI/**" }, "src/UI")
+            },
+            SubsystemEdges: Array.Empty<ArchSubsystemEdge>(),
+            SelectedNodeIds: pinnedIds);
+    }
+
+    private static ChangeSet StagedFiles(params string[] files) => new(
+        ChallengeLevel: "Moderate",
+        ArchitecturalNotes: string.Empty,
+        HasIncompleteContext: false,
+        MissingFilesSummary: string.Empty,
+        Challenges: Array.Empty<PlanChallenge>(),
+        Alternatives: Array.Empty<PlanAlternative>(),
+        DirectTargets: files.Select((f, i) => new MutationTarget($"m{i}", f, "Edit", string.Empty, MutationAction.ReplaceBlock, $"a{i}")).ToList());
+
+    [Fact]
+    public void BlastRadius_RespectsPinnedStepsSubsystemsAndFolderScopes()
+    {
+        // Pinned step touched -> parent subsystem is not blast radius; unrelated subsystem is.
+        var pinnedStep = new ReverseAnchorIndex(BlastArchitecture("step:validate"))
+            .ComputeOverlays(activeChangeSet: StagedFiles("src/Core/Validator.cs", "src/UI/Banner.cs"));
+        Assert.False(pinnedStep["step:validate"].IsBlastRadius);
+        Assert.False(pinnedStep["sub:core"].IsBlastRadius);
+        Assert.True(pinnedStep["sub:ui"].IsBlastRadius);
+
+        // Unpinned sibling step touched -> both step and subsystem are blast radius.
+        var unpinnedSibling = new ReverseAnchorIndex(BlastArchitecture("step:validate"))
+            .ComputeOverlays(activeChangeSet: StagedFiles("src/Core/Store.cs"));
+        Assert.True(unpinnedSibling["step:store"].IsBlastRadius);
+        Assert.True(unpinnedSibling["sub:core"].IsBlastRadius);
+        Assert.False(unpinnedSibling.ContainsKey("step:validate"));
+
+        // Pinned subsystem covers its steps.
+        var pinnedSubsystem = new ReverseAnchorIndex(BlastArchitecture("sub:core"))
+            .ComputeOverlays(activeChangeSet: StagedFiles("src/Core/Store.cs", "src/UI/Banner.cs"));
+        Assert.False(pinnedSubsystem["sub:core"].IsBlastRadius);
+        Assert.False(pinnedSubsystem["step:store"].IsBlastRadius);
+        Assert.True(pinnedSubsystem["sub:ui"].IsBlastRadius);
+
+        // Folder scope covers matching files.
+        var uiScope = new[] { new WorkspaceScopeDefinition { Name = "UI", FolderPatterns = new List<string> { "src/UI/**" } } };
+        var folderScoped = new ReverseAnchorIndex(BlastArchitecture())
+            .ComputeOverlays(activeChangeSet: StagedFiles("src/Core/Store.cs", "src/UI/Banner.cs"), activeFolderScopes: uiScope);
+        Assert.False(folderScoped["sub:ui"].IsBlastRadius);
+        Assert.True(folderScoped["sub:core"].IsBlastRadius);
+        Assert.True(folderScoped["step:store"].IsBlastRadius);
+    }
 }

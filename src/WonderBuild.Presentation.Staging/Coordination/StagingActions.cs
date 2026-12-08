@@ -15,22 +15,32 @@ public sealed class StagingActions
     private readonly DirectApplyLimitDecorator _directApplyLimit;
     private readonly IUiDispatcher _dispatcher;
     private readonly ICueSoundPlayer? _cueSounds;
+    private readonly Action<MutationVertex>? _directlyApplied;
 
-    public StagingActions(TaskStagingSession session, StagingStatus status, DirectApplyLimitDecorator directApplyLimit, IUiDispatcher dispatcher, ICueSoundPlayer? cueSounds)
+    /// <param name="directlyApplied">Hears each change a direct apply wrote (what "Show last applied" shows).</param>
+    public StagingActions(
+        TaskStagingSession session,
+        StagingStatus status,
+        DirectApplyLimitDecorator directApplyLimit,
+        IUiDispatcher dispatcher,
+        ICueSoundPlayer? cueSounds,
+        Action<MutationVertex>? directlyApplied = null)
     {
         _session = session;
         _status = status;
         _directApplyLimit = directApplyLimit;
         _dispatcher = dispatcher;
         _cueSounds = cueSounds;
+        _directlyApplied = directlyApplied;
     }
 
     /// <summary>Arm &amp; Locate: the editor selects the target and the user pastes (or deletes) and saves.</summary>
-    public async Task<bool> ArmAsync(ScopedMutationId id)
+    /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain's next change).</param>
+    public async Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward = true)
     {
         if (FindReady(id) is not { } node || IsApplyBlocked()) return false;
 
-        if (!await _session.Engine.ArmAsync(id))
+        if (!await _session.Engine.ArmAsync(id, bringEditorForward))
         {
             // The editor refused because the code changed since: the engine holds its reason on the conflict.
             _status.Report(_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason }
@@ -61,6 +71,7 @@ public sealed class StagingActions
         }
 
         bool applied = await _session.Engine.DirectApplyAsync(id);
+        if (applied) _directlyApplied?.Invoke(node);
         _status.Report(applied
             ? $"[{node.Action}] Applied '{node.TargetSymbol}' directly and saved."
             : $"[CONFLICT] '{node.TargetSymbol}': {FailureReason(node)}");
@@ -91,15 +102,25 @@ public sealed class StagingActions
     {
         if (_session.Queue.Find(id) is { } vertex && !vertex.IsRejected)
         {
-            _dispatcher.Invoke(() => StagingGraphMutationManipulator.ToggleRejectMutation(_session.Graph, vertex, () =>
+            _dispatcher.Invoke(() =>
             {
-                _session.RefreshCompletion();
-                onGraphChanged();
-                _session.NotifyChanged();
-            }));
+                AnnounceRejected(vertex);
+                StagingGraphMutationManipulator.ToggleRejectMutation(_session.Graph, vertex, () =>
+                {
+                    _session.RefreshCompletion();
+                    onGraphChanged();
+                    _session.NotifyChanged();
+                });
+            });
         }
 
         await _session.Engine.DiscardAsync(id);
+    }
+
+    /// <summary>The user rejected <paramref name="vertex"/>: its card may disintegrate before it moves to the rejected list.</summary>
+    private void AnnounceRejected(MutationVertex vertex)
+    {
+        if (_session.Graph is { } graph && graph.ContainsVertex(vertex)) graph.AnnounceRemovedByUser(new IStagingVertex[] { vertex });
     }
 
     /// <summary>Rejects a change, or brings a rejected one back.</summary>
@@ -152,6 +173,10 @@ public sealed class StagingActions
         {
             if (vertex.State == MutationState.Skipped) vertex.State = MutationState.Pending;
             ClearBlocksOnRestored(vertex);
+        }
+        else
+        {
+            AnnounceRejected(vertex);
         }
 
         StagingGraphMutationManipulator.ToggleRejectMutation(_session.Graph, vertex, () =>

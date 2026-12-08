@@ -153,7 +153,17 @@
         "wasReverted": {"type":"boolean"},
         "failureStage": {"anyOf":[{"type":"string"},{"type":"null"}]},
         "reason": {"anyOf":[{"type":"string"},{"type":"null"}]},
-        "nextBaselineText": {"anyOf":[{"type":"string"},{"type":"null"}]}
+        "nextBaselineText": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "replacedText": {"anyOf":[{"type":"string"},{"type":"null"}]}
+      },
+      "required": ["success"],
+      "additionalProperties": true
+    },
+    "LocateMutationResultPayload": {
+      "type": "object",
+      "properties": {
+        "success": {"type":"boolean"},
+        "replacedText": {"anyOf":[{"type":"string"},{"type":"null"}]}
       },
       "required": ["success"],
       "additionalProperties": true

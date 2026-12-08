@@ -169,43 +169,102 @@ public static class GodotVfxHelper
         ArgumentNullException.ThrowIfNull(parent);
         if (!AreEffectsEnabled || !GodotObject.IsInstanceValid(parent)) return;
 
-        var particles = new CpuParticles2D
-        {
-            Position = position,
-            Emitting = false,
-            OneShot = true,
-            Amount = amount,
-            Lifetime = lifetime,
-            Explosiveness = 0.92f,
-            Direction = new Vector2(0f, -1f),
-            Spread = 180.0f,
-            Gravity = new Vector2(0f, 120.0f),
-            InitialVelocityMin = 65.0f,
-            InitialVelocityMax = 185.0f,
-            ScaleAmountMin = 2.5f,
-            ScaleAmountMax = 5.5f,
-            Color = primaryColor,
-            ZIndex = 100
-        };
+        // Three layers on one spot: a soft flash, sparks that burst out and slow down as they shrink, and a little glitter
+        // that twinkles as it drifts. The burst frees itself once its longest layer is done.
+        var burst = new Node2D { Name = "ParticleBurst", Position = position, ZIndex = 100 };
+        var material = CreateParticleMaterial();
+        Color hot = primaryColor.Lightened(0.55f);
 
-        var gradient = new Gradient();
-        gradient.SetColor(0, primaryColor);
-        gradient.AddPoint(0.55f, secondaryColor);
-        gradient.SetColor(1, new Color(secondaryColor.R, secondaryColor.G, secondaryColor.B, 0.0f));
-        particles.ColorRamp = gradient;
+        var flash = CreateBurstLayer(ParticleTextures.Glow, material, amount: 1, lifetime * 0.45f);
+        flash.ScaleAmountMin = 1.1f;
+        flash.ScaleAmountMax = 1.1f;
+        flash.ScaleAmountCurve = CreateCurve((0f, 0.45f), (0.35f, 1f), (1f, 1.35f));
+        flash.ColorRamp = CreateRamp((0f, Faded(hot, 0.75f)), (0.4f, Faded(primaryColor, 0.35f)), (1f, Faded(primaryColor, 0f)));
+        burst.AddChild(flash);
+
+        var sparks = CreateBurstLayer(ParticleTextures.SoftDot, material, amount, lifetime);
+        sparks.Direction = new Vector2(0f, -1f);
+        sparks.Spread = 180f;
+        sparks.Gravity = new Vector2(0f, 60f);
+        sparks.InitialVelocityMin = 110f;
+        sparks.InitialVelocityMax = 280f;
+        sparks.DampingMin = 160f;
+        sparks.DampingMax = 260f;
+        sparks.ScaleAmountMin = 0.12f;
+        sparks.ScaleAmountMax = 0.3f;
+        sparks.ScaleAmountCurve = CreateCurve((0f, 1f), (0.55f, 0.75f), (1f, 0f));
+        sparks.HueVariationMin = -0.03f;
+        sparks.HueVariationMax = 0.03f;
+        sparks.ColorRamp = CreateRamp((0f, hot), (0.2f, primaryColor), (0.65f, secondaryColor), (1f, Faded(secondaryColor, 0f)));
+        burst.AddChild(sparks);
+
+        var glitter = CreateBurstLayer(ParticleTextures.Sparkle, material, Math.Max(4, amount / 4), lifetime * 1.35f);
+        glitter.Explosiveness = 0.8f;
+        glitter.Spread = 180f;
+        glitter.Gravity = new Vector2(0f, -18f);
+        glitter.InitialVelocityMin = 25f;
+        glitter.InitialVelocityMax = 95f;
+        glitter.DampingMin = 40f;
+        glitter.DampingMax = 80f;
+        glitter.AngleMin = 0f;
+        glitter.AngleMax = 45f;
+        glitter.AngularVelocityMin = -90f;
+        glitter.AngularVelocityMax = 90f;
+        glitter.ScaleAmountMin = 0.2f;
+        glitter.ScaleAmountMax = 0.38f;
+        glitter.ScaleAmountCurve = CreateCurve((0f, 0f), (0.2f, 1f), (0.45f, 0.45f), (0.7f, 0.9f), (1f, 0f));
+        glitter.ColorRamp = CreateRamp((0f, secondaryColor.Lightened(0.5f)), (0.6f, secondaryColor), (1f, Faded(secondaryColor, 0f)));
+        burst.AddChild(glitter);
 
         void OnFinished()
         {
-            particles.Finished -= OnFinished;
-            if (GodotObject.IsInstanceValid(particles))
-            {
-                particles.QueueFree();
-            }
+            glitter.Finished -= OnFinished;
+            if (GodotObject.IsInstanceValid(burst)) burst.QueueFree();
         }
 
-        particles.Finished += OnFinished;
-        parent.AddChild(particles);
-        particles.Emitting = true;
+        glitter.Finished += OnFinished;
+        parent.AddChild(burst);
+        flash.Emitting = true;
+        sparks.Emitting = true;
+        glitter.Emitting = true;
+    }
+
+    private static CpuParticles2D CreateBurstLayer(Texture2D texture, Material material, int amount, float lifetime) => new()
+    {
+        Emitting = false,
+        OneShot = true,
+        Amount = Math.Max(1, amount),
+        Lifetime = lifetime,
+        Explosiveness = 1f,
+        Texture = texture,
+        Material = material,
+        LocalCoords = false
+    };
+
+    /// <summary>Light adds up on a dark theme (sparks glow); a light theme mixes, as added light would vanish into white.</summary>
+    internal static CanvasItemMaterial CreateParticleMaterial() => new()
+    {
+        BlendMode = Themes.WpfColors.IsLightTheme ? CanvasItemMaterial.BlendModeEnum.Mix : CanvasItemMaterial.BlendModeEnum.Add
+    };
+
+    internal static Color Faded(Color color, float alpha) => new(color.R, color.G, color.B, alpha);
+
+    internal static Gradient CreateRamp(params (float Offset, Color Color)[] stops)
+    {
+        var gradient = new Gradient();
+        gradient.SetOffset(0, stops[0].Offset);
+        gradient.SetColor(0, stops[0].Color);
+        gradient.SetOffset(1, stops[^1].Offset);
+        gradient.SetColor(1, stops[^1].Color);
+        for (int i = 1; i < stops.Length - 1; i++) gradient.AddPoint(stops[i].Offset, stops[i].Color);
+        return gradient;
+    }
+
+    internal static Curve CreateCurve(params (float X, float Y)[] points)
+    {
+        var curve = new Curve { MinValue = 0f, MaxValue = 2f };
+        foreach (var (x, y) in points) curve.AddPoint(new Vector2(x, y));
+        return curve;
     }
 
     public static CpuParticles2D CreateSolarCoronaEmitter(Color primaryColor, Color secondaryColor)
@@ -231,8 +290,12 @@ public static class GodotVfxHelper
             InitialVelocityMax = 34.0f,
             RadialAccelMin = 6.0f,
             RadialAccelMax = 18.0f,
-            ScaleAmountMin = 1.8f,
-            ScaleAmountMax = 4.2f,
+            // Soft glowing embers (a 64px dot scaled to 6-16px) that swell, then shrink as they fade.
+            Texture = ParticleTextures.SoftDot,
+            Material = CreateParticleMaterial(),
+            ScaleAmountMin = 0.1f,
+            ScaleAmountMax = 0.25f,
+            ScaleAmountCurve = CreateCurve((0f, 0.4f), (0.3f, 1f), (1f, 0.2f)),
             ColorRamp = gradient
         };
     }

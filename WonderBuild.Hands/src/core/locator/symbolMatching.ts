@@ -1,7 +1,8 @@
 import { Position, Range, TextSnapshot } from '../text';
 import { SymbolKind, SymbolNode } from '../symbols';
+import { bareSymbolName } from '../symbolPath';
 import { SymbolLookupRequest, SymbolResolutionResult } from './types';
-import { extractBaseIdentifier, findNormalizedAnchorRange } from './normalizedTextScanner';
+import { extractBaseIdentifier, extractParentQualifier, findNormalizedAnchorRange } from './normalizedTextScanner';
 import { findStatementTerminator, isAstRangeHealthy } from './braceScanner';
 
 /**
@@ -48,20 +49,71 @@ export function findSymbolByName(
   return findSymbolsByName(symbols, rawTargetName)[0];
 }
 
-/** Every symbol whose base identifier matches, in document order with parents before their children. */
+/**
+ * Every symbol whose base identifier matches, in document order with parents before their children. A qualified name
+ * ("SafetyEffect.Apply") keeps only the matches declared directly in a symbol of that name, so a file where an
+ * interface and several classes each declare Apply resolves to the named class's. When none sits in such a parent (the
+ * qualifier is a namespace or was misspelled), all matches are kept. A type and its constructor ("Foo.Foo") are left
+ * to pickSymbol's size rule: a kept type keeps its same-name members, so "Ns.Foo" still weighs the type against its
+ * constructor (and keeps the member-preservation check). An explicit interface implementation ("IFoo.Run" declared in
+ * a class) counts as in IFoo.
+ */
 export function findSymbolsByName(symbols: SymbolNode[], rawTargetName: string): SymbolNode[] {
-  const targetId = extractBaseIdentifier(rawTargetName);
-  const matches: SymbolNode[] = [];
-  if (!targetId) return matches;
+  return matchByName(symbols, rawTargetName).kept.map((m) => m.symbol);
+}
 
-  const visit = (nodes: SymbolNode[]) => {
+interface NameMatch {
+  symbol: SymbolNode;
+  parent: SymbolNode | undefined;
+}
+
+/** findSymbolsByName's matches: those kept, and every match before the qualifier narrowed them. */
+function matchByName(symbols: SymbolNode[], rawTargetName: string): { kept: NameMatch[]; all: NameMatch[] } {
+  const targetId = extractBaseIdentifier(rawTargetName);
+  const matches: NameMatch[] = [];
+  if (!targetId) return { kept: [], all: [] };
+
+  const visit = (nodes: SymbolNode[], parent: SymbolNode | undefined) => {
     for (const sym of nodes) {
-      if (extractBaseIdentifier(sym.name) === targetId) matches.push(sym);
-      if (sym.children && sym.children.length > 0) visit(sym.children);
+      if (extractBaseIdentifier(sym.name) === targetId) matches.push({ symbol: sym, parent });
+      if (sym.children && sym.children.length > 0) visit(sym.children, sym);
     }
   };
-  visit(symbols);
-  return matches;
+  visit(symbols, undefined);
+
+  const qualifier = extractParentQualifier(rawTargetName);
+  if (qualifier && qualifier !== targetId) {
+    const named = (m: NameMatch) =>
+      (m.parent !== undefined && extractBaseIdentifier(m.parent.name) === qualifier) ||
+      extractParentQualifier(m.symbol.name) === qualifier;
+    const kept = new Set(matches.filter(named).map((m) => m.symbol));
+    if (kept.size > 0) {
+      return { kept: matches.filter((m) => kept.has(m.symbol) || (m.parent !== undefined && kept.has(m.parent))), all: matches };
+    }
+  }
+  return { kept: matches, all: matches };
+}
+
+/**
+ * The qualifier and the anchor disagree: the plan names one type's member ("SafetyEffect.Apply"), but its anchor occurs
+ * once in the file, inside a same-name member of another type that the qualifier left out. The name wins; this returns
+ * that other member's name ("StormEffect.Apply") so the user is told. Undefined when they agree, or the anchor is
+ * absent, repeated or elsewhere.
+ */
+function anchorInOtherMatch(document: TextSnapshot, match: { kept: NameMatch[]; all: NameMatch[] }, anchor?: string): string | undefined {
+  if (match.kept.length === match.all.length || !anchor?.trim()) return undefined;
+  const span = findNormalizedAnchorRange(document, anchor, 0, document.lineCount - 1, { strict: true });
+  if (!span || (span.matchCount ?? 1) > 1) return undefined;
+  const line = span.startPos.line;
+  const contains = (s: SymbolNode) => s.range.start.line <= line && line <= s.range.end.line;
+  if (match.kept.some((m) => contains(m.symbol))) return undefined;
+  const other = match.all
+    .filter((m) => contains(m.symbol))
+    .reduce<NameMatch | undefined>((best, m) =>
+      !best || m.symbol.range.end.line - m.symbol.range.start.line < best.symbol.range.end.line - best.symbol.range.start.line ? m : best, undefined);
+  if (!other) return undefined;
+  const name = bareSymbolName(other.symbol.name);
+  return other.parent && !name.includes('.') ? `${bareSymbolName(other.parent.name)}.${name}` : name;
 }
 
 /**
@@ -177,7 +229,8 @@ export type SymbolTreeMatch =
  */
 export function matchSymbolInTree(document: TextSnapshot, symbols: SymbolNode[], request: SymbolLookupRequest): SymbolTreeMatch {
   const { targetSymbol, anchor, fullSymbolReplacement } = request;
-  const candidates = findSymbolsByName(symbols, targetSymbol);
+  const byName = matchByName(symbols, targetSymbol);
+  const candidates = byName.kept.map((m) => m.symbol);
   const found = pickSymbol(document, candidates, anchor, fullSymbolReplacement);
   if (!found) return { kind: 'absent' };
 
@@ -198,7 +251,8 @@ export function matchSymbolInTree(document: TextSnapshot, symbols: SymbolNode[],
       reason: `Resolved via LSP AST (${health.reason})`,
       symbolKind: found.kind,
       documentSymbol: found,
-      preserveMembers: isTypeChosenOverAnchoredMember(document, candidates, anchor, fullSymbolReplacement) || undefined
+      preserveMembers: isTypeChosenOverAnchoredMember(document, candidates, anchor, fullSymbolReplacement) || undefined,
+      anchorInOtherSymbol: anchorInOtherMatch(document, byName, anchor)
     }
   };
 }

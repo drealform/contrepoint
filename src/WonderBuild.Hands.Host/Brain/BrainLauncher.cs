@@ -35,21 +35,6 @@ public sealed record BrainScope(PipeScope Kind, string PipeName, string? Profile
             return args;
         }
     }
-
-    /// <summary>
-    /// PowerShell filter for this scope's Brain processes (buildScopeProcessFilter in VS Code Hands): the default scope
-    /// owns Brains with neither switch, a fallback scope only Brains on its own pipe, an isolated one its profile root.
-    /// </summary>
-    public string ProcessFilter()
-    {
-        if (!string.IsNullOrEmpty(ProfileRoot)) return $"($_.CommandLine -and $_.CommandLine.Contains('{ProfileRoot!.Replace("'", "''")}'))";
-        if (Kind == PipeScope.Fallback)
-        {
-            string pattern = $@"--hands-pipe\s+\x22?{PipeName.Replace(".", @"\.")}\x22?(\s|$)";
-            return $"($_.CommandLine -and $_.CommandLine -match '{pattern}')";
-        }
-        return "-not ($_.CommandLine -and ($_.CommandLine.Contains('--profile-root') -or $_.CommandLine.Contains('--hands-pipe')))";
-    }
 }
 
 /// <summary>How to start the Brain: the program, its arguments before the scope switches, and its working folder.</summary>
@@ -64,24 +49,26 @@ public sealed class BrainLauncher
 {
     public const string GodotEnv = "GODOT";
 
-    /// <summary>Passed after Godot's "--" so cleanup can tell a Brain run by the Godot editor from the editor itself.</summary>
+    /// <summary>Passed after Godot's "--" so a Brain run by the Godot editor can be told from the editor itself in a process list.</summary>
     public const string GodotBrainArg = "--wb-brain";
-
-    /// <summary>Brain processes: both Brain programs, and the Godot editor when it runs a Brain started by Hands.</summary>
-    public const string BrainProcessWmiFilter =
-        "Name='WonderBuild.Brain.Wpf.exe' OR Name='WonderBuild.Brain.Godot.exe' OR Name='Contrepoint.Wpf.exe' OR Name='Contrepoint.Godot.exe' OR (Name LIKE 'Godot%' AND CommandLine LIKE '%" + GodotBrainArg + "%')";
 
     private readonly Func<BrainSettings> _settings;
     private readonly string? _extensionDirectory;
     private readonly string? _repositoryRoot;
     private readonly Action<string> _log;
     private readonly Func<string, string?> _environment;
+    private readonly Func<string, string?>? _downloadedApp;
     private Process? _brain;
 
     /// <param name="extensionDirectory">Where the editor installed Hands; a Brain shipped with it sits in its bin folder.</param>
     /// <param name="repositoryRoot">The repository Hands was built from (development builds): its Brain builds and Godot project.</param>
-    public BrainLauncher(Func<BrainSettings> settings, string? extensionDirectory, string? repositoryRoot, Action<string> log, Func<string, string?>? environment = null)
+    /// <param name="downloadedApp">
+    /// The program of an app downloaded for this version, for a host ("wpf" or "godot"), or null (AppInstaller.FindInstalled).
+    /// Tried after the settings and the development paths.
+    /// </param>
+    public BrainLauncher(Func<BrainSettings> settings, string? extensionDirectory, string? repositoryRoot, Action<string> log, Func<string, string?>? environment = null, Func<string, string?>? downloadedApp = null)
     {
+        _downloadedApp = downloadedApp;
         _settings = settings;
         _extensionDirectory = extensionDirectory;
         _repositoryRoot = repositoryRoot;
@@ -104,11 +91,14 @@ public sealed class BrainLauncher
         }
     }
 
+    /// <summary>The app the settings choose: "godot" or "wpf".</summary>
+    public string Host => AppRelease.IsGodot(_settings().BrainHost) ? "godot" : "wpf";
+
     /// <summary>The Brain to start, or null when none is found.</summary>
     public BrainLaunch? Resolve()
     {
         var settings = _settings();
-        return string.Equals(settings.BrainHost?.Trim(), "godot", StringComparison.OrdinalIgnoreCase) ? ResolveGodot(settings) : ResolveWpf(settings);
+        return AppRelease.IsGodot(settings.BrainHost) ? ResolveGodot(settings) : ResolveWpf(settings);
     }
 
     /// <summary>Starts the Brain for this window unless the one started before still runs. Returns why it could not, or null.</summary>
@@ -176,43 +166,25 @@ public sealed class BrainLauncher
         return true;
     }
 
-    /// <summary>Ends this window's Brain and any other Brain process of its scope; Brains of other scopes are left alone.</summary>
-    public async Task CloseScopeAsync(BrainScope scope)
+    /// <summary>
+    /// Ends the Brain this window started, if it is still running: a Brain that said it was closing and then hung. A
+    /// Brain started by hand or by another window is never ended.
+    /// </summary>
+    public void EndStartedBrain()
     {
         try
         {
-            if (IsRunning) _brain!.Kill();
+            if (IsRunning)
+            {
+                _log($"Ending the Brain this window started (PID: {_brain!.Id}).");
+                _brain.Kill();
+            }
         }
         catch (InvalidOperationException)
         {
             // Already gone.
         }
         _brain = null;
-
-        string script = $"Get-CimInstance Win32_Process -Filter \"{BrainProcessWmiFilter}\" | Where-Object {{ {scope.ProcessFilter()} }} | " +
-                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }";
-        // Encoded, so the script's quotes and backslashes reach PowerShell exactly as written.
-        string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-        var start = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -EncodedCommand {encoded}")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        try
-        {
-            using var powershell = Process.Start(start)!;
-            string stopped = await powershell.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
-            string error = await powershell.StandardError.ReadToEndAsync().ConfigureAwait(false);
-            powershell.WaitForExit();
-            if (stopped.Trim().Length > 0) _log($"Terminated Brain process(es) in scope '{scope.PipeName}': {string.Join(", ", stopped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))}");
-            if (error.Trim().Length > 0) _log($"Brain process cleanup reported: {error.Trim()}");
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            _log($"Brain process cleanup failed: {ex.Message}");
-        }
     }
 
     /// <summary>Test windows only: the automation agent switches, when both are set (WB_AUTOMATION_PIPE and WB_AUTOMATION_AGENT).</summary>
@@ -238,14 +210,15 @@ public sealed class BrainLauncher
             }
         }
 
-        string? exe = candidates.FirstOrDefault(File.Exists);
+        string? exe = candidates.FirstOrDefault(File.Exists) ?? _downloadedApp?.Invoke("wpf");
         if (exe != null) _log($"Using the WPF Brain: {exe}");
         return exe == null ? null : new BrainLaunch("wpf", exe, Array.Empty<string>(), Path.GetDirectoryName(exe)!);
     }
 
     /// <summary>
     /// An exported Godot Brain set in the settings; else the project run from source by the Godot editor (the editor
-    /// path setting, else GODOT; the project setting, else the repository's); else the repository's exported Brain.
+    /// path setting, else GODOT; the project setting, else the repository's); else the repository's exported Brain; else
+    /// the one downloaded for this version.
     /// </summary>
     private BrainLaunch? ResolveGodot(BrainSettings settings)
     {
@@ -276,7 +249,9 @@ public sealed class BrainLauncher
             string export = Path.GetFullPath(Path.Combine(project, "..", "..", "artifacts", "godot", "Contrepoint.Godot.exe"));
             if (File.Exists(export)) return new BrainLaunch("godot", export, new[] { "--", GodotBrainArg }, Path.GetDirectoryName(export)!);
         }
-        return null;
+
+        string? downloaded = _downloadedApp?.Invoke("godot");
+        return downloaded == null ? null : new BrainLaunch("godot", downloaded, new[] { "--", GodotBrainArg }, Path.GetDirectoryName(downloaded)!);
     }
 
     private static string Quote(string argument) =>

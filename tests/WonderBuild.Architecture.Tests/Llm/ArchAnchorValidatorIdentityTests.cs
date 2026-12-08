@@ -91,4 +91,38 @@ public sealed class ArchAnchorValidatorIdentityTests
         Assert.Equal(ArchNodeStaleness.Clean, results["step:0"].Staleness);
         Assert.Equal(ArchNodeStaleness.Clean, results["step:1"].Staleness);
     }
+
+    [Fact]
+    public async Task WithoutText_StampsLegacyHashVersion_AndLaterReadablePassRebaselinesInsteadOfDrifting()
+    {
+        var draft = new ArchLevel1Draft(
+            new[] { new ArchStepDraft("step:0", "Step", "Does work", "Step", new[] { new ArchAnchorDraft(FilePath, "Worker.Run(int)") }) },
+            Array.Empty<ArchStepEdgeDraft>());
+
+        var withText = Assert.Single(Assert.Single(
+            ArchAnchorValidator.ValidateAndBuild("sub:core", draft, Map(), new[] { FilePath }, "abc1234", "main", _ => Text).Graph.Steps).SafeAnchors);
+        Assert.Equal(ArchSymbolUtilities.CurrentHashVersion, withText.HashVersion);
+        Assert.NotNull(withText.BodyHash);
+
+        var withoutText = Assert.Single(Assert.Single(
+            ArchAnchorValidator.ValidateAndBuild("sub:core", draft, Map(), new[] { FilePath }, "abc1234", "main", _ => null).Graph.Steps).SafeAnchors);
+        Assert.Equal(0, withoutText.HashVersion);
+
+        var step = new ArchStepNode("step:0", "sub:core", "Step", "Does work", ArchStepKind.Step, new[] { withoutText });
+        var arch = new WorkspaceArchitectureRecord(
+            "ws-1", null,
+            new[]
+            {
+                new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core",
+                    Level1Graph: new ArchLevel1Graph("sub:core", new[] { step }, Array.Empty<ArchStepEdge>(), MappedFiles: new[] { FilePath }))
+            },
+            Array.Empty<ArchSubsystemEdge>());
+
+        var report = await new ArchStalenessEvaluator().EvaluateAsync(
+            true, arch, Map(), includeLiveExactIpc: false, fileTextProvider: _ => Text);
+
+        var result = Assert.Single(report.SubsystemResults["sub:core"].StepResults["step:0"].Anchors);
+        Assert.Equal(ArchNodeStaleness.Clean, result.Staleness);
+        Assert.Equal(ArchSymbolUtilities.CurrentHashVersion, Assert.IsType<ArchAnchor>(result.RebaselinedAnchor).HashVersion);
+    }
 }

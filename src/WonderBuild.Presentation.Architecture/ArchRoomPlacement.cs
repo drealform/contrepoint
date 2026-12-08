@@ -6,9 +6,9 @@ using WonderBuild.Presentation.Architecture.Graph;
 namespace WonderBuild.Presentation.Architecture;
 
 /// <summary>
-/// Where the cards around a room's steps go (connected rooms, ghost steps, the "+N more" card): free spots beside the
-/// steps they connect to, clear of every card placed so far and of the flow's edges as drawn. Plain boxes in, positions
-/// out; each spot handed out is taken from then on.
+/// Where the cards around a flow's steps go (links to other projects, connected rooms, ghost steps, the "+N more" card):
+/// free spots beside the steps they connect to, clear of every card placed so far and of the flow's edges as drawn.
+/// Plain boxes in, positions out; each spot handed out is taken from then on.
 /// </summary>
 internal sealed class ArchRoomPlacement
 {
@@ -74,20 +74,24 @@ internal sealed class ArchRoomPlacement
     /// <paramref name="anchor"/>. Not taken: pass the result to <see cref="Free"/>.
     /// </summary>
     /// <param name="linked">The boxes the card's links and edges end at: its steps, or its ghosts and the steps whose edges still end at the card.</param>
-    public (double X, double Y, bool Upward) BestSpot(IReadOnlyList<ArchCanvasRect> linked, ArchCanvasRect anchor, double w, double h)
+    /// <param name="isDoor">
+    /// The card's link leaves the flow (a door, a link out to another project): its usual side is under its step. False
+    /// for one that enters it (a back link, a link in from another project): over.
+    /// </param>
+    public (double X, double Y, bool Upward) BestSpot(IReadOnlyList<ArchCanvasRect> linked, ArchCanvasRect anchor, double w, double h, bool isDoor = true)
     {
         if (linked.Count == 0) throw new ArgumentException("A card is placed beside what it is joined to.", nameof(linked));
         var around = linked.Prepend(anchor).Distinct().ToList();
         var tries = new List<(double X, double Y, bool Upward)>();
         // The near spots of each box first (the usual side of each wins a tie: over a wrapped top row, not into the band
         // below it), then beside the whole group, then the rings further out.
-        foreach (var box in around) AddAround(tries, box, LinkGoesOver(box, _steps, isDoor: true), w, h, ring: 0);
+        foreach (var box in around) AddAround(tries, box, LinkGoesOver(box, _steps, isDoor), w, h, ring: 0);
         double groupMid = linked.Average(s => s.CY) - h / 2;
         tries.Add((linked.Max(s => s.X + s.W) + SideGap, groupMid, false));
         tries.Add((linked.Min(s => s.X) - w - SideGap, groupMid, false));
         for (int ring = 1; ring <= Rings; ring++)
         {
-            foreach (var box in around) AddAround(tries, box, LinkGoesOver(box, _steps, isDoor: true), w, h, ring);
+            foreach (var box in around) AddAround(tries, box, LinkGoesOver(box, _steps, isDoor), w, h, ring);
         }
 
         var edges = _edges();
@@ -104,7 +108,7 @@ internal sealed class ArchRoomPlacement
         }
         var free = tries.Where(t => !IsTaken(new ArchCanvasRect(t.X, t.Y, w, h))).ToList();
         if (free.Count > 0) return free.OrderBy(Cost).First();
-        return FirstFreeAround(anchor, LinkGoesOver(anchor, _steps, isDoor: true), w, h);
+        return FirstFreeAround(anchor, LinkGoesOver(anchor, _steps, isDoor), w, h);
     }
 
     /// <summary>
@@ -145,6 +149,68 @@ internal sealed class ArchRoomPlacement
             }
         }
         return BestSpot(linked, anchor, w, h);
+    }
+
+    /// <summary>
+    /// Whether a row of <paramref name="count"/> cards, side by side and centred on <paramref name="step"/>, fits at its
+    /// near spot over (or under) it: no card already there.
+    /// </summary>
+    public bool IsRowFree(ArchCanvasRect step, int count, bool over, double w, double h, double gap) =>
+        RowCards(step, count, RowY(step, over, ring: 0, h), w, h, gap).All(c => !IsTaken(c));
+
+    /// <summary>
+    /// Places a row of <paramref name="count"/> cards beside one step (its links to other projects), side by side and
+    /// centred on it: over or under it, as near as a free row allows, up to <see cref="Rings"/> rows further out. Rows are
+    /// scored like <see cref="BestSpot"/> (each link's length, a link drawn through a card, a flow edge under a card), the
+    /// <paramref name="over"/> side first on a tie. No row free: the near row on that side, each card moved out by
+    /// <see cref="Free"/>. Taken from then on.
+    /// </summary>
+    public IReadOnlyList<(double X, double Y)> PlaceRow(ArchCanvasRect step, int count, bool over, double w, double h, double gap)
+    {
+        var rows = new List<(double Y, bool Up)>();
+        foreach (bool up in new[] { over, !over })
+        {
+            for (int ring = 0; ring <= Rings; ring++) rows.Add((RowY(step, up, ring, h), up));
+        }
+
+        var edges = _edges();
+        double Cost(double y)
+        {
+            double cost = 0;
+            foreach (var card in RowCards(step, count, y, w, h, gap))
+            {
+                cost += EdgeUnderCardCost * edges.Count(e => !ArchCanvasGeometry.CardClearOfEdge(e, card));
+                cost += Math.Sqrt((step.CX - card.CX) * (step.CX - card.CX) + (step.CY - card.CY) * (step.CY - card.CY));
+                cost += CardOnEdgeCost * CardsCrossed(step, card);
+            }
+            return cost;
+        }
+
+        var free = rows.Where(r => RowCards(step, count, r.Y, w, h, gap).All(c => !IsTaken(c))).ToList();
+        var placed = new List<(double X, double Y)>(count);
+        if (free.Count > 0)
+        {
+            var (y, _) = free.OrderBy(r => Cost(r.Y)).First();
+            foreach (var card in RowCards(step, count, y, w, h, gap))
+            {
+                _taken.Add(card);
+                placed.Add((Math.Round(card.X, 1), Math.Round(card.Y, 1)));
+            }
+            return placed;
+        }
+
+        var (nearY, nearUp) = rows[0];
+        foreach (var card in RowCards(step, count, nearY, w, h, gap)) placed.Add(Free(card.X, card.Y, nearUp, w, h));
+        return placed;
+    }
+
+    private static double RowY(ArchCanvasRect step, bool over, int ring, double h) =>
+        over ? step.Y - h - VerticalGap - ring * (h + StackGap) : step.Y + step.H + VerticalGap + ring * (h + StackGap);
+
+    private static IEnumerable<ArchCanvasRect> RowCards(ArchCanvasRect step, int count, double y, double w, double h, double gap)
+    {
+        double left = step.CX - (count * w + (count - 1) * gap) / 2;
+        for (int i = 0; i < count; i++) yield return new ArchCanvasRect(left + i * (w + gap), y, w, h);
     }
 
     // How many taken cards (other than the box itself) the link from the box to the card is drawn through.

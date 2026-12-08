@@ -13,6 +13,12 @@ public interface IStagingAreaCoordinator
     /// <summary>The shown change set's Revise: the same task again, changed as the note says.</summary>
     event Action<string>? RevisionRequested;
 
+    /// <summary>
+    /// The shown change set's Regenerate: the same task run again from the start, its change set made anew (with
+    /// <c>true</c>, without the changes of the tasks it needs that are not on disk yet).
+    /// </summary>
+    event Action<bool>? RegenerateRequested;
+
     /// <summary>Quick Ask about a change (its id), or about the change set as a whole (null): docs/quick-ask.md.</summary>
     event Action<ScopedMutationId?>? QuickAskRequested;
 
@@ -62,6 +68,20 @@ public interface IStagingAreaCoordinator
     MutationItemState? CurrentlyArmedItem { get; }
 
     IMutationVertexProjection? GetNextPendingMutation();
+
+    /// <summary>
+    /// The shown task's next change to apply: the first open change after the one armed or applied last (wrapping
+    /// around), never the armed one; null when none is left. The graph marks it Next. Changes with
+    /// <see cref="OnMutationQueueStateChanged"/>.
+    /// </summary>
+    IMutationVertexProjection? NextToApply { get; }
+
+    /// <summary>
+    /// Arm &amp; Locate on <see cref="NextToApply"/>; while a change is armed, locates that one again instead (the Arm
+    /// Chain armed it with the app in front). False, with the reason on the status line, when it could not.
+    /// </summary>
+    /// <param name="bringEditorForward">False leaves the editor behind the app.</param>
+    Task<bool> ArmNextAsync(bool bringEditorForward = true);
 
     /// <summary>Whether any loaded change is available to open in Inspection Focus (in the selected session, or in an active live task of the shown plan).</summary>
     bool CanFocusFirstMutation();
@@ -127,7 +147,42 @@ public interface IStagingAreaCoordinator
     Task DiscardMutationAsync(ScopedMutationId scopedId);
     Task LocateAgainMutationAsync();
     Task<bool> PeekInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default);
+
+    /// <summary>
+    /// The code the change would replace as its file is now, read from the editor without moving it (Inspection Focus's
+    /// Before/After before Arm &amp; Locate); null when it cannot be read.
+    /// </summary>
+    Task<string?> ReadReplacedTextAsync(IMutationVertexProjection mutation, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// The change a direct apply wrote last in this app run (any session), while it is still applied; null when none or
+    /// when it deleted a file. A direct apply leaves the editor in the background; this is what "Show last applied"
+    /// brings it forward on. Raises PropertyChanged when it changes.
+    /// </summary>
+    IMutationVertexProjection? LastDirectApplied { get; }
+
+    /// <summary>Brings the editor forward with <paramref name="mutation"/>'s applied code selected (else where it went).</summary>
+    Task<bool> ShowAppliedInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default);
+
+    /// <summary><see cref="ShowAppliedInEditorAsync"/> on <see cref="LastDirectApplied"/>; false when there is none.</summary>
+    Task<bool> ShowLastAppliedInEditorAsync(CancellationToken ct = default);
+
+    /// <summary>Apply &amp; see: a direct apply, then the editor brought forward on the applied code.</summary>
+    Task<bool> DirectApplyAndShowAsync(ScopedMutationId scopedId);
+
     object? FindChangeSetGraphFor(IMutationVertexProjection mutation);
+
+    /// <summary>Puts <paramref name="text"/> on the clipboard (a panel's Copy all).</summary>
+    Task CopyTextAsync(string text) => Task.CompletedTask;
+
+    /// <summary>The shown plan's task holding <paramref name="mutation"/>, with the plan's task count; null without a plan or such a task.</summary>
+    (IPlanTaskNode Task, int TaskCount)? PlanTaskOf(IMutationVertexProjection mutation) => null;
+
+    /// <summary>The tasks of the plan shown; empty without one.</summary>
+    IReadOnlyList<IPlanTaskNode> PlanTaskNodes => Array.Empty<IPlanTaskNode>();
+
+    /// <summary>Opens a plan task's editor, where it is run (as clicking its node does).</summary>
+    void OpenPlanTask(IPlanTaskNode task) { }
 
     /// <summary>Rejects every change of the shown task not applied or left out yet (a whole task rejected at once).</summary>
     void RejectOpenMutations();

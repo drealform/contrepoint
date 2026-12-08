@@ -110,7 +110,7 @@
         </Grid.RowDefinitions>
 
         <!-- Vertical Left Navigation TabControl with Restrained Minimalist Sidebar -->
-        <TabControl AutomationProperties.AutomationId="Settings.Tabs" Grid.Row="0"
+        <TabControl x:Name="SettingsTabs" AutomationProperties.AutomationId="Settings.Tabs" Grid.Row="0"
                     Template="{StaticResource VerticalLeftTabControlTemplate}"
                     Background="{DynamicResource CanvasBackgroundBrush}">
             
@@ -465,6 +465,11 @@
             <!-- ================= LOGICAL BLOCK: APPEARANCE (DYNAMIC REFLECTION): decorative only, after the tabs that change behaviour ================= -->
             <TabItem AutomationProperties.AutomationId="Settings.AppearanceTab" Header="Appearance" Tag="{x:Static helpers:SettingsTabIconGeometry.Appearance}" Style="{StaticResource ModernLeftVerticalTabItemStyle}">
                 <settingsViews:DynamicSettingsSectionView DataContext="{Binding AppearanceSection}"/>
+            </TabItem>
+
+            <!-- ================= LOGICAL BLOCK: LICENCE (LicenseSettingsSectionViewModel): the key, the trial, the key benefits ================= -->
+            <TabItem AutomationProperties.AutomationId="Settings.LicenceTab" Header="Licence" Tag="{x:Static helpers:SettingsTabIconGeometry.Licence}" Style="{StaticResource ModernLeftVerticalTabItemStyle}">
+                <settingsViews:LicenseSettingsView DataContext="{Binding LicenseSection}"/>
             </TabItem>
 
             <!-- ========================================== -->

@@ -127,22 +127,22 @@ public sealed class CommitMarkerPlacementTests
 
         // Switch from empty `second` to empty `first` -> loads `first`'s leading commit
         await history.SwitchSessionAsync(first.Id);
-        await Task.Delay(50);
+        await Eventually.WaitAsync(() => vm.LeadingCommits.Count == 1);
         Assert.Equal(new[] { firstCommit.Id }, vm.LeadingCommits.Select(m => m.Id));
 
         // Switch back to empty `second` -> clears `LeadingCommits`
         await history.SwitchSessionAsync(second.Id);
-        await Task.Delay(50);
+        await Eventually.WaitAsync(() => vm.LeadingCommits.Count == 0);
         Assert.Empty(vm.LeadingCommits);
 
         // Switch back to `first` again, then delete all sessions (ActiveSession == null) -> clears `LeadingCommits`
         await history.SwitchSessionAsync(first.Id);
-        await Task.Delay(50);
+        await Eventually.WaitAsync(() => vm.LeadingCommits.Count == 1);
         Assert.Single(vm.LeadingCommits);
 
         await history.DeleteSessionAsync(first.Id);
         await history.DeleteSessionAsync(second.Id);
-        await Task.Delay(50);
+        await Eventually.WaitAsync(() => vm.LeadingCommits.Count == 0);
         Assert.Empty(vm.LeadingCommits);
     }
 

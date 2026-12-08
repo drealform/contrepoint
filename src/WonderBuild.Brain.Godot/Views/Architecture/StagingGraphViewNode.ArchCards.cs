@@ -604,16 +604,23 @@ public partial class StagingGraphViewNode
                 footer.AddChild(vertex.StatusBadgeCommand is { } badgeCommand
                     ? BuildArchBadgeButton(badgeText!, badgeColor, badgeCommand, vertex.StatusBadgeToolTip, brushes)
                     : badgeKind == ArchStatusBadgeKind.Unsaved
-                        // Unsaved is the loudest work-in-progress state: a filled chip, dark text.
-                        ? StagingGraphStyleKit.CreateStatusChipLabel(badgeText!, badgeColor, ArchInProgressText, 9, padX: 7)
+                        // Unsaved is the loudest work-in-progress state: a filled chip (a pale tint on a light theme).
+                        ? BuildUnsavedChip(badgeText!)
                         : StagingGraphStyleKit.CreateMetaChipLabel(badgeText!, badgeColor, badgeColor, 9, GodotFonts.Bold));
             }
             if (hiddenLinks != null)
             {
                 // Busy cards' hidden links (ArchBusyLinks): a filled blue chip, unlike the outlined status badges and the teal lines.
                 var (linkFill, linkText) = ArchUi.LinkBadge();
-                var links = StagingGraphStyleKit.CreateStatusChipLabel(hiddenLinks.HiddenLinksText!, linkFill, linkText, 9, padX: 7)
+                // A drawn circled plus leads the text: these are links beyond the ones drawn (ArchCirclePlusIcon).
+                var links = new PanelContainer { MouseFilter = MouseFilterEnum.Pass, SizeFlagsVertical = SizeFlags.ShrinkCenter }
                     .WithAutomationId("Arch.CardHiddenLinks");
+                links.AddThemeStyleboxOverride("panel", StagingGraphStyleKit.CreateStatusChip(linkFill, padX: 6));
+                var linksRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
+                linksRow.AddThemeConstantOverride("separation", 3);
+                linksRow.AddChild(new ArchCirclePlusIcon(linkText));
+                linksRow.AddChild(StagingGraphStyleKit.CreateLabel(hiddenLinks.HiddenLinksText!, linkText, 9, GodotFonts.Bold));
+                links.AddChild(linksRow);
                 links.TooltipText = hiddenLinks.HiddenLinksToolTip ?? string.Empty;
                 footer.AddChild(links);
             }
@@ -840,7 +847,12 @@ public partial class StagingGraphViewNode
     }
 
     private static Color ArchInProgress => ArchUi.Themed(ArchStatusColors.InProgress);
-    private static readonly Color ArchInProgressText = GodotStyleFactory.ParseHex("#1A1B26");
+
+    private static PanelContainer BuildUnsavedChip(string text)
+    {
+        var (fill, foreground) = ArchUi.InProgressChip();
+        return StagingGraphStyleKit.CreateStatusChipLabel(text, fill, foreground, 9, padX: 7);
+    }
 
     private static Color ResolveArchBadgeColor(ArchStatusBadgeKind kind, StagingGraphBrushSet brushes) => kind switch
     {
@@ -849,7 +861,7 @@ public partial class StagingGraphViewNode
         // Committed since the map was made: quiet, so a pile of them does not light the map up.
         ArchStatusBadgeKind.Edited => brushes.TextMuted,
         ArchStatusBadgeKind.Unsaved or ArchStatusBadgeKind.Uncommitted => ArchInProgress,
-        ArchStatusBadgeKind.Staged => brushes.AccentSuccess,
+        ArchStatusBadgeKind.Staged => ArchUi.Themed(ArchStatusColors.Staged),
         ArchStatusBadgeKind.Planned => WpfColors.PlanAccent,
         // Facts that ask for no action: the secondary text colour, so amber means only "out of date" (ArchStatusColors).
         ArchStatusBadgeKind.BlastRadius or ArchStatusBadgeKind.SplitScope => brushes.TextSecondary,

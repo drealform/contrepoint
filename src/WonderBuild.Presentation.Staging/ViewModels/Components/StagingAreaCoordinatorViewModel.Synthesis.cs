@@ -31,6 +31,8 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
     public Task LoadUnloadedActiveMutationsAsync() => ActionsFor(Session).LoadUnloadedActiveMutationsAsync();
 
+    public Task RetryFailedMutationsAsync() => ActionsFor(Session).RetryFailedMutationsAsync();
+
     public void SwitchAlternativeBranch(AlternativeVertex altVertex) => Services.Branches.Switch(altVertex);
 
     public Task LoadAlternativeBranchAsync(AlternativeVertex altVertex, PlanAlternative option) =>
@@ -102,9 +104,11 @@ public sealed partial class StagingAreaCoordinatorViewModel
             }
 
             vertex.IsBlockedByDiscardedPrerequisite = item.IsBlockedByDiscardedPrerequisite;
+            if (item.ReplacedText != null) vertex.ReplacedText = item.ReplacedText;
             vertex.DiscardedPrerequisiteWarning = item.StateReason;
             vertex.ErrorMessage = item.State == MutationLifecycleState.Conflict ? item.StateReason : null;
 
+            if (item.State is MutationLifecycleState.Armed or MutationLifecycleState.Applied) session.NoteHandled(item.Id);
             session.RefreshCompletion();
             if (IsSelected(session))
             {

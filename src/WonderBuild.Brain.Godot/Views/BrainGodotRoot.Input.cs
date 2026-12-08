@@ -61,11 +61,16 @@ public partial class BrainGodotRoot
             return;
         }
 
-        bool isFocusFirstShortcut = keyEvent.Keycode == Key.Space && keyEvent.CtrlPressed && !keyEvent.AltPressed && !keyEvent.ShiftPressed;
-        if (!keyEvent.Echo && (_viewModel.IsFocusModeActive || isFocusFirstShortcut))
+        // Ctrl+Space (Inspection Focus) and Ctrl+Shift+Space (Arm next) go first: a text field would take them as completion.
+        // So do the graph's Inspect keys while a change is armed (Space, D, M, X...): a focused button would take Space.
+        // A text field keeps its typing (the router leaves a typing key to it).
+        bool isCtrlSpaceShortcut = keyEvent.Keycode == Key.Space && keyEvent.CtrlPressed && !keyEvent.AltPressed;
+        var typed = GodotInputMapper.ToShortcut(keyEvent);
+        bool isTypingKey = typed is { IsTypingKey: true };
+        if (!keyEvent.Echo && (_viewModel.IsFocusModeActive || isCtrlSpaceShortcut || isTypingKey))
         {
-            var shortcut = GodotInputMapper.ToShortcut(keyEvent);
-            if (shortcut != null && _viewModel.Intents.TryExecuteShortcut(shortcut.Value))
+            bool textFieldFocused = IsTextFieldFocused();
+            if (typed != null && _viewModel.Intents.TryExecuteShortcut(typed.Value, textFieldFocused: textFieldFocused))
             {
                 GetViewport().SetInputAsHandled();
             }
@@ -122,9 +127,11 @@ public partial class BrainGodotRoot
         }
 
         var shortcut = GodotInputMapper.ToShortcut(keyEvent);
-        if (shortcut != null && _viewModel.Intents.TryExecuteShortcut(shortcut.Value))
+        if (shortcut != null && _viewModel.Intents.TryExecuteShortcut(shortcut.Value, textFieldFocused: IsTextFieldFocused()))
         {
             GetViewport().SetInputAsHandled();
         }
     }
+
+    private bool IsTextFieldFocused() => GetViewport().GuiGetFocusOwner() is LineEdit { Editable: true } or TextEdit { Editable: true };
 }

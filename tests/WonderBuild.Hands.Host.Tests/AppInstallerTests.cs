@@ -1,0 +1,347 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using WonderBuild.Hands.Host.Brain;
+
+namespace WonderBuild.Hands.Host.Tests;
+
+/// <summary>The editor downloads the app: the manifest, the build chosen, and installing it.</summary>
+public sealed class AppInstallerTests : IDisposable
+{
+    private const string Version = "0.9.0";
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "wb-app-installer-" + Guid.NewGuid().ToString("N"));
+
+    public AppInstallerTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string Sha(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private static object FileEntry(string name, string kind, byte[] bytes, string platform = "win-x64", string? sha = null, string? requires = null) => new
+    {
+        name,
+        kind,
+        platform,
+        requires,
+        size = bytes.LongLength,
+        sha256 = sha ?? Sha(bytes),
+        url = $"https://github.com/drealform/contrepoint/releases/download/v{Version}/{name}",
+    };
+
+    private static string Manifest(string version = Version, params object[] files) => JsonSerializer.Serialize(new
+    {
+        schema = 1,
+        version,
+        tag = "v" + version,
+        commit = "abc123",
+        repository = "drealform/contrepoint",
+        releaseUrl = $"https://github.com/drealform/contrepoint/releases/tag/v{version}",
+        sourceUrl = "https://github.com/drealform/contrepoint/tree/abc123",
+        files,
+    });
+
+    private static byte[] Zip(params (string Path, string Text)[] entries)
+    {
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (path, text) in entries)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(path).Open());
+                writer.Write(text);
+            }
+        }
+        return memory.ToArray();
+    }
+
+    [Fact]
+    public void A_manifest_must_be_schema_1_for_this_version_with_plain_names_and_full_checksums()
+    {
+        byte[] bytes = { 1, 2, 3 };
+        var manifest = AppRelease.Parse(Manifest(Version, FileEntry("contrepoint-wpf-win-x64-0.9.0.zip", "app-wpf", bytes)), Version);
+        Assert.Equal("drealform/contrepoint", manifest.Repository);
+        Assert.Equal(Sha(bytes), Assert.Single(manifest.Files).Sha256);
+
+        Assert.Contains("version 0.8.0", Assert.Throws<AppInstallException>(() => AppRelease.Parse(Manifest("0.8.0"), Version)).Message);
+        Assert.Contains("SHA-256", Assert.Throws<AppInstallException>(() => AppRelease.Parse(Manifest(Version, FileEntry("a.zip", "app-wpf", bytes, sha: "abc")), Version)).Message);
+        Assert.Throws<AppInstallException>(() => AppRelease.Parse(Manifest(Version, FileEntry("../a.zip", "app-wpf", bytes)), Version));
+        Assert.Throws<AppInstallException>(() => AppRelease.Parse(Manifest(Version, FileEntry(@"x\a.zip", "app-wpf", bytes)), Version));
+        Assert.Throws<AppInstallException>(() => AppRelease.Parse(Manifest(Version).Replace("\"schema\":1", "\"schema\":2"), Version));
+        Assert.Throws<AppInstallException>(() => AppRelease.Parse("not json", Version));
+    }
+
+    [Fact]
+    public void The_small_wpf_build_is_chosen_only_with_a_desktop_runtime_and_godot_takes_its_windows_build()
+    {
+        byte[] b = { 0 };
+        var manifest = AppRelease.Parse(Manifest(Version,
+            FileEntry("contrepoint-wpf-win-x64-0.9.0.zip", "app-wpf", b),
+            FileEntry("contrepoint-wpf-win-x64-small-0.9.0.zip", "app-wpf-small", b, requires: "dotnet-desktop-runtime-8"),
+            FileEntry("contrepoint-godot-linux-x64-0.9.0.tar.gz", "app-godot", b, platform: "linux-x64"),
+            FileEntry("contrepoint-godot-win-x64-0.9.0.zip", "app-godot", b)), Version);
+
+        Assert.Equal("app-wpf-small", AppRelease.Select(manifest, "wpf", hasDesktopRuntime: true)?.Kind);
+        Assert.Equal("app-wpf", AppRelease.Select(manifest, "wpf", hasDesktopRuntime: false)?.Kind);
+        Assert.Equal("contrepoint-godot-win-x64-0.9.0.zip", AppRelease.Select(manifest, "godot", hasDesktopRuntime: true)?.Name);
+        Assert.Contains("small: needs the .NET Desktop Runtime 8", AppRelease.Describe(AppRelease.Select(manifest, "wpf", true)!));
+    }
+
+    [Fact]
+    public void A_desktop_runtime_counts_from_version_8_under_dotnet_root_or_program_files()
+    {
+        var env = new Dictionary<string, string?> { ["ProgramFiles"] = @"C:\PF", ["DOTNET_ROOT"] = @"D:\dn" };
+        var folders = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        bool Has() => AppRelease.HasDesktopRuntime(n => env.GetValueOrDefault(n), f => folders.GetValueOrDefault(f) ?? Array.Empty<string>());
+
+        Assert.False(Has());
+        folders[Path.Combine(@"C:\PF", "dotnet", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "6.0.36", "7.0.20" };
+        Assert.False(Has());
+        folders[Path.Combine(@"D:\dn", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "8.0.11" };
+        Assert.True(Has());
+        folders.Clear();
+        folders[Path.Combine(@"C:\PF", "dotnet", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "10.0.1" };
+        Assert.True(Has());
+    }
+
+    [Fact]
+    public void Old_versions_go_except_the_highest_below_the_new_one_and_unknown_folders_stay()
+    {
+        var removed = AppRelease.VersionsToRemove(new[] { "0.7.0", "0.8.0", "0.8.1-beta.2", "0.9.0", "1.0.0", "notes", ".partial-x" }, "0.9.0");
+        Assert.Equal(new[] { "0.7.0", "0.8.0", "1.0.0" }, removed);
+        Assert.True(AppRelease.CompareVersions("0.9.0-rc.1", "0.9.0") < 0);
+        Assert.True(AppRelease.CompareVersions("0.10.0", "0.9.0") > 0);
+    }
+
+    [Fact]
+    public void The_program_is_found_up_to_two_levels_down()
+    {
+        string folder = Path.Combine(_root, "app");
+        Directory.CreateDirectory(Path.Combine(folder, "a", "b", "c"));
+        Assert.Null(AppRelease.FindProgram(folder, "Contrepoint.Wpf.exe"));
+        File.WriteAllText(Path.Combine(folder, "a", "b", "c", "Contrepoint.Wpf.exe"), "");
+        Assert.Null(AppRelease.FindProgram(folder, "Contrepoint.Wpf.exe")); // three levels: too deep
+        File.WriteAllText(Path.Combine(folder, "a", "b", "Contrepoint.Wpf.exe"), "");
+        Assert.Equal(Path.Combine(folder, "a", "b", "Contrepoint.Wpf.exe"), AppRelease.FindProgram(folder, "Contrepoint.Wpf.exe"));
+    }
+
+    [Fact]
+    public void Only_https_or_this_machine_is_allowed()
+    {
+        Assert.True(AppRelease.IsAllowedUrl(new Uri("https://github.com/x")));
+        Assert.True(AppRelease.IsAllowedUrl(new Uri("http://localhost:1234/x")));
+        Assert.True(AppRelease.IsAllowedUrl(new Uri("http://127.0.0.1/x")));
+        Assert.False(AppRelease.IsAllowedUrl(new Uri("http://github.com/x")));
+        Assert.False(AppRelease.IsAllowedUrl(new Uri("ftp://localhost/x")));
+    }
+
+    [Fact]
+    public async Task The_app_installs_into_its_version_folder_through_a_redirect_and_is_reused()
+    {
+        byte[] zip = Zip(("Contrepoint/Contrepoint.Wpf.exe", "exe"), ("Contrepoint/readme.txt", "hi"));
+        const string name = "contrepoint-wpf-win-x64-0.9.0.zip";
+        using var server = new FakeRelease();
+        server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip))));
+        server.Redirect($"/v{Version}/{name}", $"/cdn/{name}");
+        server.Add($"/cdn/{name}", zip);
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.7.0"));
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.0"));
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+
+        int asked = 0;
+        var result = await installer.ProvideAsync("wpf", (offer, _) =>
+        {
+            asked++;
+            Assert.Contains($"gh attestation verify {name} --repo drealform/contrepoint", offer.Question);
+            Assert.Contains(Sha(zip), offer.Question);
+            Assert.Contains(Path.Combine(_root, "app", Version, "app-wpf-win-x64"), offer.Question);
+            return Task.FromResult(AppChoice.Download);
+        }, (_, _) => Task.FromResult(false), CancellationToken.None);
+
+        Assert.Equal(AppProvision.Installed, result.Outcome);
+        Assert.Equal(Path.Combine(_root, "app", Version, "app-wpf-win-x64", "Contrepoint", "Contrepoint.Wpf.exe"), result.Executable);
+        Assert.Equal(1, asked);
+        Assert.Equal(new[] { "app-wpf-win-x64" }, Directory.GetFileSystemEntries(Path.Combine(_root, "app", Version)).Select(Path.GetFileName));
+        Assert.False(Directory.Exists(Path.Combine(_root, "app", "0.7.0"))); // only the version before stays
+        Assert.True(Directory.Exists(Path.Combine(_root, "app", "0.8.0")));
+        Assert.Equal(result.Executable, installer.FindInstalled("wpf"));
+
+        // Present: used as it is, nothing fetched.
+        int requests = server.Requests;
+        var again = await installer.ProvideAsync("wpf", (_, _) => throw new InvalidOperationException("asked again"), (_, _) => Task.FromResult(false), CancellationToken.None);
+        Assert.Equal(result.Executable, again.Executable);
+        Assert.Equal(requests, server.Requests);
+
+        // Gone: downloaded again without asking (the answer is remembered for this version).
+        Directory.Delete(Path.Combine(_root, "app", Version), recursive: true);
+        var silent = await installer.ProvideAsync("wpf", (_, _) => throw new InvalidOperationException("asked again"), (_, _) => Task.FromResult(false), CancellationToken.None);
+        Assert.Equal(AppProvision.Installed, silent.Outcome);
+
+        // Already installed (as after another window won): InstallAsync returns that folder's program.
+        var offer = await installer.PrepareAsync("wpf", CancellationToken.None);
+        Assert.Equal(result.Executable, await installer.InstallAsync(offer, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_wrong_checksum_leaves_nothing_behind_and_says_so()
+    {
+        byte[] zip = Zip(("Contrepoint.Wpf.exe", "exe"));
+        const string name = "contrepoint-wpf-win-x64-0.9.0.zip";
+        using var server = new FakeRelease();
+        server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip, sha: new string('0', 64)))));
+        server.Add($"/v{Version}/{name}", zip);
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+
+        var result = await installer.ProvideAsync("wpf", (_, _) => Task.FromResult(AppChoice.Download), (_, _) => Task.FromResult(false), CancellationToken.None);
+
+        Assert.Equal(AppProvision.Failed, result.Outcome);
+        Assert.Contains("does not match its checksum", result.Message);
+        Assert.Contains("Use an app I have", result.Message);
+        Assert.False(Directory.Exists(Path.Combine(_root, "app", Version)));
+        Assert.Null(installer.FindInstalled("wpf"));
+    }
+
+    [Fact]
+    public async Task An_unreachable_release_is_named_and_own_and_cancel_answers_are_remembered_or_not()
+    {
+        using var server = new FakeRelease(); // serves nothing: 404
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+        var failed = await installer.ProvideAsync("wpf", (_, _) => Task.FromResult(AppChoice.Download), (_, _) => Task.FromResult(false), CancellationToken.None);
+        Assert.Equal(AppProvision.Failed, failed.Outcome);
+        Assert.Contains("Could not reach the release", failed.Message);
+
+        byte[] zip = Zip(("Contrepoint.Godot.exe", "exe"));
+        server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry("contrepoint-godot-win-x64-0.9.0.zip", "app-godot", zip))));
+
+        int asked = 0;
+        Task<AppChoice> Ask(AppChoice choice)
+        {
+            asked++;
+            return Task.FromResult(choice);
+        }
+        Assert.Equal(AppProvision.Cancelled, (await installer.ProvideAsync("godot", (_, _) => Ask(AppChoice.Cancel), (_, _) => Task.FromResult(true), CancellationToken.None)).Outcome);
+        Assert.Equal(AppProvision.Cancelled, (await installer.ProvideAsync("godot", (_, _) => Ask(AppChoice.UseOwn), (_, _) => Task.FromResult(false), CancellationToken.None)).Outcome);
+        Assert.Equal(AppProvision.UsingOwn, (await installer.ProvideAsync("godot", (_, _) => Ask(AppChoice.UseOwn), (_, _) => Task.FromResult(true), CancellationToken.None)).Outcome);
+        Assert.Equal(AppProvision.Declined, (await installer.ProvideAsync("godot", (_, _) => Ask(AppChoice.Download), (_, _) => Task.FromResult(true), CancellationToken.None)).Outcome);
+        Assert.Equal(3, asked);
+
+        // The answer is per version.
+        using var next = new AppInstaller("1.0.0", _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+        Assert.Equal(AppProvision.Failed, (await next.ProvideAsync("godot", (_, _) => Ask(AppChoice.Download), (_, _) => Task.FromResult(true), CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public void The_launcher_takes_a_downloaded_app_after_the_settings_and_development_paths()
+    {
+        string downloaded = Path.Combine(_root, "dl", "Contrepoint.Wpf.exe");
+        string? FindDownloaded(string host) => host == "wpf" ? downloaded : Path.Combine(_root, "dl", "Contrepoint.Godot.exe");
+        var settings = new BrainSettings();
+        var launcher = new BrainLauncher(() => settings, null, null, _ => { }, _ => null, FindDownloaded);
+
+        Assert.Equal(downloaded, launcher.Resolve()?.Executable);
+        string configured = Path.Combine(_root, "own.exe");
+        File.WriteAllText(configured, "");
+        settings = new BrainSettings(BrainExecutablePath: configured);
+        Assert.Equal(configured, launcher.Resolve()?.Executable);
+
+        settings = new BrainSettings(BrainHost: "godot");
+        Assert.Equal("godot", launcher.Host);
+        var godot = launcher.Resolve();
+        Assert.Equal(Path.Combine(_root, "dl", "Contrepoint.Godot.exe"), godot?.Executable);
+        Assert.Equal(new[] { "--", BrainLauncher.GodotBrainArg }, godot?.Arguments);
+    }
+
+    /// <summary>A release on http://localhost: fixed answers and redirects, counting requests.</summary>
+    private sealed class FakeRelease : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly Dictionary<string, byte[]> _files = new();
+        private readonly Dictionary<string, string> _redirects = new();
+        private int _requests;
+
+        public FakeRelease()
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            BaseUrl = $"http://localhost:{port}";
+            _listener.Prefixes.Add(BaseUrl + "/");
+            _listener.Start();
+            _ = ServeAsync();
+        }
+
+        public string BaseUrl { get; }
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        public void Add(string path, byte[] bytes)
+        {
+            lock (_files) _files[path] = bytes;
+        }
+
+        public void Redirect(string path, string to)
+        {
+            lock (_files) _redirects[path] = to;
+        }
+
+        private async Task ServeAsync()
+        {
+            while (_listener.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return;
+                }
+                Interlocked.Increment(ref _requests);
+                string path = context.Request.Url!.AbsolutePath;
+                byte[]? body;
+                string? redirect;
+                lock (_files)
+                {
+                    _files.TryGetValue(path, out body);
+                    _redirects.TryGetValue(path, out redirect);
+                }
+                try
+                {
+                    if (redirect != null)
+                    {
+                        context.Response.StatusCode = 302;
+                        context.Response.RedirectLocation = redirect;
+                    }
+                    else if (body != null)
+                    {
+                        context.Response.ContentLength64 = body.Length;
+                        await context.Response.OutputStream.WriteAsync(body);
+                    }
+                    else
+                    {
+                        context.Response.StatusCode = 404;
+                    }
+                    context.Response.Close();
+                }
+                catch (HttpListenerException)
+                {
+                }
+            }
+        }
+
+        public void Dispose() => _listener.Close();
+    }
+}

@@ -14,6 +14,7 @@ internal sealed class StagingSessionServices : IDisposable
     private readonly Action<string>? _statusReported;
 
     /// <param name="statusReported">Hears every status message of the session; unsubscribed on <see cref="Dispose"/>.</param>
+    /// <param name="directlyApplied">Hears each change of the session a direct apply wrote.</param>
     public StagingSessionServices(
         TaskStagingSession session,
         StagingStatus status,
@@ -22,12 +23,13 @@ internal sealed class StagingSessionServices : IDisposable
         IClipboardService clipboard,
         ICueSoundPlayer? cueSounds,
         Action notifyGraphChanged,
-        Action<string>? statusReported = null)
+        Action<string>? statusReported = null,
+        Action<MutationVertex>? directlyApplied = null)
     {
         Status = status ?? throw new ArgumentNullException(nameof(status));
         _statusReported = statusReported;
         if (_statusReported != null) Status.Reported += _statusReported;
-        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, cueSounds);
+        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, cueSounds, directlyApplied);
         Results = new SynthesisResults(session, status, dispatcher, notifyGraphChanged);
         Branches = new AlternativeBranches(session, dispatcher, notifyGraphChanged);
         AskAnswers = new AskResponsePresenter(session, dispatcher, clipboard);

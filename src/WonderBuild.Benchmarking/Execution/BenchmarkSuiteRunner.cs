@@ -8,6 +8,7 @@ using WonderBuild.Benchmarking.Persistence;
 using WonderBuild.Benchmarking.Scoring;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Prompts;
 
 namespace WonderBuild.Benchmarking.Execution;
@@ -161,8 +162,27 @@ public sealed class BenchmarkSuiteRunner
             phaseName,
             ct);
 
+        // A change set that asks for files the case does not need: the app would cut the stream, load them and plan
+        // again in a terminal pass, so that pass is the plan scored (with the request penalized), not the request.
+        string? firstPassResponse = null;
+        IReadOnlyList<string>? firstPassRequests = null;
+        if (RequestsUnneededFiles(fixture, response, out var requested))
+        {
+            var terminal = _promptBuilder.Build(fixture, request.SubjectProfile, request.SubjectReasoningEffort, terminalPass: true);
+            var second = await _transport(
+                request.SubjectProfile,
+                request.SubjectReasoningEffort,
+                terminal.Messages,
+                terminal.OutputSpec,
+                $"{phaseName} terminal pass",
+                ct);
+            firstPassResponse = response.Content;
+            firstPassRequests = requested;
+            response = second.Succeeded ? CombinePasses(response, second) : response with { Succeeded = false, Error = second.Error ?? "Terminal pass failed." };
+        }
+
         BenchmarkMechanicalResult mechanical = response.Succeeded
-            ? BenchmarkMechanicalEvaluator.Evaluate(fixture, response.Content)
+            ? BenchmarkMechanicalEvaluator.Evaluate(fixture, response.Content, firstPassRequests)
             : new BenchmarkMechanicalResult(
                 ParsedCleanly: false,
                 RequiredRepairOrTruncation: false,
@@ -238,8 +258,32 @@ public sealed class BenchmarkSuiteRunner
             QualityScore: qualityScore,
             AllDriftFlags: allFlags,
             RawSubjectResponse: response.Content,
-            GoldenAnswer: fixture.GoldenAnswer);
+            GoldenAnswer: fixture.GoldenAnswer,
+            FirstPassResponse: firstPassResponse);
     }
+
+    /// <summary>
+    /// A change set whose answer asks for files (as the app's stream detector reads it) when the case expects no request.
+    /// A case that expects one (the missing-file trap) is scored on the request itself, as before.
+    /// </summary>
+    internal static bool RequestsUnneededFiles(BenchmarkFixture fixture, BenchmarkTransportResponse response, out IReadOnlyList<string> requested)
+    {
+        requested = Array.Empty<string>();
+        if (fixture.Category != BenchmarkCategory.PlanChangeSet || !response.Succeeded) return false;
+        if (fixture.Mechanical?.ExpectedMissingFiles is { Count: > 0 }) return false;
+        return MissingFilesStreamDetector.Inspect(response.Content, out requested) == MissingFilesInspectionStatus.TriggerEject;
+    }
+
+    /// <summary>Both passes as one answer: the terminal pass's content, the time and tokens of both, the first byte of the first.</summary>
+    private static BenchmarkTransportResponse CombinePasses(BenchmarkTransportResponse first, BenchmarkTransportResponse second) =>
+        second with
+        {
+            ElapsedSeconds = first.ElapsedSeconds + second.ElapsedSeconds,
+            TtftSeconds = first.TtftSeconds,
+            InputTokens = first.InputTokens + second.InputTokens,
+            OutputTokens = first.OutputTokens + second.OutputTokens,
+            CachedTokens = first.CachedTokens + second.CachedTokens
+        };
 
     private static ModelProviderConfig? ResolveJudgeProfile(BenchmarkRunRequest request, out bool isSelfJudged)
     {

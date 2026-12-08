@@ -4,6 +4,7 @@
                     xmlns:abs="clr-namespace:WonderBuild.Presentation.Abstractions;assembly=WonderBuild.Presentation.Common"
                     xmlns:views="clr-namespace:WonderBuild.Brain.Wpf.Views"
                     xmlns:helpers="clr-namespace:WonderBuild.Brain.Wpf.Common"
+                    xmlns:common="clr-namespace:WonderBuild.Presentation.Common;assembly=WonderBuild.Presentation.Common"
                     xmlns:seg="clr-namespace:WonderBuild.Presentation.Segments;assembly=WonderBuild.Presentation">
 
     <ResourceDictionary.MergedDictionaries>
@@ -307,19 +308,6 @@
                                     Cursor="Hand"
                                     ToolTip="Quick Ask about this change set: a question on the side, not saved"/>
 
-                            <!-- ================= LOGICAL BLOCK: HYDRATED FILES BADGE BUTTON ================= -->
-                            <Button AutomationProperties.AutomationId="Graph.ChangeSet.HydratedFiles" Content="{Binding HydratedFilesBadgeText}"
-                                    Command="{Binding ShowHydrationFilesCommand}"
-                                    Visibility="{Binding HasHydratedFiles, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                    Style="{DynamicResource SecondaryDarkButtonStyle}"
-                                    Height="22"
-                                    FontSize="{DynamicResource AppFontSize.10}"
-                                    FontWeight="Bold"
-                                    Padding="8,1"
-                                    Margin="0,0,6,0"
-                                    Cursor="Hand"
-                                    ToolTip="View workspace files hydrated into LLM context"/>
-
                             <!-- Load All Unloaded Mutations Button -->
                             <Button AutomationProperties.AutomationId="Graph.ChangeSet.LoadChanges" Content="{Binding UnloadedMutationsButtonText}"
                                     Command="{Binding LoadUnloadedMutationsCommand}"
@@ -332,6 +320,19 @@
                                     Margin="0,0,6,0"
                                     Cursor="Hand"
                                     ToolTip="Load and synthesize all currently unloaded mutations in the active alternative."/>
+
+                            <!-- Retry Failed Mutations Button: only while some code generation failed -->
+                            <Button AutomationProperties.AutomationId="Graph.ChangeSet.RetryFailed" Content="{Binding FailedMutationsButtonText}"
+                                    Command="{Binding RetryFailedMutationsCommand}"
+                                    Visibility="{Binding CanRetryFailed, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Style="{DynamicResource PrimaryAccentButtonStyle}"
+                                    Height="22"
+                                    FontSize="{DynamicResource AppFontSize.10}"
+                                    FontWeight="Bold"
+                                    Padding="8,1"
+                                    Margin="0,0,6,0"
+                                    Cursor="Hand"
+                                    ToolTip="{x:Static graph:ChangeSetRootVertex.RetryFailedToolTip}"/>
 
                             <!-- Plan Completed Header DONE Pill -->
                             <Border Visibility="{Binding IsDone, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -354,13 +355,28 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Architectural Notes -->
-                <TextBlock Text="{Binding ArchitecturalNotes}"
+                <!-- Architectural Notes: at most 15 lines ("…"); Copy all has the rest -->
+                <TextBlock Text="{Binding ArchitecturalNotesShown}"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            FontSize="{DynamicResource AppFontSize.GraphDescription}"
                            FontFamily="{Binding DescriptionFontFamily}"
                            TextWrapping="Wrap"
                            TextAlignment="Left" />
+                <Button AutomationProperties.AutomationId="Graph.Root.CopyNotes"
+                        Command="{Binding CopyArchitecturalNotesCommand}"
+                        Style="{DynamicResource SecondaryDarkButtonStyle}"
+                        Height="22"
+                        FontSize="{DynamicResource AppFontSize.10}"
+                        Padding="8,1"
+                        Margin="0,4,0,0"
+                        HorizontalAlignment="Left"
+                        ToolTip="{x:Static common:TextClamp.CopyAllToolTip}"
+                        Visibility="{Binding OffersCopyArchitecturalNotes, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{x:Static helpers:LineIconGeometry.Folios}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{x:Static common:TextClamp.CopyAllLabel}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
 
                 <!-- Where this change set lands on the architecture map (Architecture DAG on and mapped only): one chip
                      per subsystem; hovering one fades the files that do not touch it, clicking opens the map on it -->
@@ -380,20 +396,88 @@
                                Visibility="{Binding HasArchImpactTail, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 </WrapPanel>
 
-                <!-- Revise the change set with a note, only while it has changes left to apply. Closed behind "Revise…";
-                     Push back on a challenge opens it with the challenge in the note. -->
-                <StackPanel Margin="0,10,0,0" Visibility="{Binding OffersRevision, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Button AutomationProperties.AutomationId="Graph.ChangeSet.OpenRevision" Content="Revise…"
-                            Command="{Binding Revision.OpenCommand}"
-                            Visibility="{Binding Revision.IsOpen, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
-                            Style="{DynamicResource SecondaryDarkButtonStyle}"
-                            HorizontalAlignment="Left"
+                <!-- The card's bottom row: Arm next, Revise… and the "⋯" menu (Regenerate, the hydrated files). Revise is
+                     offered while the change set has changes left to apply; Push back on a challenge opens its note with
+                     the challenge in it, on its own row under the buttons. -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,10,0,0"
+                            Visibility="{Binding HasActionRow, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <!-- Arm Next: arms and locates the next change to apply -->
+                    <Button AutomationProperties.AutomationId="Graph.ChangeSet.ArmNext" Content="{Binding ArmNextButtonText}"
+                            Command="{Binding ArmNextCommand}"
+                            Visibility="{Binding CanArmNext, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Style="{DynamicResource PrimaryAccentButtonStyle}"
                             Height="22"
                             FontSize="{DynamicResource AppFontSize.10}"
+                            FontWeight="Bold"
                             Padding="8,1"
+                            Margin="0,0,4,0"
                             Cursor="Hand"
-                            ToolTip="Run this task again with a note on what should change"/>
-                    <DockPanel Visibility="{Binding Revision.IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            ToolTip="{Binding ArmNextToolTip}"/>
+                    <Grid Margin="0,0,4,0" Visibility="{Binding OffersRevision, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Button AutomationProperties.AutomationId="Graph.ChangeSet.OpenRevision" Content="Revise…"
+                                Command="{Binding Revision.OpenCommand}"
+                                Visibility="{Binding Revision.IsOpen, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                Height="22"
+                                FontSize="{DynamicResource AppFontSize.10}"
+                                Padding="8,1"
+                                Cursor="Hand"
+                                ToolTip="Run this task again with a note on what should change"/>
+                    </Grid>
+                    <Grid Visibility="{Binding OffersMoreMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleButton x:Name="RunMenuToggle"
+                                      AutomationProperties.AutomationId="Graph.ChangeSet.RunMenu"
+                                      AutomationProperties.Name="More for this change set"
+                                      Style="{DynamicResource SecondaryDarkToggleButtonStyle}"
+                                      Width="26" Height="22" Padding="0" Cursor="Hand"
+                                      ToolTip="More for this change set">
+                            <TextBlock Text="⋯" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+                        </ToggleButton>
+                        <Popup IsOpen="{Binding IsChecked, ElementName=RunMenuToggle, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=RunMenuToggle}"
+                               Placement="Bottom" VerticalOffset="4"
+                               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                            <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="4" MinWidth="230"
+                                    SnapsToDevicePixels="True">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="2" Opacity="0.55"/>
+                                </Border.Effect>
+                                <StackPanel>
+                                    <StackPanel Visibility="{Binding OffersRegenerateNow, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Button AutomationProperties.AutomationId="Graph.ChangeSet.Regenerate"
+                                                Style="{DynamicResource DropdownMenuActionButtonStyle}"
+                                                Command="{Binding RegenerateCommand}"
+                                                helpers:MenuToggleCloser.ClosesPopup="True"
+                                                ToolTip="{x:Static graph:ChangeSetRootVertex.RegenerateToolTip}">
+                                            <TextBlock Text="{x:Static graph:ChangeSetRootVertex.RegenerateLabel}" VerticalAlignment="Center"/>
+                                        </Button>
+                                        <Button AutomationProperties.AutomationId="Graph.ChangeSet.RegenerateWithoutEarlierChanges"
+                                                Style="{DynamicResource DropdownMenuActionButtonStyle}"
+                                                Command="{Binding RegenerateWithoutEarlierChangesCommand}"
+                                                helpers:MenuToggleCloser.ClosesPopup="True"
+                                                ToolTip="{x:Static graph:ChangeSetRootVertex.RegenerateWithoutEarlierChangesToolTip}">
+                                            <TextBlock Text="{x:Static graph:ChangeSetRootVertex.RegenerateWithoutEarlierChangesLabel}" VerticalAlignment="Center"/>
+                                        </Button>
+                                        <Separator Margin="4,3" Background="{DynamicResource BorderMutedBrush}"
+                                                   Visibility="{Binding OffersHydratedFiles, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                    <Button AutomationProperties.AutomationId="Graph.ChangeSet.HydratedFiles"
+                                            Style="{DynamicResource DropdownMenuActionButtonStyle}"
+                                            Command="{Binding ShowHydrationFilesCommand}"
+                                            Visibility="{Binding OffersHydratedFiles, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            helpers:MenuToggleCloser.ClosesPopup="True"
+                                            ToolTip="{x:Static graph:ChangeSetRootVertex.HydratedFilesToolTip}">
+                                        <TextBlock Text="{Binding HydratedFilesBadgeText}" VerticalAlignment="Center"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </StackPanel>
+                <StackPanel Visibility="{Binding OffersRevision, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <DockPanel Margin="0,6,0,0" Visibility="{Binding Revision.IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Button AutomationProperties.AutomationId="Graph.ChangeSet.CloseRevision" DockPanel.Dock="Right"
                                 Content="✕"
                                 Command="{Binding Revision.CloseCommand}"

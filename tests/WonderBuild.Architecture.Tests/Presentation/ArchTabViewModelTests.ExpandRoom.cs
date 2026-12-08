@@ -10,30 +10,8 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Expand into a room, Remap this room and Map this area, end to end with a fake model.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabRoomsTests : ArchTabTestBase
 {
-    private static WorkspaceSymbolMapPayload RoomsMap() => new(new[]
-    {
-        new FileSymbolOutline("src/Core/Engine.cs", new[]
-        {
-            new OutlineSymbol("Engine", "class", 1, 12, new[] { new OutlineSymbol("Run(RetryMachine machine)", "method", 3, 10) })
-        }),
-        new FileSymbolOutline("src/Core/RetryMachine.cs", new[]
-        {
-            new OutlineSymbol("RetryMachine", "class", 1, 402, new[] { new OutlineSymbol("Retry()", "method", 2, 201), new OutlineSymbol("Backoff()", "method", 202, 401) })
-        }),
-        new FileSymbolOutline("src/Core/Audio/Player.cs", new[]
-        {
-            new OutlineSymbol("Player", "class", 1, 82, new[] { new OutlineSymbol("Play(Mixer mixer)", "method", 2, 81) })
-        }),
-        new FileSymbolOutline("src/Core/Audio/Mixer.cs", new[]
-        {
-            new OutlineSymbol("Mixer", "class", 1, 62, new[] { new OutlineSymbol("Mix()", "method", 2, 61) })
-        }),
-        // Plumbing: a record with no behavior.
-        new FileSymbolOutline("src/Core/Dto.cs", new[] { new OutlineSymbol("Dto", "record", 1, 4) })
-    }, WorkspaceRoot: "C:/FakeRepo");
-
     private const string ExpandAnswer = """
         {"steps":[
           {"id":"step:retry","title":"Retry the call","behaviorSummary":"r","kind":"Step","flow":"Retry loop",
@@ -63,45 +41,15 @@ public sealed partial class ArchTabViewModelTests
          "edges":[{"sourceStepId":"step:play","targetStepId":"step:mix"},{"sourceStepId":"step:mix","targetStepId":"step:fade"}],"portals":[]}
         """;
 
-    private Task<(ArchTabViewModel Vm, string CoreId, List<string> Prompts)> ExpandHarnessAsync(params string[] answers) =>
-        ExpandHarnessAsync(core => (
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 10, SavedY: 20) },
-            Array.Empty<ArchStepEdge>()), answers);
-
-    private async Task<(ArchTabViewModel Vm, string CoreId, List<string> Prompts)> ExpandHarnessAsync(
-        Func<string, (ArchStepNode[] Steps, ArchStepEdge[] Edges)> flow, params string[] answers)
-    {
-        var map = RoomsMap();
-        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
-            core,
-            flow(core).Steps,
-            flow(core).Edges,
-            MappedFiles: map.Outlines.Select(o => o.FilePath).ToList(),
-            LayoutVersion: ArchLevel1Layout.Version)));
-
-        var prompts = new List<string>();
-        var extraction = new ArchLevel1ExtractionService((_, _, messages, _, _) =>
-        {
-            prompts.Add(string.Join("\n", messages.Select(m => m.Content)));
-            string answer = answers[Math.Min(prompts.Count, answers.Length) - 1];
-            // FailAnswer: the call fails (the model did not answer).
-            return answer == FailAnswer
-                ? Task.FromException<(string, TokenUsageInfo?)>(new InvalidOperationException("model unavailable"))
-                : Task.FromResult<(string, TokenUsageInfo?)>((answer, null));
-        }, new FakePromptCatalog());
-        var harness = CreateHarness(enableArchDag: true, repo: repo, extraction: extraction, profile: TestProfile);
-        await harness.ViewModel.RefreshWithSymbolMapAsync(map);
-        return (harness.ViewModel, coreId, prompts);
-    }
-
     [Fact]
-    public async Task Expanding_a_step_maps_the_code_behind_it_as_a_room_that_opens_and_the_step_becomes_that_room()
+    public async Task Expanding_a_step_opens_room_supports_navigation_lens_pins_and_remaps_only_room_steps()
     {
-        var (vm, coreId, prompts) = await ExpandHarnessAsync(ExpandAnswer);
+        var (vm, coreId, prompts) = await ExpandHarnessAsync(ExpandAnswer, RemapRoomAnswer);
         using var _vm = vm;
         vm.ZoomInSubsystem(coreId);
         vm.SelectNode("step:run");
-        // The step's weight: Engine.Run's 8 lines, on the card and (with anchors and files) in the inspector and tooltip.
+
+        // Pre-expand weight and inspector details.
         Assert.Equal("8 lines", vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:run").CardMetaText);
         Assert.Contains("Size: 1 anchor · 1 file · 8 lines", vm.Inspector.Details);
         Assert.Contains(vm.Inspector.Details, d => d.StartsWith("Behind it: 1 file no step covers, 400 lines", StringComparison.Ordinal));
@@ -110,18 +58,30 @@ public sealed partial class ArchTabViewModelTests
 
         await ((AsyncRelayCommand)expand.Command).ExecuteAsync();
 
-        // The step's file and the code it reaches were sent; the room opened.
         Assert.Contains(WonderBuild.Core.Prompts.PromptIds.AskArchitectureRoom + " ", prompts[0]);
         Assert.Contains("src/Core/RetryMachine.cs", prompts[0]);
         Assert.Equal(new[] { "Main flow", "Retry loop" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
         Assert.Equal(new[] { "step:backoff", "step:giveup", "step:retry" }, vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().Select(s => s.NodeId).Order(StringComparer.Ordinal));
-        // Back in the lobby, the step is the room: no separate room card, the step marked with Go in, and no second Expand.
-        vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
+        Assert.Contains(vm.FollowUpActions, a => a.Label.StartsWith(ArchLlmActions.RemapRoomLabel, StringComparison.Ordinal));
+        Assert.Contains(vm.FollowUpActions, a => a.Label.StartsWith(ArchLlmActions.RemapFlowLabel, StringComparison.Ordinal));
+
+        // Up from room selects its host step in the lobby; up again returns to Level 0; root crumb reopens lobby.
+        string coreTitle = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Title;
+        vm.GoUpCommand.Execute(null);
+        Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
+        Assert.Equal("Main flow", vm.Breadcrumb[^1].Label);
+        Assert.Equal("step:run", vm.SelectedNodeId);
+        vm.GoUpCommand.Execute(null);
+        Assert.Equal(ArchViewLevel.Level0, vm.ViewLevel);
+        vm.Breadcrumb[0].Siblings!.Single(a => a.Label.TrimStart().StartsWith(coreTitle + " · 4 steps", StringComparison.Ordinal)).Command.Execute(null);
+        Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
+        Assert.Equal("Main flow", vm.Breadcrumb[^1].Label);
+
+        // Host step stands for the room (meta, tooltip, Open room, no second Expand, no duplicate room card).
         string retryFlow = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.SafeFlows.Single(f => f.Title == "Retry loop").Id;
         Assert.DoesNotContain(vm.ArchitectureGraph!.Vertices.OfType<ArchRoomLinkVertex>(), l => l.RoomFlowId == retryFlow);
         var run = vm.ArchitectureGraph.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:run");
         Assert.Equal((retryFlow, "Retry loop"), (run.RoomFlowId, run.RoomTitle));
-        // As the room, the card weighs the room: Retry and Backoff once each, though Give up anchors their whole type.
         Assert.Equal("400 lines", run.CardMetaText);
         var tip = run.CardTip;
         Assert.Equal(("Run", "Step · start", "Runs."), (tip.Title, tip.Kind, tip.Summary));
@@ -132,9 +92,37 @@ public sealed partial class ArchTabViewModelTests
         vm.SelectNode("step:run");
         Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal));
         Assert.Equal("Open room", vm.Inspector.Actions[0].Label);
-        // Double-click goes in, as on a room card.
+
+        // Task lens on an inner step lights the host step and counts it as a room.
+        var arch = vm.CurrentArchitecture!;
+        var lens = new ArchTaskLens(1, "Retry", new HashSet<string> { "step:retry" });
+        Assert.True(lens.Lights(run, arch));
+        Assert.True(new ArchTaskLens(1, "t", new HashSet<string> { run.NodeId }).Lights(run, arch));
+        Assert.False(new ArchTaskLens(1, "t", new HashSet<string> { "step:elsewhere" }).Lights(run, arch));
+        Assert.Equal("Task 1 · Retry: 1 room lit here", lens.BannerText(vm.ArchitectureGraph, arch, ArchViewLevel.Level1, coreId));
+
+        // Pinning the room causes inner steps to offer Unpin room (not Pin as scope); breadcrumbs list rooms properly.
+        vm.TogglePinRoom(coreId, retryFlow);
         vm.OpenNode("step:run");
-        Assert.Equal("Retry loop", vm.Breadcrumb[^1].Label);
+        Assert.Equal(new[] { "Main flow", "Retry loop" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
+        Assert.Contains(vm.Breadcrumb[^2].Siblings!, a => a.Label.Contains("Retry loop", StringComparison.Ordinal));
+        Assert.Equal("Go to any room of this project", vm.Breadcrumb[^2].MenuButtonToolTip);
+        Assert.Null(vm.Breadcrumb[^1].Siblings);
+        Assert.DoesNotContain(vm.Breadcrumb[0].Siblings ?? Array.Empty<ArchActionItem>(), a => a.Label.TrimStart().StartsWith(coreTitle + " ·", StringComparison.Ordinal));
+        vm.SelectNode("step:retry");
+        Assert.Contains(vm.Inspector.Actions, a => a.Label == "Unpin room");
+        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == "Pin as scope");
+
+        // Remap this room replaces only the room's steps and preserves the lobby host step.
+        vm.SelectNode(null);
+        var remap = vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.RemapRoomLabel + " (~", StringComparison.Ordinal));
+        await ((AsyncRelayCommand)remap.Command).ExecuteAsync();
+
+        Assert.Contains(WonderBuild.Core.Prompts.PromptIds.AskArchitectureRoomRemap + " ", prompts[1]);
+        var remapped = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
+        Assert.Equal(new[] { "step:run", "step:retry" }, remapped.Steps.Select(s => s.Id));
+        Assert.Equal("Retry with jitter", remapped.Steps[1].Title);
+        Assert.Equal(10, remapped.Steps[0].SavedX);
     }
 
     [Fact]
@@ -176,7 +164,7 @@ public sealed partial class ArchTabViewModelTests
     }
 
     [Fact]
-    public async Task Remove_this_room_asks_in_a_dialog_then_removes_it_and_goes_back_to_its_step()
+    public async Task Remove_room_and_remove_flow_map_confirm_in_dialog_and_clear_state()
     {
         _confirmation = new StubConfirmation();
         var (vm, coreId, _) = await ExpandHarnessAsync(ExpandAnswer);
@@ -186,23 +174,36 @@ public sealed partial class ArchTabViewModelTests
         await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
         Assert.Equal("Retry loop", vm.Breadcrumb[^1].Label);
         vm.SelectNode(null);
-        var remove = vm.Inspector.Actions.Single(a => a.Label == "Remove this room");
-        Assert.True(remove.IsDestructive);
 
-        // Cancel: nothing is removed.
+        // Both destructive actions are offered; Remove flow map is last in room overview and in project inspector.
+        var removeRoom = vm.Inspector.Actions.Single(a => a.Label == "Remove this room");
+        var removeFlow = vm.Inspector.Actions[^1];
+        Assert.True(removeRoom.IsDestructive);
+        Assert.Equal(ArchRoomActions.RemoveFlowMapLabel, removeFlow.Label);
+        Assert.True(removeFlow.IsDestructive);
+        Assert.Equal(ArchRoomActions.RemoveFlowMapLabel, vm.GetNodeActions(coreId).Where(a => a.Label != "Read").Last().Label);
+
+        // Cancel Remove flow map: map stays intact.
         _confirmation.Answers.Enqueue(1);
-        await ((AsyncRelayCommand)remove.Command).ExecuteAsync();
-        var asked = Assert.Single(_confirmation.Asked);
-        Assert.Equal(new[] { ArchRoomActions.RemoveRoomLabel, "Cancel" }, asked.Choices);
-        Assert.Contains("Its 3 steps are deleted", asked.Message);
+        await ((AsyncRelayCommand)removeFlow.Command).ExecuteAsync();
+        var askedFlow = Assert.Single(_confirmation.Asked);
+        Assert.Equal(new[] { ArchRoomActions.RemoveFlowMapLabel, "Cancel" }, askedFlow.Choices);
+        Assert.Contains("Delete the flow map of", askedFlow.Message);
+        Assert.NotNull(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph);
+
+        // Cancel Remove this room: room stays intact.
+        _confirmation.Answers.Enqueue(1);
+        await ((AsyncRelayCommand)removeRoom.Command).ExecuteAsync();
+        var askedRoom = _confirmation.Asked[^1];
+        Assert.Equal(new[] { ArchRoomActions.RemoveRoomLabel, "Cancel" }, askedRoom.Choices);
+        Assert.Contains("Its 3 steps are deleted", askedRoom.Message);
         Assert.Contains(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps, s => s.Id == "step:retry");
 
-        // Confirmed: gone; the view is back on the step it hung from, a plain step again.
+        // Confirm Remove this room: room removed, staleness re-evaluated, back on plain host step.
         _confirmation.Answers.Enqueue(0);
-        await ((AsyncRelayCommand)remove.Command).ExecuteAsync();
+        await ((AsyncRelayCommand)removeRoom.Command).ExecuteAsync();
         var graph = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
         Assert.DoesNotContain(graph.Steps, s => s.Id is "step:retry" or "step:backoff");
-        // The report is evaluated again: the removed steps' staleness does not linger.
         await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(vm.LastReport.SubsystemResults.TryGetValue(coreId, out var result));
         Assert.DoesNotContain(result!.StepResults.Keys, id => id is "step:retry" or "step:backoff");
@@ -211,115 +212,19 @@ public sealed partial class ArchTabViewModelTests
         var run = vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:run");
         Assert.False(run.HasRoom);
         Assert.NotEqual("Open room", run.CardAction?.Label);
-    }
 
-    /// <summary>The dialog the next harness's view model asks; null: it asks none.</summary>
-    private StubConfirmation? _confirmation;
-
-    /// <summary>Answers each ChooseAsync with the next queued index and records the questions.</summary>
-    private sealed class StubConfirmation : WonderBuild.Presentation.Abstractions.IUserConfirmationService
-    {
-        public Queue<int> Answers { get; } = new();
-        public List<(string Title, string Message, IReadOnlyList<string> Choices)> Asked { get; } = new();
-
-        public Task<bool> ConfirmAsync(string title, string message, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> choices, CancellationToken ct = default)
-        {
-            Asked.Add((title, message, choices));
-            return Task.FromResult(Answers.Dequeue());
-        }
-    }
-
-    [Fact]
-    public async Task Remove_flow_map_asks_in_a_dialog_then_unmaps_the_project_and_offers_Map_flow_again()
-    {
-        _confirmation = new StubConfirmation();
-        var (vm, coreId, _) = await ExpandHarnessAsync(ExpandAnswer);
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
-        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
-        Assert.Equal("Retry loop", vm.Breadcrumb[^1].Label);
-        // Destructive, last in the shown flow's overview inspector; also last in the project's inspector.
+        // Confirm Remove flow map: project unmapped, staleness cleared, Map flow offered again.
         vm.SelectNode(null);
-        var remove = vm.Inspector.Actions[^1];
-        Assert.Equal(ArchRoomActions.RemoveFlowMapLabel, remove.Label);
-        Assert.True(remove.IsDestructive);
-        Assert.Equal(ArchRoomActions.RemoveFlowMapLabel, vm.GetNodeActions(coreId).Where(a => a.Label != "Read").Last().Label);
-
-        // Cancel (the last choice, also what closing the dialog picks): nothing is removed.
-        _confirmation.Answers.Enqueue(1);
-        await ((AsyncRelayCommand)remove.Command).ExecuteAsync();
-        var asked = Assert.Single(_confirmation.Asked);
-        Assert.Equal(new[] { ArchRoomActions.RemoveFlowMapLabel, "Cancel" }, asked.Choices);
-        Assert.Contains("Delete the flow map of", asked.Message);
-        Assert.NotNull(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph);
-
-        // Confirmed: unmapped; the view leaves the removed room for the project's flow view, which offers Map flow.
+        var removeFlowAgain = vm.Inspector.Actions[^1];
+        Assert.Equal(ArchRoomActions.RemoveFlowMapLabel, removeFlowAgain.Label);
         _confirmation.Answers.Enqueue(0);
-        await ((AsyncRelayCommand)remove.Command).ExecuteAsync();
+        await ((AsyncRelayCommand)removeFlowAgain.Command).ExecuteAsync();
         Assert.Null(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph);
-        // The report is evaluated again: no step of the removed flow is counted stale or drifted beside "not mapped yet".
         await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(vm.LastReport.SubsystemResults.TryGetValue(coreId, out var left) && left.StepResults.Count > 0);
         Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
         Assert.StartsWith(ArchLlmActions.MapFlowLabel + " (~", vm.PrimaryAction?.Label);
         Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == ArchRoomActions.RemoveFlowMapLabel);
-    }
-
-    [Fact]
-    public void Taking_steps_into_a_room_step_moves_their_edges_anchors_and_portals_to_it()
-    {
-        ArchStepNode S(string id, string symbol) => new(id, "sub", id, "s", Anchors: new[] { new ArchAnchor("a.cs", symbol, "method", string.Empty) });
-        var graph = new ArchLevel1Graph("sub",
-            new[] { S("a", "A"), S("b", "B"), S("c", "C"), S("d", "D") },
-            new[]
-            {
-                new ArchStepEdge("e1", "a", "b"), new ArchStepEdge("e2", "b", "c", "go"), new ArchStepEdge("e3", "a", "c"),
-                new ArchStepEdge("e4", "d", "b", "in"), new ArchStepEdge("e5", "b", "a")
-            },
-            Portals: new[] { new ArchExternalPortal("p", "sub:x", null, "X ▸ y", FromStepId: "b") });
-
-        var next = ArchPatchReconciler.TakeIntoRoomStep(graph, "a", new[] { "b" });
-
-        Assert.Equal(new[] { "a", "c", "d" }, next.Steps.Select(s => s.Id));
-        Assert.Equal(new[] { "A", "B" }, next.Steps.Single(s => s.Id == "a").SafeAnchors.Select(x => x.SymbolPath));
-        // a → b and b → a are inside the room now; b → c joins a → c (the first kept); d → b goes to a.
-        Assert.Equal(new[] { ("a", "c"), ("d", "a") }, next.Edges.Select(e => (e.SourceStepId, e.TargetStepId)));
-        Assert.Equal("go", next.Edges[0].ConditionLabel);
-        Assert.Equal("a", next.Portals!.Single().FromStepId);
-    }
-
-    [Fact]
-    public async Task Going_up_from_a_room_opens_the_lobby_with_its_step_selected_and_the_lens_and_menu_know_the_room()
-    {
-        var (vm, coreId, _) = await ExpandHarnessAsync(ExpandAnswer);
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
-        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
-        Assert.Equal("Retry loop", vm.Breadcrumb[^1].Label);
-        // In a room the follow-ups of the primary button have its own remap next to the project-wide one.
-        Assert.Contains(vm.FollowUpActions, a => a.Label.StartsWith(ArchLlmActions.RemapRoomLabel, StringComparison.Ordinal));
-        Assert.Contains(vm.FollowUpActions, a => a.Label.StartsWith(ArchLlmActions.RemapFlowLabel, StringComparison.Ordinal));
-
-        // Up from the room: the lobby, with the step the room hangs from selected; up again: Level 0.
-        vm.GoUpCommand.Execute(null);
-        Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
-        Assert.Equal("Main flow", vm.Breadcrumb[^1].Label);
-        Assert.Equal("step:run", vm.SelectedNodeId);
-        vm.GoUpCommand.Execute(null);
-        Assert.Equal(ArchViewLevel.Level0, vm.ViewLevel);
-
-        // A task lens lights the step that is a room for a step inside it (and for itself), not for an unrelated step.
-        vm.ZoomInSubsystem(coreId);
-        var host = vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().Single(s => s.HasRoom);
-        var arch = vm.CurrentArchitecture!;
-        Assert.True(new ArchTaskLens(1, "t", new HashSet<string> { "step:retry" }).Lights(host, arch));
-        Assert.True(new ArchTaskLens(1, "t", new HashSet<string> { host.NodeId }).Lights(host, arch));
-        Assert.False(new ArchTaskLens(1, "t", new HashSet<string> { "step:elsewhere" }).Lights(host, arch));
     }
 
     [Fact]
@@ -363,6 +268,34 @@ public sealed partial class ArchTabViewModelTests
         roomCard.OpenCommand!.Execute(null);
         Assert.Equal("Retry", vm.Breadcrumb[^1].Label);
 
+    }
+
+    [Fact]
+    public async Task Hops_to_another_project_or_room_have_a_kind_of_their_own_never_a_plan_need()
+    {
+        // The plan graph restyles its needs freely (they turned solid once and took the map's hops with them).
+        var map = RoomsMap();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 10, SavedY: 20, FlowId: "flow:main"),
+                new ArchStepNode("step:retry", core, "Retry", "Retries.", Anchors: new[] { new ArchAnchor("src/Core/RetryMachine.cs", "RetryMachine.Retry", "method", string.Empty) }, SavedX: 10, SavedY: 20, FlowId: "flow:retry")
+            },
+            new[] { new ArchStepEdge(ArchStepEdge.IdFor("step:run", "step:retry", false), "step:run", "step:retry") },
+            Portals: new[] { new ArchExternalPortal("portal:out", core, "step:run", "Out") },
+            MappedFiles: map.Outlines.Select(o => o.FilePath).ToList(),
+            LayoutVersion: ArchLevel1Layout.Version,
+            Flows: new[] { new ArchLevel1Flow("flow:main", "Main", IsMain: true), new ArchLevel1Flow("flow:retry", "Retry") })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo, profile: TestProfile);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.ZoomInSubsystem(coreId);
+
+        var edges = vm.ArchitectureGraph!.Edges.OfType<WonderBuild.Presentation.Staging.ViewModels.Graph.StagingEdge>().ToList();
+        Assert.DoesNotContain(edges, e => e.Kind == WonderBuild.Presentation.Staging.ViewModels.Graph.StagingEdgeKind.PlanNeed);
+        var hop = Assert.Single(edges, e => e.Target is ArchPortalVertex { NodeId: "portal:out" });
+        Assert.Equal(WonderBuild.Presentation.Staging.ViewModels.Graph.StagingEdgeKind.ArchHop, hop.Kind);
     }
 
     [Fact]
@@ -462,58 +395,6 @@ public sealed partial class ArchTabViewModelTests
     }
 
     [Fact]
-    public async Task The_root_crumb_opens_any_project_and_the_lobby_crumb_lists_all_rooms()
-    {
-        var (vm, coreId, _) = await ExpandHarnessAsync(ExpandAnswer);
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
-        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
-        string coreTitle = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Title;
-
-        // From Level 0, the root's ▾ opens the project's flow on its lobby.
-        vm.NavigateToLevel0Command.Execute(null);
-        vm.Breadcrumb[0].Siblings!.Single(a => a.Label.TrimStart().StartsWith(coreTitle + " · 4 steps", StringComparison.Ordinal)).Command.Execute(null);
-        Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
-        Assert.Equal("Main flow", vm.Breadcrumb[^1].Label);
-
-        // In the room, the lobby crumb above it lists every room; the room, with no room inside it, has no menu; the
-        // root's ▾ leaves the open project out.
-        vm.Breadcrumb[^1].Siblings!.Single(a => a.Label.Contains("Retry loop", StringComparison.Ordinal)).Command.Execute(null);
-        Assert.Equal(new[] { "Main flow", "Retry loop" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
-        Assert.Contains(vm.Breadcrumb[^2].Siblings!, a => a.Label.Contains("Retry loop", StringComparison.Ordinal));
-        Assert.Equal("Go to any room of this project", vm.Breadcrumb[^2].MenuButtonToolTip);
-        Assert.Null(vm.Breadcrumb[^1].Siblings);
-        Assert.DoesNotContain(vm.Breadcrumb[0].Siblings ?? Array.Empty<ArchActionItem>(), a => a.Label.TrimStart().StartsWith(coreTitle + " ·", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_lens_on_a_step_inside_a_room_counts_its_step_as_the_room_and_a_step_pinned_through_its_room_offers_Unpin_room()
-    {
-        var (vm, coreId, _) = await ExpandHarnessAsync(ExpandAnswer);
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
-        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
-        var arch = vm.CurrentArchitecture!;
-        var core = arch.Subsystems.Single(s => s.Id == coreId);
-        string roomId = core.Level1Graph!.SafeFlows.Single(f => f.Title == "Retry loop").Id;
-        vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
-
-        // A lens on a step inside the room counts the step that is the room as a room, not "none in this flow's steps".
-        var lens = new ArchTaskLens(1, "Retry", new HashSet<string> { "step:retry" });
-        Assert.Equal("Task 1 · Retry: 1 room lit here", lens.BannerText(vm.ArchitectureGraph, arch, ArchViewLevel.Level1, coreId));
-
-        // A step pinned through its room offers Unpin room, not a Pin as scope that would be refused.
-        vm.TogglePinRoom(coreId, roomId);
-        vm.Breadcrumb[^1].Siblings!.Single(a => a.Label.Contains("Retry loop", StringComparison.Ordinal)).Command.Execute(null);
-        vm.SelectNode("step:retry");
-        Assert.Contains(vm.Inspector.Actions, a => a.Label == "Unpin room");
-        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == "Pin as scope");
-
-    }
-
-    [Fact]
     public async Task A_transition_with_both_paths_cannot_be_toggled_onto_the_other()
     {
         var map = RoomsMap();
@@ -550,8 +431,9 @@ public sealed partial class ArchTabViewModelTests
         var (vm, coreId, prompts) = await ExpandHarnessAsync(AreaAnswer);
         using var _vm = vm;
 
-        // The project's inspector: the area is listed, the record is plumbing (counted, not listed).
+        // The project's inspector: the area is listed, the record is plumbing (counted, not listed), and Map the rest leaves plumbing out.
         vm.SelectNode(coreId);
+        Assert.Contains(vm.Inspector.Actions, a => a.Label.StartsWith(ArchLlmActions.MapRestLabel + " · 3 (~", StringComparison.Ordinal));
         var coverage = vm.Inspector.Sections.Single(s => s.Title == ArchInspectorBuilder.CoverageSectionTitle);
         Assert.DoesNotContain(coverage.Links, l => l.Label == "Dto.cs");
         Assert.Contains("1 shared file left out", coverage.Note);
@@ -678,37 +560,5 @@ public sealed partial class ArchTabViewModelTests
 
         Assert.Equal("Run", vm.Breadcrumb[^1].Label);
         Assert.Equal(new[] { "step:run" }, vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().Select(s => s.NodeId));
-    }
-
-    [Fact]
-    public async Task Map_the_rest_leaves_plumbing_out()
-    {
-        var (vm, coreId, _) = await ExpandHarnessAsync(AreaAnswer);
-        using var _vm = vm;
-        vm.SelectNode(coreId);
-
-        // RetryMachine and the two audio files; not Dto.cs, a record nothing in it does.
-        Assert.Contains(vm.Inspector.Actions, a => a.Label.StartsWith(ArchLlmActions.MapRestLabel + " · 3 (~", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Remapping_a_room_replaces_only_its_steps()
-    {
-        var (vm, coreId, prompts) = await ExpandHarnessAsync(ExpandAnswer, RemapRoomAnswer);
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
-        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.ExpandRoomLabel, StringComparison.Ordinal)).Command).ExecuteAsync();
-
-        vm.SelectNode(null);
-        var remap = vm.Inspector.Actions.Single(a => a.Label.StartsWith(ArchLlmActions.RemapRoomLabel + " (~", StringComparison.Ordinal));
-        await ((AsyncRelayCommand)remap.Command).ExecuteAsync();
-
-        Assert.Contains(WonderBuild.Core.Prompts.PromptIds.AskArchitectureRoomRemap + " ", prompts[1]);
-        var graph = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
-        // Retry kept its id (same anchor) with the new title; Back off is gone; the lobby step is untouched.
-        Assert.Equal(new[] { "step:run", "step:retry" }, graph.Steps.Select(s => s.Id));
-        Assert.Equal("Retry with jitter", graph.Steps[1].Title);
-        Assert.Equal(10, graph.Steps[0].SavedX);
     }
 }

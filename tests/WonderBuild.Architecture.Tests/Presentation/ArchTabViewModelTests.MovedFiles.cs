@@ -5,7 +5,7 @@ using WonderBuild.Presentation.Architecture;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Editor on an anchor whose file was moved outside the app (the map still names the old path).</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabShellTests : ArchTabTestBase
 {
     private static FileSymbolOutline EngineOutline(string path) =>
         new(path, new[] { new OutlineSymbol("Engine", "class", 1, 20, new[] { new OutlineSymbol("Run()", "method", 3, 10) }) });
@@ -71,7 +71,7 @@ public sealed partial class ArchTabViewModelTests
         await vm.RefreshWithSymbolMapAsync(before);
         var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(root, "src/Core/Anchors/Engine.cs") };
         vm.IsMissingOnDisk = (_, path) => !onDisk.Contains(path);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(after);
 
         await ((IArchNodeActions)vm).LocateAnchorAsync("src/Core/Engine.cs", "Engine.Run");
@@ -109,7 +109,7 @@ public sealed partial class ArchTabViewModelTests
         // Engine.cs is in the second root only; src/Core/Models.cs is gone (deleted).
         var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(second, "src/Core/Engine.cs"), Path.Combine(root, "src/Other/Models.cs") };
         vm.IsMissingOnDisk = (_, path) => !onDisk.Contains(path);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         var fresh = map with { Outlines = map.Outlines.Where(o => o.FilePath != "src/Core/Models.cs").ToList() };
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(fresh);
 

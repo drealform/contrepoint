@@ -55,4 +55,18 @@ public sealed class StagingGraph : BidirectionalGraph<IStagingVertex, Edge<IStag
         _pendingLocateBlinks = false;
         return pending;
     }
+
+    /// <summary>
+    /// Raised when the user removes some of this graph's cards (a rejected change, a removed plan task, a removed
+    /// architecture room, flow map or group), while the cards are still shown: the view may let them disintegrate.
+    /// Never raised when a graph is built, restored or navigated. UI thread.
+    /// </summary>
+    public event Action<IReadOnlyList<IStagingVertex>>? RemovedByUser;
+
+    /// <summary>Tells the view showing this graph that the user removed <paramref name="vertices"/>; call before they leave it.</summary>
+    public void AnnounceRemovedByUser(IReadOnlyList<IStagingVertex> vertices)
+    {
+        if (vertices.Count == 0) return;
+        RemovedByUser?.Invoke(vertices);
+    }
 }

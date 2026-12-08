@@ -92,7 +92,19 @@ public sealed record ApplyMutationResultPayload(
     [property: JsonPropertyName("wasReverted")] bool WasReverted = false,
     [property: JsonPropertyName("failureStage")] string? FailureStage = null,
     [property: JsonPropertyName("reason")] string? Reason = null,
-    [property: JsonPropertyName("nextBaselineText")] string? NextBaselineText = null
+    [property: JsonPropertyName("nextBaselineText")] string? NextBaselineText = null,
+    [property: JsonPropertyName("replacedText")] string? ReplacedText = null
+);
+
+/// <summary>
+/// Returned from the peripheral when it located a mutation and armed it. <c>ReplacedText</c> on both answers: the code the
+/// change replaces or deletes, as the editor found it (Inspection Focus's Before/After); null for an insertion, a new
+/// file, or an editor that does not send it.
+/// </summary>
+[GenerateTypeScript]
+public sealed record LocateMutationResultPayload(
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("replacedText")] string? ReplacedText = null
 );
 
 /// <summary>

@@ -482,9 +482,31 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
                 _ephemeralCancelledTaskId = null;
             }
 
-            await RestoreTaskRecordToUiAsync(latestTask, _historyService.ActiveGraphSnapshot, ct);
-            ShowRun(latestTask.Id, latestTask.Id);
+            // As a click on the latest tab: a plan's own tab shows the plan over its staged task's run, and so does the
+            // current run of one of its tasks; any other tab shows its own task, with no plan in front.
+            var planHead = await _planHeads.FindAsync(latestTask.Id, ct);
+            Guid? planId = planHead?.PlanId
+                           ?? (latestTask.PlanId is { } id && await _planHeads.FindPlanTaskAsync(latestTask, ct) != null ? id : null);
+            var run = planHead?.StagedRunId ?? latestTask.Id;
+
+            var task = latestTask;
+            var snapshot = _historyService.ActiveGraphSnapshot;
+            if (run != latestTask.Id)
+            {
+                await _historyService.SwitchTaskAsync(run, ct);
+                task = _historyService.ActiveTask ?? latestTask;
+                snapshot = _historyService.ActiveGraphSnapshot;
+            }
+
+            var liveSession = _staging.ForRun(task.Id);
+            if (liveSession is { IsSelected: false }) _staging.SelectRun(task.Id);
+
+            await RestoreTaskRecordToUiAsync(task, snapshot, ct, restoreGraph: liveSession == null);
+            ShowRun(latestTask.Id, task.Id);
             IsViewingHistoricalTask = false;
+
+            if (planId is { } shownPlan) PlanTaskOpened?.Invoke(shownPlan);
+            else TaskOpened?.Invoke(task);
         }
         else
         {
@@ -780,7 +802,9 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
     /// 0.5 s for SessionHistoryService's lock and 0.25 s for LiteDbSessionRepository's. A longer drain is cut off by the
     /// process exit, and its timeouts never apply.
     /// </summary>
-    private static readonly TimeSpan LifecycleDrainBudget = TimeSpan.FromSeconds(1.5);
+    internal static readonly TimeSpan DefaultLifecycleDrainBudget = TimeSpan.FromSeconds(1.5);
+
+    internal TimeSpan LifecycleDrainBudget { get; set; } = DefaultLifecycleDrainBudget;
 
     public async ValueTask DisposeAsync()
     {

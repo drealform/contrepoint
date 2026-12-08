@@ -15,6 +15,7 @@ public sealed class GodotHostDockingService : IHostDockingService
 {
     private readonly Func<Window?> _windowAccessor;
     private readonly Action _requestClose;
+    private readonly Func<Task<bool>>? _confirmClose;
     private readonly bool _suppressFocusRequests;
     private readonly IEditorPeripheral _peripheral;
     private bool _supportsWindowActivation;
@@ -31,8 +32,9 @@ public sealed class GodotHostDockingService : IHostDockingService
     // with ConfigureAwait(false)), so the backend is read once on the main thread and kept.
     private string? _displayBackend;
 
-    public GodotHostDockingService(Func<Window?> windowAccessor, Action requestClose, IEditorPeripheral peripheral, bool suppressFocusRequests = false)
+    public GodotHostDockingService(Func<Window?> windowAccessor, Action requestClose, IEditorPeripheral peripheral, bool suppressFocusRequests = false, Func<Task<bool>>? confirmClose = null)
     {
+        _confirmClose = confirmClose;
         _windowAccessor = windowAccessor ?? throw new ArgumentNullException(nameof(windowAccessor));
         _requestClose = requestClose ?? throw new ArgumentNullException(nameof(requestClose));
         _peripheral = peripheral ?? throw new ArgumentNullException(nameof(peripheral));
@@ -157,6 +159,9 @@ public sealed class GodotHostDockingService : IHostDockingService
             Log.Debug(ex, "[GodotHostDocking] Failed to bring window to foreground.");
         }
     }
+
+    /// <inheritdoc/>
+    public Task<bool> ConfirmCloseAsync() => _confirmClose?.Invoke() ?? Task.FromResult(true);
 
     public void RequestClose()
     {

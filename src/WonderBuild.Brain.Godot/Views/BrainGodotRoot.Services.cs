@@ -114,7 +114,8 @@ public partial class BrainGodotRoot
                 () => IsInstanceValid(this) ? GetWindow() : null,
                 CloseFromHost,
                 sp.GetRequiredService<IEditorPeripheral>(),
-                suppressFocusRequests: BrainLaunchOptions.Current.IsAutomationEnabled));
+                suppressFocusRequests: BrainLaunchOptions.Current.IsAutomationEnabled,
+                confirmClose: ConfirmExitAsync));
             services.AddSingleton<IFileFolderPickerService, GodotFileFolderPickerService>();
 
             var quickAskService = new GodotQuickAskWindowService(dispatcher);

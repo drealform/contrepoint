@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Licensing;
 
 namespace WonderBuild.Presentation.ViewModels.Settings;
 
@@ -131,10 +132,15 @@ public static class SettingPropertyInspector
 
         if (type.IsEnum)
         {
+            // Key benefits are offered from day one, marked as such and listed last (KeyBenefits).
             var options = type == typeof(CelestialGraphTheme)
-                ? CelestialThemePalette.DisplayOrder
-                    .Select(theme => new EnumOptionItem(theme, CelestialThemePalette.Get(theme).DisplayName))
+                ? KeyBenefits.PickerOrder(CelestialThemePalette.DisplayOrder)
+                    .Select(theme => new EnumOptionItem(theme, WithKeyMark(CelestialThemePalette.Get(theme).DisplayName, KeyBenefits.IsKeyBenefit(theme))))
                     .ToArray()
+                : type == typeof(WonderBuild.Core.Audio.CueSoundTheme)
+                    ? KeyBenefits.PickerOrder(Enum.GetValues<WonderBuild.Core.Audio.CueSoundTheme>())
+                        .Select(theme => new EnumOptionItem(theme, WithKeyMark(Humanize(theme.ToString()), KeyBenefits.IsKeyBenefit(theme))))
+                        .ToArray()
                 : type == typeof(WonderBuild.Core.Models.MutationExpandThreshold)
                     ? WonderBuild.Core.Models.MutationKinds.ThresholdDisplayOrder
                         .Select(t => new EnumOptionItem(t, WonderBuild.Core.Models.MutationKinds.ThresholdDisplayName(t)))
@@ -236,6 +242,8 @@ public static class SettingPropertyInspector
                type == typeof(byte) ||
                type == typeof(decimal);
     }
+
+    private static string WithKeyMark(string name, bool isKeyBenefit) => isKeyBenefit ? $"{name} ({KeyBenefits.Marker})" : name;
 
     public static string Humanize(string name)
     {

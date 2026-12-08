@@ -646,6 +646,12 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
     // ------------------------------------------------------------------ One Scope (folders + map pins)
 
     /// <summary>
+    /// What the Scope chip shows before its text while Quick mode is on (amber, in both front ends): Quick mode changes
+    /// how the run behaves, so it is named in a word rather than by a sign.
+    /// </summary>
+    public const string QuickChipLead = "Quick · ";
+
+    /// <summary>
     /// The one Scope chip: the ticked folder scopes and the pinned map nodes, Only these when chosen (Look around is the
     /// default and not named), and the planned nodes waiting for the next run ("Scope: Core + CoreHaven · Only these").
     /// "Scope: ALL" with neither. Short on purpose: the shells cut it, and the mode must stay visible.

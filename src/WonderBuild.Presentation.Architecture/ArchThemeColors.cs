@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using WonderBuild.Core.Configuration;
+using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Architecture.Graph;
 
 namespace WonderBuild.Presentation.Architecture;
@@ -88,6 +89,20 @@ public static class ArchThemeColors
             ? (IArchLinkBadgeVertex.LightBadgeFillHex, IArchLinkBadgeVertex.LightBadgeTextHex)
             : (monochrome ? Desaturate(IArchLinkBadgeVertex.BadgeFillHex, MonochromeChromaKept) : IArchLinkBadgeVertex.BadgeFillHex,
                IArchLinkBadgeVertex.BadgeTextHex);
+
+    /// <summary>The Unsaved badge's text on a dark theme: dark on the bright work-in-progress fill.</summary>
+    public const string InProgressChipDarkText = "#1A1B26";
+
+    /// <summary>
+    /// The filled Unsaved badge (<see cref="ArchStatusColors.InProgress"/>) for the theme: the bright fill with dark text on a
+    /// dark theme (toned down on a monochrome one), and on a light one a pale tint with the colour, darkened, as its text
+    /// (<see cref="StatusChipColors.ForLightTheme"/>), like the Staging Area's status chips. Darkening the fill instead, as
+    /// the outlined badges are, gives a heavy purple block whose dark text is hard to read.
+    /// </summary>
+    public static (string Fill, string Text) InProgressChipColors(bool lightTheme, bool monochrome) =>
+        lightTheme
+            ? StatusChipColors.ForLightTheme(ForTheme(ArchStatusColors.InProgress, lightTheme: false, monochrome))
+            : (ForTheme(ArchStatusColors.InProgress, lightTheme: false, monochrome), InProgressChipDarkText);
 
     /// <summary>The colour moved toward the grey of its own perceived brightness, keeping <paramref name="chromaKept"/> of its colour.</summary>
     public static string Desaturate(string hex, double chromaKept)

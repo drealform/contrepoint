@@ -6,7 +6,7 @@ import { TargetRangeResolution } from './locator/types';
 import { alignIndentation } from './indentationAligner';
 import { assertNoDrift, hasBaseline } from './driftValidator';
 import { BaselineComparison } from './baselineDiff';
-import { findOmittedPreamble, omittedPreambleReason, startIncludingDocComment } from './symbolPreamble';
+import { declarationLineOffset, findOmittedPreamble, keptPreambleWarning, omittedPreambleReason, startIncludingDocComment } from './symbolPreamble';
 import { PostEditVerificationResult, verifyPostEditIntegrity } from './astVerifier';
 
 /**
@@ -34,6 +34,8 @@ export interface EditPlan {
   text: string;
   /** The baseline for the file's next change: the sent baseline with this edit applied; undefined without a baseline. */
   nextBaselineText?: string;
+  /** Messages for the user about how the edit was adjusted (Arm & Locate shows them). */
+  warnings?: string[];
 }
 
 /** Why no edit can be planned; the editor shows `revealRange` (when set) so the user sees where it was aimed. */
@@ -63,7 +65,7 @@ export function planEdit(
     };
   }
 
-  const locatedRange = editSpan(document, targetRange, traits);
+  let locatedRange = editSpan(document, targetRange, traits);
 
   const skipDriftCheck = mode === 'arm' && traits.action === 'ReplaceFile';
   if (!skipDriftCheck) {
@@ -74,9 +76,17 @@ export function planEdit(
     }
   }
 
-  const omitted = omittedPreambleFailure(document, locatedRange, payload, traits);
+  // A replacement without the symbol's attributes/doc comment would delete them. Direct apply refuses it (the model's
+  // slip is reported, not worked around); Arm & Locate selects from the declaration down instead, so they stay, and warns.
+  const warnings: string[] = [];
+  const omitted = omittedPreamble(document, locatedRange, payload, traits);
   if (omitted) {
-    return { ok: false, stage: 'Validation', reason: omitted, revealRange: locatedRange };
+    const offset = mode === 'arm' ? declarationLineOffset(document.getText(locatedRange), payload.anchor ?? undefined) : undefined;
+    if (offset === undefined) {
+      return { ok: false, stage: 'Validation', reason: omittedPreambleReason(payload.targetSymbol ?? undefined, omitted), revealRange: locatedRange };
+    }
+    locatedRange = new Range(new Position(locatedRange.start.line + offset, 0), locatedRange.end);
+    warnings.push(keptPreambleWarning(payload.targetSymbol ?? undefined, omitted));
   }
 
   const rawCode = mode === 'direct' && traits.isDelete ? '' : (payload.expectedReplacement ?? '');
@@ -109,7 +119,8 @@ export function planEdit(
     locatedRange,
     editRange,
     text,
-    nextBaselineText: nextBaselineAfter(payload, document.getText(), editRange, traits.isDelete ? '' : text)
+    nextBaselineText: nextBaselineAfter(payload, document.getText(), editRange, traits.isDelete ? '' : text),
+    ...(warnings.length > 0 ? { warnings } : {})
   };
 }
 
@@ -185,10 +196,9 @@ export function wholeLineDeleteSpan(document: TextSnapshot, span: Range): Range 
  * A ReplaceSymbol overwrites the language server's span, attributes and doc comment included; a replacement that drops
  * them would delete them silently, so it is refused (the model must repeat them, changed or not).
  */
-function omittedPreambleFailure(document: TextSnapshot, span: Range, payload: LocateMutationPayload, traits: ActionTraits): string | undefined {
+function omittedPreamble(document: TextSnapshot, span: Range, payload: LocateMutationPayload, traits: ActionTraits): string[] | undefined {
   if (traits.action !== 'ReplaceSymbol') return undefined;
-  const omitted = findOmittedPreamble(document.getText(span), payload.anchor ?? undefined, payload.expectedReplacement ?? '');
-  return omitted ? omittedPreambleReason(payload.targetSymbol ?? undefined, omitted) : undefined;
+  return findOmittedPreamble(document.getText(span), payload.anchor ?? undefined, payload.expectedReplacement ?? '');
 }
 
 /**

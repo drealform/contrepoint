@@ -16,7 +16,7 @@ public sealed class SchemaPromptCoverageTests
     // Model-visible fields that have no description today (adding one changes the schema the model is sent).
     private static readonly HashSet<string> _undescribedByDesign = new(StringComparer.Ordinal)
     {
-        "TaskOutlineSchema.level", "TaskOutlineSchema.notes", "TaskOutlineSchema.risks", "TaskOutlineSchema.options", "TaskOutlineSchema.changes",
+        "TaskOutlineSchema.level", "TaskOutlineSchema.options", "TaskOutlineSchema.changes",
         "ChallengeItem.category", "ChallengeItem.description", "ChallengeItem.severity",
         "AlternativeOption.id", "AlternativeOption.title", "AlternativeOption.description", "AlternativeOption.recommended", "AlternativeOption.changes",
         "MutationCodeResult.target_id", "MutationCodeResult.code", "MutationCodeResult.anchor",

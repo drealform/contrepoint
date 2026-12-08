@@ -25,7 +25,7 @@ public sealed partial class SessionHistoryService
             _activeLogDoc = null;
             _activeContextSnapshot = null;
 
-            ActiveSessionChanged?.Invoke(_activeSession);
+            RaiseActiveSessionSwitchedLocked();
             ActiveTaskChanged?.Invoke(null);
 
             return session;
@@ -114,7 +114,7 @@ public sealed partial class SessionHistoryService
             _activeSession = session;
             SetActiveTaskLocked(task, logDoc, context);
 
-            ActiveSessionChanged?.Invoke(_activeSession);
+            RaiseActiveSessionSwitchedLocked();
             ActiveTaskChanged?.Invoke(_activeTask);
         }
         finally
@@ -146,7 +146,7 @@ public sealed partial class SessionHistoryService
             _activeSession = session;
             SetActiveTaskLocked(task, logDoc, context);
 
-            ActiveSessionChanged?.Invoke(_activeSession);
+            RaiseActiveSessionSwitchedLocked();
             ActiveTaskChanged?.Invoke(_activeTask);
             return true;
         }
@@ -237,7 +237,7 @@ public sealed partial class SessionHistoryService
                     _activeContextSnapshot = null;
                 }
 
-                ActiveSessionChanged?.Invoke(_activeSession);
+                RaiseActiveSessionSwitchedLocked();
                 ActiveTaskChanged?.Invoke(_activeTask);
             }
         }

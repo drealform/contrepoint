@@ -51,7 +51,8 @@ public sealed class WorkspaceHydrationPhase
         return new HydratedFiles(Compose(hydrated, workspaceRoots), hydrated);
     }
 
-    private static string Compose(IReadOnlyList<(string FilePath, string Content)> hydrated, IReadOnlyList<string>? workspaceRoots)
+    /// <summary>The requisitioned-files section of a run's context: each file fenced under its display path.</summary>
+    public static string Compose(IReadOnlyList<(string FilePath, string Content)> hydrated, IReadOnlyList<string>? workspaceRoots)
     {
         var sb = new StringBuilder();
         sb.AppendLine();

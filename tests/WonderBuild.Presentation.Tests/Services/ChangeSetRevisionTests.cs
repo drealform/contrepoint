@@ -77,6 +77,31 @@ public sealed class ChangeSetRevisionTests
         Assert.True(Assert.Single(runner.CraftStubs));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // outside a plan there are no earlier tasks: it simply runs again
+    public async Task A_change_set_outside_a_plan_is_regenerated_from_the_Task_Root_by_running_its_prompt_again(bool withoutEarlierChanges)
+    {
+        var repository = new EphemeralInMemorySessionRepository();
+        var runner = new FakeRunner();
+        var staged = new FakeStagedRun();
+        var services = PresentationHost.Create(s =>
+        {
+            s.AddSingleton<ISessionRepository>(repository);
+            s.AddSingleton<ITaskPromptRunner>(runner);
+            s.AddSingleton<IStagedRunSource>(staged);
+        });
+        var run = new TaskRecord { Id = Guid.NewGuid(), SessionId = Guid.NewGuid(), UserPrompt = "Fix the crash.", PromptType = nameof(PromptType.Bug), RanTaskPipeline = true, UseCraftStub = true, StartedAtUtc = DateTime.UtcNow };
+        await repository.SaveTaskAsync(run);
+        staged.StagedRunId = run.Id;
+
+        await services.GetRequiredService<ChangeSetRevisionService>().RegenerateAsync(withoutEarlierChanges);
+
+        Assert.Equal("Fix the crash.", Assert.Single(runner.Prompts));
+        Assert.Equal(PromptType.Bug, Assert.Single(runner.Types));
+        Assert.True(Assert.Single(runner.CraftStubs));
+    }
+
     private sealed class FakeRunner : ITaskPromptRunner
     {
         public List<string> Prompts { get; } = new();

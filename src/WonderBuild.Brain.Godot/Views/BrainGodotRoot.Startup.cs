@@ -48,6 +48,12 @@ public partial class BrainGodotRoot
         catch (Exception ex)
         {
             Log.Fatal(ex, "[BrainGodotRoot] Failed to start.");
+            if (options.IsSelfTest)
+            {
+                GD.PrintErr($"SELF-TEST FAILED: the app did not start: {ex.Message}");
+                GetTree().Quit(SelfTestFailedExitCode);
+                return;
+            }
             OS.Alert($"{ex.Message}\n\nLogs: {AppLogger.LogPath}", "Contrepoint – startup failed");
             GetTree().Quit(1);
         }
@@ -58,6 +64,10 @@ public partial class BrainGodotRoot
         var dbPath = BrainInstanceLockService.GetDefaultDatabasePath();
         while (!BrainInstanceLockService.TryAcquire(dbPath, out _instanceLock, out var conflictReason, options.InstanceMutexName))
         {
+            if (options.IsSelfTest)
+            {
+                throw new InvalidOperationException($"Another instance holds this profile ({conflictReason}); run the self-test with --profile-root.");
+            }
             var choice = await ShowInstanceConflictDialogAsync(
                 conflictReason ?? "Another instance of Contrepoint is already running.").WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -95,6 +105,39 @@ public partial class BrainGodotRoot
         cancellationToken.ThrowIfCancellationRequested();
         BindMainViewModel();
         StartupTimeline.Mark("main view model bound");
+
+        if (options.IsSelfTest) await RunSelfTestAsync(options.SelfTestSkipsKeyStore, cancellationToken);
+    }
+
+    private const int SelfTestFailedExitCode = 2;
+
+    /// <summary>
+    /// --self-test: the app got this far (services, prompts, history, main view model, a few frames drawn), then the key
+    /// store keeps, reads and deletes a probe key. Prints the result and quits: 0 passed, 2 failed.
+    /// </summary>
+    private async Task RunSelfTestAsync(bool skipKeyStore, CancellationToken cancellationToken)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        string? keyStoreProblem = skipKeyStore ? null : await Task.Run(() => AppSelfTest.CheckKeyStore(UserSettingsManager.Instance), cancellationToken);
+        if (keyStoreProblem == null)
+        {
+            Log.Information(skipKeyStore
+                ? "[SelfTest] Passed: started (key store not checked)."
+                : "[SelfTest] Passed: started, and the key store kept, read and deleted a probe key.");
+            GD.Print("SELF-TEST PASSED");
+            GetTree().Quit(0);
+        }
+        else
+        {
+            Log.Error("[SelfTest] Failed: the key store: {Problem}", keyStoreProblem);
+            GD.PrintErr($"SELF-TEST FAILED: the key store: {keyStoreProblem}");
+            GetTree().Quit(SelfTestFailedExitCode);
+        }
     }
 
     /// <summary>

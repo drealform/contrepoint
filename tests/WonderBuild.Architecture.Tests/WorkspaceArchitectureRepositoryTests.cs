@@ -157,4 +157,51 @@ public sealed class WorkspaceArchitectureRepositoryTests : IDisposable
         await repo.DeleteArchitectureAsync("WS_KEY_1");
         Assert.Null(await repo.GetArchitectureAsync("WS_KEY_1"));
     }
+
+#pragma warning disable CS0618
+    [Fact]
+    public async Task LegacyStoredMap_WithIntentStepsAndRemovedFields_StillLoadsAndStrips()
+    {
+        const string json = """
+        {
+          "WorkspaceKey": "ws-old", "WorkspaceRoot": "C:/Repo",
+          "Subsystems": [
+            { "Id": "sub:core", "Title": "Core", "Summary": "Domain", "FolderPatterns": ["src/Core/**"], "RootPath": "src/Core",
+              "Tier": "Primary", "TargetFolderHint": null, "IsIntent": false,
+              "Level1Graph": { "SubsystemId": "sub:core",
+                "Steps": [
+                  { "Id": "step:run", "SubsystemId": "sub:core", "Title": "Run", "BehaviorSummary": "Runs.", "Kind": "Step" },
+                  { "Id": "step:new", "SubsystemId": "sub:core", "Title": "New", "BehaviorSummary": "Planned.", "Kind": "Intent", "TargetFolderHint": "src/Core/New" }
+                ],
+                "Edges": [ { "Id": "e1", "SourceStepId": "step:run", "TargetStepId": "step:new", "ConditionLabel": "planned", "IsIntent": true } ] } },
+            { "Id": "intent:x", "Title": "X", "Summary": "Planned", "FolderPatterns": [], "RootPath": "", "TargetFolderHint": "src/X", "IsIntent": true }
+          ],
+          "SubsystemEdges": [ { "Id": "e2", "SourceId": "intent:x", "TargetId": "sub:core", "IsIntent": true } ],
+          "SelectedNodeIds": ["intent:x"], "NodeScopeMode": "Seeded", "SchemaVersion": 1
+        }
+        """;
+        using (var db = new LiteDatabase(new ConnectionString { Filename = _dbPath, Connection = ConnectionType.Direct }))
+        {
+            db.GetCollection<BsonDocument>(LiteDbWorkspaceArchitectureRepository.CollectionName).Upsert(new BsonDocument
+            {
+                ["_id"] = "ws-old",
+                ["PayloadJson"] = json
+            });
+        }
+
+        using var repo = LiteDbWorkspaceArchitectureRepository.OpenOrCreate(_dbPath);
+        var loaded = await repo.GetArchitectureAsync("ws-old");
+
+        Assert.NotNull(loaded);
+        Assert.Contains(loaded!.Subsystems.Single(s => s.Id == "sub:core").Level1Graph!.Steps, s => s.Kind == ArchStepKind.Intent);
+
+        var (stripped, removed) = ArchLegacyIntentStrip.Apply(loaded);
+        Assert.Equal(2, removed);
+        var core = Assert.Single(stripped.Subsystems);
+        Assert.Equal(new[] { "step:run" }, core.Level1Graph!.Steps.Select(s => s.Id));
+        Assert.Empty(core.Level1Graph.Edges);
+        Assert.Empty(stripped.SubsystemEdges);
+        Assert.Empty(stripped.SelectedNodeIds!);
+    }
+#pragma warning restore CS0618
 }

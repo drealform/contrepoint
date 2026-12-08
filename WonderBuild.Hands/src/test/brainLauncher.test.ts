@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import fs = require('fs');
-import { BRAIN_PROCESS_WMI_FILTER, GODOT_BRAIN_ARG, buildBrainSpawnEnv, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
+import { GODOT_BRAIN_ARG, isGodotHost, buildBrainSpawnEnv, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
 
 describe('resolveBrainPath debug marker', () => {
   let extDir: string;
@@ -111,18 +111,15 @@ describe('resolveBrainLaunch Godot host', () => {
     assert.ok(logs.some(m => m.includes('GODOT')));
   });
 
+  it('uses the Godot app off Windows, where the WPF app does not exist, whatever wb.appKind says', () => {
+    const wpf = { get: (key: string) => (key === 'appKind' ? 'wpf' : undefined), env: {} };
+    assert.equal(isGodotHost(wpf, 'win32'), false);
+    assert.equal(isGodotHost(wpf, 'linux'), true);
+    assert.equal(isGodotHost(wpf, 'darwin'), true);
+  });
+
   it('finds nothing without an editor or an export', () => {
     assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'godot' })), null);
-  });
-
-  it('cleanup matches only Godot processes Hands started as a Brain', () => {
-    assert.ok(BRAIN_PROCESS_WMI_FILTER.includes(`CommandLine LIKE '%${GODOT_BRAIN_ARG}%'`));
-  });
-
-  it('cleanup matches the Brain exes by their current and their pre-rename names', () => {
-    for (const exe of ['Contrepoint.Wpf.exe', 'Contrepoint.Godot.exe', 'WonderBuild.Brain.Wpf.exe', 'WonderBuild.Brain.Godot.exe']) {
-      assert.ok(BRAIN_PROCESS_WMI_FILTER.includes(`Name='${exe}'`), exe);
-    }
   });
 
   it('buildBrainSpawnEnv strips ELECTRON_RUN_AS_NODE while preserving other vars and extras', () => {

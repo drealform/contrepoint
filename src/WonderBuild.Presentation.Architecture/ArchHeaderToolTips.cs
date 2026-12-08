@@ -14,9 +14,9 @@ public static class ArchHeaderToolTips
     public const string FilterScope = "Only the pinned nodes and folder scopes";
     public const string FilterTask = "Only what the current task or plan touches";
 
-    // Links: Level 0 and an opened group.
+    // Links: Level 0, an opened group and Files.
     public const string LinksAll = "Draw every link between the cards";
-    public const string LinksBusyHidden = "A busy card (more than 5 links) shows only its 3 strongest: a badge counts the rest; hover or select a card to show them";
+    public const string LinksBusyHidden = "A busy card (more than 5 links) shows only its 3 strongest — on large file grids, links wait for hover or select; a badge counts the rest";
 
     public const string Flow = "This project's flow: its steps and the calls between them";
     public const string Files = "This project's files and the references between them";

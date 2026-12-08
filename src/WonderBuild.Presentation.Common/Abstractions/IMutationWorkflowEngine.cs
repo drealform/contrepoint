@@ -36,6 +36,9 @@ public interface IMutationWorkflowEngine
     /// </summary>
     Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default);
 
+    /// <summary>Arms as <see cref="ArmAsync(ScopedMutationId, CancellationToken)"/>; false for <paramref name="bringEditorForward"/> leaves the editor behind the app.</summary>
+    Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct = default) => ArmAsync(id, ct);
+
     /// <summary>
     /// Directly applies the target mutation into the IDE file and saves it without the copy-paste flow.
     /// </summary>

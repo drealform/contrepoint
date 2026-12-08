@@ -111,6 +111,7 @@ public partial class StagingGraphViewNode
         _subscribedGraph.EdgeAdded += OnGraphEdgeChanged;
         _subscribedGraph.EdgeRemoved += OnGraphEdgeChanged;
         _subscribedGraph.LocateRequested += OnGraphLocateRequested;
+        _subscribedGraph.RemovedByUser += OnGraphRemovedByUser;
     }
 
     private void UnsubscribeGraphEvents()
@@ -122,6 +123,7 @@ public partial class StagingGraphViewNode
             _subscribedGraph.EdgeAdded -= OnGraphEdgeChanged;
             _subscribedGraph.EdgeRemoved -= OnGraphEdgeChanged;
             _subscribedGraph.LocateRequested -= OnGraphLocateRequested;
+            _subscribedGraph.RemovedByUser -= OnGraphRemovedByUser;
             _subscribedGraph = null;
         }
     }
@@ -129,6 +131,23 @@ public partial class StagingGraphViewNode
     private void OnGraphTopologyChanged(IStagingVertex _)
     {
         QueueRebuild();
+    }
+
+    /// <summary>
+    /// The user removed these cards; they are still mounted (the removal redraws later), so each disintegrates from a copy
+    /// of its pixels. Rejected changes burn away in the theme's danger colour, anything else in its accent.
+    /// </summary>
+    private void OnGraphRemovedByUser(IReadOnlyList<IStagingVertex> vertices)
+    {
+        var cards = new List<Control>(vertices.Count);
+        bool rejected = false;
+        foreach (var vertex in vertices)
+        {
+            if (!_vertexCards.TryGetValue(vertex, out var card)) continue;
+            cards.Add(card);
+            rejected |= vertex is MutationVertex;
+        }
+        Disintegration.Play(this, cards, Disintegration.EdgeColorFor(rejected));
     }
 
     private void OnGraphEdgeChanged(Edge<IStagingVertex> _)

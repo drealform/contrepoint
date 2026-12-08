@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>The Start badge on a flow's first steps, and edges that run in parallel (the step does not wait).</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
 {
     private static ArchStepNode FlowStep(string id, string? flow = null) => new(id, "sub", id, "s", FlowId: flow);
 

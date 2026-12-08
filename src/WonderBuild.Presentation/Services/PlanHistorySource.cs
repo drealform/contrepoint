@@ -8,7 +8,11 @@ public interface IPlanHistorySource
 {
     Guid? ActiveSessionId { get; }
 
-    /// <summary>The active session changed (startup, switch): the view looks for a plan to resume.</summary>
+    /// <summary>
+    /// Another session became active (startup, switch): the view looks for a plan to resume. INVARIANT: not raised when
+    /// the active session's own record is updated (a task started, token totals, rename): the plan would otherwise come
+    /// back in front of a task the user just started.
+    /// </summary>
     event Action? ActiveSessionChanged;
 
     /// <summary>A Plan tab was opened from history: the view shows that plan.</summary>
@@ -25,7 +29,7 @@ public sealed class PlanHistorySource : IPlanHistorySource, IDisposable
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
-        _history.ActiveSessionChanged += OnActiveSessionChanged;
+        _history.ActiveSessionSwitched += OnActiveSessionSwitched;
         _snapshots.PlanTaskOpened += OnPlanTaskOpened;
     }
 
@@ -36,11 +40,11 @@ public sealed class PlanHistorySource : IPlanHistorySource, IDisposable
 
     public void Dispose()
     {
-        _history.ActiveSessionChanged -= OnActiveSessionChanged;
+        _history.ActiveSessionSwitched -= OnActiveSessionSwitched;
         _snapshots.PlanTaskOpened -= OnPlanTaskOpened;
     }
 
-    private void OnActiveSessionChanged(SessionRecord? session) => ActiveSessionChanged?.Invoke();
+    private void OnActiveSessionSwitched(SessionRecord? session) => ActiveSessionChanged?.Invoke();
 
     private void OnPlanTaskOpened(Guid planId) => PlanOpenRequested?.Invoke(planId);
 }

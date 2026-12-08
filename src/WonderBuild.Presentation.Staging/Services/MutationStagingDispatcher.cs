@@ -17,15 +17,36 @@ public interface IMutationStagingDispatcher
 {
     /// <param name="baselines">The task's change baselines: the item's copy goes with it to the editor.</param>
     /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since.</exception>
-    Task<bool> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default);
+    /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain arms the next change while the user reads it).</param>
+    /// <returns>Whether it was located, with the code it replaces as the editor found it when the editor sends it.</returns>
+    Task<LocateMutationResultPayload> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default, bool bringEditorForward = true);
 
     /// <param name="baselines">The task's change baselines: the item's copy goes with it to the editor.</param>
     Task<ApplyMutationResultPayload> DirectApplyAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default);
     Task<bool> DisarmPeripheralAsync(string mutationId, Guid armSessionToken, CancellationToken ct = default);
 
+    /// <summary>
+    /// The code the change would replace or delete as the file is now, read from the editor without showing, selecting
+    /// or arming anything (Inspection Focus's Before/After before the change is armed); null when it cannot be read.
+    /// </summary>
+    Task<string?> ReadReplacedTextAsync(MutationItemState item, CancellationToken ct = default);
+
     /// <summary>Opens the target file in the editor and highlights the anchor/symbol without arming or modifying the clipboard.</summary>
     Task<bool> PeekInEditorAsync(
         string filePath,
+        string? searchAnchor,
+        string? targetSymbol,
+        MutationAction action,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Brings the editor forward on a change that was applied: the applied code selected, else where the change went
+    /// (its anchor or symbol), a whole file at its top. False when there is nothing to show (a deleted file) or the file
+    /// is not found.
+    /// </summary>
+    Task<bool> ShowAppliedInEditorAsync(
+        string filePath,
+        string? appliedCode,
         string? searchAnchor,
         string? targetSymbol,
         MutationAction action,
@@ -73,13 +94,13 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
         _logSink = logSink;
     }
 
-    public async Task<bool> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default)
+    public async Task<LocateMutationResultPayload> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default, bool bringEditorForward = true)
     {
         ArgumentNullException.ThrowIfNull(item);
 
         var dispatchAction = item.Action.EnsureDispatchable(item.ReplacementCode);
         ct.ThrowIfCancellationRequested();
-        string? activationToken = _dockingService?.PrepareHostActivation();
+        string? activationToken = bringEditorForward ? _dockingService?.PrepareHostActivation() : null;
         bool tokenHandedOver = false;
         bool isCreateFile = dispatchAction == MutationAction.CreateFile;
         bool isDeleteAction = dispatchAction.IsDeletion();
@@ -94,13 +115,13 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             catch (WorkspaceUnavailableException ex)
             {
                 _logSink?.AppendLog($"[Dispatcher] Path resolution failed for '{item.FilePath}': {ex.Message}");
-                return false;
+                return new LocateMutationResultPayload(false);
             }
 
             if (resolvedPath == null)
             {
                 _logSink?.AppendLog($"[Dispatcher] Path resolution failed for '{item.FilePath}': not found in the workspace.");
-                return false;
+                return new LocateMutationResultPayload(false);
             }
 
             string formattedSnippet = isDeleteAction
@@ -111,7 +132,7 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             string expectedReplacement = isDeleteAction ? string.Empty : (item.ReplacementCode ?? string.Empty);
 
             // The clipboard and the locate go together: what is pasted must be the change that is armed.
-            bool located = await OneAtATimeAsync(async () =>
+            var located = await OneAtATimeAsync(async () =>
             {
                 // A delete or an empty new file has nothing to paste, so the clipboard is left alone.
                 if (!isDeleteAction && !(isCreateFile && string.IsNullOrWhiteSpace(formattedSnippet)))
@@ -135,9 +156,9 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
                     armSessionToken,
                     baselines?.SelectForSend(item.Id, item.FilePath, resolvedPath)?.Text);
 
-                return await _peripheral.LocateMutationAsync(payload, ct);
+                return await _peripheral.LocateMutationWithTextAsync(payload, ct);
             }, ct);
-            if (located && _dockingService != null)
+            if (located.Success && bringEditorForward && _dockingService != null)
             {
                 tokenHandedOver = true;
                 await _dockingService.FocusHostAsync(activationToken, ct);
@@ -148,7 +169,7 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
         finally
         {
             // A token the editor never gets keeps the desktop's busy cursor until its timeout.
-            if (!tokenHandedOver) _dockingService?.CancelHostActivation(activationToken);
+            if (!tokenHandedOver && activationToken != null) _dockingService?.CancelHostActivation(activationToken);
         }
     }
 
@@ -201,9 +222,41 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
                 armSessionToken,
                 baselines?.SelectForSend(item.Id, item.FilePath, resolvedPath)?.Text),
             ct), ct);
-        _dockingService?.FocusHost();
+
+        // A direct apply is for a change the user need not watch land, so it leaves them in the app (Show last applied
+        // brings the editor forward on demand). Only a failure that touched the file brings the editor forward: an edit
+        // undone, which the editor explains with a warning, or one it could not undo, which only the user can fix there.
+        // Any other failure wrote nothing, and its reason shows in the app.
+        if (!result.Success && (result.WasReverted || result.FailureStage == ApplyFailureStages.Revert))
+        {
+            _dockingService?.FocusHost();
+        }
 
         return result;
+    }
+
+    public async Task<string?> ReadReplacedTextAsync(MutationItemState item, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Action is MutationAction.InsertBefore or MutationAction.CreateFile or MutationAction.DeleteFile) return null;
+
+        string? resolvedPath;
+        try
+        {
+            resolvedPath = await WorkspaceFileResolver.ResolveAsync(item.FilePath, _peripheral, isCreateFile: false, FileResolutionMode.AllowNameGuess, ct, _exclusionRepo);
+        }
+        catch (WorkspaceUnavailableException)
+        {
+            return null;
+        }
+        if (resolvedPath == null) return null;
+
+        // No baseline: this reads the code as it is now, whatever was edited since the change was made. Read-only, so it
+        // does not wait for the editor gate.
+        bool isDelete = item.Action.IsDeletion();
+        var payload = IpcPayloadMapper.ToLocatePayload(
+            item, resolvedPath, item.Action, SanitizeAnchor(item.Anchor), isDelete ? string.Empty : item.ReplacementCode ?? string.Empty, Guid.Empty);
+        return await _peripheral.ReadReplacedTextAsync(payload, ct);
     }
 
     public async Task<bool> DisarmPeripheralAsync(string mutationId, Guid armSessionToken, CancellationToken ct = default)
@@ -212,12 +265,53 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
         return await OneAtATimeAsync(() => _peripheral.DisarmMutationAsync(payload, ct), ct);
     }
 
-    public async Task<bool> PeekInEditorAsync(
+    public Task<bool> PeekInEditorAsync(
         string filePath,
         string? searchAnchor,
         string? targetSymbol,
         MutationAction action,
+        CancellationToken ct = default) =>
+        NavigateAndFocusAsync(filePath, "Peek", ct, (path, token) => NavigateToChangeAsync(path, searchAnchor, targetSymbol, action, token));
+
+    public Task<bool> ShowAppliedInEditorAsync(
+        string filePath,
+        string? appliedCode,
+        string? searchAnchor,
+        string? targetSymbol,
+        MutationAction action,
         CancellationToken ct = default)
+    {
+        if (action == MutationAction.DeleteFile) return Task.FromResult(false);
+
+        return NavigateAndFocusAsync(filePath, "Show applied", ct, async (path, token) =>
+        {
+            if (action is MutationAction.CreateFile or MutationAction.ReplaceFile)
+            {
+                return await _peripheral.NavigateAndSelectAsync(path, string.Empty, targetSymbol, isFullSymbol: false, nameof(MutationAction.ReplaceFile), token);
+            }
+
+            // No action: the editor selects the anchor's text wherever it is, ignoring indentation and line breaks, so
+            // the applied code is found as it landed. A deletion left no code, and code the editor reshaped on the way
+            // in may not be found: then the change's own anchor or symbol shows where it went.
+            if (!action.IsDeletion() && !string.IsNullOrWhiteSpace(appliedCode)
+                && await _peripheral.NavigateAndSelectAsync(path, SanitizeAnchor(appliedCode), targetSymbol, isFullSymbol: false, action: null, token))
+            {
+                return true;
+            }
+
+            return await NavigateToChangeAsync(path, searchAnchor, targetSymbol, action, token);
+        });
+    }
+
+    private Task<bool> NavigateToChangeAsync(string resolvedPath, string? searchAnchor, string? targetSymbol, MutationAction action, CancellationToken ct) =>
+        _peripheral.NavigateAndSelectAsync(resolvedPath, SanitizeAnchor(searchAnchor), targetSymbol, action.IsWholeSymbol(), action.ToString(), ct);
+
+    /// <summary>Resolves the file, runs <paramref name="navigate"/> on it, and brings the editor forward when it navigated.</summary>
+    private async Task<bool> NavigateAndFocusAsync(
+        string filePath,
+        string purpose,
+        CancellationToken ct,
+        Func<string, CancellationToken, Task<bool>> navigate)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return false;
         ct.ThrowIfCancellationRequested();
@@ -233,23 +327,17 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             }
             catch (WorkspaceUnavailableException ex)
             {
-                _logSink?.AppendLog($"[Dispatcher] Peek path resolution failed for '{filePath}': {ex.Message}");
+                _logSink?.AppendLog($"[Dispatcher] {purpose} path resolution failed for '{filePath}': {ex.Message}");
                 return false;
             }
 
             if (resolvedPath == null)
             {
-                _logSink?.AppendLog($"[Dispatcher] Peek path resolution failed for '{filePath}': not found in the workspace.");
+                _logSink?.AppendLog($"[Dispatcher] {purpose} path resolution failed for '{filePath}': not found in the workspace.");
                 return false;
             }
 
-            bool navigated = await _peripheral.NavigateAndSelectAsync(
-                resolvedPath,
-                SanitizeAnchor(searchAnchor),
-                targetSymbol,
-                action.IsWholeSymbol(),
-                action.ToString(),
-                ct);
+            bool navigated = await navigate(resolvedPath, ct);
 
             if (navigated && _dockingService != null)
             {

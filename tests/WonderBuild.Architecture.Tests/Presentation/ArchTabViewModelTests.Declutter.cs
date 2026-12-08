@@ -9,7 +9,6 @@ namespace WonderBuild.Architecture.Tests.Presentation;
 /// <summary>A multi-flow graph: the Flows overview, flow colours, and (12+ steps) an All flows that waits for a selection.</summary>
 public sealed partial class ArchTabViewModelTests
 {
-    private const string RunFlow = "flow:sub:core:run", PlanFlow = "flow:sub:core:plan";
 
     /// <summary><paramref name="perFlow"/> chained steps in each of two flows, the last run step handing over to the first plan step.</summary>
     private async Task<(ArchTabViewModel Vm, string CoreId, SpyArchRepo Repo)> FlowsHarnessAsync(int perFlow)

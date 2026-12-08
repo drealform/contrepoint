@@ -83,6 +83,8 @@ public static class PromptIds
     public const string SchemaDiscoveryRequiredFiles = "schema.discovery.required.files";
     public const string SchemaDiscoveryUsageSymbols = "schema.discovery.usage.symbols";
     public const string SchemaChangeSetMissingFiles = "schema.changeset.missing.files";
+    public const string SchemaChangeSetNotes = "schema.changeset.notes";
+    public const string SchemaChangeSetRisks = "schema.changeset.risks";
     public const string SchemaMutationId = "schema.mutation.id";
     public const string SchemaMutationPath = "schema.mutation.path";
     public const string SchemaMutationDesc = "schema.mutation.desc";

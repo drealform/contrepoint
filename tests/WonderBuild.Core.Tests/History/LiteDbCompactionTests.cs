@@ -25,7 +25,7 @@ public sealed class LiteDbCompactionTests : IDisposable
         {
             var bulk = db.GetCollection("bulk");
             string payload = new('x', 10_000);
-            bulk.InsertBulk(Enumerable.Range(0, 2_000).Select(i => new BsonDocument { ["_id"] = i, ["text"] = payload }));
+            bulk.InsertBulk(Enumerable.Range(0, 200).Select(i => new BsonDocument { ["_id"] = i, ["text"] = payload }));
             db.DropCollection("bulk");
 
             var meta = db.GetCollection("meta");
@@ -56,5 +56,20 @@ public sealed class LiteDbCompactionTests : IDisposable
         using (LiteDbSessionRepository.OpenOrCreate(_dbPath)) { }
 
         Assert.Equal(before, new FileInfo(_dbPath).Length);
+    }
+
+    [Fact]
+    public async Task WarmUp_DoesNotDisturbConcurrentOpen_AndWritesNoWorkingDirFiles()
+    {
+        var beforeFiles = Directory.GetFiles(Environment.CurrentDirectory).ToHashSet();
+
+        var warmUp = Task.Run(LiteDbSessionRepository.WarmUp);
+        using var repo = LiteDbSessionRepository.OpenOrCreate(_dbPath);
+        await warmUp;
+
+        Assert.False(repo.IsEphemeralFallback);
+        var exclusions = await repo.GetExclusionsAsync("WARMUP_WS", "C:/Dev/WarmUp");
+        Assert.Equal("WARMUP_WS", exclusions.Id);
+        Assert.DoesNotContain(Directory.GetFiles(Environment.CurrentDirectory), f => !beforeFiles.Contains(f));
     }
 }

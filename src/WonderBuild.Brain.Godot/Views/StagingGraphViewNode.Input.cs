@@ -172,6 +172,9 @@ public partial class StagingGraphViewNode
         int effectsIndex = _contextMenu.GetItemIndex(ContextMenuEdgeEffectsId);
         _contextMenu.SetItemChecked(effectsIndex, !UserSettingsManager.Instance.Current.DisableEdgeEffects);
         _contextMenu.SetItemTooltip(effectsIndex, "Moving dots and electricity along the edges (saved; every graph)");
+        int sunshineIndex = _contextMenu.GetItemIndex(ContextMenuCathodeRayId);
+        _contextMenu.SetItemChecked(sunshineIndex, !UserSettingsManager.Instance.Current.DisableCathodeRaySunshine);
+        _contextMenu.SetItemTooltip(sunshineIndex, "The burst when a task's last change is applied or the plan is done (saved)");
 
         _contextMenu.Position = (Vector2I)GetViewport().GetMousePosition();
         _contextMenu.Popup();
@@ -195,6 +198,16 @@ public partial class StagingGraphViewNode
                 {
                     if (settings.DisableEdgeEffects == off) return false;
                     settings.DisableEdgeEffects = off;
+                    return true;
+                }, notify: true);
+                break;
+            case ContextMenuCathodeRayId:
+                // Saved; CathodeRaySunshine.Play reads it each time, so nothing else needs telling.
+                bool sunshineOff = !UserSettingsManager.Instance.Current.DisableCathodeRaySunshine;
+                _ = UserSettingsManager.Instance.UpdateIfChangedAsync(settings =>
+                {
+                    if (settings.DisableCathodeRaySunshine == sunshineOff) return false;
+                    settings.DisableCathodeRaySunshine = sunshineOff;
                     return true;
                 }, notify: true);
                 break;

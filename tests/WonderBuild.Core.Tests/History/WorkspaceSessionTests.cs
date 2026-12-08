@@ -84,6 +84,42 @@ public sealed class WorkspaceSessionTests
         Assert.Equal(2, (await service.ListSessionsAsync(null)).Count);
     }
 
+    [Fact]
+    public async Task DeleteInactiveSessions_DeletesGivenAndRefusesActiveBatch()
+    {
+        var service = new SessionHistoryService(_repo);
+        await service.InitializeAsync(null, null);
+        var first = service.ActiveSession!;
+        var second = await service.CreateNewSessionAsync("Second", null, null);
+        var current = await service.CreateNewSessionAsync("Current", null, null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteInactiveSessionsAsync([first.Id, current.Id]));
+        Assert.Equal(3, (await service.ListSessionsAsync(null)).Count);
+
+        await service.DeleteInactiveSessionsAsync([first.Id, second.Id]);
+        var remaining = await service.ListSessionsAsync(null);
+        Assert.Equal(current.Id, Assert.Single(remaining).Id);
+        Assert.Equal(current.Id, service.ActiveSession!.Id);
+    }
+
+    [Fact]
+    public async Task Rename_ChangesTheTitle_AndKeepsTheLastActiveTime()
+    {
+        var service = new SessionHistoryService(_repo);
+        await service.InitializeAsync();
+        var lastActive = new DateTime(2026, 9, 9, 12, 0, 0, DateTimeKind.Utc);
+        var old = new SessionRecord(Guid.NewGuid(), "Old name", null, null, lastActive.AddDays(-1), lastActive, 0, null, 1,
+            SessionTokenTotals.Empty, SessionContextState.Empty);
+        await _repo.SaveSessionAsync(old);
+
+        var renamed = await service.RenameSessionAsync(old.Id, "  Labelled  ");
+
+        var stored = (await _repo.GetSessionAsync(old.Id))!;
+        Assert.Equal("Labelled", stored.Title);
+        Assert.Equal(lastActive, stored.UpdatedAtUtc);
+        Assert.Equal(lastActive, renamed.UpdatedAtUtc);
+    }
+
     private async Task<SessionRecord> Saved(string workspaceKey, DateTime lastActiveUtc, bool current = false)
     {
         var session = new SessionRecord(Guid.NewGuid(), $"Session {workspaceKey} {lastActiveUtc:dd}", workspaceKey, $"C:/{workspaceKey}",

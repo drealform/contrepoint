@@ -5,6 +5,7 @@ using System.Linq;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Licensing;
 
 namespace WonderBuild.Presentation.ViewModels.Settings;
 
@@ -22,8 +23,14 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
     public override string SectionTitle => "General";
     public StringSettingPropertyViewModel GlobalFontSizeSetting { get; }
 
-    public GeneralSettingsSectionViewModel()
+    private readonly LicenseService? _license;
+
+    /// <param name="license">Gates the key-benefit themes; null (tests, the fallback section) gates nothing.</param>
+    public GeneralSettingsSectionViewModel(LicenseService? license = null)
     {
+        _license = license;
+        // A key registered or removed with Settings open: the note follows (the section lives as long as the licence).
+        if (_license != null) _license.Changed += () => OnPropertyChanged(nameof(GraphThemeNote));
         GlobalFontSizeSetting = new StringSettingPropertyViewModel(
             nameof(UserSettings.GlobalFontSizeOffset),
             "Global Font Size",
@@ -36,11 +43,18 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
     }
 
     public ObservableCollection<CelestialGraphTheme> AvailableGraphThemes { get; } =
-        new(CelestialThemePalette.DisplayOrder);
+        new(KeyBenefits.PickerOrder(CelestialThemePalette.DisplayOrder));
 
-    [SettingProperty("Contrepoint Theme", Description = "Controls the look of the entire app.", Order = 1)]
+    [SettingProperty("Contrepoint Theme", Description = "Controls the look of the entire app.", Order = 1, NoteSource = nameof(GraphThemeNote))]
     [GenProp]
-    private CelestialGraphTheme _selectedGraphTheme = CelestialGraphTheme.CopernicanHeliocentric;
+    [AlsoNotify(nameof(GraphThemeNote))]
+    private CelestialGraphTheme _selectedGraphTheme = KeyBenefits.FreeGraphTheme;
+
+    /// <summary>Shown under the theme while a key benefit is picked without a key: Save keeps the free theme.</summary>
+    public string? GraphThemeNote =>
+        _license != null && !_license.IsLicensed && KeyBenefits.IsKeyBenefit(SelectedGraphTheme)
+            ? KeyBenefits.LockedNote(CelestialThemePalette.Get(SelectedGraphTheme).DisplayName)
+            : null;
 
     [SettingProperty("Disable Visual Effects", Description = "Turn off shaders, particles, glow pulses, and UI animations", Order = 2)]
     [GenProp]
@@ -86,7 +100,7 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
 
     public override void SaveTo(UserSettings settings)
     {
-        settings.GraphTheme = SelectedGraphTheme;
+        settings.GraphTheme = KeyBenefits.Allowed(SelectedGraphTheme, _license?.IsLicensed ?? true);
         settings.GlobalFontSizeOffset = _globalFontSizeOffset;
         settings.DisableVisualEffects = DisableVisualEffects;
         settings.EnableCraftMode = EnableCraftMode;

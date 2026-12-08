@@ -23,7 +23,11 @@ internal interface IPlanTaskItemHost
     Task RejectTaskAsync(PlanTaskItemViewModel item);
     Task ReopenAsync(PlanTaskItemViewModel item);
     Task ResolvePausedAsync(PlanTaskItemViewModel item, bool regenerate);
-    Task RegenerateStaleAsync(PlanTaskItemViewModel item);
+    /// <summary>
+    /// Runs a stale or staged task again from the start (its change set is made anew); <paramref name="withoutEarlierChanges"/>
+    /// leaves out the changes of the tasks it needs that are not on disk yet.
+    /// </summary>
+    Task RegenerateRunAsync(PlanTaskItemViewModel item, bool withoutEarlierChanges = false);
     Task ContinuePastErrorsAsync(PlanTaskItemViewModel item);
     bool IsRunning(PlanTaskItemViewModel item);
 
@@ -245,6 +249,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     [AlsoNotify(nameof(IsKeptByUser))]
     [AlsoNotify(nameof(CanChangeKept))]
     [AlsoNotify(nameof(StatusColorHex))]
+    [AlsoNotify(nameof(StatusColorLightHex))]
     [AlsoNotify(nameof(KeptHint))]
     [AlsoNotify(nameof(IsGenerating))]
     [AlsoNotify(nameof(CanStop))]
@@ -256,6 +261,10 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     [AlsoNotify(nameof(CanToggleCraftStub))]
     [AlsoNotify(nameof(ShowCraftStubToggle))]
     [AlsoNotify(nameof(RunActions))]
+    [AlsoNotify(nameof(PrimaryRunAction))]
+    [AlsoNotify(nameof(MoreRunActions))]
+    [AlsoNotify(nameof(HasMoreRunActions))]
+    [AlsoNotify(nameof(HasRunActions))]
     private PlanTaskStatus _status;
 
     [GenProp]
@@ -304,6 +313,12 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     /// <summary>The colour of <see cref="StatusText"/> (applied green, failed red, waiting amber); every view uses it.</summary>
     public string StatusColorHex => PlanColors.StatusText(Status, HoldsPlan, IsStale);
 
+    /// <summary><see cref="StatusColorHex"/> on a light theme: the same hue, darkened to read on its pale panels.</summary>
+    public string StatusColorLightHex => PlanColors.StatusTextOnLight(Status, HoldsPlan, IsStale);
+
+    /// <summary>The status colour for the active theme, for a shell that knows it (Godot).</summary>
+    public string StatusColorHexFor(bool lightTheme) => lightTheme ? StatusColorLightHex : StatusColorHex;
+
     /// <summary>Generating, staged or completed: its change set is live in a staging session.</summary>
     public bool IsActive => Status == PlanTaskStatus.Generating || IsGeneratedNotSettled;
 
@@ -330,12 +345,33 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     /// card and task editor, in both shells): a new state or action is added here only.
     /// </summary>
     public IReadOnlyList<PlanTaskAction> RunActions => HoldsPlan ? (CanContinue ? new[] { new PlanTaskAction("Continue", ContinueCommand) } : Array.Empty<PlanTaskAction>())
-        : IsStale ? new[] { new PlanTaskAction("Regenerate", RegenerateCommand, "Run it again on the current changes of the tasks it needs; its own changes are dropped") }.Concat(StatusActions).ToList()
+        : IsStale ? new[] { new PlanTaskAction("Regenerate", RegenerateCommand, "Run it again on the current changes of the tasks it needs; its own changes are dropped") }
+            .Concat(StatusActions.Where(a => a.Command != RegenerateCommand)).ToList()
         : StatusActions;
+
+    /// <summary>The graph card's button: the first run action, the one the task's state leads to (Complete, Retry…).</summary>
+    public PlanTaskAction? PrimaryRunAction => RunActions.FirstOrDefault();
+
+    /// <summary>The graph card's "⋯" menu: the run actions after the first.</summary>
+    public IReadOnlyList<PlanTaskAction> MoreRunActions => RunActions.Skip(1).ToList();
+
+    public bool HasMoreRunActions => RunActions.Count > 1;
+
+    public bool HasRunActions => RunActions.Count > 0;
+
+    public const string RegenerateWithoutEarlierChangesLabel = "Regenerate without earlier changes";
+
+    public const string RegenerateWithoutEarlierChangesToolTip =
+        "Run it again from the start against the files as they are, without the changes of the tasks it needs that are not applied yet; its code may clash with them when they are applied";
+
+    private const string RegenerateStagedToolTip =
+        "Run it again from the start on the current files: a new change set replaces this one (changes you already applied stay on disk)";
 
     private IReadOnlyList<PlanTaskAction> StatusActions => Status switch
     {
-        PlanTaskStatus.Staged => new[] { CompleteAction, new PlanTaskAction("Mark applied", MarkAppliedCommand), new PlanTaskAction("Reject task", RejectTaskCommand) },
+        PlanTaskStatus.Staged => new[] { CompleteAction, new PlanTaskAction("Mark applied", MarkAppliedCommand), new PlanTaskAction("Regenerate", RegenerateCommand, RegenerateStagedToolTip) }
+            .Concat(HasSelectedNeeds ? new[] { new PlanTaskAction(RegenerateWithoutEarlierChangesLabel, RegenerateWithoutEarlierChangesCommand, RegenerateWithoutEarlierChangesToolTip) } : Array.Empty<PlanTaskAction>())
+            .Append(new PlanTaskAction("Reject task", RejectTaskCommand)).ToArray(),
         PlanTaskStatus.Completed => new[] { new PlanTaskAction("Mark applied", MarkAppliedCommand), new PlanTaskAction("Reject task", RejectTaskCommand) },
         PlanTaskStatus.Rejected => new[] { new PlanTaskAction("Reopen", ReopenCommand) },
         PlanTaskStatus.Paused => new[] { new PlanTaskAction("Regenerate", RegenerateCommand), new PlanTaskAction("Drop", DropCommand) },
@@ -392,11 +428,20 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     [GenCommand(nameof(CanReopen), Name = "ReopenCommand")]
     public Task ReopenAsync() => _host.ReopenAsync(this);
 
-    public bool CanRegenerate => IsPaused || IsStale;
+    public bool CanRegenerate => IsPaused || IsStale || IsStaged;
 
-    /// <summary>A paused task runs again against the original files; a stale one on the current changes of the tasks it needs.</summary>
+    /// <summary>
+    /// A paused task runs again against the original files; a stale one on the current changes of the tasks it needs; a
+    /// staged one from the start on the current files, its change set made anew.
+    /// </summary>
     [GenCommand(nameof(CanRegenerate), Name = "RegenerateCommand")]
-    public Task RegenerateAsync() => IsStale ? _host.RegenerateStaleAsync(this) : _host.ResolvePausedAsync(this, regenerate: true);
+    public Task RegenerateAsync() => IsStale || IsStaged ? _host.RegenerateRunAsync(this) : _host.ResolvePausedAsync(this, regenerate: true);
+
+    /// <summary>A staged or stale task that needs other tasks: it can run again without their changes not on disk yet.</summary>
+    public bool CanRegenerateWithoutEarlierChanges => (IsStaged || IsStale) && HasSelectedNeeds;
+
+    [GenCommand(nameof(CanRegenerateWithoutEarlierChanges), Name = "RegenerateWithoutEarlierChangesCommand")]
+    public Task RegenerateWithoutEarlierChangesAsync() => _host.RegenerateRunAsync(this, withoutEarlierChanges: true);
 
     [GenCommand(nameof(IsPaused), Name = "DropCommand")]
     public Task DropAsync() => _host.ResolvePausedAsync(this, regenerate: false);
@@ -432,7 +477,12 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         OnPropertyChanged(nameof(IsStale));
         OnPropertyChanged(nameof(StaleCauses));
         OnPropertyChanged(nameof(RunActions)); // a hold changes the actions while the status stays Applied
+        OnPropertyChanged(nameof(PrimaryRunAction));
+        OnPropertyChanged(nameof(MoreRunActions));
+        OnPropertyChanged(nameof(HasMoreRunActions));
+        OnPropertyChanged(nameof(HasRunActions));
         OnPropertyChanged(nameof(StatusColorHex));
+        OnPropertyChanged(nameof(StatusColorLightHex));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(ActualFiles));
         OnPropertyChanged(nameof(TaskRecordId));

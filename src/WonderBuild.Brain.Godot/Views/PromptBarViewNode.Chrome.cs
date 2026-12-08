@@ -145,7 +145,7 @@ public partial class PromptBarViewNode
         _contextRing.ApplyTheme();
         _modelEffortPicker?.ApplyTheme();
         GodotStyleFactory.ApplyWpfButton(_scopeMenuButton, WpfButtonKind.Secondary, 6, 2);
-        _scopeButtonContent.Lead.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
+        _scopeButtonContent.Lead.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
         _scopeButtonContent.Main.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         _problemsPill?.ApplyTheme();
 

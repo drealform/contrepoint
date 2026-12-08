@@ -1,0 +1,200 @@
+import './setup';
+import { describe, it, before, after } from 'node:test';
+import * as assert from 'node:assert/strict';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as os from 'os';
+import * as path from 'path';
+import { execFileSync } from 'child_process';
+import { AddressInfo } from 'net';
+import {
+    ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime8, installFolder, isAllowedUrl,
+    manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
+} from '../launcher/appRelease';
+import { fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
+
+const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
+
+function manifest(files: Partial<ReleaseManifest['files'][number]>[]): ReleaseManifest {
+    return {
+        schema: 1, version: '0.9.1', tag: 'v0.9.1', commit: 'abc', repository: 'drealform/contrepoint',
+        releaseUrl: 'https://github.com/drealform/contrepoint/releases/tag/v0.9.1',
+        sourceUrl: 'https://github.com/drealform/contrepoint/tree/abc',
+        files: files.map((f) => ({ name: 'x.zip', kind: 'app-wpf', platform: 'win-x64', requires: null, size: 10, sha256: sha('x'), url: 'https://example.com/x.zip', ...f }))
+    };
+}
+
+describe('the release manifest and the build this machine needs', () => {
+    it('reads the release address from the environment, for tests and drafts', () => {
+        assert.equal(releaseBaseUrl({}), 'https://github.com/drealform/contrepoint/releases/download');
+        assert.equal(releaseBaseUrl({ WB_RELEASE_BASE_URL: 'http://localhost:9/rel/' }), 'http://localhost:9/rel');
+        assert.equal(manifestUrl('https://h/d', '1.2.3'), 'https://h/d/v1.2.3/contrepoint-manifest.json');
+    });
+
+    it('downloads over HTTPS only, plain HTTP only from this machine', () => {
+        assert.ok(isAllowedUrl('https://github.com/a'));
+        assert.ok(isAllowedUrl('http://localhost:8080/a'));
+        assert.ok(isAllowedUrl('http://127.0.0.1/a'));
+        assert.ok(!isAllowedUrl('http://github.com/a'));
+        assert.ok(!isAllowedUrl('file:///etc/passwd'));
+    });
+
+    it('accepts only a manifest for this version with sound file entries', () => {
+        const good = manifest([{}]);
+        assert.equal(parseManifest(JSON.stringify(good), '0.9.1').files.length, 1);
+        assert.throws(() => parseManifest(JSON.stringify(good), '0.9.2'), /for 0\.9\.1, not 0\.9\.2/);
+        assert.throws(() => parseManifest(JSON.stringify(manifest([{ name: '../evil.zip' }])), '0.9.1'), /bad file name/);
+        assert.throws(() => parseManifest(JSON.stringify(manifest([{ sha256: 'ABC' }])), '0.9.1'), /bad SHA-256/);
+        assert.throws(() => parseManifest(JSON.stringify(manifest([{ url: 'http://evil.example/x.zip' }])), '0.9.1'), /bad link/);
+        assert.throws(() => parseManifest('{', '0.9.1'), /not valid JSON/);
+    });
+
+    it('names the platforms the release builds for', () => {
+        assert.equal(currentPlatform('win32', 'x64'), 'win-x64');
+        assert.equal(currentPlatform('linux', 'x64'), 'linux-x64');
+        assert.equal(currentPlatform('darwin', 'arm64'), 'macos');
+        assert.equal(currentPlatform('win32', 'arm64'), null);
+    });
+
+    it('picks the small WPF build only when a .NET Desktop Runtime 8 or later is installed', () => {
+        const release = manifest([
+            { name: 'small.zip', kind: 'app-wpf-small' }, { name: 'full.zip', kind: 'app-wpf' },
+            { name: 'g-win.zip', kind: 'app-godot' }, { name: 'g-linux.tar.gz', kind: 'app-godot', platform: 'linux-x64' }
+        ]);
+        assert.equal(selectFile(release, 'wpf', 'win-x64', true)?.name, 'small.zip');
+        assert.equal(selectFile(release, 'wpf', 'win-x64', false)?.name, 'full.zip');
+        assert.equal(selectFile(release, 'godot', 'win-x64', true)?.name, 'g-win.zip');
+        assert.equal(selectFile(release, 'godot', 'linux-x64', false)?.name, 'g-linux.tar.gz');
+        assert.equal(selectFile(release, 'wpf', 'linux-x64', true), null);
+        assert.match(describeFile(release.files[0]), /needs the \.NET Desktop Runtime 8/);
+    });
+
+    it('finds the desktop runtime by its folders, 8 or later', () => {
+        const dirs: Record<string, string[]> = {
+            [path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')]: ['6.0.36', '8.0.11']
+        };
+        const list = (dir: string) => dirs[dir] ?? [];
+        assert.ok(hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
+        dirs[path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')] = ['6.0.36'];
+        assert.ok(!hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
+    });
+
+    it('keeps the current version and the one before it', () => {
+        assert.deepEqual(versionsToRemove(['0.9.0', '0.9.1', '0.8.5', '0.10.0'], '0.9.1').sort(), ['0.10.0', '0.8.5']);
+        assert.deepEqual(versionsToRemove(['0.9.1'], '0.9.1'), []);
+    });
+});
+
+describe('installing a release file from a fake release', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-app-'));
+    const storage = path.join(work, 'storage');
+    let server: http.Server;
+    let base = '';
+    let archive: Buffer;
+
+    before(async () => {
+        // A Linux-style build: a folder with the .x86_64 program, packed as .tar.gz with the system's tar.
+        const build = path.join(work, 'build');
+        fs.mkdirSync(build, { recursive: true });
+        fs.writeFileSync(path.join(build, 'Contrepoint.Godot.x86_64'), 'program');
+        fs.writeFileSync(path.join(build, 'LICENSE'), 'licence');
+        const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+        const packed = path.join(work, 'app.tar.gz');
+        execFileSync(tar, ['-czf', packed, '-C', build, '.']);
+        archive = fs.readFileSync(packed);
+
+        server = http.createServer((req, res) => {
+            if (req.url === '/redirect/app.tar.gz') {
+                res.writeHead(302, { Location: '/files/app.tar.gz' });
+                res.end();
+            } else if (req.url === '/files/app.tar.gz') {
+                res.writeHead(200);
+                res.end(archive);
+            } else {
+                res.writeHead(404);
+                res.end();
+            }
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    after(() => {
+        server.close();
+        fs.rmSync(work, { recursive: true, force: true });
+    });
+
+    const file = () => ({
+        name: 'contrepoint-godot-linux-x64-0.9.1.tar.gz', kind: 'app-godot', platform: 'linux-x64', requires: null,
+        size: archive.length, sha256: crypto.createHash('sha256').update(archive).digest('hex'), url: `${base}/redirect/app.tar.gz`
+    });
+
+    it('a file whose SHA-256 does not match leaves nothing behind', async () => {
+        const bad = { ...file(), sha256: sha('something else') };
+        await assert.rejects(
+            installRelease({ storageRoot: storage, version: '0.9.1', file: bad, host: 'godot', platform: 'linux-x64' }),
+            /does not match its SHA-256/
+        );
+        assert.equal(installedProgram(storage, '0.9.1', bad, 'godot', 'linux-x64'), null);
+        const parent = path.dirname(installFolder(storage, '0.9.1', bad));
+        assert.deepEqual(fs.existsSync(parent) ? fs.readdirSync(parent) : [], []);
+    });
+
+    it('follows the redirect, checks the file, unpacks it into its version folder and finds the program', async () => {
+        let lastProgress = 0;
+        const program = await installRelease({
+            storageRoot: storage, version: '0.9.1', file: file(), host: 'godot', platform: 'linux-x64',
+            onProgress: (received) => { lastProgress = received; }
+        });
+        assert.equal(path.basename(program), 'Contrepoint.Godot.x86_64');
+        assert.ok(program.startsWith(installFolder(storage, '0.9.1', file())));
+        assert.equal(lastProgress, archive.length);
+
+        // A second install (another window) reuses it without downloading.
+        const again = await installRelease({ storageRoot: storage, version: '0.9.1', file: { ...file(), url: `${base}/missing` }, host: 'godot', platform: 'linux-x64' });
+        assert.equal(again, program);
+    });
+
+    it('a missing file fails with the address and status', async () => {
+        await assert.rejects(fetchText(`${base}/nothing.json`), /HTTP 404/);
+    });
+
+    it('keeps only the current and the previous downloaded version', () => {
+        for (const version of ['0.8.0', '0.9.0']) fs.mkdirSync(path.join(storage, 'app', version), { recursive: true });
+        assert.deepEqual(removeOldVersions(storage, '0.9.1'), ['0.8.0']);
+        assert.deepEqual(fs.readdirSync(path.join(storage, 'app')).sort(), ['0.9.0', '0.9.1']);
+    });
+
+    it('unpacks a Windows .zip with the system tar (Windows only)', { skip: process.platform !== 'win32' }, async () => {
+        const build = path.join(work, 'wpf-build');
+        fs.mkdirSync(build, { recursive: true });
+        fs.writeFileSync(path.join(build, 'Contrepoint.Wpf.exe'), 'exe');
+        const zip = path.join(work, 'wpf.zip');
+        execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path '${build}\*' -DestinationPath '${zip}'`]);
+        const bytes = fs.readFileSync(zip);
+        const zipServer = http.createServer((_req, res) => { res.writeHead(200); res.end(bytes); });
+        await new Promise<void>((resolve) => zipServer.listen(0, '127.0.0.1', () => resolve()));
+        try {
+            const program = await installRelease({
+                storageRoot: storage, version: '0.9.1', host: 'wpf', platform: 'win-x64',
+                file: {
+                    name: 'contrepoint-wpf-win-x64-0.9.1.zip', kind: 'app-wpf', platform: 'win-x64', requires: null, size: bytes.length,
+                    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+                    url: `http://127.0.0.1:${(zipServer.address() as AddressInfo).port}/wpf.zip`
+                }
+            });
+            assert.equal(path.basename(program), 'Contrepoint.Wpf.exe');
+        } finally {
+            zipServer.close();
+        }
+    });
+
+    it('finds the program on Windows by its name', () => {
+        const folder = path.join(work, 'win');
+        fs.mkdirSync(path.join(folder, 'sub'), { recursive: true });
+        fs.writeFileSync(path.join(folder, 'sub', 'Contrepoint.Wpf.exe'), '');
+        assert.equal(findProgram(folder, 'wpf', 'win-x64'), path.join(folder, 'sub', 'Contrepoint.Wpf.exe'));
+        assert.equal(findProgram(folder, 'godot', 'win-x64'), null);
+    });
+});

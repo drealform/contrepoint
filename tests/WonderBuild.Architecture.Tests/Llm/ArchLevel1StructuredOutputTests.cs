@@ -244,7 +244,7 @@ public sealed partial class ArchLevel1StructuredOutputTests
         Assert.DoesNotContain(TestPrompts.Catalog.Get(PromptIds.SystemInstruction), "architecture", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static (ArchSubsystemNode Subsystem, WorkspaceSymbolMapPayload Map, ArchSubsystemMembership Membership, ArchSubsystemEdge Edge) LargeSubsystem()
+    private static readonly Lazy<(ArchSubsystemNode Subsystem, WorkspaceSymbolMapPayload Map, ArchSubsystemMembership Membership, ArchSubsystemEdge Edge)> CachedLargeSubsystem = new(() =>
     {
         var outlines = new List<FileSymbolOutline>();
         for (int i = 0; i < 300; i++)
@@ -259,7 +259,10 @@ public sealed partial class ArchLevel1StructuredOutputTests
         var subsystem = new ArchSubsystemNode("sub:big", "Big", "A large subsystem", new[] { "src/Big/**" }, "src/Big");
         var edge = new ArchSubsystemEdge("edge:big-other", "sub:big", "sub:other", ReferencedContracts: new[] { "Svc0299" });
         return (subsystem, map, ArchSubsystemMembership.Build(new[] { subsystem }, map), edge);
-    }
+    });
+
+    private static (ArchSubsystemNode Subsystem, WorkspaceSymbolMapPayload Map, ArchSubsystemMembership Membership, ArchSubsystemEdge Edge) LargeSubsystem() =>
+        CachedLargeSubsystem.Value;
 
     [Fact]
     public async Task An_oversized_outline_is_cut_to_the_budget_and_the_estimate_is_the_sent_request()
@@ -413,5 +416,43 @@ public sealed partial class ArchLevel1StructuredOutputTests
             outline.Text);
         Assert.True(new ArchLevel1ExtractionService((_, _, _, _, _) => throw new InvalidOperationException(), TestPrompts.Catalog)
             .EstimateExtractionTokens(subsystem, map, membership) > 50);
+    }
+
+    [Fact]
+    public void RunsInParallel_IsParsed_KeptByValidator_AndMarkedInDisplayLabel()
+    {
+        const string reply = """
+            {"steps":[
+                {"id":"step:a","title":"Save","behaviorSummary":"saves","kind":"Step","anchors":[{"relativeFilePath":"src/A.cs","symbolPath":"A.Save"}]},
+                {"id":"step:b","title":"Index","behaviorSummary":"indexes","kind":"Step","anchors":[{"relativeFilePath":"src/A.cs","symbolPath":"A.Index"}]},
+                {"id":"step:c","title":"Report","behaviorSummary":"reports","kind":"Step","anchors":[{"relativeFilePath":"src/A.cs","symbolPath":"A.Report"}]}],
+             "edges":[
+                {"sourceStepId":"step:a","targetStepId":"step:b","conditionLabel":"fire-and-forget","runsInParallel":true},
+                {"sourceStepId":"step:a","targetStepId":"step:c"}]}
+            """;
+        var (draft, error) = ArchLevel1ExtractionService.ParseDraft(reply);
+        Assert.Null(error);
+
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/A.cs", new[]
+            {
+                new OutlineSymbol("A", "class", 1, 12, new[]
+                {
+                    new OutlineSymbol("Save", "method", 2, 4), new OutlineSymbol("Index", "method", 5, 7), new OutlineSymbol("Report", "method", 8, 10)
+                })
+            })
+        });
+        var result = ArchAnchorValidator.ValidateAndBuild("sub:core", draft!, map, new[] { "src/A.cs" }, "abc1234", "main", _ => null);
+
+        var parallel = Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:b");
+        Assert.True(parallel.IsParallel);
+        Assert.Equal("fire-and-forget", parallel.ConditionLabel);
+        Assert.False(Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:c").IsParallel);
+
+        Assert.Equal("on save", ArchStepEdge.DisplayLabelOf("on save", isParallel: false));
+        Assert.Equal(string.Empty, ArchStepEdge.DisplayLabelOf(null, isParallel: false));
+        Assert.Equal($"{ArchStepEdge.ParallelMark} on save", ArchStepEdge.DisplayLabelOf("on save", isParallel: true));
+        Assert.Equal(ArchStepEdge.ParallelMark, ArchStepEdge.DisplayLabelOf(" ", isParallel: true));
     }
 }

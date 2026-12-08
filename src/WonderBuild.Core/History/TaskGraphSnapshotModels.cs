@@ -77,4 +77,10 @@ public sealed record MutationOverlay(
     /// file, which may hold other code or none. False in history saved before it was recorded.
     /// </summary>
     public bool IsMarkedDone { get; init; }
+
+    /// <summary>
+    /// The code the change replaces or deletes, as the editor found it when it located or applied the change (Inspection
+    /// Focus's Before/After); null until then, for an insertion, or from an editor or history without it.
+    /// </summary>
+    public string? ReplacedText { get; init; }
 }

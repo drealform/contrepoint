@@ -28,6 +28,11 @@ export interface SymbolResolutionResult {
    * accepted if every other member of the type survives the edit.
    */
   preserveMembers?: boolean;
+  /**
+   * The plan's qualified name chose this symbol, but its anchor occurs once, inside a same-name member of another type
+   * (that member's name, e.g. "StormEffect.Apply"). The name wins; the user is warned.
+   */
+  anchorInOtherSymbol?: string;
 }
 
 export interface TargetRangeResolution {
@@ -56,6 +61,8 @@ export interface SymbolLookupRequest {
 
 export interface AnchorSearchOptions {
   strict?: boolean;
+  /** Only a line-by-line whitespace-normalized match of the whole anchor counts: no token or partial fallback. */
+  exactOnly?: boolean;
 }
 
 export interface MatchSpan {

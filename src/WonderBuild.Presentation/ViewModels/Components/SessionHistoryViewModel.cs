@@ -94,6 +94,9 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
     public bool CanStartRenameSession => SelectedSession != null && !IsRenamingSession;
     public bool CanCommitRenameSession => SelectedSession != null && IsRenamingSession;
     public bool CanOpenTaskFromHistory => _historyBridge.Gate.CanSwitchTask;
+
+    /// <summary>A notice for the status bar, e.g. why a task on the timeline could not be opened.</summary>
+    public event Action<string>? StatusReported;
     public bool CanReturnToLatestTask => CanOpenTaskFromHistory;
     public bool CanSelectPreviousTask => TaskTabs.Count > 1 && SelectedTaskTab != null && TaskTabs.IndexOf(SelectedTaskTab) > 0;
     public bool CanSelectNextTask => TaskTabs.Count > 1 && SelectedTaskTab != null && TaskTabs.IndexOf(SelectedTaskTab) < TaskTabs.Count - 1;

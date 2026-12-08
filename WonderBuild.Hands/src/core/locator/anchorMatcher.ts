@@ -208,6 +208,11 @@ export function resolveTargetRange(
         logger.warn('anchorMatcher', warnMsg);
         warnings.push(`Contrepoint: ${warnMsg}`);
       }
+      if (symbolRes.anchorInOtherSymbol) {
+        const warnMsg = `The change's anchor is in '${symbolRes.anchorInOtherSymbol}', but it names '${effectiveTargetSymbol}'; located '${effectiveTargetSymbol}' by its name. Check the selection, or fix the plan.`;
+        logger.warn('anchorMatcher', warnMsg);
+        warnings.push(`Contrepoint: ${warnMsg}`);
+      }
     }
   }
 
@@ -264,6 +269,19 @@ export function resolveTargetRange(
   let anchorSpan = isNew && scopeRange && resolutionSource === 'AST' && isTypeSymbol(symbolKind) && isClosingBraceAnchor(anchor)
     ? closingBraceSpan(document, scopeRange)
     : findNormalizedAnchorRange(document, anchor, startLine, endLine, { strict });
+
+  // 4. The anchor is the verbatim text the edit replaces. When all of it matches exactly once in the file and that match
+  // overlaps the symbol but runs past it (e.g. two adjacent fields named by the first), it is taken whole, as the markup
+  // locator does for a comment above a tag: cutting it to the symbol would leave the rest behind next to the new code.
+  if (scopeRange && !isNew && !isDegradedSignatureOnly && (!anchorSpan || anchorSpan.isPartialFallback)) {
+    const whole = exactAnchorOverlapping(document, anchor, startLine, endLine);
+    if (whole) {
+      anchorSpan = whole;
+      const warnMsg = `The anchor runs past '${effectiveTargetSymbol}' (L${startLine + 1}-L${endLine + 1}); selected all of it (L${whole.startPos.line + 1}-L${whole.endPos.line + 1}).`;
+      logger.warn('anchorMatcher', warnMsg);
+      warnings.push(`Contrepoint: ${warnMsg}`);
+    }
+  }
 
   if (!anchorSpan && effectiveTargetSymbol) {
     // In manual mode, if degraded signature picked the wrong overload, allow global fallback
@@ -337,7 +355,9 @@ export function resolveTargetRange(
   }
 
   const fullContainerRange = scopeRange
-    ? new Range(new Position(Math.min(scopeRange.start.line, anchorSpan.startPos.line), 0), scopeRange.end)
+    ? new Range(
+      new Position(Math.min(scopeRange.start.line, anchorSpan.startPos.line), 0),
+      anchorSpan.endPos.line > scopeRange.end.line ? anchorSpan.endPos : scopeRange.end)
     : undefined;
 
   return {
@@ -351,6 +371,17 @@ export function resolveTargetRange(
     resolvedTargetSymbol,
     warnings
   };
+}
+
+/**
+ * The anchor's one exact match in the file (every line, whitespace-normalized; no token or partial fallback), when it
+ * overlaps lines startLine-endLine; undefined when there is none, several, or it lies elsewhere.
+ */
+function exactAnchorOverlapping(document: TextSnapshot, anchor: string, startLine: number, endLine: number): MatchSpan | undefined {
+  const span = findNormalizedAnchorRange(document, anchor, 0, document.lineCount - 1, { strict: true, exactOnly: true });
+  if (!span || (span.matchCount ?? 1) !== 1) return undefined;
+  if (span.startPos.line > endLine || span.endPos.line < startLine) return undefined;
+  return { startPos: span.startPos, endPos: span.endPos, isPartialFallback: false, matchCount: 1 };
 }
 
 function isTypeSymbol(kind: SymbolKind | undefined): boolean {

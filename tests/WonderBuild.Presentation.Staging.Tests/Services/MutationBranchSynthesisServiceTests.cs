@@ -236,7 +236,8 @@ public sealed class MutationBranchSynthesisServiceTests : IDisposable
         if (cachedRun)
         {
             ledger = new PromptCacheLedger();
-            ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty), new RunSegment("// CACHED-RUN-MARKER"));
+            // The planning run of this change: its context holds the change's file.
+            ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty), new RunSegment($"[File: {file.Path}]\n// CACHED-RUN-MARKER"));
         }
 
         await CreateService(ledger).RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles);
@@ -450,8 +451,46 @@ public sealed class MutationBranchSynthesisServiceTests : IDisposable
         Assert.Equal(new[] { "m1", "m2", "m3" }, _target.Results.Select(r => r.TargetId).OrderBy(x => x));
         Assert.All(_target.Results, r => Assert.True(r.Succeeded));
         Assert.Equal(3, _client.CallCount);
-        Assert.All(_client.Prompts, p => Assert.Contains("Request: Synthesize unloaded mutations: Add caching", p));
-        Assert.Contains(_log.Messages, m => m.Contains("Synthesizing 3 unloaded mutation(s) for 'Add caching'"));
+        Assert.All(_client.Prompts, p => Assert.Contains("Request: Synthesize mutations: Add caching", p));
+        Assert.Contains(_log.Messages, m => m.Contains("Synthesizing 3 mutation(s) for 'Add caching'"));
+    }
+
+    [Fact]
+    public async Task A_batch_after_a_restart_reads_the_change_sets_files_again_instead_of_another_runs_context()
+    {
+        // The cache holds the latest run only: here another task's. The change set read helper.cs and edits widget.cs.
+        using var helper = new TempFile("// HELPER-TEXT");
+        using var widget = new TempFile("// WIDGET-TEXT");
+        var ledger = new PromptCacheLedger();
+        ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty), new RunSegment("// OTHER-RUN-MARKER"));
+        _peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+            paths.Select(p => (p, File.ReadAllText(p))).ToList());
+        _client.Respond = (id, _) => Task.FromResult(CodeJson(id, "int X() => 1;"));
+        var change = NewVertex("m1", filePath: widget.Path);
+
+        await CreateService(ledger).SynthesizeMutationsBatchAsync(new[] { change }, "Task", _target, _profiles, contextFiles: new[] { helper.Path });
+
+        string prompt = Assert.Single(_client.Prompts);
+        Assert.Contains("// HELPER-TEXT", prompt);
+        Assert.Contains("// WIDGET-TEXT", prompt);
+        Assert.DoesNotContain("// OTHER-RUN-MARKER", prompt);
+        // The change was generated from the text read: that text is its baseline.
+        Assert.Equal(new FileBaseline(widget.Path, "// WIDGET-TEXT", FileBaselineStore.Key(change.ScopedId)), Assert.Single(_target.StoredBaselines));
+    }
+
+    [Fact]
+    public async Task A_batch_reuses_the_planning_runs_context_while_it_holds_every_file_of_the_change_set()
+    {
+        var ledger = new PromptCacheLedger();
+        ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty),
+            new RunSegment("[File: Src/Helper.cs]\n[File: Src/Widget.cs]\n// CACHED-RUN-MARKER"));
+        _peripheral.ReadFilesBatchHandler = (_, _) => throw new InvalidOperationException("The files must not be read again.");
+        _client.Respond = (id, _) => Task.FromResult(CodeJson(id, "int X() => 1;"));
+
+        await CreateService(ledger).SynthesizeMutationsBatchAsync(new[] { NewVertex("m1") }, "Task", _target, _profiles, contextFiles: new[] { @"Src\Helper.cs" });
+
+        Assert.Contains("// CACHED-RUN-MARKER", Assert.Single(_client.Prompts));
+        Assert.Empty(_target.StoredBaselines);
     }
 
     [Theory]

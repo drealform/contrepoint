@@ -254,7 +254,11 @@ public sealed partial class ArchTabViewModel
             StatusMessage = "A model call is running; remove the flow map once it is done.";
             return;
         }
-        if (!_edit.RemoveFlowMap(subsystemId)) return;
+        BeginRemoval();
+        bool removed;
+        try { removed = _edit.RemoveFlowMap(subsystemId); }
+        finally { AnnounceRemoval(); }
+        if (!removed) return;
         if (ViewLevel == ArchViewLevel.Level1 && string.Equals(ActiveSubsystemId, subsystemId, StringComparison.OrdinalIgnoreCase) &&
             _navigation.ActiveFlowId != null)
         {
@@ -329,7 +333,11 @@ public sealed partial class ArchTabViewModel
         if (tree?.Find(flowId) is not { } room) return;
         string back = room.ParentFlowId ?? tree.Main.FlowId;
         string? hostStep = room.ParentStepId;
-        if (!_edit.RemoveRoom(subsystemId, flowId)) return;
+        BeginRemoval();
+        bool removed;
+        try { removed = _edit.RemoveRoom(subsystemId, flowId); }
+        finally { AnnounceRemoval(); }
+        if (!removed) return;
         var now = _store.Current is { } after ? ArchRoomTree.From(ArchRecordQueries.FindSubsystem(after, subsystemId)?.Level1Graph) : null;
         bool overview = string.Equals(_navigation.ActiveFlowId, ArchNavigation.FlowsOverviewId, StringComparison.Ordinal);
         if (_navigation.ActiveFlowId is { } active && !overview && now?.Find(active) == null)
@@ -350,7 +358,65 @@ public sealed partial class ArchTabViewModel
     public void RenameGroup(string groupId, string? title, string? summary) => _edit.RenameGroup(groupId, title, summary);
 
     /// <summary>Removes the group; its members show as standalone cards again with all their own state.</summary>
-    public void Ungroup(string groupId) => _edit.Ungroup(groupId);
+    public void Ungroup(string groupId)
+    {
+        BeginRemoval();
+        try { _edit.Ungroup(groupId); }
+        finally { AnnounceRemoval(); }
+    }
+
+    // A removal under way: the graph shown and the record before it, until the redraw that drops its cards.
+    private (StagingGraph? Shown, WorkspaceArchitectureRecord? Before)? _removal;
+
+    private void BeginRemoval() => _removal = (ArchitectureGraph, _store.Current);
+
+    /// <summary>
+    /// Announces the cards the removal under way deleted, once. Called right before the redraw (a view that redraws at
+    /// once, as WPF does, drops the old cards with it) and after the edit, for an edit that did not redraw.
+    /// </summary>
+    private void AnnounceRemoval()
+    {
+        if (_removal is not { } removal) return;
+        _removal = null;
+        AnnounceRemovedCards(removal.Shown, removal.Before);
+    }
+
+    /// <summary>
+    /// The cards of <paramref name="shown"/> (the graph shown before a removal) whose project, group, step or flow was in
+    /// <paramref name="before"/> and is gone now. The view, still showing them until it redraws, may let them go with an
+    /// effect.
+    /// </summary>
+    private void AnnounceRemovedCards(StagingGraph? shown, WorkspaceArchitectureRecord? before)
+    {
+        if (shown == null || before == null || _store.Current is not { } after) return;
+        var gone = new List<IStagingVertex>();
+        foreach (var vertex in shown.Vertices)
+        {
+            if (vertex is Graph.IArchPositionedVertex card && Exists(before, card.NodeId) && !Exists(after, card.NodeId)) gone.Add(vertex);
+        }
+        shown.AnnounceRemovedByUser(gone);
+    }
+
+    /// <summary>Whether the record still holds what a card with <paramref name="nodeId"/> shows: a node, or a flow (room).</summary>
+    private static bool Exists(WorkspaceArchitectureRecord arch, string nodeId)
+    {
+        if (ArchRecordQueries.NodeExists(arch, nodeId)) return true;
+        string? flowId = FlowIdOf(nodeId);
+        return flowId != null && arch.Subsystems.Any(sub => sub.Level1Graph?.SafeFlows.Any(f => string.Equals(f.Id, flowId, StringComparison.OrdinalIgnoreCase)) == true);
+    }
+
+    /// <summary>The flow a flow card, lane title or room door shows ("flowcard:{flow}", "lane:{flow}", "roomlink:{kind}:{flow}"); null otherwise.</summary>
+    private static string? FlowIdOf(string nodeId)
+    {
+        if (nodeId.StartsWith(Graph.ArchFlowCardVertex.IdPrefix, StringComparison.Ordinal)) return nodeId[Graph.ArchFlowCardVertex.IdPrefix.Length..];
+        if (nodeId.StartsWith(Graph.ArchLaneTitleVertex.IdPrefix, StringComparison.Ordinal)) return nodeId[Graph.ArchLaneTitleVertex.IdPrefix.Length..];
+        if (!nodeId.StartsWith(Graph.ArchRoomLinkVertex.IdPrefix, StringComparison.Ordinal)) return null;
+        string rest = nodeId[Graph.ArchRoomLinkVertex.IdPrefix.Length..];
+        int colon = rest.IndexOf(':');
+        // "ghost:{step}" and "area:{area}" name no flow.
+        if (colon < 0 || rest.StartsWith("ghost:", StringComparison.Ordinal) || rest.StartsWith("area:", StringComparison.Ordinal)) return null;
+        return rest[(colon + 1)..];
+    }
 
     /// <summary>0-token deterministic grouping by project-name prefix, then shared folder. User-edited and Refine groups are kept.</summary>
     [GenCommand(Name = "AutoGroupCommand")]

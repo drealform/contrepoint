@@ -25,7 +25,7 @@
             BorderThickness="1"
             CornerRadius="4"
             Padding="12,6"
-            Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
+            Visibility="{Binding IsShown, Converter={StaticResource BooleanToVisibilityConverter}}">
         <Border.BorderBrush>
             <!-- Unshared local brush instance prevents freeze exceptions during property animation -->
             <SolidColorBrush x:Name="HudBorderBrush" Color="#00F0FF"/>
@@ -61,6 +61,53 @@
         </Border.Style>
 
         <Grid>
+          <!-- ================= LOGICAL BLOCK: NEXT-READY ROW (shown after an apply, before arming the next change) ================= -->
+          <Grid Visibility="{Binding IsNextReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Applied summary and the next target -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding NextTargetSymbol, StringFormat='✓ Applied · Next: {0}'}"
+                           Foreground="{DynamicResource TextBrightBrush}"
+                           FontWeight="SemiBold"
+                           FontSize="{DynamicResource AppFontSize.12.5}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,8,0"/>
+                <TextBlock Text="{Binding NextFilePath}"
+                           Foreground="{DynamicResource CodeCommentBrush}"
+                           FontSize="{DynamicResource AppFontSize.11.5}"
+                           FontFamily="Consolas"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="260"/>
+            </StackPanel>
+
+            <!-- Arm next and dismiss buttons -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button AutomationProperties.AutomationId="ArmingHud.ArmNext" Command="{Binding ArmNextCommand}"
+                        Content="☞ Arm next"
+                        ToolTip="Arm &amp; Locate the next change in the editor (Ctrl+Shift+Space)"
+                        Style="{DynamicResource PrimaryDarkButtonStyle}"
+                        Height="26"
+                        Padding="12,0"
+                        FontSize="{DynamicResource AppFontSize.11}"
+                        FontWeight="Bold"
+                        Margin="0,0,6,0"/>
+                <Button AutomationProperties.AutomationId="ArmingHud.DismissNext" Command="{Binding DismissNextCommand}"
+                        Content="Dismiss"
+                        ToolTip="Hide (Esc)"
+                        Style="{DynamicResource SecondaryDarkButtonStyle}"
+                        Height="26"
+                        Padding="10,0"
+                        FontSize="{DynamicResource AppFontSize.11}"/>
+            </StackPanel>
+          </Grid>
+
+          <!-- ================= LOGICAL BLOCK: ARMED CONTENT (collapsed unless armed) ================= -->
+          <Grid Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.ColumnDefinitions>
                 <!-- Left: Telemetry & Metadata -->
                 <ColumnDefinition Width="*"/>
@@ -153,7 +200,7 @@
                 <!-- Locate Again Button -->
                 <Button AutomationProperties.AutomationId="ArmingHud.LocateAgain" Command="{Binding LocateAgainCommand}"
                         Content="Locate Again"
-                        ToolTip="Re-assert focus in host editor and re-highlight mutation range"
+                        ToolTip="Go to the armed change in the editor again (Space)"
                         Style="{DynamicResource SecondaryDarkButtonStyle}"
                         Height="26"
                         Padding="10,0"
@@ -162,7 +209,7 @@
 
                 <!-- Disarm Button -->
                 <Button AutomationProperties.AutomationId="ArmingHud.Disarm" Command="{Binding DisarmCommand}"
-                        ToolTip="Cancel active arming state and remove highlights in VS Code (Esc)"
+                        ToolTip="Cancel active arming state and remove highlights in VS Code (Esc or D)"
                         Style="{DynamicResource SecondaryDarkButtonStyle}"
                         Height="26"
                         Padding="10,0"
@@ -191,12 +238,13 @@
                 <!-- Discard Button -->
                 <Button AutomationProperties.AutomationId="ArmingHud.Reject" Command="{Binding DiscardCommand}"
                         Content="Discard"
-                        ToolTip="Reject this mutation and skip it from remaining diffs"
+                        ToolTip="Reject this mutation and skip it from remaining diffs (X, Delete or S)"
                         Style="{DynamicResource DangerDarkButtonStyle}"
                         Height="26"
                         Padding="10,0"
                         FontSize="{DynamicResource AppFontSize.11}"/>
             </StackPanel>
+          </Grid>
         </Grid>
     </Border>
 </UserControl>

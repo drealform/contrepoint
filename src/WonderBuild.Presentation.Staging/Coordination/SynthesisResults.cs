@@ -82,27 +82,51 @@ public sealed class SynthesisResults
     }
 
     /// <summary>Generates the code for the active changes that have none yet, with <paramref name="generate"/>.</summary>
-    public async Task GenerateMissingAsync(Func<IReadOnlyList<MutationVertex>, string, Task> generate)
+    public Task GenerateMissingAsync(Func<IReadOnlyList<MutationVertex>, string, Task> generate) =>
+        GenerateAsync(_session.ActiveQueue.Where(IsMissing).ToList(), "Active Plan Unloaded Mutations", generate);
+
+    /// <summary>
+    /// Generates the code again for the active changes whose generation failed (not rejected ones), in one batch with
+    /// <paramref name="generate"/>. A delete needs no code and is made ready without a model call. A change the model
+    /// fails again keeps its new reason; one it leaves out keeps its old one.
+    /// </summary>
+    public Task RetryFailedAsync(Func<IReadOnlyList<MutationVertex>, string, Task> generate)
     {
-        var missing = _session.ActiveQueue.Where(m => !m.IsLoaded && !m.IsSynthesizing && m.State != MutationState.Error).ToList();
-        if (missing.Count == 0) return;
+        var failed = _session.ActiveQueue.Where(IsFailed).ToList();
+        foreach (var delete in failed.Where(m => m.Action.NeedsNoCode()).ToList())
+        {
+            Apply(new MutationCodeResult(delete.ScopedId.ToString(), string.Empty, delete.SearchAnchor));
+            failed.Remove(delete);
+        }
+        return GenerateAsync(failed, "Retry failed mutations", generate);
+    }
+
+    /// <summary>An active change with no code yet, neither being generated nor failed: "Load All Unloaded" takes it.</summary>
+    public static bool IsMissing(MutationVertex m) => !m.IsLoaded && !m.IsSynthesizing && m.State != MutationState.Error;
+
+    /// <summary>An active change whose generation failed, not being generated again nor rejected: "Retry Failed" takes it.</summary>
+    public static bool IsFailed(MutationVertex m) => m.State == MutationState.Error && !m.IsSynthesizing && !m.IsRejected;
+
+    private async Task GenerateAsync(List<MutationVertex> changes, string fallbackTitle, Func<IReadOnlyList<MutationVertex>, string, Task> generate)
+    {
+        if (changes.Count == 0) return;
 
         _dispatcher.Invoke(() =>
         {
-            foreach (var change in missing) change.IsSynthesizing = true;
+            foreach (var change in changes) change.IsSynthesizing = true;
             _session.RefreshCompletion();
         });
 
         try
         {
-            string title = _session.ChangeSet?.ArchitecturalNotes is { Length: > 0 } notes ? notes : "Active Plan Unloaded Mutations";
-            await generate(missing, title);
+            string title = _session.ChangeSet?.ArchitecturalNotes is { Length: > 0 } notes ? notes : fallbackTitle;
+            await generate(changes, title);
         }
         finally
         {
             _dispatcher.Invoke(() =>
             {
-                foreach (var change in missing) change.IsSynthesizing = false;
+                foreach (var change in changes) change.IsSynthesizing = false;
                 _session.SyncEngine();
                 _session.RefreshCompletion();
                 _graphChanged();

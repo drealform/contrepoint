@@ -1208,12 +1208,76 @@ public sealed class PlanCoordinatorTests : IDisposable
         Assert.Equal(2, _executor.Runs.Count);
 
         // Regenerate: B runs again on A as it is now (applied, so no delta), its old session goes, then C starts on it.
-        await _plans.RegenerateStaleAsync(b.Id);
+        await _plans.RegenerateRunAsync(b.Id);
 
         Assert.Equal(new[] { "A", WithDelta("B", "A"), "B", WithDelta("C", "B") }, _executor.Ran);
         Assert.Null(Current(b).StaleReason);
         Assert.Null(Current(b).ReceivedPredecessors);
         Assert.Contains(bRun, _executor.Removed);
+    }
+
+    [Fact]
+    public async Task A_staged_task_regenerated_runs_again_from_the_start_and_its_old_session_goes()
+    {
+        var first = Task(0, "first");
+        var second = Task(1, "second", first);
+        _executor.Stages(first.Prompt, "src/A.cs");
+        await _plans.StartAsync(Plan(first, second));
+        Assert.Equal(PlanTaskStatus.Staged, Current(first).Status);
+        var oldRun = _executor.TaskIds[0];
+
+        // Its code was made without its files (or is otherwise bad): the user makes the change set again.
+        await _plans.RegenerateRunAsync(first.Id);
+
+        Assert.Equal(new[] { "first", "first" }, _executor.Ran);
+        Assert.Equal(PlanTaskStatus.Staged, Current(first).Status);
+        Assert.Contains(oldRun, _executor.Removed);
+        Assert.Equal(PlanTaskStatus.Pending, Current(second).Status);
+    }
+
+    [Fact]
+    public async Task Regenerate_refuses_a_task_that_is_neither_staged_nor_stale()
+    {
+        var first = Task(0, "first");
+        _executor.Stages(first.Prompt, "src/A.cs");
+        await _plans.StartAsync(Plan(first));
+        _engine.Set(0, MutationLifecycleState.Applied);
+        await _executor.Idle();
+        Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
+
+        await _plans.RegenerateRunAsync(first.Id);
+
+        Assert.Equal(new[] { "first" }, _executor.Ran);
+    }
+
+    [Fact]
+    public async Task A_staged_task_regenerated_without_earlier_changes_runs_without_its_needed_tasks_changes()
+    {
+        var (_, b) = await StartChainedAsync();
+        var bRun = _executor.TaskIds[1];
+        _executor.Stages("B", "src/B.cs");
+
+        // From the Task Root's menu: the staged run is mapped to its plan task.
+        Assert.True(await _plans.RegenerateStagedRunAsync(bRun, withoutEarlierChanges: true));
+
+        Assert.Equal(new[] { "A", WithDelta("B", "A"), "B" }, _executor.Ran);
+        Assert.Equal(PlanTaskStatus.Staged, Current(b).Status);
+        Assert.Contains(bRun, _executor.Removed);
+
+        // Regenerate alone sends the needed tasks' changes again.
+        Assert.True(await _plans.RegenerateStagedRunAsync(_executor.TaskIds[2], withoutEarlierChanges: false));
+        Assert.Equal(WithDelta("B", "A"), _executor.Ran.Last());
+    }
+
+    [Fact]
+    public async Task Regenerating_a_run_outside_the_plan_is_left_to_the_caller()
+    {
+        var first = Task(0, "first");
+        _executor.Stages(first.Prompt, "src/A.cs");
+        await _plans.StartAsync(Plan(first));
+
+        Assert.False(await _plans.RegenerateStagedRunAsync(Guid.NewGuid(), withoutEarlierChanges: true));
+        Assert.Equal(new[] { "first" }, _executor.Ran);
     }
 
     [Fact]
@@ -1552,7 +1616,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         public void StopsBlocking(string prompt) => _blocking.Remove(prompt);
 
         /// <summary>Settling runs the next task in the background (from the engine event); wait for it.</summary>
-        public Task Idle() => System.Threading.Tasks.Task.Delay(50);
+        public Task Idle() => System.Threading.Tasks.Task.Delay(10);
 
         public async Task<TaskOutcome?> RunPlanTaskAsync(PlanTaskRun run, CancellationToken ct)
         {

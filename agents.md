@@ -45,6 +45,8 @@ Do not leave placeholder comments like // implement logic here unless specifical
 
 Keep comments to a minimum. Assume the reader is an expert in the codebase.
 
+Before pushing changes touching git integration, workspace commits, or architecture staleness, run the on-demand real-git tests (skipped by default locally): `dotnet test Contrepoint.slnx --filter Category=Git`.
+
 6. Project Docs
 Read these before changing the areas they cover. Docs in docs/ not listed here are history (lessons, finished plans, early specs): true when written, not a guide to the current code.
 

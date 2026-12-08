@@ -71,6 +71,26 @@ export function findOmittedPreamble(originalSpan: string, anchor: string | undef
   return preamble;
 }
 
+/**
+ * The line of originalSpan (counted from its first line) holding the declaration the anchor names; undefined when it is
+ * not found or is the span's first line. Arm & Locate starts its selection there when the replacement omits the whole
+ * preamble, so the preamble stays as it is instead of being overwritten.
+ */
+export function declarationLineOffset(originalSpan: string, anchor: string | undefined): number | undefined {
+  const declaration = firstNonBlankLine(anchor);
+  if (!declaration) return undefined;
+  const index = originalSpan.split(/\r?\n/).map(normalize).findIndex((line) => line.includes(declaration));
+  return index > 0 ? index : undefined;
+}
+
+/** Arm & Locate's warning when it keeps an omitted preamble by selecting from the declaration down. */
+export function keptPreambleWarning(symbol: string | undefined, omitted: string[]): string {
+  const shown = omitted.slice(0, 3).join(' ');
+  const more = omitted.length > 3 ? ` (+${omitted.length - 3} more)` : '';
+  return `Contrepoint: the replacement for '${symbol ?? 'symbol'}' starts at its declaration and leaves out its ` +
+    `attributes/doc comment (${shown}${more}). The selection starts at the declaration, so they stay unchanged.`;
+}
+
 /** The refusal reason for an omitted preamble, short enough for a status line. */
 export function omittedPreambleReason(symbol: string | undefined, omitted: string[]): string {
   const shown = omitted.slice(0, 3).join(' ');

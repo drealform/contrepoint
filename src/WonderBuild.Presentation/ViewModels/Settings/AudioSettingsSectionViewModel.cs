@@ -5,6 +5,7 @@ using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Audio;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
+using WonderBuild.Presentation.Licensing;
 using WonderBuild.Presentation.Services.Audio;
 
 namespace WonderBuild.Presentation.ViewModels.Settings;
@@ -15,11 +16,23 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
     private readonly ICueSoundPreviewer? _soundPreviewer;
     private bool _isLoading;
 
+    private readonly LicenseService? _license;
+
     /// <param name="soundPreviewer">Plays a cue when the Sound Theme changes; null (tests, the fallback section) plays nothing.</param>
-    public AudioSettingsSectionViewModel(ICueSoundPreviewer? soundPreviewer = null)
+    /// <param name="license">Gates the key-benefit sound themes; null (tests, the fallback section) gates nothing.</param>
+    public AudioSettingsSectionViewModel(ICueSoundPreviewer? soundPreviewer = null, LicenseService? license = null)
     {
         _soundPreviewer = soundPreviewer;
+        _license = license;
+        // A key registered or removed with Settings open: the note follows (the section lives as long as the licence).
+        if (_license != null) _license.Changed += () => OnPropertyChanged(nameof(SoundThemeNote));
     }
+
+    /// <summary>Shown under the sound theme while a key benefit is picked without a key: Save keeps the free theme.</summary>
+    public string? SoundThemeNote =>
+        _license != null && !_license.IsLicensed && KeyBenefits.IsKeyBenefit(SoundTheme)
+            ? KeyBenefits.LockedNote(SettingPropertyInspector.Humanize(SoundTheme.ToString()))
+            : null;
 
     public override string SectionTitle => "Audio & Notifications";
 
@@ -27,9 +40,10 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
     [GenProp]
     private bool _useSounds = true;
 
-    [SettingProperty("Sound Theme", Description = "The instrument every cue sound is played with: Musica Universalis (Kepler's pure tones and organ), Pythagorean Monochord (plucked string), Campanile Bells (Giotto's bell tower) or Glass Armonica (Franklin's glass bowls)", Order = 2)]
+    [SettingProperty("Sound Theme", Description = "The instrument every cue sound is played with: Musica Universalis (Kepler's pure tones and organ), Pythagorean Monochord (plucked string), Campanile Bells (Giotto's bell tower) or Glass Armonica (Franklin's glass bowls)", Order = 2, NoteSource = nameof(SoundThemeNote))]
     [GenProp]
-    private CueSoundTheme _soundTheme = CueSoundTheme.MusicaUniversalis;
+    [AlsoNotify(nameof(SoundThemeNote))]
+    private CueSoundTheme _soundTheme = KeyBenefits.FreeSoundTheme;
 
     [SettingProperty("Effects Volume (%)", Description = "Volume for UI cue and sound effects (0–100%)", Order = 3, Min = UserSettings.MinimumAudioVolumePercent, Max = UserSettings.MaximumAudioVolumePercent, Step = 5)]
     [GenProp]
@@ -142,7 +156,7 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
     {
         ArgumentNullException.ThrowIfNull(settings);
         settings.UseSounds = UseSounds;
-        settings.SoundTheme = SoundTheme;
+        settings.SoundTheme = KeyBenefits.Allowed(SoundTheme, _license?.IsLicensed ?? true);
         settings.EffectsVolumePercent = Math.Clamp(EffectsVolume, UserSettings.MinimumAudioVolumePercent, UserSettings.MaximumAudioVolumePercent);
         settings.SelectedNarrator = SelectedNarrator;
         settings.EdgeNarratorVoice = SelectedEdgeVoice?.ShortName ?? "en-US-ChristopherNeural";

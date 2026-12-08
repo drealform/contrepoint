@@ -39,6 +39,7 @@ public partial class StagingGraphViewNode : Control
     private const int ContextMenuSortId = 2;
     private const int ContextMenuOrientationId = 3;
     private const int ContextMenuEdgeEffectsId = 4;
+    private const int ContextMenuCathodeRayId = 5;
 
     // The teardowns of the card being built; MountVertexCard files them under the card's vertex, so one card can be
     // replaced without touching the others' subscriptions.
@@ -46,6 +47,9 @@ public partial class StagingGraphViewNode : Control
     private readonly Dictionary<IStagingVertex, List<Action>> _teardownsByVertex = new();
     private readonly HashSet<MutationVertex> _cardsToRefresh = new();
     private readonly Dictionary<MutationVertex, MutationState> _pendingStateEffects = new();
+
+    /// <summary>When a change was last applied (engine ticks, ms): a task done right after it ends in Cathode Ray Sunshine.</summary>
+    private ulong _lastAppliedMs;
     private bool _cardRefreshQueued;
     private readonly List<Action> _hudTeardowns = new();
     private readonly Dictionary<IStagingVertex, Control> _vertexCards = new();
@@ -337,6 +341,7 @@ public partial class StagingGraphViewNode : Control
         _contextMenu.AddSeparator();
         _contextMenu.AddItem("Vertical layout", ContextMenuOrientationId);
         _contextMenu.AddCheckItem("Edge effects", ContextMenuEdgeEffectsId);
+        _contextMenu.AddCheckItem("Cathode Ray Sunshine", ContextMenuCathodeRayId);
         _contextMenu.IdPressed += OnContextMenuIdPressed;
         AddChild(_contextMenu);
 

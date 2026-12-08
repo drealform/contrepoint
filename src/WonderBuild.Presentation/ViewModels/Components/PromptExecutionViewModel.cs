@@ -19,6 +19,8 @@ public sealed partial class PromptExecutionViewModel : ViewModelBase, IDisposabl
 {
     private readonly PromptPipelineCoordinator _pipelineCoordinator;
     private readonly IPromptDraftStore? _draftStore;
+    private readonly IMutationBranchSynthesisService? _synthesis;
+    private readonly IUiDispatcher? _dispatcher;
     private readonly CancellationTokenSource _attachmentLoadingLifetime = new();
     private bool _isPromptDirty;
     private bool _isShowingSavedDraft;
@@ -89,7 +91,17 @@ public sealed partial class PromptExecutionViewModel : ViewModelBase, IDisposabl
     }
 
     public bool IsGenerating => _pipelineCoordinator.IsGenerating;
-    public string ActivePhaseLabel => _pipelineCoordinator.ActivePhaseLabel;
+
+    /// <summary>Code is being generated outside a prompt run: Retry Synthesis, Retry Failed or Load All Unloaded on a change set.</summary>
+    public bool IsSynthesisBusy => _synthesis?.IsBusy == true;
+
+    /// <summary>The prompt bar's working spinner: a prompt run, or code generated again for a change set.</summary>
+    public bool IsWorking => IsGenerating || IsSynthesisBusy;
+
+    /// <summary>The run's phase; "Coding" while only a change set's code is generated again.</summary>
+    public string ActivePhaseLabel => _pipelineCoordinator.ActivePhaseLabel is { Length: > 0 } label
+        ? label
+        : IsSynthesisBusy ? PromptPhaseLabels.Coding : string.Empty;
     public bool HasHydrationFiles => _pipelineCoordinator.HasHydrationFiles;
     public IReadOnlyList<string> HydrationFiles => _pipelineCoordinator.HydrationFiles;
     public string HydrationFilesButtonText => _pipelineCoordinator.HydrationFilesButtonText;
@@ -122,21 +134,28 @@ public sealed partial class PromptExecutionViewModel : ViewModelBase, IDisposabl
     public bool CanCancelGeneration => IsGenerating || _pipelineCoordinator.IsWaitingForSessionSwitch;
 
     /// <param name="draftStore">Keeps the unsent prompt across restarts; null keeps none.</param>
+    /// <param name="synthesis">Shows the working spinner while a change set's code is generated again; null shows prompt runs only.</param>
     public PromptExecutionViewModel(
         PromptPipelineCoordinator pipelineCoordinator,
         PromptAttachmentTrayViewModel attachmentTray,
-        IPromptDraftStore? draftStore = null)
+        IPromptDraftStore? draftStore = null,
+        IMutationBranchSynthesisService? synthesis = null,
+        IUiDispatcher? dispatcher = null)
     {
         _pipelineCoordinator = pipelineCoordinator ?? throw new ArgumentNullException(nameof(pipelineCoordinator));
         AttachmentTray = attachmentTray ?? throw new ArgumentNullException(nameof(attachmentTray));
         _draftStore = draftStore;
+        _synthesis = synthesis;
+        _dispatcher = dispatcher;
         ShowSavedDraft();
+        if (_synthesis != null) _synthesis.BusyChanged += OnSynthesisBusyChanged;
 
         _pipelineCoordinator.PropertyChanged += (s, e) =>
         {
             if (e.PropertyName is nameof(PromptPipelineCoordinator.IsGenerating) or nameof(PromptPipelineCoordinator.IsWaitingForSessionSwitch))
             {
                 OnPropertyChanged(nameof(IsGenerating));
+                OnPropertyChanged(nameof(IsWorking));
                 OnPropertyChanged(nameof(CanCancelGeneration));
                 OnPropertyChanged(nameof(CanConfigurePrompt));
                 OnPropertyChanged(nameof(CanSendPrompt));
@@ -282,10 +301,23 @@ public sealed partial class PromptExecutionViewModel : ViewModelBase, IDisposabl
         return AttachmentTray.PasteClipboardAttachmentAsync();
     }
 
+    /// <summary>Raised from the thread that started or finished the generation: the change is shown on the UI thread.</summary>
+    private void OnSynthesisBusyChanged()
+    {
+        void Notify()
+        {
+            OnPropertyChanged(nameof(IsWorking));
+            OnPropertyChanged(nameof(ActivePhaseLabel));
+        }
+        if (_dispatcher != null) _dispatcher.Invoke(Notify);
+        else Notify();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_synthesis != null) _synthesis.BusyChanged -= OnSynthesisBusyChanged;
         _attachmentLoadingLifetime.Cancel();
         _attachmentLoadingLifetime.Dispose();
         _pipelineCoordinator.Dispose();

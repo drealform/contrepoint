@@ -191,19 +191,20 @@ public sealed class EdgeReadAloudClientTests
         });
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            ClientFor(server, TimeSpan.FromMilliseconds(300)).SynthesizeAsync(new EdgeSpeechRequest("hi", "en-US-AriaNeural"), new MemoryStream()));
+            ClientFor(server, TimeSpan.FromMilliseconds(80)).SynthesizeAsync(new EdgeSpeechRequest("hi", "en-US-AriaNeural"), new MemoryStream()));
     }
 
     [Fact]
     public async Task SynthesizeAsync_CancelledByTheCallerThrowsOperationCanceled()
     {
+        using var cts = new CancellationTokenSource();
         await using var server = EdgeReadAloudTestServer.Start(async (socket, _) =>
         {
             await EdgeReadAloudTestServer.ReceiveTextAsync(socket);
             await EdgeReadAloudTestServer.ReceiveTextAsync(socket);
-            await EdgeReadAloudTestServer.ReceiveTextAsync(socket); // quiet until the client gives up
+            cts.Cancel();
+            await EdgeReadAloudTestServer.ReceiveTextAsync(socket);
         });
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ClientFor(server).SynthesizeAsync(new EdgeSpeechRequest("hi", "en-US-AriaNeural"), new MemoryStream(), cts.Token));

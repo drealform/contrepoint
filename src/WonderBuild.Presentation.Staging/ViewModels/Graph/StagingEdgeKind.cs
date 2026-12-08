@@ -16,5 +16,11 @@ public enum StagingEdgeKind
     PlanNeed,
 
     /// <summary>Reflexion Divergence: a real code dependency or call site absent from the mapped architecture.</summary>
-    Divergence
+    Divergence,
+
+    /// <summary>
+    /// The Architecture map's hop out of a flow: a step → another project (or back in), a step ↔ the room it opens or is
+    /// entered from, a flow → the flow it hands over to. A kind of its own, so restyling plan links never changes it.
+    /// </summary>
+    ArchHop
 }

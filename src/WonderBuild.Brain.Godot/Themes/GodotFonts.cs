@@ -38,6 +38,7 @@ public static class GodotFonts
     private static Font? _monoSemiBold;
     private static Font? _monoBold;
     private static Font? _monoItalic;
+    private static Font? _monoBoldItalic;
     private static Font? _serif;
     private static Font? _serifBold;
 
@@ -77,6 +78,9 @@ public static class GodotFonts
     public static Font MonoBold => _monoBold ??= CreateSystemFont(MonoFontNames, weight: 700);
 
     public static Font MonoItalic => _monoItalic ??= CreateSystemFont(MonoFontNames, weight: 400, italic: true);
+
+    /// <summary>Bold italic code text: the changed words of Before/After, which a code view cannot colour behind.</summary>
+    public static Font MonoBoldItalic => _monoBoldItalic ??= CreateSystemFont(MonoFontNames, weight: 700, italic: true);
 
     public static Font Serif => _serif ??= CreateSystemFont(SerifFontNames, weight: 400);
 

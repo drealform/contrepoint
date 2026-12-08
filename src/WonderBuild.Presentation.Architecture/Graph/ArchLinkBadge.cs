@@ -1,9 +1,9 @@
 namespace WonderBuild.Presentation.Architecture.Graph;
 
 /// <summary>
-/// A card that can carry the "←2 →4" badge: how many of its links the canvas hides while the busy cards' minor
-/// links are hidden (<see cref="ArchBusyLinks"/>). Set by the projection before the graph is published; hovering or
-/// selecting the card shows them.
+/// A card that can carry the "(+) ←2 →4" badge (a circled plus the front end draws, then this text): how many of its
+/// links the canvas hides while the busy cards' minor links are hidden (<see cref="ArchBusyLinks"/>). Set by the
+/// projection before the graph is published; hovering or selecting the card shows them.
 /// </summary>
 public interface IArchLinkBadgeVertex : IArchPositionedVertex
 {
@@ -37,6 +37,13 @@ public sealed partial class ArchGroupVertex : IArchLinkBadgeVertex
 }
 
 public sealed partial class ArchPortalVertex : IArchLinkBadgeVertex
+{
+    public string? HiddenLinksText { get; set; }
+    public string? HiddenLinksToolTip { get; set; }
+    public bool HasHiddenLinks => !string.IsNullOrEmpty(HiddenLinksText);
+}
+
+public sealed partial class ArchStructuralFileVertex : IArchLinkBadgeVertex
 {
     public string? HiddenLinksText { get; set; }
     public string? HiddenLinksToolTip { get; set; }

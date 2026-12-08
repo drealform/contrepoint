@@ -45,4 +45,10 @@ public sealed record MutationItemState
     /// Diagnostic description when state transitions to Conflict or Discarded.
     /// </summary>
     public string? StateReason { get; init; }
+
+    /// <summary>
+    /// The code the change replaces or deletes, as the editor found it when it located or applied the change (Inspection
+    /// Focus's Before/After); null until then, for an insertion, or from an editor or history without it.
+    /// </summary>
+    public string? ReplacedText { get; init; }
 }

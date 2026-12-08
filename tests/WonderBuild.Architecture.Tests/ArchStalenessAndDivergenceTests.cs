@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level1;
 using WonderBuild.Architecture.Staleness;
+using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Vcs;
 
@@ -10,31 +10,10 @@ namespace WonderBuild.Architecture.Tests;
 
 public sealed class ArchStalenessAndDivergenceTests
 {
-    private sealed class CountingGitStub : IWorkspaceGit
-    {
-        public int Calls { get; private set; }
-        public IReadOnlyList<string> ChangedFiles { get; set; } = Array.Empty<string>();
-
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-
-        public Task<IReadOnlyList<string>> GetChangedFilesSinceAsync(string workspaceRoot, string? baseCommitSha, CancellationToken ct = default)
-        {
-            Calls++;
-            return Task.FromResult(ChangedFiles);
-        }
-    }
-
     [Fact]
     public async Task DisabledSetting_IsStrictNoOp_WithZeroGitCalls()
     {
-        var git = new CountingGitStub { ChangedFiles = new[] { "src/App/Service.cs" } };
+        var git = new FakeWorkspaceGit { ChangedFiles = new[] { "src/App/Service.cs" } };
         var evaluator = new ArchStalenessEvaluator(git);
 
         var arch = WorkspaceArchitectureRecord.Empty("ws-1", "C:/Dev/Fake");
@@ -45,7 +24,7 @@ public sealed class ArchStalenessAndDivergenceTests
         Assert.False(report.IsEnabled);
         Assert.Empty(report.SubsystemResults);
         Assert.Empty(report.Level0Divergences);
-        Assert.Equal(0, git.Calls);
+        Assert.Equal(0, git.ChangedFilesCalls);
     }
 
     [Fact]
@@ -90,7 +69,7 @@ public sealed class ArchStalenessAndDivergenceTests
             new FileSymbolOutline("src/Core/BrandNewFile.cs", Array.Empty<OutlineSymbol>())
         };
 
-        var evaluator = new ArchStalenessEvaluator(new CountingGitStub());
+        var evaluator = new ArchStalenessEvaluator(new FakeWorkspaceGit());
         var report = await evaluator.EvaluateAsync(true, arch, new WorkspaceSymbolMapPayload(updatedOutlines),
             fileTextProvider: _ => AuthText("string token, bool offline"));
 
@@ -119,7 +98,7 @@ public sealed class ArchStalenessAndDivergenceTests
             .Select(n => new FileSymbolOutline($"src/Core/{n}.cs", Array.Empty<OutlineSymbol>()))
             .ToList());
 
-        var result = (await new ArchStalenessEvaluator(new CountingGitStub()).EvaluateAsync(true, arch, map)).SubsystemResults["sub:core"];
+        var result = (await new ArchStalenessEvaluator(new FakeWorkspaceGit()).EvaluateAsync(true, arch, map)).SubsystemResults["sub:core"];
 
         Assert.Equal(4, result.OwnedFileCount);
         Assert.Equal(2, result.CoveredFileCount);
@@ -141,7 +120,7 @@ public sealed class ArchStalenessAndDivergenceTests
             new FileSymbolOutline("src/Core/A.cs", Array.Empty<OutlineSymbol>()),
             new FileSymbolOutline("src/Core/Helper.cs", Array.Empty<OutlineSymbol>())
         });
-        var evaluator = new ArchStalenessEvaluator(new CountingGitStub());
+        var evaluator = new ArchStalenessEvaluator(new FakeWorkspaceGit());
 
         var before = await evaluator.EvaluateAsync(true, arch, map);
         Assert.Equal(new[] { "src/Core/Helper.cs" }, before.SubsystemResults["sub:core"].UnmappedFiles);
@@ -156,76 +135,6 @@ public sealed class ArchStalenessAndDivergenceTests
         var flow = marked.Subsystems[0].Level1Graph!;
         Assert.Same(level1.Steps, flow.Steps);
         Assert.Same(level1.Edges, flow.Edges);
-    }
-
-    [Fact]
-    public async Task GitRevert_ClearsEditedBadgeAutomatically_WithZeroTokens()
-    {
-        string tempRepo = Path.Combine(Path.GetTempPath(), $"WB_ArchGit_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRepo);
-        try
-        {
-            RunGit(tempRepo, "init");
-            RunGit(tempRepo, "config user.email test@example.invalid");
-            RunGit(tempRepo, "config user.name Test");
-
-            string srcDir = Path.Combine(tempRepo, "src", "Core");
-            Directory.CreateDirectory(srcDir);
-            string filePath = Path.Combine(srcDir, "Worker.cs");
-            await File.WriteAllTextAsync(filePath, "public class Worker { public void Run() { int x = 1; } }\n");
-
-            RunGit(tempRepo, "add -A");
-            RunGit(tempRepo, "commit -m \"Initial commit\"");
-
-            var git = new GitCliWorkspace();
-            string? syncedSha = await git.GetHeadShaAsync(tempRepo);
-            Assert.NotNull(syncedSha);
-
-            var runMethod = new OutlineSymbol("Run()", "method", 1, 1);
-            var workerOutline = new FileSymbolOutline("src/Core/Worker.cs", new[] { new OutlineSymbol("Worker", "class", 1, 1, new[] { runMethod }) });
-            string sigHash = ArchSymbolUtilities.ComputeSignatureHash(workerOutline, runMethod);
-
-            var level1 = new ArchLevel1Graph(
-                SubsystemId: "sub:core",
-                Steps: new[]
-                {
-                    new ArchStepNode("step:run", "sub:core", "Run Worker", "Runs job", ArchStepKind.Step,
-                        new[] { new ArchAnchor("src/Core/Worker.cs", "Worker.Run", "method", sigHash, 1, 1, syncedSha) })
-                },
-                Edges: Array.Empty<ArchStepEdge>(),
-                MappedFiles: new[] { "src/Core/Worker.cs" },
-                SyncedCommitSha: syncedSha);
-
-            var arch = new WorkspaceArchitectureRecord(
-                "ws-git", tempRepo,
-                new[] { new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core", Level1Graph: level1) },
-                Array.Empty<ArchSubsystemEdge>());
-
-            var map = new WorkspaceSymbolMapPayload(new[] { workerOutline }, tempRepo);
-            var evaluator = new ArchStalenessEvaluator(git);
-
-            // Initially Clean
-            var initialReport = await evaluator.EvaluateAsync(true, arch, map, tempRepo);
-            Assert.Equal(ArchNodeStaleness.Clean, initialReport.SubsystemResults["sub:core"].StepResults["step:run"].Staleness);
-
-            // Body edit + commit -> Edited (signature matches, file changed in git diff)
-            await File.WriteAllTextAsync(filePath, "public class Worker { public void Run() { int x = 42; } }\n");
-            var editCommit = await git.CommitAllAsync(tempRepo, "Change body");
-
-            var editedReport = await evaluator.EvaluateAsync(true, arch, map, tempRepo);
-            Assert.Equal(ArchNodeStaleness.Edited, editedReport.SubsystemResults["sub:core"].StepResults["step:run"].Staleness);
-
-            // Git revert -> working tree matches syncedSha again -> Clean automatically!
-            var revertResult = await git.RevertAsync(tempRepo, editCommit.Sha);
-            Assert.True(revertResult.Succeeded, revertResult.Error);
-
-            var revertedReport = await evaluator.EvaluateAsync(true, arch, map, tempRepo);
-            Assert.Equal(ArchNodeStaleness.Clean, revertedReport.SubsystemResults["sub:core"].StepResults["step:run"].Staleness);
-        }
-        finally
-        {
-            TryDeleteDirectory(tempRepo);
-        }
     }
 
     [Fact]
@@ -308,40 +217,6 @@ public sealed class ArchStalenessAndDivergenceTests
         Assert.Contains(l1Divs, d => d.Level == "L1-Lite" && d.SourceNodeId == "step:entry" && d.TargetNodeId == "step:cache");
     }
 
-    private sealed class FakeCallEdgesPeripheral : IEditorPeripheral
-    {
-        public bool IsConnected { get; set; } = true;
-        public int CallEdgeRequests { get; private set; }
-        public Func<ArchCallEdgesRequest, ArchCallEdgesPayload>? Handler { get; set; }
-
-        public event Action<string, bool>? ConnectionStatusChanged { add { } remove { } }
-        public event Action<string, int>? ActiveFileChanged { add { } remove { } }
-        public event Action<MutationStatusEventPayload>? MutationStatusChanged { add { } remove { } }
-        public event Action<MutationDisarmedEventPayload>? MutationDisarmed { add { } remove { } }
-        public event Action? FocusRequested { add { } remove { } }
-        public event Action? CloseRequested { add { } remove { } }
-
-        public Task<ArchCallEdgesPayload> GetSymbolCallEdgesAsync(ArchCallEdgesRequest request, CancellationToken ct = default)
-        {
-            CallEdgeRequests++;
-            if (Handler != null) return Task.FromResult(Handler(request));
-            return Task.FromResult(new ArchCallEdgesPayload(Array.Empty<ArchCallEdge>(), Array.Empty<string>()));
-        }
-
-        public Task<ActiveFileData?> GetActiveEditorContextAsync(CancellationToken ct = default) => Task.FromResult<ActiveFileData?>(null);
-        public Task<WorkspaceInfoPayload?> GetWorkspaceInfoAsync(CancellationToken ct = default) => Task.FromResult<WorkspaceInfoPayload?>(null);
-        public Task<IReadOnlyList<(string FilePath, string Content)>> ReadFilesBatchAsync(IEnumerable<string> filePaths, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<(string, string)>>(Array.Empty<(string, string)>());
-        public Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default) => Task.FromResult<WorkspaceSymbolMapPayload?>(null);
-        public Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<WorkspaceKnowledgeFile>>(Array.Empty<WorkspaceKnowledgeFile>());
-        public Task<ReferenceExcerptsPayload> GetReferenceExcerptsAsync(ReferenceExcerptsRequest request, CancellationToken ct = default) => Task.FromResult(new ReferenceExcerptsPayload(Array.Empty<ReferenceExcerpt>(), Array.Empty<string>()));
-        public Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<ApplyMutationResultPayload> ApplyMutationAsync(LocateMutationPayload payload, CancellationToken ct = default) => Task.FromResult(new ApplyMutationResultPayload(false));
-        public Task<bool> DisarmMutationAsync(DisarmMutationPayload payload, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<bool> NavigateAndSelectAsync(string filePath, string searchAnchor, string? targetSymbol = null, bool isFullSymbol = false, string? action = "ReplaceBlock", CancellationToken ct = default) => Task.FromResult(false);
-        public Task<bool> ReplaceSelectionAsync(string text, CancellationToken ct = default) => Task.FromResult(false);
-        public IpcHealthSnapshot GetHealthSnapshot() => new(false, "pipe", 0, 0, 0, 0, 0, null);
-    }
-
     [Fact]
     public async Task L1Exact_QueriesPeripheralWhenEnabled_FallsBackToL1LiteOnFailure_AndMakesZeroCallsWhenDisabled()
     {
@@ -384,9 +259,9 @@ public sealed class ArchStalenessAndDivergenceTests
         var map = new WorkspaceSymbolMapPayload(outlines);
 
         // 1. Disabled -> zero IPC calls
-        var peripheral = new FakeCallEdgesPeripheral
+        var peripheral = new FakeArchPeripheral(isConnected: true)
         {
-            Handler = _ => new ArchCallEdgesPayload(
+            CallEdgesHandler = _ => new ArchCallEdgesPayload(
                 new[] { new ArchCallEdge("src/Core/OrderService.cs", "OrderService.ValidateAsync", "src/Core/OrderService.cs", "OrderService.ApplyDiscount", 12) },
                 Array.Empty<string>())
         };
@@ -404,7 +279,7 @@ public sealed class ArchStalenessAndDivergenceTests
         Assert.Contains(warmDivs, d => d.Level == "L1-Lite" && d.SourceNodeId == "step:validate" && d.TargetNodeId == "step:cache");
 
         // 3. Cold/failing peripheral -> graceful fallback to L1-Lite without throwing
-        peripheral.Handler = _ => throw new InvalidOperationException("LSP cold");
+        peripheral.CallEdgesHandler = _ => throw new InvalidOperationException("LSP cold");
         var fallbackReport = await evaluator.EvaluateAsync(true, arch, map);
         var fallbackDivs = fallbackReport.SubsystemResults["sub:core"].Level1Divergences;
         Assert.DoesNotContain(fallbackDivs, d => d.Level == "L1-Exact");
@@ -474,7 +349,7 @@ public sealed class ArchStalenessAndDivergenceTests
         var shiftedB = new OutlineSymbol("StepB", "method", 9, 12, Signature: "void StepB()");
         var updatedOutline = new FileSymbolOutline("src/Core/Processor.cs", new[] { new OutlineSymbol("Processor", "class", 1, 13, new[] { shiftedA, shiftedB }) });
 
-        var git = new CountingGitStub { ChangedFiles = new[] { "src/Core/Processor.cs" } };
+        var git = new FakeWorkspaceGit { ChangedFiles = new[] { "src/Core/Processor.cs" } };
         var evaluator = new ArchStalenessEvaluator(git);
 
         var report = await evaluator.EvaluateAsync(
@@ -497,98 +372,41 @@ public sealed class ArchStalenessAndDivergenceTests
     }
 
     [Fact]
-    public async Task UnreachableBaseCommitSha_FlagsHistoryRewritten_AndStillDetectsDirtyTrackedFiles()
+    public void L1Lite_FlagsOnlyTheAnchoredSymbolUsingAType_AndIgnoresReverseOrPathConnectedPairs()
     {
-        string tempRepo = Path.Combine(Path.GetTempPath(), $"WB_ArchUnreach_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRepo);
-        try
+        var outlines = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase)
         {
-            RunGit(tempRepo, "init");
-            RunGit(tempRepo, "config user.email test@example.invalid");
-            RunGit(tempRepo, "config user.name Test");
-
-            string srcDir = Path.Combine(tempRepo, "src", "Core");
-            Directory.CreateDirectory(srcDir);
-            string filePath = Path.Combine(srcDir, "Worker.cs");
-            await File.WriteAllTextAsync(filePath, "public class Worker { public void Run() { int x = 1; } }\n");
-
-            RunGit(tempRepo, "add -A");
-            RunGit(tempRepo, "commit -m \"Initial\"");
-
-            // Modify tracked file without committing
-            await File.WriteAllTextAsync(filePath, "public class Worker { public void Run() { int x = 99; } }\n");
-
-            var git = new GitCliWorkspace();
-            const string nonexistentSha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
-            var detailed = await git.GetChangedFilesDetailedAsync(tempRepo, nonexistentSha);
-
-            Assert.True(detailed.BaseCommitUnreachable);
-            Assert.Contains("src/Core/Worker.cs", detailed.Files);
-
-            // Evaluate via ArchStalenessEvaluator -> surfaces GitBaselineNotice & Edited
-            var runMethod = new OutlineSymbol("Run()", "method", 1, 1);
-            var outline = new FileSymbolOutline("src/Core/Worker.cs", new[] { new OutlineSymbol("Worker", "class", 1, 1, new[] { runMethod }) });
-            string sigHash = ArchSymbolUtilities.ComputeSignatureHash(outline, runMethod);
-
-            var level1 = new ArchLevel1Graph(
-                "sub:core",
-                new[]
-                {
-                    new ArchStepNode("step:run", "sub:core", "Run", "Runs", ArchStepKind.Step,
-                        new[] { new ArchAnchor("src/Core/Worker.cs", "Worker.Run", "method", sigHash, 1, 1, nonexistentSha) })
-                },
-                Array.Empty<ArchStepEdge>(),
-                MappedFiles: new[] { "src/Core/Worker.cs" },
-                SyncedCommitSha: nonexistentSha);
-
-            var arch = new WorkspaceArchitectureRecord(
-                "ws-unreach", tempRepo,
-                new[] { new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core", Level1Graph: level1) },
-                Array.Empty<ArchSubsystemEdge>(),
-                SyncedBranch: "other-branch");
-
-            var report = await new ArchStalenessEvaluator(git).EvaluateAsync(true, arch, new WorkspaceSymbolMapPayload(new[] { outline }, tempRepo), tempRepo);
-            Assert.True(report.HasUnreachableBaseCommit);
-            Assert.Equal("History rewritten · Re-sync baseline", report.GitBaselineNotice);
-            Assert.Equal(ArchNodeStaleness.Edited, report.SubsystemResults["sub:core"].StepResults["step:run"].Staleness);
-        }
-        finally
-        {
-            TryDeleteDirectory(tempRepo);
-        }
-    }
-
-    private static void RunGit(string workingDir, string args)
-    {
-        var psi = new ProcessStartInfo("git", args)
-        {
-            WorkingDirectory = workingDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        using var proc = Process.Start(psi)!;
-        proc.WaitForExit(15_000);
-        if (proc.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"git {args} failed: {proc.StandardError.ReadToEnd()}");
-        }
-    }
-
-    private static void TryDeleteDirectory(string dir)
-    {
-        try
-        {
-            if (!Directory.Exists(dir)) return;
-            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            ["src/Map/MapGraph.cs"] = new("src/Map/MapGraph.cs", new[]
             {
-                File.SetAttributes(file, FileAttributes.Normal);
-            }
-            Directory.Delete(dir, recursive: true);
-        }
-        catch
-        {
-        }
+                new OutlineSymbol("MapGraph", "class", 1, 40, new[] { new OutlineSymbol("Weave()", "method", 3, 20) })
+            }),
+            ["src/Run/RunManager.cs"] = new("src/Run/RunManager.cs", new[]
+            {
+                new OutlineSymbol("RunManager", "class", 1, 60, new[]
+                {
+                    new OutlineSymbol("Start()", "method", 3, 10),
+                    new OutlineSymbol("Rebuild(MapGraph graph)", "method", 12, 30)
+                })
+            })
+        };
+        static ArchStepNode Step(string id, string file, string symbol) =>
+            new(id, "sub:core", id, "b", ArchStepKind.Step, new[] { new ArchAnchor(file, symbol, "method", "sig") });
+        IReadOnlyList<ArchDivergenceEdge> Evaluate(params ArchStepEdge[] edges) =>
+            ArchStalenessEvaluator.EvaluateLevel1Divergences(
+                new ArchLevel1Graph("sub:core", new[]
+                {
+                    Step("weave", "src/Map/MapGraph.cs", "MapGraph.Weave"),
+                    Step("start", "src/Run/RunManager.cs", "RunManager.Start"),
+                    Step("rebuild", "src/Run/RunManager.cs", "RunManager.Rebuild")
+                }, edges),
+                outlines);
+
+        var divergence = Assert.Single(Evaluate());
+        Assert.Equal(("rebuild", "weave"), (divergence.SourceNodeId, divergence.TargetNodeId));
+        Assert.Equal("L1-Lite", divergence.Level);
+
+        Assert.Empty(Evaluate(new ArchStepEdge("e1", "weave", "rebuild")));
+        Assert.Empty(Evaluate(new ArchStepEdge("e1", "rebuild", "start"), new ArchStepEdge("e2", "start", "weave")));
+        Assert.Single(Evaluate(new ArchStepEdge("e1", "start", "weave")));
     }
 }

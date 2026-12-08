@@ -139,7 +139,10 @@ public sealed record BenchmarkCaseResult(
     IReadOnlyList<string> AllDriftFlags,
     string RawSubjectResponse,
     string GoldenAnswer,
-    double? QualityBeforeRejudge = null);
+    double? QualityBeforeRejudge = null,
+    // A change set whose first pass asked for files the case does not need: that first answer. RawSubjectResponse
+    // then holds the terminal pass the app runs next, which is the answer scored.
+    string? FirstPassResponse = null);
 
 public sealed record BenchmarkCategoryScore(
     string GroupName,

@@ -1,3 +1,4 @@
+using WonderBuild.Architecture;
 using WonderBuild.Presentation.Architecture;
 using WonderBuild.Presentation.Architecture.Graph;
 
@@ -38,5 +39,31 @@ public sealed class ArchStatusBadgePriorityTests
 
         Assert.Equal(ArchStatusBadgeKind.Drifted, Pick(drifted: 1, edited: 1, uncommitted: 1).Kind);
         Assert.Equal(ArchStatusBadgeKind.Broken, Pick(broken: 1, edited: 1, unsaved: 1).Kind);
+    }
+
+    [Fact]
+    public void ArchStepVertex_ExposesKindStalenessAnchorSummaryAndToggleState()
+    {
+        var step = new ArchStepVertex
+        {
+            NodeId = "step:validate",
+            SubsystemId = "sub:core",
+            Title = "Validate Token",
+            BehaviorSummary = "Checks signature and expiry",
+            Kind = ArchStepKind.Decision,
+            Staleness = ArchNodeStaleness.Drifted,
+            SplitScopeWarningText = "⚠ Split Scope (1/2 anchors in 'Core')"
+        };
+        step.Anchors.Add(new ArchAnchorChipViewModel("src/Core/Auth.cs", "Auth.Validate"));
+        step.Anchors.Add(new ArchAnchorChipViewModel("src/Core/Clock.cs", "Clock.UtcNow"));
+
+        Assert.Equal("Decision ◇", step.KindBadgeText);
+        Assert.Equal("Drifted", step.StalenessBadgeText);
+        Assert.True(step.CanUpdateStep);
+        Assert.True(step.HasSplitScopeWarning);
+        Assert.Equal("Auth.cs : Auth.Validate +1", step.PrimaryAnchorText);
+        Assert.False(step.IsAnchorsExpanded);
+        step.ToggleAnchorsCommand.Execute(null);
+        Assert.True(step.IsAnchorsExpanded);
     }
 }

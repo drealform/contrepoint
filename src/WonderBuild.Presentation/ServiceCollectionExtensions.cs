@@ -143,6 +143,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<CommitMessageDrafter>(),
             () => sp.GetRequiredService<IAgentProfileProvider>()));
         services.AddSingleton<SessionHistoryViewModel>();
+        services.AddSingleton<ArmChain>();
         services.AddSingleton<ActiveArmingHudViewModel>();
 
         // 4. Session & Coordination Infrastructure
@@ -191,6 +192,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ProblemsPillViewModel>();
         services.AddSingleton<IUserIntentRouter, UserIntentRouter>();
 
+        // The licence: one owner, its own file, validated once against Polar.
+        services.AddSingleton(sp => new WonderBuild.Presentation.Licensing.LicenseStore(sp.GetRequiredService<UserSettingsManager>()));
+        services.TryAddSingleton<WonderBuild.Presentation.Licensing.ILicenseValidator, WonderBuild.Presentation.Licensing.PolarLicenseValidator>();
+        services.AddSingleton(sp => new WonderBuild.Presentation.Licensing.LicenseService(
+            sp.GetRequiredService<WonderBuild.Presentation.Licensing.LicenseStore>(),
+            sp.GetRequiredService<WonderBuild.Presentation.Licensing.ILicenseValidator>(),
+            sp.GetRequiredService<UserSettingsManager>()));
+        services.AddSingleton<LicenseReminderViewModel>();
+
         // 6. Settings Sections Registration
         services.AddSingleton<ISettingsSectionViewModel, GeneralSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, PipelineSettingsSectionViewModel>();
@@ -198,6 +208,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISettingsSectionViewModel, AudioSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, AppearanceSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, AgentProfilesSettingsSectionViewModel>();
+        services.AddSingleton<ISettingsSectionViewModel, LicenseSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, AboutSettingsSectionViewModel>();
         services.AddSingleton<WorkspaceSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel>(sp =>

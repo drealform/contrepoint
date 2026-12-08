@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { LocateMutationPayload } from '../ipc/types';
+import { LocateMutationPayload, LocateMutationResultPayload } from '../ipc/types';
 import { mutationTracker } from '../tracking/mutationTracker';
 import { assertFileUnchanged, hasBaseline } from '../core/driftValidator';
 import { normalizeText as normalizeBaselineText } from '../core/baselineDiff';
@@ -19,7 +19,30 @@ export { findSymbolByPath, handleNavigateAndSelect } from './editorNavigation';
 export { applyMutationDirectly, revertedFailure, reloadIfStaleOnDisk } from './editorDirectApply';
 export type { ApplyFailureStage, ApplyMutationResult } from './editorDirectApply';
 
-export async function locateAndPrepareMutation(payload: LocateMutationPayload, ticket: EditTicket = EditTicket.unlimited()): Promise<void> {
+/**
+ * The code the change would replace or delete as the file is now, found as Arm & Locate finds it but without showing,
+ * selecting, copying or arming anything, and without warnings (Inspection Focus's Before/After before the change is
+ * armed). Not found, an insertion or a whole-file creation or deletion: success false.
+ */
+export async function readReplacedText(payload: LocateMutationPayload): Promise<LocateMutationResultPayload> {
+  const traits = traitsOf(payload.action);
+  if (traits.isInsert || traits.action === 'CreateFile' || traits.action === 'DeleteFile') return { success: false };
+
+  const uri = await resolveWorkspaceUri(payload.filePath);
+  const document = await vscode.workspace.openTextDocument(uri);
+  const { snapshot, resolution } = await locateInDocument(document, payload, { strict: false }, true);
+  if (!resolution.range || resolution.isDegradedSignatureOnly) return { success: false };
+
+  const plan = planEdit(snapshot, payload, resolution, 'arm');
+  if (!plan.ok) return { success: false };
+  return { success: true, replacedText: snapshot.getText(plan.editRange) };
+}
+
+/**
+ * Locates the change, selects it and arms it. Returns the code it replaces or deletes as found (Inspection Focus's
+ * Before/After); undefined for an insertion or a whole-file creation or deletion.
+ */
+export async function locateAndPrepareMutation(payload: LocateMutationPayload, ticket: EditTicket = EditTicket.unlimited()): Promise<string | undefined> {
   logger.info('editorCommands', `=== Begin locateAndPrepareMutation [${payload.mutationId}] Action=${payload.action} ===`);
 
   const traits = traitsOf(payload.action);
@@ -31,12 +54,12 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
 
   if (traits.action === 'CreateFile') {
     await handleCreateFileMutation(payload);
-    return;
+    return undefined;
   }
 
   if (traits.action === 'DeleteFile') {
     await handleDeleteFileMutation(payload);
-    return;
+    return undefined;
   }
 
   try {
@@ -71,10 +94,15 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
     const plan = planEdit(snapshot, payload, resolution, 'arm');
     if (!plan.ok) throw new Error(plan.reason);
     warnWhenUncheckable(payload, traits);
+    for (const warning of plan.warnings ?? []) {
+      logger.warn('editorCommands', `[${payload.mutationId}] ${warning}`);
+      void vscode.window.showWarningMessage(warning);
+    }
 
     // 3. The text to paste, and what the user selects: the replaced code, or the line an insertion goes before
     const selectionRange = toVsRange(plan.editRange);
     const finalPayload = plan.text;
+    const replacedText = traits.isInsert ? undefined : snapshot.getText(plan.editRange);
 
     // Nothing is selected, copied or armed once the time limit has passed: the Brain has been told it was not armed.
     if (!ticket.tryCommit()) throw new Error(timeLimitReason('armed'));
@@ -122,6 +150,7 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
         editor.setDecorations(dec, []);
       }
     });
+    return replacedText;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error('editorCommands', `Selection FAILED for [${payload.mutationId}]: ${msg}`);

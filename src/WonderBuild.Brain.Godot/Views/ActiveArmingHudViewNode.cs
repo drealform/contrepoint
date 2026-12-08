@@ -45,10 +45,19 @@ public partial class ActiveArmingHudViewNode : PanelContainer
     [Export] private Button _markDoneBtn = null!;
     [Export] private Button _discardBtn = null!;
 
+    private HBoxContainer _readyRow = null!;
+    private Label _readyLabel = null!;
+    private Label _readyPathLabel = null!;
+    private Button _armNextBtn = null!;
+    private Button _dismissNextBtn = null!;
+    private System.Windows.Input.ICommand? _armNextCommand;
+    private System.Windows.Input.ICommand? _dismissNextCommand;
+
     public override void _Ready()
     {
         ValidateExportedNodes();
         StyleTelemetry();
+        BuildReadyRow();
         WireActionButtons();
         ApplyTheme();
     }
@@ -74,6 +83,10 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         GodotStyleFactory.ApplyWpfButton(_disarmBtn, WpfButtonKind.Secondary, padX: 10, fontSize: 11, font: GodotFonts.Bold);
         GodotStyleFactory.ApplyWpfButton(_markDoneBtn, WpfButtonKind.Primary, padX: 12, fontSize: 11, font: GodotFonts.Bold);
         GodotStyleFactory.ApplyWpfButton(_discardBtn, WpfButtonKind.Danger, padX: 10, fontSize: 11, font: GodotFonts.Bold);
+        _readyLabel.AddThemeColorOverride("font_color", WpfColors.TextBright);
+        _readyPathLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        GodotStyleFactory.ApplyWpfButton(_armNextBtn, WpfButtonKind.Primary, padX: 12, fontSize: 11, font: GodotFonts.Bold);
+        GodotStyleFactory.ApplyWpfButton(_dismissNextBtn, WpfButtonKind.Secondary, padX: 10, fontSize: 11, font: GodotFonts.Bold);
     }
 
     public void Bind(ActiveArmingHudViewModel viewModel)
@@ -83,6 +96,10 @@ public partial class ActiveArmingHudViewNode : PanelContainer
 
         _viewModel = viewModel;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _armNextCommand = _viewModel.ArmNextCommand;
+        _dismissNextCommand = _viewModel.DismissNextCommand;
+        _armNextCommand.CanExecuteChanged += OnReadyCommandCanExecuteChanged;
+        _dismissNextCommand.CanExecuteChanged += OnReadyCommandCanExecuteChanged;
         RefreshAll();
     }
 
@@ -93,6 +110,10 @@ public partial class ActiveArmingHudViewNode : PanelContainer
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel = null;
         }
+        if (_armNextCommand != null) _armNextCommand.CanExecuteChanged -= OnReadyCommandCanExecuteChanged;
+        if (_dismissNextCommand != null) _dismissNextCommand.CanExecuteChanged -= OnReadyCommandCanExecuteChanged;
+        _armNextCommand = null;
+        _dismissNextCommand = null;
     }
 
     public override void _ExitTree()
@@ -110,6 +131,8 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         if (_disarmBtn != null) _disarmBtn.Pressed -= OnDisarmPressed;
         if (_markDoneBtn != null) _markDoneBtn.Pressed -= OnMarkDonePressed;
         if (_discardBtn != null) _discardBtn.Pressed -= OnDiscardPressed;
+        if (_armNextBtn != null) _armNextBtn.Pressed -= OnArmNextPressed;
+        if (_dismissNextBtn != null) _dismissNextBtn.Pressed -= OnDismissNextPressed;
 
         base._ExitTree();
     }
@@ -165,8 +188,53 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         }
     }
 
+    private void BuildReadyRow()
+    {
+        _readyRow = new HBoxContainer { Visible = false };
+        _readyRow.AddThemeConstantOverride("separation", 8);
+
+        _readyLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
+        _readyLabel.AddThemeFontOverride("font", GodotFonts.MonoBold);
+        _readyLabel.AddThemeFontSizeOverride("font_size", 13);
+        _readyLabel.ClipText = true;
+        _readyLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _readyRow.AddChild(_readyLabel);
+
+        _readyPathLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
+        _readyPathLabel.AddThemeFontOverride("font", GodotFonts.Mono);
+        _readyPathLabel.AddThemeFontSizeOverride("font_size", 12);
+        _readyPathLabel.ClipText = true;
+        _readyPathLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _readyRow.AddChild(_readyPathLabel);
+
+        _readyRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+
+        _armNextBtn = CreateReadyButton("☞ Arm next", "ArmingHud.ArmNext",
+            $"Arm & Locate the next change in the editor ({ActiveArmingHudViewModel.ArmNextShortcutText})");
+        _dismissNextBtn = CreateReadyButton("Dismiss", "ArmingHud.DismissNext", "Hide (Esc)");
+        _readyRow.AddChild(_armNextBtn);
+        _readyRow.AddChild(_dismissNextBtn);
+        AddChild(_readyRow);
+    }
+
+    private static Button CreateReadyButton(string text, string automationId, string tooltip)
+    {
+        var btn = new Button
+        {
+            Text = text,
+            TooltipText = tooltip,
+            CustomMinimumSize = new Vector2(0, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        btn.SetMeta("automation_id", automationId);
+        return btn;
+    }
+
     private void WireActionButtons()
     {
+        WireButton(_armNextBtn, OnArmNextPressed);
+        WireButton(_dismissNextBtn, OnDismissNextPressed);
+
         GodotStyleFactory.ApplyWpfButton(_inspectBtn, WpfButtonKind.Secondary, padX: 10, fontSize: 11, font: GodotFonts.Bold);
         WireButton(_inspectBtn, OnInspectPressed);
 
@@ -203,12 +271,17 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         RefreshAll();
     }
 
+    private void OnReadyCommandCanExecuteChanged(object? sender, EventArgs e) => RefreshAll();
+
     private void RefreshAll()
     {
         if (_viewModel == null || !IsInsideTree()) return;
 
         bool isArmed = _viewModel.IsArmed;
-        Visible = isArmed;
+        bool isReady = _viewModel.IsNextReady && !isArmed;
+        Visible = _viewModel.IsShown;
+        GetNode<HBoxContainer>("Row").Visible = isArmed;
+        _readyRow.Visible = isReady;
 
         if (isArmed && !_wasArmed)
         {
@@ -220,6 +293,15 @@ public partial class ActiveArmingHudViewNode : PanelContainer
             StopGlowPulse();
         }
         _wasArmed = isArmed;
+
+        if (isReady)
+        {
+            _readyLabel.Text = $"✓ Applied · Next: {_viewModel.NextTargetSymbol}";
+            _readyPathLabel.Text = _viewModel.NextFilePath ?? string.Empty;
+            _readyPathLabel.Visible = !string.IsNullOrWhiteSpace(_viewModel.NextFilePath);
+            _armNextBtn.Disabled = _viewModel.ArmNextCommand.CanExecute(null) != true;
+            _dismissNextBtn.Disabled = _viewModel.DismissNextCommand.CanExecute(null) != true;
+        }
 
         if (!isArmed) return;
 
@@ -314,6 +396,22 @@ public partial class ActiveArmingHudViewNode : PanelContainer
                 26,
                 0.75f);
             _viewModel.MarkDoneCommand.Execute(null);
+        }
+    }
+
+    private void OnArmNextPressed()
+    {
+        if (_viewModel?.ArmNextCommand.CanExecute(null) == true)
+        {
+            _viewModel.ArmNextCommand.Execute(null);
+        }
+    }
+
+    private void OnDismissNextPressed()
+    {
+        if (_viewModel?.DismissNextCommand.CanExecute(null) == true)
+        {
+            _viewModel.DismissNextCommand.Execute(null);
         }
     }
 

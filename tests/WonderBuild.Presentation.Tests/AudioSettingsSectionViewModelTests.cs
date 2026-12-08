@@ -90,7 +90,8 @@ public class AudioSettingsSectionViewModelTests
         Assert.False(item.HasNote);
         Assert.Null(item.Note);
 
-        Assert.All(vm.PropertyItems.Where(p => p != item), p => Assert.Null(p.NoteSourceName));
+        // The Sound Theme has its own note (a key benefit picked without a key).
+        Assert.All(vm.PropertyItems.Where(p => p != item && p.PropertyName != nameof(AudioSettingsSectionViewModel.SoundTheme)), p => Assert.Null(p.NoteSourceName));
     }
 
     [Fact]

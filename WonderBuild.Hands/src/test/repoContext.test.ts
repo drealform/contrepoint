@@ -75,6 +75,19 @@ describe('repository around the workspace folder', () => {
     }
   });
 
+  it('finds the real root when the folder itself is a link into the repository', { skip: !git && 'git not installed' }, async () => {
+    // <tmp>/ws -> <root>/src/App: two levels up from the link would leave the repository.
+    const linkParent = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-link-'));
+    const link = path.join(linkParent, 'ws');
+    try {
+      fs.symlinkSync(sub, link, 'junction');
+      const found = await findEnclosingRepoRoot(link);
+      assert.equal(found?.toLowerCase(), fs.realpathSync.native(root).toLowerCase());
+    } finally {
+      fs.rmSync(linkParent, { recursive: true, force: true });
+    }
+  });
+
   it('reads only the knowledge files at the root, labelled from the folder; a harness file only when there are none', () => {
     assert.deepEqual(readRepositoryKnowledge(root, sub), [{ relativePath: '../../agents.md', content: 'Repository rules.' }]);
 

@@ -168,18 +168,41 @@ public sealed partial class PlanCoordinator
     }
 
     /// <summary>
-    /// Regenerate on a stale task (decision 43): the mark is cleared and it runs again on the current state of the tasks
-    /// it needs, with a fresh delta; its old run's session goes when the new run starts.
+    /// Regenerate on a stale task (decision 43), or on a staged one whose change set the user wants made again (e.g. code
+    /// generated without its files): the stale mark is cleared and it runs again on the current state of the files and of
+    /// the tasks it needs, with a fresh delta; its old run's session goes when the new run starts.
+    /// <paramref name="withoutEarlierChanges"/>: this one run leaves the delta out (the changes of the tasks it needs that
+    /// are not on disk yet), so it is written against the files as they are; its code may then clash with those changes
+    /// when they are applied. Nothing is received, so the drift check has nothing to compare for it.
     /// </summary>
-    public async Task RegenerateStaleAsync(Guid taskId)
+    public async Task RegenerateRunAsync(Guid taskId, bool withoutEarlierChanges = false)
     {
         bool reset = await WithGateAsync(async () =>
         {
-            if (ActivePlan is not { } plan || Find(plan, taskId) is not { } task || !PlanRunState.IsStale(task)) return false;
+            if (ActivePlan is not { } plan || Find(plan, taskId) is not { } task ||
+                !(PlanRunState.IsStale(task) || task.Status == PlanTaskStatus.Staged)) return false;
             await SaveAsync(Replace(plan, task with { Status = PlanTaskStatus.Pending, StaleReason = null }));
             return true;
         });
-        if (reset) await RunNextAsync(taskId);
+        if (reset) await RunNextAsync(taskId, firstWithoutEarlierChanges: withoutEarlierChanges);
+    }
+
+    /// <summary>
+    /// Regenerate from a change set's own card: when <paramref name="runId"/> is the run of a staged or stale task of the
+    /// active plan, that task is regenerated (<see cref="RegenerateRunAsync"/>). False when it is not (a typed prompt's
+    /// run, say): the caller runs its prompt again.
+    /// </summary>
+    public async Task<bool> RegenerateStagedRunAsync(Guid runId, bool withoutEarlierChanges)
+    {
+        var taskId = await WithGateAsync<Guid?>(() => Task.FromResult(
+            ActivePlan is { } plan && plan.Tasks.FirstOrDefault(t => t.TaskRecordId == runId &&
+                (t.Status == PlanTaskStatus.Staged || PlanRunState.IsStale(t))) is { } task
+                ? task.Id
+                : (Guid?)null));
+        if (taskId is not { } regenerated) return false;
+
+        await RegenerateRunAsync(regenerated, withoutEarlierChanges);
+        return true;
     }
 
     /// <summary>Runs a failed or stopped task again.</summary>

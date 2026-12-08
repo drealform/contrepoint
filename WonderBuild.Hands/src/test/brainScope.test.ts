@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { brainScopeArgs, buildScopeProcessFilter, DEFAULT_PIPE_NAME, fallbackBrainScope, pipePathFor, resolveBrainScope } from '../ipc/brainScope';
+import { brainScopeArgs, DEFAULT_PIPE_NAME, fallbackBrainScope, pipePathFor, resolveBrainScope } from '../ipc/brainScope';
 import { stub } from './stubs';
 
 describe('brainScope', () => {
@@ -64,22 +64,5 @@ describe('brainScope', () => {
     assert.equal(scope.isIsolated, false);
     assert.deepEqual(brainScopeArgs(scope), ['--hands-pipe', 'WonderBuildBridge-cursor-4242']);
     assert.equal(fallbackBrainScope('weird kind/!', 1).pipeName, 'WonderBuildBridge-weirdkind-1');
-  });
-
-  it('a fallback window manages only Brains started with its own pipe; the default window leaves them alone', () => {
-    const fallback = buildScopeProcessFilter(fallbackBrainScope('vscode', 12));
-    assert.equal(fallback, "($_.CommandLine -and $_.CommandLine -match '--hands-pipe\\s+\\x22?WonderBuildBridge-vscode-12\\x22?(\\s|$)')");
-
-    useSettings({});
-    assert.match(buildScopeProcessFilter(resolveBrainScope()), /Contains\('--hands-pipe'\)/);
-  });
-
-  it('default scope never matches isolated Brains; isolated scope matches only its own profile', () => {
-    useSettings({});
-    assert.match(buildScopeProcessFilter(resolveBrainScope()), /-not .*--profile-root/);
-
-    const profile = path.join(os.tmpdir(), "it's", 'profile'); // absolute on every OS
-    useSettings({ pipeName: 'P', brainProfileRoot: profile });
-    assert.equal(buildScopeProcessFilter(resolveBrainScope()), `($_.CommandLine -and $_.CommandLine.Contains('${profile.replace("'", "''")}'))`);
   });
 });

@@ -37,9 +37,11 @@ internal sealed class ReadOnlyGraphActions : IMutationGraphActionHandler
     public Task RetryMutationAsync(ScopedMutationId targetId) => Task.CompletedTask;
     public bool IsReadOnly => true;
     public void RequestRevision(string note) { }
+    public void RequestRegenerate(bool withoutEarlierChanges) { }
     public void RequestQuickAsk(ScopedMutationId? change) { }
     public Task LoadAlternativeBranchAsync(AlternativeVertex vertex, PlanAlternative alternative) => Task.CompletedTask;
     public Task LoadUnloadedActiveMutationsAsync() => Task.CompletedTask;
+    public Task RetryFailedMutationsAsync() => Task.CompletedTask;
     public void ShowHydrationFiles(IReadOnlyList<string> files) { }
     public void ShowRawOutput(ScopedMutationId targetId) { }
 }

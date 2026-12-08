@@ -104,30 +104,42 @@ public partial class FocusSpotlightModalViewNode : Control
         RefreshAlerts(mut);
         RefreshCodeDiff(mut);
         RefreshFooterActions(mut);
+        RefreshExtras(mut);
+    }
+
+    /// <summary>Armed: the frame takes the graph's armed colour, so the two read as one state.</summary>
+    private void ApplyArmedFrame(bool armed)
+    {
+        if (_modalStyle == null) return;
+        _modalStyle.BorderColor = armed ? Brushes.MutationArmedBorder : WpfColors.AccentPrimary;
+        _modalStyle.SetBorderWidthAll(armed ? 3 : 2);
     }
 
     private void RefreshAllDoneBanner()
     {
         bool isAllDone = _viewModel?.FocusModal?.IsAllDone == true;
         _allDoneBanner.Visible = isAllDone;
-        if (isAllDone && !_wasAllDone)
+        if (isAllDone && _viewModel?.FocusModal is { } modal)
         {
-            GodotVfxHelper.PlayPopIn(_allDoneBanner, 0.2);
-            GodotVfxHelper.SpawnParticleBurst(
-                _modalCard,
-                _modalCard.Size / 2.0f,
-                GodotStyleFactory.ParseHex("#D4AF37"),
-                WpfColors.AccentSuccess,
-                48,
-                1.1f);
+            RefreshCompletionCard(modal);
+            if (!_wasAllDone) PlayCompletionArrival(modal);
         }
         _wasAllDone = isAllDone;
     }
 
     private void RefreshHeader(InspectionFocusViewModel mut)
     {
+        ApplyArmedFrame(mut.IsArmed);
         _targetSymbolLabel.Text = mut.TargetSymbol ?? string.Empty;
         _targetSymbolLabel.TooltipText = mut.TargetSymbol ?? string.Empty;
+
+        if (_positionPanel != null && _positionLabel != null)
+        {
+            _positionPanel.Visible = mut.HasPosition;
+            _positionLabel.Text = mut.PositionText;
+            _positionPanel.TooltipText = mut.PositionToolTip;
+            _positionLabel.TooltipText = mut.PositionToolTip;
+        }
 
         _scopeBadgeLabel.Text = mut.ScopeBadgeText ?? string.Empty;
         _scopeBadgeStyle.BorderColor = mut.IsDeleteAction ? Brushes.ScopeBadgeDeleteBorder : _scopeBadgeBorderDefault;
@@ -154,21 +166,24 @@ public partial class FocusSpotlightModalViewNode : Control
         _contextToggleBtn.SetPressedNoSignal(isContextExpanded);
         _contextToggle.SetText(isContextExpanded ? "▴" : "▾");
         _contextPanel.Visible = isContextExpanded;
-        _archOverviewLabel.Text = mut.ArchitectureDescription ?? string.Empty;
+        _archOverviewLabel.Text = mut.ArchitectureDescriptionShown;
         _branchContextLabel.Text = string.IsNullOrWhiteSpace(mut.AlternativeDescription) ? "Direct Plan" : mut.AlternativeDescription;
 
         _stateBadgeLabel.Text = mut.StateText ?? "READY";
         _stateBadgePanel.TooltipText = mut.StateToolTip ?? string.Empty;
-        _stateBadgeLabel.AddThemeColorOverride("font_color", GodotStyleFactory.ParseHex(mut.StateBadgeForegroundHex));
-        string badgeKey = string.Concat(mut.StateBadgeBackgroundHex, "|", mut.StateBadgeBorderHex);
+        // A light theme draws the state as the graph card does: a pale tint with dark text, not the dark canvas's block.
+        bool light = WpfColors.IsLightTheme;
+        string badgeBackground = light ? mut.Vertex.StatusBadgeLightBrushHex : mut.StateBadgeBackgroundHex;
+        _stateBadgeLabel.AddThemeColorOverride("font_color", GodotStyleFactory.ParseHex(light ? mut.Vertex.StatusBadgeLightForegroundHex : mut.StateBadgeForegroundHex));
+        string badgeKey = string.Concat(badgeBackground, "|", mut.StateBadgeBorderHex, "|", mut.IsArmed ? "armed" : "", "|", WpfColors.CurrentTheme);
         if (badgeKey != _lastStateBadgeKey)
         {
             _lastStateBadgeKey = badgeKey;
             _stateBadgePanel.AddThemeStyleboxOverride(
                 "panel",
                 GodotStyleFactory.CreateBadgeStyle(
-                    GodotStyleFactory.ParseHex(mut.StateBadgeBackgroundHex),
-                    GodotStyleFactory.ParseHex(mut.StateBadgeBorderHex),
+                    GodotStyleFactory.ParseHex(badgeBackground),
+                    mut.IsArmed ? Brushes.MutationArmedBorder : GodotStyleFactory.ParseHex(mut.StateBadgeBorderHex),
                     cornerRadius: 4,
                     padX: 8,
                     padY: 2));
@@ -195,8 +210,9 @@ public partial class FocusSpotlightModalViewNode : Control
         _filePathLabel.TooltipText = mut.FilePath ?? string.Empty;
 
         _anchorPanel.Visible = mut.HasAnchor;
-        _anchorLabel.Text = FormatSingleLineAnchor(mut.Anchor);
-        _anchorLabel.TooltipText = mut.Anchor ?? string.Empty;
+        // One line here, so a long anchor never takes the code's room; the whole anchor is in the tooltip.
+        _anchorLabel.Text = mut.AnchorPreview;
+        _anchorLabel.TooltipText = string.IsNullOrEmpty(mut.Anchor) ? string.Empty : $"Anchor: the code the change replaces or is placed by\n\n{mut.Anchor}";
 
         string code = mut.CodePayload ?? string.Empty;
         if (_codePayloadBox.Text != code || _lastHighlightedPath != mut.FilePath)
@@ -242,7 +258,9 @@ public partial class FocusSpotlightModalViewNode : Control
         bool canReDirectApply = mut.CanReDirectApply;
         bool canMarkDone = !mut.IsReadOnly && _viewModel?.MarkDoneCommand.CanExecute(null) == true;
         bool canDiscard = !mut.IsReadOnly && _viewModel?.DiscardCommand.CanExecute(null) == true;
-        string signature = $"{mut.IsReadOnly}|{canAsk}|{canReArm}|{canReDirectApply}|{mut.ReDirectApplyToolTip}|{canMarkDone}|{canDiscard}";
+        bool canApplyAndShow = !mut.IsReadOnly && _viewModel?.DirectApplyAndShowCommand.CanExecute(null) == true;
+        string? lastApplied = _viewModel?.ShowLastAppliedCommand.CanExecute(null) == true ? _viewModel.LastAppliedSymbol : null;
+        string signature = $"{mut.IsReadOnly}|{canAsk}|{canReArm}|{canReDirectApply}|{mut.ReDirectApplyToolTip}|{canMarkDone}|{canDiscard}|{canApplyAndShow}|{lastApplied}";
         if (signature == _lastMoreActionsSignature) return;
         _lastMoreActionsSignature = signature;
 
@@ -254,6 +272,23 @@ public partial class FocusSpotlightModalViewNode : Control
             _moreActionsPopup.SetItemMetadata(askIdx, "InspectionFocus.QuickAsk");
             _moreActionsPopup.SetItemDisabled(askIdx, !canAsk);
             _moreActionsPopup.SetItemTooltip(askIdx, "Quick Ask about this change: a question on the side, not saved");
+        }
+
+        // A direct apply leaves the editor in the background: these two bring it forward, on request only.
+        if (lastApplied != null)
+        {
+            _moreActionsPopup.AddItem($"[⇧L]   ◎ Show last applied: {lastApplied}", (int)ShowLastAppliedMenuId);
+            int showIdx = _moreActionsPopup.GetItemIndex((int)ShowLastAppliedMenuId);
+            _moreActionsPopup.SetItemMetadata(showIdx, "InspectionFocus.ShowLastApplied");
+            _moreActionsPopup.SetItemTooltip(showIdx, "Bring the editor forward with the code the last Apply wrote selected (Shift+L)");
+        }
+
+        if (canApplyAndShow)
+        {
+            _moreActionsPopup.AddItem("⤴      Apply & see", (int)DirectApplyAndShowMenuId);
+            int applySeeIdx = _moreActionsPopup.GetItemIndex((int)DirectApplyAndShowMenuId);
+            _moreActionsPopup.SetItemMetadata(applySeeIdx, "InspectionFocus.DirectApplyAndShow");
+            _moreActionsPopup.SetItemTooltip(applySeeIdx, "Apply this change directly, then bring the editor forward on it");
         }
 
         if (canReArm)
@@ -286,26 +321,5 @@ public partial class FocusSpotlightModalViewNode : Control
         }
 
         _moreActionsBtn.Visible = _moreActionsPopup.ItemCount > 0;
-    }
-
-    private static string FormatSingleLineAnchor(string? anchor)
-    {
-        if (string.IsNullOrWhiteSpace(anchor))
-        {
-            return string.Empty;
-        }
-
-        using var reader = new System.IO.StringReader(anchor);
-        string? line;
-        while ((line = reader.ReadLine()) != null)
-        {
-            string trimmed = line.Trim();
-            if (trimmed.Length > 0)
-            {
-                return trimmed;
-            }
-        }
-
-        return anchor.Trim();
     }
 }

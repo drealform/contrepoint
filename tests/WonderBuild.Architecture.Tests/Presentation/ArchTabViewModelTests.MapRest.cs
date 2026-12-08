@@ -8,7 +8,7 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Map the rest: the files no step covers become new flows beside the mapped ones.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabMappingTests : ArchTabTestBase
 {
     private static WorkspaceSymbolMapPayload RestMap() => new(new[]
     {

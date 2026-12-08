@@ -96,6 +96,8 @@ public static class PromptDefinitions
         Define(PromptIds.SchemaDiscoveryRequiredFiles, SchemaFile),
         Define(PromptIds.SchemaDiscoveryUsageSymbols, SchemaFile),
         Define(PromptIds.SchemaChangeSetMissingFiles, SchemaFile),
+        Define(PromptIds.SchemaChangeSetNotes, SchemaFile),
+        Define(PromptIds.SchemaChangeSetRisks, SchemaFile),
         Define(PromptIds.SchemaMutationId, SchemaFile),
         Define(PromptIds.SchemaMutationPath, SchemaFile),
         Define(PromptIds.SchemaMutationDesc, SchemaFile),

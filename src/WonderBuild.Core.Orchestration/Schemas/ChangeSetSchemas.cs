@@ -84,9 +84,11 @@ namespace WonderBuild.Core.Orchestration.Schemas
 
         [JsonPropertyName("notes")]
         [JsonConverter(typeof(StringOrStringArrayConverter))]
+        [SchemaPrompt(PromptIds.SchemaChangeSetNotes)]
         public string ArchitecturalNotes { get; init; } = string.Empty;
 
         [JsonPropertyName("risks")]
+        [SchemaPrompt(PromptIds.SchemaChangeSetRisks)]
         public IReadOnlyList<ChallengeItem>? Challenges { get; init; }
 
         [JsonPropertyName("options")]

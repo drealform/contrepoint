@@ -389,8 +389,8 @@
                 <Setter TargetName="SwBox" Property="Visibility" Value="Visible"/>
                 <Setter TargetName="SwBox" Property="CornerRadius" Value="5"/>
                 <Setter TargetName="SwBox" Property="VerticalAlignment" Value="Center"/>
-                <Setter TargetName="SwBox" Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
-                <Setter TargetName="SwBox" Property="Background" Value="{DynamicResource AccentSuccessBrush}"/>
+                <Setter TargetName="SwBox" Property="BorderBrush" Value="{DynamicResource ArchStagedBrush}"/>
+                <Setter TargetName="SwBox" Property="Background" Value="{DynamicResource ArchStagedBrush}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Swatch}" Value="BlastRadiusBadge">
                 <Setter TargetName="SwBox" Property="Visibility" Value="Visible"/>

@@ -170,9 +170,13 @@ namespace WonderBuild.Core.Llm
         // and the stage goes straight to the fallback profile. 0 waits for the network timeout.
         public int StallTimeoutSeconds { get; init; } = 0;
 
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal TimeSpan? StallTimeoutOverride { get; init; }
+
         public int GetMaxConcurrentRequests() => Math.Max(1, MaxConcurrentRequests);
 
-        public TimeSpan? GetStallTimeout() => StallTimeoutSeconds > 0 ? TimeSpan.FromSeconds(StallTimeoutSeconds) : null;
+        public TimeSpan? GetStallTimeout() =>
+            StallTimeoutOverride ?? (StallTimeoutSeconds > 0 ? TimeSpan.FromSeconds(StallTimeoutSeconds) : null);
 
         // Health gauge thresholds (seconds) for this profile's calls, per pass.
         public const double DefaultPhase0LatencyWarningSeconds = 10.0;

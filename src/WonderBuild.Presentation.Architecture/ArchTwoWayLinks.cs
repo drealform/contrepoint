@@ -40,7 +40,9 @@ internal static class ArchTwoWayLinks
                 IsTwoWay = true,
                 Weight = forward.Weight + back.Weight,
                 ArchEdgeId = forward.ArchEdgeId,
-                ConditionLabel = $"{forward.Weight} ⇄ {back.Weight} refs",
+                ConditionLabel = string.IsNullOrEmpty(forward.ConditionLabel) && string.IsNullOrEmpty(back.ConditionLabel)
+                    ? string.Empty
+                    : $"{forward.Weight} ⇄ {back.Weight} refs",
                 Reason = $"{Title(forward.Source)} → {Title(forward.Target)}: {forward.Reason}\n" +
                          $"{Title(back.Source)} → {Title(back.Target)}: {back.Reason}\n" +
                          "They use each other (a loop)."

@@ -28,7 +28,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
     private StagingSessionServices CreateServices(TaskStagingSession session) =>
         new(session, new StagingStatus(_logSink), _directApplyLimit, _dispatcher, _clipboard, _cueSounds,
-            () => NotifyGraphChanged(session), status => OnSessionStatus(session, status));
+            () => NotifyGraphChanged(session), status => OnSessionStatus(session, status), OnDirectlyApplied);
 
     /// <summary>Another task's session is shown: redraw it (its events already come through the tracker).</summary>
     private void OnSelectedSessionSwitched() =>

@@ -1,6 +1,7 @@
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Staleness;
+using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Vcs;
 
@@ -8,39 +9,6 @@ namespace WonderBuild.Architecture.Tests;
 
 public sealed class ArchUnsavedAndMultiRootStalenessTests
 {
-    /// <summary>Git whose changed files and history answer are set per workspace root.</summary>
-    private sealed class PerRootGitStub : IWorkspaceGit
-    {
-        public Dictionary<string, GitChangedFilesResult> ByRoot { get; } = new(StringComparer.OrdinalIgnoreCase);
-        /// <summary>The working tree's dirty files per root, answered for a query without a base commit.</summary>
-        public Dictionary<string, string[]> DirtyByRoot { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<string> QueriedRoots { get; } = new();
-        public List<string> Queries { get; } = new();
-
-        public static string Key(string root) => root.Replace('\\', '/').TrimEnd('/');
-
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotImplementedException();
-
-        public Task<GitChangedFilesResult> GetChangedFilesDetailedAsync(string workspaceRoot, string? baseCommitSha, CancellationToken ct = default)
-        {
-            string key = Key(workspaceRoot);
-            QueriedRoots.Add(key);
-            Queries.Add($"{key}|{baseCommitSha ?? "<dirty>"}");
-            if (string.IsNullOrWhiteSpace(baseCommitSha))
-            {
-                return Task.FromResult(new GitChangedFilesResult(DirtyByRoot.TryGetValue(key, out var dirty) ? dirty : Array.Empty<string>()));
-            }
-            return Task.FromResult(ByRoot.TryGetValue(key, out var result) ? result : new GitChangedFilesResult(Array.Empty<string>()));
-        }
-    }
-
     private const string ProcessorText =
         "class Processor\n" +
         "{\n" +
@@ -90,7 +58,7 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
             new[] { new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core", Level1Graph: level1) },
             Array.Empty<ArchSubsystemEdge>());
         var map = new WorkspaceSymbolMapPayload(new[] { outline }, "C:/Fake");
-        var evaluator = new ArchStalenessEvaluator(new PerRootGitStub());
+        var evaluator = new ArchStalenessEvaluator(new FakeWorkspaceGit());
 
         var onDisk = await evaluator.EvaluateAsync(true, arch, map, fileTextProvider: _ => ProcessorText);
         var steps = onDisk.SubsystemResults["sub:core"].StepResults;
@@ -151,7 +119,7 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
             new[] { new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/Core/**" }, "src/Core", Level1Graph: level1) },
             Array.Empty<ArchSubsystemEdge>());
         var map = new WorkspaceSymbolMapPayload(new[] { Outline("C:/Fake/src/Core/Processor.cs"), Outline("C:/Fake/src/Core/Other.cs") }, "C:/Fake");
-        var evaluator = new ArchStalenessEvaluator(new PerRootGitStub());
+        var evaluator = new ArchStalenessEvaluator(new FakeWorkspaceGit());
         var unsaved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "C:\\Fake\\src\\Core\\Other.cs" };
 
         var report = await evaluator.EvaluateAsync(true, arch, map, fileTextProvider: _ => ProcessorText, unsavedFiles: unsaved);
@@ -174,10 +142,10 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
             WriteFile(root1, "src/B.cs");   // root 1 only
             WriteFile(root2, "src/D.cs");   // root 2 only
 
-            var git = new PerRootGitStub();
+            var git = new FakeWorkspaceGit();
             // Root 2 changed its own A.cs and a B.cs that root 1's anchor does not live in; its baseline SHA is foreign.
-            git.ByRoot[PerRootGitStub.Key(root2)] = new GitChangedFilesResult(new[] { "src/A.cs", "src/B.cs", "src/D.cs" }, BaseCommitUnreachable: true);
-            git.ByRoot[PerRootGitStub.Key(root1)] = new GitChangedFilesResult(new[] { "src/A.cs" });
+            git.ByRoot[FakeWorkspaceGit.NormalizeRoot(root2)] = new GitChangedFilesResult(new[] { "src/A.cs", "src/B.cs", "src/D.cs" }, BaseCommitUnreachable: true);
+            git.ByRoot[FakeWorkspaceGit.NormalizeRoot(root1)] = new GitChangedFilesResult(new[] { "src/A.cs" });
 
             ArchStepNode Step(string id, string rel, string type) => new(
                 id, "sub:core", id, id, ArchStepKind.Step,
@@ -232,7 +200,7 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
     [Fact]
     public async Task SingleRoot_QueriesOnlyThePrimaryRoot_AndReportsNoCollisions()
     {
-        var git = new PerRootGitStub();
+        var git = new FakeWorkspaceGit();
         git.ByRoot["C:/Fake"] = new GitChangedFilesResult(new[] { "src/A.cs" });
 
         var level1 = new ArchLevel1Graph(
@@ -294,7 +262,7 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
             new[] { Outline("src/A.cs", "A"), Outline("src/B.cs", "B"), Outline("src/C.cs", "C"), Outline("src/D.cs", "D") },
             "C:/Fake");
 
-        var git = new PerRootGitStub();
+        var git = new FakeWorkspaceGit();
         git.ByRoot["C:/Fake"] = new GitChangedFilesResult(new[] { "src/A.cs", "src/B.cs" });
         git.DirtyByRoot["C:/Fake"] = new[] { "src/A.cs", "src/D.cs" };
         var unsaved = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "src/C.cs" };

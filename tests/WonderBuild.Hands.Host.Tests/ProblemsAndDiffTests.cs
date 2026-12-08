@@ -13,6 +13,7 @@ public sealed class ProblemsAndDiffTests : IDisposable
 {
     private static readonly CoreLocator Locator = new();
     private static readonly SettleTiming Quick = new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(2));
+    private static readonly TimeSpan QuickPushDebounce = TimeSpan.FromMilliseconds(40);
 
     private readonly FakeEditorHost _editor = new();
     private readonly HandsCommands _hands;
@@ -21,7 +22,7 @@ public sealed class ProblemsAndDiffTests : IDisposable
 
     public ProblemsAndDiffTests()
     {
-        _hands = new HandsCommands(_editor, Locator, new HostCapabilities(true, true, true, true, false, false, true), diagnosticsSettle: Quick);
+        _hands = new HandsCommands(_editor, Locator, new HostCapabilities(true, true, true, true, false, false, true), diagnosticsSettle: Quick, problemsPushDebounce: QuickPushDebounce);
         _hands.Notify = (method, payload) =>
         {
             lock (_notes) _notes.Add((method, JsonSerializer.SerializeToElement(payload)));
@@ -83,8 +84,8 @@ public sealed class ProblemsAndDiffTests : IDisposable
         {
             lock (_notes) return _notes.Where(n => n.Method == Problems.ChangedNotification).Select(n => n.Params).ToList();
         }
-        for (var deadline = DateTime.UtcNow.AddSeconds(10); Pushes().Count < 2 && DateTime.UtcNow < deadline;) await Task.Delay(50);
-        await Task.Delay(Problems.PushDebounce + TimeSpan.FromMilliseconds(200));
+        for (var deadline = DateTime.UtcNow.AddSeconds(10); Pushes().Count < 2 && DateTime.UtcNow < deadline;) await Task.Delay(15);
+        await Task.Delay(QuickPushDebounce + TimeSpan.FromMilliseconds(80));
 
         var pushes = Pushes();
         Assert.Equal(new[] { (1, 0), (1, 1) }, pushes.Select(p => (p.GetProperty("errorCount").GetInt32(), p.GetProperty("warningCount").GetInt32())));
@@ -113,12 +114,12 @@ public sealed class ProblemsAndDiffTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Git")]
     public async Task A_commit_is_shown_file_by_file_from_git()
     {
         string repo = _editor.Root;
         Git(repo, "init -q");
-        Git(repo, "config user.email t@example.invalid");
-        Git(repo, "config user.name Test");
+        File.AppendAllText(Path.Combine(repo, ".git", "config"), "\n[user]\n\temail = t@example.invalid\n\tname = Test\n[commit]\n\tgpgsign = false\n");
         _editor.Write("keep.txt", "one\n");
         _editor.Write("gone.txt", "bye\n");
         Git(repo, "add -A");

@@ -27,9 +27,10 @@ public sealed class GodotSettingsDialogService : ISettingsDialogService
         _openModalAction = null;
     }
 
-    public bool? ShowDialog()
+    public bool? ShowDialog(string? startTab = null)
     {
         var vm = _viewModelFactory();
+        vm.StartTab = startTab;
         _openModalAction?.Invoke(vm);
         return true;
     }

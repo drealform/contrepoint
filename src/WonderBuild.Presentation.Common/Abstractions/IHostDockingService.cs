@@ -11,6 +11,12 @@ public interface IHostDockingService
 {
     void RequestFocus();
     void RequestClose();
+
+    /// <summary>
+    /// The editor asked the Brain to close: asks the user first when there is work to lose, as the window's own close
+    /// does. True: go ahead (<see cref="RequestClose"/> then closes without asking again). Runs on the UI thread.
+    /// </summary>
+    Task<bool> ConfirmCloseAsync() => Task.FromResult(true);
     void FocusHost();
     string? PrepareHostActivation() => null;
 

@@ -51,6 +51,7 @@ public partial class DagEdgeRendererNode : Node2D
     {
         StagingEdgeKind.Structure,
         StagingEdgeKind.PlanNeed,
+        StagingEdgeKind.ArchHop,
         StagingEdgeKind.FileThread,
         StagingEdgeKind.Dependency,
         StagingEdgeKind.Divergence
@@ -132,6 +133,7 @@ public partial class DagEdgeRendererNode : Node2D
         _hoveredVertex = null;
         _hoverSources.Clear();
         _hoverTargets.Clear();
+        ResetTransitions();
         QueueRedraw();
     }
 
@@ -143,6 +145,7 @@ public partial class DagEdgeRendererNode : Node2D
     {
         if (ReferenceEquals(vertex, _hoveredVertex)) return;
         _hoveredVertex = vertex;
+        if (vertex != null) _haloStart = Now();
         RecomputeHoverNeighbours();
         QueueRedraw();
     }
@@ -174,12 +177,17 @@ public partial class DagEdgeRendererNode : Node2D
     /// The Architecture tab needs it: its cards sit at saved, user-dragged positions, so the layer-based dependency
     /// router (which turns past a layer's far edge) would send edges across the canvas and around in loops.
     /// </param>
+    /// <param name="newScene">
+    /// The graph was just mounted (a new view, level or re-map): its edges appear with the scene instead of drawing
+    /// themselves on, and a re-map's new divergences flash.
+    /// </param>
     public void BindGraphEdges(
         StagingGraph graph,
         IReadOnlyDictionary<IStagingVertex, VertexLayoutSlot> slots,
         CelestialThemeDescriptor palette,
         StagingLayoutOrientation orientation,
-        bool positionalRouting = false)
+        bool positionalRouting = false,
+        bool newScene = false)
     {
         _hoverPill?.HidePill();
         ArgumentNullException.ThrowIfNull(graph);
@@ -191,6 +199,8 @@ public partial class DagEdgeRendererNode : Node2D
         bool useThemeColor = palette.Theme == CelestialGraphTheme.AquinasNaturalLaw;
         _isLightTheme = CelestialThemePalette.GetShellPalette(palette.Theme).IsLight;
         _isMonochromeTheme = ArchThemeColors.IsMonochrome(palette.Theme);
+        _previousSegments.Clear();
+        _previousSegments.AddRange(_segments);
         _segments.Clear();
         _segmentLabels.Clear();
         _vertexRects.Clear();
@@ -229,7 +239,8 @@ public partial class DagEdgeRendererNode : Node2D
         {
             foreach (var edge in graph.Edges)
             {
-                if (ResolveKind(edge) != kind || edge is StagingEdge { IsHidden: true }) continue;
+                // An implied plan need keeps its segment: it is drawn only while a card it joins is hovered (_Draw).
+                if (ResolveKind(edge) != kind || edge is StagingEdge { IsHidden: true, IsImpliedNeed: false }) continue;
                 if (!slots.TryGetValue(edge.Source, out var srcSlot) ||
                     !slots.TryGetValue(edge.Target, out var tgtSlot))
                 {
@@ -260,6 +271,7 @@ public partial class DagEdgeRendererNode : Node2D
             _hoveredVertex = null;
         }
 
+        TrackEdgeTransitions(graph, newScene);
         RecomputeHoverNeighbours();
         QueueRedraw();
     }
@@ -300,6 +312,25 @@ public partial class DagEdgeRendererNode : Node2D
             }
             case StagingEdgeKind.PlanNeed:
             {
+                // Solid: a need is real, not a planned maybe. An implied need (shown while a task it joins is pointed at)
+                // is faint and still; a need into a settled task is dim and still.
+                if (edge is { IsImpliedNeed: true })
+                {
+                    return new EdgeStyle(new Color(accent, 0.5f), new Color(accent.Lightened(0.2f), 0.75f), 1.2f,
+                        Dashed: false, HasArrow: true, HasSourceDot: false, EdgeEnergyKind.None, 0f, 0, string.Empty);
+                }
+                if (edge is { IsQuiet: true })
+                {
+                    return new EdgeStyle(new Color(accent, 0.45f), BrightenForHover(accent), 1.3f,
+                        Dashed: false, HasArrow: true, HasSourceDot: false, EdgeEnergyKind.None, 0f, 0, string.Empty);
+                }
+                int seed = _animatedEdgeCount++;
+                return new EdgeStyle(new Color(accent, 0.85f), BrightenForHover(accent), 1.4f,
+                    Dashed: false, HasArrow: true, HasSourceDot: false, EdgeEnergyKind.PlanArc, seed * 0.29f, seed, string.Empty);
+            }
+            case StagingEdgeKind.ArchHop:
+            {
+                // The Architecture map's hop to another project or room: a dashed arrow (the legend's), with its arc.
                 int seed = _animatedEdgeCount++;
                 return new EdgeStyle(new Color(accent, 0.85f), BrightenForHover(accent), 1.6f,
                     Dashed: true, HasArrow: true, HasSourceDot: false, EdgeEnergyKind.PlanArc, seed * 0.29f, seed, string.Empty);
@@ -307,6 +338,11 @@ public partial class DagEdgeRendererNode : Node2D
             default:
             {
                 bool isPlanLink = edge is { Source: PlanGoalVertex or PlanTaskVertex } or { Target: PlanTaskVertex };
+                if (isPlanLink && edge is { IsQuiet: true })
+                {
+                    return new EdgeStyle(new Color(accent, 0.35f), BrightenForHover(accent), 1.1f,
+                        Dashed: true, HasArrow: false, HasSourceDot: false, EdgeEnergyKind.None, 0f, 0, string.Empty);
+                }
                 if (isPlanLink)
                 {
                     int seed = _animatedEdgeCount++;
@@ -332,8 +368,8 @@ public partial class DagEdgeRendererNode : Node2D
     {
         if (_positionalRouting) return DependencyEdgeRouter.RoutePositional(ToRect(src), ToRect(tgt));
 
-        // A plan need or divergence is routed like a dependency: both join cards that may be far apart, with other cards between.
-        if (kind is StagingEdgeKind.Dependency or StagingEdgeKind.PlanNeed or StagingEdgeKind.Divergence)
+        // A plan need, hop or divergence is routed like a dependency: each joins cards that may be far apart, with other cards between.
+        if (kind is StagingEdgeKind.Dependency or StagingEdgeKind.PlanNeed or StagingEdgeKind.ArchHop or StagingEdgeKind.Divergence)
         {
             return DependencyEdgeRouter.Route(
                 ToRect(src),
@@ -418,6 +454,13 @@ public partial class DagEdgeRendererNode : Node2D
     internal void ApplyVisualEffects(bool enabled)
     {
         _visualEffectsEnabled = enabled;
+        if (!enabled)
+        {
+            _revealStarts.Clear();
+            _fadingSegments.Clear();
+            _flashStarts.Clear();
+            _traceStart = double.NegativeInfinity;
+        }
         QueueRedraw();
     }
 
@@ -431,9 +474,15 @@ public partial class DagEdgeRendererNode : Node2D
 
     public void AdvancePulse(float delta)
     {
-        if (!_visualEffectsEnabled || !_edgeEffectsEnabled || _animatedEdgeCount == 0) return;
-        _elapsedTime = (_elapsedTime + delta) % 10000.0f;
-        _pulsePhase = (_pulsePhase + (delta * 0.55f)) % 1.0f;
+        bool pulsing = _visualEffectsEnabled && _edgeEffectsEnabled && _animatedEdgeCount > 0;
+        // A transition keeps the layer redrawing until it ends, with or without moving edges (ended ones are dropped here).
+        bool transitioning = HasRunningTransitions(Now());
+        if (!pulsing && !transitioning) return;
+        if (pulsing)
+        {
+            _elapsedTime = (_elapsedTime + delta) % 10000.0f;
+            _pulsePhase = (_pulsePhase + (delta * 0.55f)) % 1.0f;
+        }
         QueueRedraw();
     }
 
@@ -461,6 +510,7 @@ public partial class DagEdgeRendererNode : Node2D
         for (int i = 0; i < _segments.Count; i++)
         {
             if (selectableOnly && string.IsNullOrEmpty(_segments[i].Edge?.ArchEdgeId)) continue;
+            if (!IsShown(_segments[i])) continue;
             var points = _segments[i].PathPoints;
             for (int p = 1; p < points.Length; p++)
             {
@@ -483,23 +533,37 @@ public partial class DagEdgeRendererNode : Node2D
         QueueRedraw();
     }
 
+    private bool JoinsHoveredVertex(EdgeSegment seg) => _hoveredVertex != null &&
+        (ReferenceEquals(seg.Source, _hoveredVertex) || ReferenceEquals(seg.Target, _hoveredVertex));
+
+    /// <summary>Drawn now: always, except an implied plan need, which shows only while a card it joins is hovered.</summary>
+    private bool IsShown(EdgeSegment seg) => seg.Edge is not { IsImpliedNeed: true } || JoinsHoveredVertex(seg);
+
     public override void _Draw()
     {
-        DrawHoverHalos();
+        double now = Now();
+        DrawHoverHalos(now);
+        NoteSelectedEdge(now);
+        DrawFadingSegments(now);
 
         for (int i = 0; i < _segments.Count; i++)
         {
             var seg = _segments[i];
-            bool joinsHoveredVertex = _hoveredVertex != null &&
-                (ReferenceEquals(seg.Source, _hoveredVertex) || ReferenceEquals(seg.Target, _hoveredVertex));
-            // The Architecture tab's selected edge stays lit like a hovered one.
-            DrawSegment(seg, i == _hoveredIndex || joinsHoveredVertex || seg.Edge is { IsSelected: true });
+            if (!IsShown(seg)) continue;
+            // The Architecture tab's selected edge stays lit like a hovered one. An implied need shows only while a
+            // card it joins is hovered, and stays faint then.
+            bool lit = i == _hoveredIndex || seg.Edge is { IsSelected: true } || (JoinsHoveredVertex(seg) && seg.Edge is not { IsImpliedNeed: true });
+            DrawDivergenceFlash(seg, now);
+            DrawSegment(seg, lit, RevealProgress(seg, now));
+            DrawSelectionTrace(seg, now);
         }
 
-        // Transition labels stay on (the hovered edge shows its full reason pill instead).
+        // Transition labels stay on. The hovered edge shows its full reason pill instead, when it has one: a hand-over
+        // between flows has no reason, so its label ("2 hand-overs · 1 back") stays while it is hovered.
         for (int i = 0; i < _segments.Count && i < _segmentLabels.Count; i++)
         {
-            if (i != _hoveredIndex && _segmentLabels[i].Text.Length > 0) DrawEdgeLabel(_segments[i], i);
+            bool pillReplacesLabel = i == _hoveredIndex && _segments[i].Style.Reason.Length > 0;
+            if (!pillReplacesLabel && _segmentLabels[i].Text.Length > 0) DrawEdgeLabel(_segments[i], i);
         }
 
         // The hovered edge's pill is drawn by the layer above the cards (EdgeHoverPillNode), so cards never hide it; it
@@ -580,39 +644,57 @@ public partial class DagEdgeRendererNode : Node2D
     /// Rings just outside the hovered card and its neighbours: this layer sits under the cards, so only the outset shows.
     /// Colours follow the WPF vertex triggers: hovered AccentLight, sources TextMuted, targets TextSecondary.
     /// </summary>
-    private void DrawHoverHalos()
+    private void DrawHoverHalos(double now)
     {
         if (_hoveredVertex == null) return;
 
+        // They fade in while they grow out from under the card (this layer is under the cards, so a ring starts hidden).
+        float progress = HaloProgress(now);
         foreach (var source in _hoverSources)
         {
-            DrawHalo(source, _sourceHaloColor, NeighbourHaloWidth);
+            DrawHalo(source, _sourceHaloColor, NeighbourHaloWidth, progress);
         }
 
         foreach (var target in _hoverTargets)
         {
-            DrawHalo(target, _targetHaloColor, NeighbourHaloWidth);
+            DrawHalo(target, _targetHaloColor, NeighbourHaloWidth, progress);
         }
 
-        DrawHalo(_hoveredVertex, _hoveredHaloColor, HaloWidth);
+        DrawHalo(_hoveredVertex, _hoveredHaloColor, HaloWidth, progress);
     }
 
-    private void DrawHalo(IStagingVertex vertex, Color color, int width)
+    private void DrawHalo(IStagingVertex vertex, Color color, int width, float progress)
     {
         if (!_vertexRects.TryGetValue(vertex, out var rect)) return;
 
+        float outset = HaloOutset * (0.3f + (0.7f * progress));
         _haloStyle ??= new StyleBoxFlat { DrawCenter = false, AntiAliasing = true };
-        _haloStyle.BorderColor = color;
+        _haloStyle.BorderColor = new Color(color, color.A * progress);
         _haloStyle.SetBorderWidthAll(width);
-        _haloStyle.SetCornerRadiusAll(_haloCornerRadius + (int)HaloOutset);
-        DrawStyleBox(_haloStyle, rect.Grow(HaloOutset));
+        _haloStyle.SetCornerRadiusAll(_haloCornerRadius + (int)outset);
+        DrawStyleBox(_haloStyle, rect.Grow(outset));
     }
 
-    private void DrawSegment(EdgeSegment seg, bool isHovered)
+    /// <param name="reveal">How far the edge has drawn itself on (1: whole, with its arrowhead and energy).</param>
+    /// <param name="alpha">Its opacity while it fades out.</param>
+    private void DrawSegment(EdgeSegment seg, bool isHovered, float reveal = 1.0f, float alpha = 1.0f)
     {
         var style = seg.Style;
         var color = isHovered ? style.HoverColor : style.Color;
         float thickness = isHovered ? style.Width + HoverWidthBoost : style.Width;
+        bool whole = reveal >= 1.0f && alpha >= 1.0f;
+        if (!whole)
+        {
+            // Drawing on: it fades in as it grows. The arrowhead, the source dot and the energy wait for the whole line.
+            color = new Color(color, color.A * alpha * Math.Min(1.0f, 0.35f + reveal));
+            if (reveal < 1.0f)
+            {
+                var partial = PartialRoute(seg, reveal);
+                if (style.Dashed) DrawDashedPolyline(partial, color, thickness);
+                else DrawPolyline(partial, color, thickness, true);
+                return;
+            }
+        }
 
         if (style.Dashed)
         {
@@ -621,7 +703,7 @@ public partial class DagEdgeRendererNode : Node2D
         else
         {
             DrawPolyline(seg.LinePoints, color, thickness, true);
-            if (style.Hollow) DrawPolyline(seg.LinePoints, WpfColors.CanvasBackground, ParallelHollowWidth, true);
+            if (style.Hollow) DrawPolyline(seg.LinePoints, new Color(WpfColors.CanvasBackground, alpha), ParallelHollowWidth, true);
         }
 
         if (style.HasSourceDot)
@@ -653,7 +735,7 @@ public partial class DagEdgeRendererNode : Node2D
             }
         }
 
-        if (_visualEffectsEnabled && _edgeEffectsEnabled)
+        if (whole && _visualEffectsEnabled && _edgeEffectsEnabled)
         {
             DrawEnergy(seg, color, isHovered);
         }

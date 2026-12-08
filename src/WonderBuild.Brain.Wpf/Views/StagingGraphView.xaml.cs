@@ -263,6 +263,7 @@ public partial class StagingGraphView : UserControl
         _watchedGraph.VertexAdded += OnGraphVertexAdded;
         _watchedGraph.VertexRemoved += OnGraphVertexRemoved;
         _watchedGraph.LocateRequested += OnGraphLocateRequested;
+        _watchedGraph.RemovedByUser += OnGraphRemovedByUser;
         foreach (var mutation in graph.Vertices.OfType<MutationVertex>())
         {
             WatchMutation(mutation);
@@ -273,6 +274,11 @@ public partial class StagingGraphView : UserControl
     }
 
     private void OnGraphLocateRequested(IReadOnlyList<IStagingVertex> vertices) => ScrollToCards(vertices, attemptsLeft: 10);
+
+    /// <summary>The user removed these cards (a rejected change, a removed plan task): they fade away while they leave.</summary>
+    private void OnGraphRemovedByUser(IReadOnlyList<IStagingVertex> vertices) =>
+        WonderBuild.Brain.Wpf.Common.RemovedCardFade.Play(GraphScrollViewer,
+            vertices.Select(v => GraphLayoutControl.GetVertexControl(v)).OfType<FrameworkElement>().ToList());
 
     /// <summary>
     /// Architecture's "Show in Staging Area": once the cards are laid out, scrolls (and zooms in to at least 80% when they
@@ -323,6 +329,7 @@ public partial class StagingGraphView : UserControl
             _watchedGraph.VertexAdded -= OnGraphVertexAdded;
             _watchedGraph.VertexRemoved -= OnGraphVertexRemoved;
             _watchedGraph.LocateRequested -= OnGraphLocateRequested;
+            _watchedGraph.RemovedByUser -= OnGraphRemovedByUser;
             _watchedGraph = null;
         }
 

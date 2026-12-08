@@ -84,6 +84,49 @@ public sealed partial class PlanGraphTests
     }
 
     [Fact]
+    public void A_need_already_reached_through_another_need_is_hidden_until_a_task_it_joins_is_pointed_at()
+    {
+        var coordinator = CreateCoordinator();
+        var first = new FakeTask(1, "Cache store") { TaskRecordId = Guid.NewGuid(), HasSettledRun = true };
+        var second = new FakeTask(2, "Use it", first.Id);
+        var third = new FakeTask(3, "Wire it", first.Id, second.Id);
+        var fourth = new FakeTask(4, "Test it", first.Id, second.Id, third.Id);
+        var side = new FakeTask(5, "Docs", first.Id);
+        var both = new FakeTask(6, "Release", side.Id, third.Id); // two branches: neither need is implied
+        coordinator.ShowPlan(new FakePlan(first, second, third, fourth, side, both));
+
+        var graph = Shown(coordinator);
+        PlanTaskVertex Node(FakeTask task) => graph.Vertices.OfType<PlanTaskVertex>().Single(v => ReferenceEquals(v.Task, task));
+        StagingEdge Edge(FakeTask source, FakeTask target)
+        {
+            Assert.True(graph.TryGetEdge(Node(source), Node(target), out var edge));
+            return Assert.IsType<StagingEdge>(edge);
+        }
+
+        // The chain 1 → 2 → 3 → 4 shows; 1 → 3, 1 → 4 and 2 → 4 are implied.
+        Assert.False(Edge(first, second).IsImpliedNeed);
+        Assert.False(Edge(second, third).IsImpliedNeed);
+        Assert.False(Edge(third, fourth).IsImpliedNeed);
+        Assert.All(new[] { Edge(first, third), Edge(first, fourth), Edge(second, fourth) }, e => Assert.True(e.IsImpliedNeed && e.IsHidden));
+        Assert.False(Edge(side, both).IsImpliedNeed);
+        Assert.False(Edge(third, both).IsImpliedNeed);
+
+        // Pointing at task 4 shows its implied needs, and only those; leaving hides them again.
+        Node(fourth).HoverCommand!.Execute(true);
+        Assert.False(Edge(first, fourth).IsHidden);
+        Assert.False(Edge(second, fourth).IsHidden);
+        Assert.True(Edge(first, third).IsHidden);
+        Node(fourth).HoverCommand!.Execute(false);
+        Assert.True(Edge(first, fourth).IsHidden);
+        Assert.Null(Node(both).HoverCommand); // nothing implied to show
+
+        // A need into a task that ran and was settled is quiet; the others are not.
+        Assert.False(Edge(first, second).IsQuiet);
+        Assert.True(graph.TryGetEdge(graph.Vertices.OfType<PlanGoalVertex>().Single(), Node(first), out var rootEdge));
+        Assert.True(Assert.IsType<StagingEdge>(rootEdge).IsQuiet);
+    }
+
+    [Fact]
     public void The_running_tasks_change_set_hangs_under_its_node_and_follows_its_edits()
     {
         var coordinator = CreateCoordinator();
@@ -383,6 +426,16 @@ public sealed partial class PlanGraphTests
 
         /// <summary>A task changed state (or a need was ticked): the plan graph is recomposed.</summary>
         public void Touch() => StructureChanged?.Invoke();
+
+        public event Action<Guid>? TaskRemovedByUser;
+
+        /// <summary>Remove task, as the plan does it: announced while the task is still there, then the graph is recomposed.</summary>
+        public void Remove(IPlanTaskNode task)
+        {
+            TaskRemovedByUser?.Invoke(task.Id);
+            _tasks.Remove(task);
+            StructureChanged?.Invoke();
+        }
     }
 
     private sealed class FakeTask : IPlanTaskNode

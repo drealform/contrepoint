@@ -82,7 +82,11 @@ internal sealed class PlanGraphOverlay
     {
         if (!ReferenceEquals(_plan, plan))
         {
-            if (_plan != null) _plan.StructureChanged -= OnStructureChanged;
+            if (_plan != null)
+            {
+                _plan.StructureChanged -= OnStructureChanged;
+                _plan.TaskRemovedByUser -= OnTaskRemovedByUser;
+            }
             if (plan == null || _plan?.PlanId != plan.PlanId)
             {
                 _settledRuns.Clear();
@@ -94,7 +98,11 @@ internal sealed class PlanGraphOverlay
             }
 
             _plan = plan;
-            if (_plan != null) _plan.StructureChanged += OnStructureChanged;
+            if (_plan != null)
+            {
+                _plan.StructureChanged += OnStructureChanged;
+                _plan.TaskRemovedByUser += OnTaskRemovedByUser;
+            }
         }
 
         Recompose();
@@ -113,6 +121,14 @@ internal sealed class PlanGraphOverlay
 
         Recompose();
         return true;
+    }
+
+    private void OnTaskRemovedByUser(Guid taskId)
+    {
+        if (_display is { } display && _taskVertices.FirstOrDefault(v => v.Task.Id == taskId) is { } vertex && display.ContainsVertex(vertex))
+        {
+            display.AnnounceRemovedByUser(new IStagingVertex[] { vertex });
+        }
     }
 
     private void OnStructureChanged() => _dispatcher.Invoke(() =>
@@ -162,11 +178,35 @@ internal sealed class PlanGraphOverlay
             graph.AddVertex(vertex);
         }
 
+        // A need already reached through another need is implied: hidden until a task it joins is pointed at, so a
+        // plan whose tasks each need every earlier one reads as a chain.
+        var implied = new List<StagingEdge>();
+        var needsOf = vertices.ToDictionary(v => v.Key, v => v.Value.Task.NeedIds.Where(vertices.ContainsKey).Distinct().ToList());
+        var reachedFrom = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var vertex in _taskVertices)
         {
-            var needs = vertex.Task.NeedIds.Where(vertices.ContainsKey).ToList();
-            if (needs.Count == 0) graph.AddEdge(new StagingEdge(root, vertex) { AccentColor = PlanEdgeColor });
-            foreach (var need in needs) graph.AddEdge(new StagingEdge(vertices[need], vertex) { AccentColor = PlanEdgeColor, Kind = StagingEdgeKind.PlanNeed });
+            var needs = needsOf[vertex.Task.Id];
+            bool quiet = vertex.Task.HasSettledRun && !vertex.Task.IsActive;
+            if (needs.Count == 0) graph.AddEdge(new StagingEdge(root, vertex) { AccentColor = PlanEdgeColor, IsQuiet = quiet });
+            foreach (var need in needs)
+            {
+                bool isImplied = needs.Any(other => other != need && Reached(other, needsOf, reachedFrom).Contains(need));
+                var edge = new StagingEdge(vertices[need], vertex)
+                {
+                    AccentColor = PlanEdgeColor, Kind = StagingEdgeKind.PlanNeed, IsImpliedNeed = isImplied, IsHidden = isImplied, IsQuiet = quiet
+                };
+                graph.AddEdge(edge);
+                if (isImplied) implied.Add(edge);
+            }
+        }
+
+        foreach (var vertex in _taskVertices)
+        {
+            var own = implied.Where(e => ReferenceEquals(e.Source, vertex) || ReferenceEquals(e.Target, vertex)).ToList();
+            vertex.HoverCommand = own.Count == 0 ? null : new RelayCommand<bool>(pointed =>
+            {
+                foreach (var edge in own) edge.IsHidden = !pointed;
+            });
         }
 
         foreach (var vertex in _taskVertices.Where(v => v.IsExpanded))
@@ -268,6 +308,19 @@ internal sealed class PlanGraphOverlay
     /// Copies a change set's nodes and edges under <paramref name="parent"/>; the loading spinner stays out (its orbit
     /// layout would take over the whole graph). False when there is no change set to show.
     /// </summary>
+    /// <summary>Every task <paramref name="task"/> builds on, directly or through other needs (memoised; a cycle stops).</summary>
+    private static HashSet<Guid> Reached(Guid task, IReadOnlyDictionary<Guid, List<Guid>> needsOf, Dictionary<Guid, HashSet<Guid>> reachedFrom)
+    {
+        if (reachedFrom.TryGetValue(task, out var known)) return known;
+        var reached = new HashSet<Guid>();
+        reachedFrom[task] = reached; // a cycle meets this set while it is filled, never loops
+        foreach (var need in needsOf[task])
+        {
+            if (reached.Add(need)) reached.UnionWith(Reached(need, needsOf, reachedFrom));
+        }
+        return reached;
+    }
+
     private static bool Nest(StagingGraph graph, PlanTaskVertex parent, StagingGraph changes)
     {
         var roots = changes.Vertices.OfType<ChangeSetRootVertex>().ToList();
@@ -382,6 +435,7 @@ internal sealed class PlanGraphOverlay
             graph.VertexRemoved += RemoveFromDisplay;
             graph.EdgeAdded += AddToDisplay;
             graph.EdgeRemoved += RemoveFromDisplay;
+            graph.RemovedByUser += ForwardRemovedByUser;
         }
         else
         {
@@ -389,7 +443,15 @@ internal sealed class PlanGraphOverlay
             graph.VertexRemoved -= RemoveFromDisplay;
             graph.EdgeAdded -= AddToDisplay;
             graph.EdgeRemoved -= RemoveFromDisplay;
+            graph.RemovedByUser -= ForwardRemovedByUser;
         }
+    }
+
+    /// <summary>A change rejected in a task's change set shown under its plan task: the plan graph's view shows its card.</summary>
+    private void ForwardRemovedByUser(IReadOnlyList<IStagingVertex> vertices)
+    {
+        if (_display is not { } display) return;
+        display.AnnounceRemovedByUser(vertices.Where(display.ContainsVertex).ToList());
     }
 
     private void AddToDisplay(IStagingVertex vertex)

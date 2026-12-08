@@ -36,7 +36,7 @@ public sealed class HandsCommands : IDisposable
     private readonly CommitDiff _commitDiff;
     private readonly Action<string> _log;
 
-    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null)
+    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null)
     {
         _editor = editor;
         _locator = locator;
@@ -47,7 +47,7 @@ public sealed class HandsCommands : IDisposable
         _symbolMap = new SymbolMap(editor, locator, write);
         _references = new ReferenceExcerpts(editor, write);
         _archCallEdges = new ArchCallEdges(editor, write);
-        _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle);
+        _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
         Tracker = new MutationTracker(editor, locator, (method, payload) =>
         {
@@ -60,6 +60,9 @@ public sealed class HandsCommands : IDisposable
 
     /// <summary>Sends a notification to the Brain (the pipe server's Notify once it runs).</summary>
     public Action<string, object?> Notify { get; set; } = (_, _) => { };
+
+    /// <summary>Close Brain's wait for the Brain's answer (<c>window/closeAnswer</c>).</summary>
+    public Brain.CloseRequest CloseRequests { get; } = new();
 
     /// <summary>The armed change, followed until the user makes it.</summary>
     public MutationTracker Tracker { get; }
@@ -89,6 +92,11 @@ public sealed class HandsCommands : IDisposable
 
     private CommandRouter CreateWorkspaceRouter() => new CommandRouter()
         .Register("host/getInfo", GetHostInfoAsync)
+        .Register("window/closeAnswer", p =>
+        {
+            CloseRequests.Receive(p.OptionalBool("closing"));
+            return true;
+        })
         .Register("workspace/getWorkspaceInfo", GetWorkspaceInfoAsync)
         .Register("workspace/getActiveFile", GetActiveFileAsync)
         .Register("workspace/readFile", ReadFileAsync)

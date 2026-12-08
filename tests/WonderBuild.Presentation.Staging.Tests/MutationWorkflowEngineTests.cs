@@ -78,6 +78,25 @@ public sealed class MutationWorkflowEngineTests
     }
 
     [Fact]
+    public async Task The_code_the_editor_reports_replacing_is_kept_on_the_change_and_an_answer_without_it_keeps_it()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { LocatedReplacedText = "void Old() { }" };
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var item = CreateItem("m1");
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.True(await engine.ArmAsync(item.Id));
+        Assert.Equal("void Old() { }", engine.CurrentlyArmedItem!.ReplacedText);
+
+        // A direct apply whose editor sends nothing keeps what the locate found.
+        dispatcher.LocatedReplacedText = null;
+        Assert.True(await engine.DirectApplyAsync(item.Id));
+        var applied = Assert.Single(engine.Items);
+        Assert.Equal(MutationLifecycleState.Applied, applied.State);
+        Assert.Equal("void Old() { }", applied.ReplacedText);
+    }
+
+    [Fact]
     public async Task ArmAsync_WhenDifferentItemAlreadyArmed_DisarmsPreviousFirst()
     {
         var dispatcher = new FakeMutationStagingDispatcher();

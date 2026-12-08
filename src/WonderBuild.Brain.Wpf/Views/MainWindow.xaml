@@ -484,8 +484,10 @@
             <!-- ================= LOGICAL BLOCK: TASK HISTORY STRIP ================= -->
             <views:TaskStripView Grid.Row="1" DataContext="{Binding History}"/>
 
+            <!-- ================= LOGICAL BLOCK: ROW 2 BANNERS (historical task, licence reminder) ================= -->
+            <StackPanel Grid.Row="2">
             <!-- ================= LOGICAL BLOCK: HISTORICAL TASK WARNING BANNER ================= -->
-            <Border Grid.Row="2"
+            <Border
                     Background="{DynamicResource WarningBadgeBackgroundBrush}"
                     BorderBrush="{DynamicResource WarningBadgeBorderBrush}"
                     BorderThickness="0,0,0,1"
@@ -510,6 +512,42 @@
                             FontSize="{DynamicResource AppFontSize.10.5}"/>
                 </DockPanel>
             </Border>
+
+            <!-- ================= LOGICAL BLOCK: LICENCE REMINDER (after the trial, without a key; Dismiss hides it for a day) ================= -->
+            <Border AutomationProperties.AutomationId="LicenceReminder"
+                    DataContext="{Binding LicenseReminder}"
+                    Background="{DynamicResource PanelBackgroundBrush}"
+                    BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                    BorderThickness="0,0,0,1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsVisible}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <!-- A light accent tint over the panel, so the strip stands out from the task strip without shouting -->
+                <Grid>
+                    <Rectangle Fill="{DynamicResource AccentPrimaryBrush}" Opacity="0.14" IsHitTestVisible="False"/>
+                    <DockPanel LastChildFill="True" Margin="12,5">
+                        <Button AutomationProperties.AutomationId="LicenceReminder.Dismiss" Content="Dismiss"
+                                Command="{Binding DismissCommand}" DockPanel.Dock="Right"
+                                Style="{DynamicResource SecondaryDarkButtonStyle}" Height="22" Padding="10,0" Margin="6,0,0,0"
+                                FontSize="{DynamicResource AppFontSize.11.5}"/>
+                        <Button AutomationProperties.AutomationId="LicenceReminder.GetKey" Content="Get a key"
+                                Command="{Binding GetKeyCommand}" DockPanel.Dock="Right"
+                                Style="{DynamicResource SecondaryDarkButtonStyle}" Height="22" Padding="10,0"
+                                FontSize="{DynamicResource AppFontSize.11.5}"/>
+                        <TextBlock Text="{Binding Text, Mode=OneTime}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.12.5}" Margin="0,0,8,0"/>
+                    </DockPanel>
+                </Grid>
+            </Border>
+            </StackPanel>
 
             <!-- ================= LOGICAL BLOCK: VISUAL STAGING AREA & DIAGNOSTICS WORKSPACES ================= -->
             <TabControl AutomationProperties.AutomationId="WorkspaceTabs" Grid.Row="3"
@@ -593,7 +631,7 @@
             <!-- ================= LOGICAL BLOCK: ACTIVE ARMING HUD STRIP ================= -->
             <views:ActiveArmingHudView Grid.Row="4" 
                                        DataContext="{Binding ArmingHud}"
-                                       Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       Visibility="{Binding IsShown, Converter={StaticResource BooleanToVisibilityConverter}}"
                                        Margin="12,4,12,2"/>
 
             <!-- ================= LOGICAL BLOCK: PROMPT & PROFILE CONTROLS (BOTTOM DOCKED) ================= -->

@@ -249,7 +249,7 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource ArchInProgressBrush}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Staged">
-                <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource ArchStagedBrush}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding StatusBadgeKind}" Value="Planned">
                 <Setter Property="BorderBrush" Value="{DynamicResource PlanAccentBrush}"/>
@@ -344,14 +344,26 @@
     </Style>
 
     <!-- Busy cards' hidden links (ArchBusyLinks, IArchLinkBadgeVertex): a filled blue chip, unlike the outlined status
-         badges and the teal lines; hover or select the card to show them. -->
+         badges and the teal lines; hover or select the card to show them. A drawn circled plus leads the text (the ⊕
+         character comes out too small in the UI font): these are links beyond the ones drawn. It scales with the text. -->
     <DataTemplate x:Key="ArchHiddenLinksBadgeTemplate">
         <Border AutomationProperties.AutomationId="Arch.CardHiddenLinks" ToolTip="{Binding HiddenLinksToolTip}"
                 Background="{DynamicResource ArchLinkBadgeBrush}"
-                CornerRadius="7" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                CornerRadius="7" Padding="5,0,6,0" Margin="6,0,0,0" VerticalAlignment="Center"
                 Visibility="{Binding HasHiddenLinks, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <TextBlock Text="{Binding HiddenLinksText}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.9.5}"
-                       Foreground="{DynamicResource ArchLinkBadgeTextBrush}"/>
+            <StackPanel Orientation="Horizontal">
+                <Viewbox Width="{DynamicResource AppFontSize.9.5}" Height="{DynamicResource AppFontSize.9.5}"
+                         VerticalAlignment="Center" Margin="0,0,4,0">
+                    <Canvas Width="12" Height="12">
+                        <Ellipse Canvas.Left="0.8" Canvas.Top="0.8" Width="10.4" Height="10.4" StrokeThickness="1.6"
+                                 Stroke="{DynamicResource ArchLinkBadgeTextBrush}"/>
+                        <Path Data="M 3.6,6 H 8.4 M 6,3.6 V 8.4" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Stroke="{DynamicResource ArchLinkBadgeTextBrush}"/>
+                    </Canvas>
+                </Viewbox>
+                <TextBlock Text="{Binding HiddenLinksText}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.9.5}"
+                           VerticalAlignment="Center" Foreground="{DynamicResource ArchLinkBadgeTextBrush}"/>
+            </StackPanel>
         </Border>
     </DataTemplate>
 
@@ -917,6 +929,7 @@
             </ContentControl.Style>
             <StackPanel>
                 <DockPanel LastChildFill="True">
+                    <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchHiddenLinksBadgeTemplate}" Focusable="False"/>
                     <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource ArchStatusBadgeTemplate}" Focusable="False"/>
                     <TextBlock Text="{Binding FileName}"
                                Style="{StaticResource ArchCardTitleStyle}"

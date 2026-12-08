@@ -140,10 +140,12 @@
                               ToolTip="{Binding AgentConfig.RunScopePreviewText}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- Quick mode is on: shown on the chip, since its switch lives in the dropdown -->
-                        <TextBlock Text="♃" FontSize="{DynamicResource AppFontSize.10}" VerticalAlignment="Center" Margin="0,0,2,0"
+                        <!-- Named in a word (amber), not by a sign; "Scope:" in the chip text says the rest -->
+                        <TextBlock Text="{x:Static components:AgentConfigViewModel.QuickChipLead}"
+                                   FontSize="{DynamicResource AppFontSize.11}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource WarningBadgeTextBrush}"
                                    ToolTip="Quick mode is on"
                                    Visibility="{Binding AgentConfig.IsQuickMode, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                        <TextBlock Text="☌ " FontSize="{DynamicResource AppFontSize.10}" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding AgentConfig.ScopeChipText}" 
                                    FontSize="{DynamicResource AppFontSize.11}"
                                    VerticalAlignment="Center" 
@@ -336,7 +338,7 @@
                   Width="13" Height="13"
                   Margin="0,0,5,0"
                   Style="{DynamicResource AgentWorkingSpinnerStyle}"
-                  Visibility="{Binding IsGenerating, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                  Visibility="{Binding IsWorking, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
             <!-- Current phase (Hydration / Design / Coding, Answering, Planning): pulses slowly while the model works -->
             <TextBlock Text="{Binding ActivePhaseLabel}"
@@ -351,12 +353,12 @@
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Collapsed"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsGenerating}" Value="True">
+                            <DataTrigger Binding="{Binding IsWorking}" Value="True">
                                 <Setter Property="Visibility" Value="Visible"/>
                             </DataTrigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding IsGenerating}" Value="True"/>
+                                    <Condition Binding="{Binding IsWorking}" Value="True"/>
                                     <Condition Binding="{Binding DataContext.AreVisualEffectsEnabled, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
                                 </MultiDataTrigger.Conditions>
                                 <MultiDataTrigger.EnterActions>

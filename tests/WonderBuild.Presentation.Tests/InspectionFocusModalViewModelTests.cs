@@ -158,6 +158,41 @@ public sealed class InspectionFocusModalViewModelTests
     }
 
     [Fact]
+    public async Task The_completion_card_closes_Inspection_Focus_by_itself_after_its_delay()
+    {
+        var (coord, modal, _) = CreateTestContext();
+        var vertex = new MutationVertex { Id = "m1", TargetSymbol = "Target", ReplacementCode = "code();" };
+        Enqueue(coord, vertex);
+        Assert.Equal(TimeSpan.FromSeconds(2.5), modal.AllDoneAutoClose);
+        modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(30);
+
+        modal.EnterFocusModeFor(vertex);
+        modal.AllIsDone();
+        Assert.True(modal.IsAllDone);
+
+        for (int i = 0; i < 100 && modal.IsFocusModeActive; i++) await Task.Delay(20);
+
+        Assert.False(modal.IsFocusModeActive);
+        Assert.False(modal.IsAllDone);
+    }
+
+    [Fact]
+    public async Task A_closed_window_stops_the_completion_cards_auto_close()
+    {
+        var (coord, modal, _) = CreateTestContext();
+        var vertex = new MutationVertex { Id = "m1", TargetSymbol = "Target", ReplacementCode = "code();" };
+        Enqueue(coord, vertex);
+        modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(30);
+        modal.EnterFocusModeFor(vertex);
+        modal.AllIsDone();
+
+        modal.Dispose();
+        await Task.Delay(150);
+
+        Assert.True(modal.IsFocusModeActive); // the timer was cancelled, so nothing ran on the closed window
+    }
+
+    [Fact]
     public void VertexStateTransition_ForwardsWithoutMultiplicativeFanOutAndUpdatesCommands()
     {
         var (coord, modal, _) = CreateTestContext();
@@ -187,7 +222,7 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.True(modal.DisarmCommand.CanExecute(null));
         Assert.True(focusVm.IsArmed);
         Assert.Equal("Locate Again", focusVm.LocateButtonText);
-        Assert.Contains("Re-Locate", focusVm.HotkeyHintText);
+        Assert.Contains("Locate Again", focusVm.HotkeyHintText);
         Assert.Contains("ACTIVE", focusVm.StateText);
         Assert.Equal(1, notifications.Count(p => p == nameof(InspectionFocusViewModel.State)));
         Assert.Equal(1, notifications.Count(p => p == nameof(InspectionFocusViewModel.IsArmed)));
@@ -321,6 +356,47 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.True(modal.IsFocusModeActive);
         Assert.False(modal.IsAllDone);
         Assert.Equal("m2", modal.InspectionFocusMutation?.Vertex.Id);
+    }
+
+    /// <summary>
+    /// The completion card names the plan's next task; with no change of it staged yet, Continue (Ctrl+Space) opens that
+    /// task, to be run.
+    /// </summary>
+    [Fact]
+    public async Task CompletionCard_NamesTheNextTask_AndContinueOpensItWhenItHasNoChangesYet()
+    {
+        var (sp, coord, _, modal) = CreatePlanContext();
+        var router = sp.GetRequiredService<IUserIntentRouter>();
+        var run1 = Guid.NewGuid();
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task2 = new FakePlanTask(2, "Use it", task1.Id);
+        var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
+        target1.AcceptPayload(Outline("m1", "src/A.cs"));
+        target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
+        coord.ShowPlan(new FakePlan(task1, task2));
+        var opened = new List<IPlanTaskNode>();
+        coord.PlanTaskFocusRequested += opened.Add;
+
+        await modal.FocusFirstAvailableMutationAsync();
+        coord.OrderedMutationQueue.Single().State = MutationState.Applied;
+        modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(10); // a next task gets the longer delay instead
+        modal.AdvanceFocusModeNext("m1");
+        await Task.Delay(150);
+
+        Assert.True(modal.IsAllDone);
+        Assert.Equal(TimeSpan.FromSeconds(5), modal.AllDoneAutoCloseWithNext);
+        Assert.Equal("✓ Task 1/2 done", modal.AllDoneText);
+        Assert.Equal("1 applied · 1 file", modal.AllDoneSummary);
+        Assert.Equal("Next: 2. Use it", modal.AllDoneNextText);
+        Assert.False(modal.IsPlanDone);
+
+        task1.IsActive = false;
+        task1.HasSettledRun = true;
+        Assert.True(router.TryExecuteShortcut(new(AppKey.Space, KeyModifier.Ctrl)));
+        for (int i = 0; i < 50 && opened.Count == 0; i++) await Task.Delay(10);
+
+        Assert.Same(task2, Assert.Single(opened));
+        Assert.False(modal.IsFocusModeActive);
     }
 
     [Fact]
@@ -609,6 +685,85 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.Equal("void Foo()", fakeDispatcher.LastPeekedAnchor);
         Assert.Null(coord.WorkflowEngine!.CurrentlyArmedItem);
         Assert.Equal(MutationState.Applied, vertex.State);
+    }
+
+    private static (StagingAreaCoordinatorViewModel Coord, InspectionFocusModalViewModel Modal, FakeMutationStagingDispatcher Dispatcher) CreateApplyContext(
+        params MutationVertex[] vertices)
+    {
+        var sp = PresentationHost.Create();
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(dispatcher));
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sessions,
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            stagingDispatcher: dispatcher);
+        var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        Enqueue(coord, vertices);
+        coord.WorkflowEngine!.InitializeChangeSet(StagingGraphEvaluator.ProjectToDomain(coord.OrderedMutationQueue));
+        return (coord, modal, dispatcher);
+    }
+
+    private static MutationVertex PendingChange(string id, string symbol, string challengeLevel = "low") => new()
+    {
+        Id = id,
+        FilePath = $"src/{symbol}.cs",
+        TargetSymbol = symbol,
+        SearchAnchor = $"void {symbol}()",
+        ReplacementCode = $"void {symbol}() {{ }}",
+        ChallengeLevel = challengeLevel,
+        State = MutationState.Pending
+    };
+
+    [Fact]
+    public async Task ShowLastApplied_AfterADirectApply_ShowsThatChangesCode_FromTheNextChangeToo()
+    {
+        var first = PendingChange("m1", "Foo");
+        var second = PendingChange("m2", "Bar");
+        var (coord, modal, dispatcher) = CreateApplyContext(first, second);
+        using var _ = modal;
+
+        modal.EnterFocusModeFor(first);
+        Assert.False(modal.ShowLastAppliedCommand.CanExecute(null));
+
+        await ((AsyncRelayCommand)modal.DirectApplyCommand).ExecuteAsync();
+
+        Assert.Equal(0, dispatcher.ShowAppliedCallCount); // a plain Apply stays in the app
+        Assert.Equal("m2", modal.InspectionFocusMutation?.Vertex.Id); // Inspect moved on to the next change
+        Assert.Equal("Foo", modal.LastAppliedSymbol);
+        Assert.Same(first, coord.LastDirectApplied);
+        Assert.True(modal.ShowLastAppliedCommand.CanExecute(null));
+
+        await ((AsyncRelayCommand)modal.ShowLastAppliedCommand).ExecuteAsync();
+
+        Assert.Equal(1, dispatcher.ShowAppliedCallCount);
+        Assert.Equal("src/Foo.cs", dispatcher.LastShownFilePath);
+        Assert.Equal("void Foo() { }", dispatcher.LastShownAppliedCode);
+    }
+
+    [Fact]
+    public async Task DirectApplyAndShow_AppliesThenShows_AndNeverSkipsTheHold()
+    {
+        var oneClick = PendingChange("m1", "Foo");
+        var held = PendingChange("m2", "Bar", challengeLevel: "moderate");
+        var (_, modal, dispatcher) = CreateApplyContext(oneClick, held);
+        using var _ = modal;
+
+        modal.EnterFocusModeFor(held);
+        Assert.True(modal.DirectApplyCommand.CanExecute(null));
+        Assert.False(modal.DirectApplyAndShowCommand.CanExecute(null));
+
+        modal.EnterFocusModeFor(oneClick);
+        await ((AsyncRelayCommand)modal.DirectApplyAndShowCommand).ExecuteAsync();
+
+        Assert.Equal(1, dispatcher.DirectApplyCallCount);
+        Assert.Equal(MutationState.Applied, oneClick.State);
+        Assert.Equal(1, dispatcher.ShowAppliedCallCount);
+        Assert.Equal("void Foo() { }", dispatcher.LastShownAppliedCode);
     }
 
     [Fact]

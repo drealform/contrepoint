@@ -60,7 +60,8 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         ObservableCollection<string> availableProfiles,
         IDiagnosticsLogSink? log = null,
         IUserConfirmationService? confirmation = null,
-        UserSettingsManager? settingsManager = null)
+        UserSettingsManager? settingsManager = null,
+        TimeSpan? saveDelay = null)
     {
         _confirmation = confirmation;
         _settingsManager = settingsManager ?? UserSettingsManager.Instance;
@@ -74,7 +75,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         SyncProfileChoices();
         AvailableProfiles.CollectionChanged += (_, _) => SyncProfileChoices();
         _log = log;
-        _saver = new DebouncedSave(SaveDraftAsync, SaveDelay, ex => Report("Could not save the plan draft", ex));
+        _saver = new DebouncedSave(SaveDraftAsync, saveDelay ?? SaveDelay, ex => Report("Could not save the plan draft", ex));
         _taskList = new PlanTaskList(Tasks, item =>
         {
             item.NotifyNeedsChanged();
@@ -336,8 +337,10 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     }
 
     /// <summary>
-    /// Follows the active session: its approved plan with unfinished work is shown, ready to resume, else its newest
-    /// draft, and a plan of another session is taken away (its edits saved first). A draft of this session is never replaced.
+    /// Follows the active session: its approved plan with unfinished work is loaded, ready to resume, else its newest
+    /// draft, and a plan of another session is taken away (its edits saved first). It is loaded, not put in front: the
+    /// history restore opens the latest tab, and only a plan's own tab (or its task's run) brings a plan to the front.
+    /// A plan of this session already loaded (its tab was opened, a draft) is never replaced.
     /// </summary>
     public async Task LoadResumableAsync(CancellationToken ct = default)
     {
@@ -347,9 +350,13 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
 
         await _dispatcher.InvokeAsync(() =>
         {
-            bool ofAnotherSession = _plan != null && _plan.SessionId != sessionId;
-            if (plan != null && (ofAnotherSession || !IsDraft)) Show(plan);
-            else if (ofAnotherSession) Close();
+            if (_plan != null && _plan.SessionId == sessionId) return;
+            if (plan != null)
+            {
+                Load(plan);
+                RaiseCommandStates();
+            }
+            else if (_plan != null) Close();
         });
     }
 
@@ -417,9 +424,14 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         OnDraftChanged(structure: true);
     }
 
+    /// <inheritdoc/>
+    public event Action<Guid>? TaskRemovedByUser;
+
     void IPlanTaskItemHost.Remove(PlanTaskItemViewModel item)
     {
-        if (IsEditable && _taskList.Remove(item)) OnDraftChanged(structure: true);
+        if (!IsEditable || !Tasks.Contains(item)) return;
+        TaskRemovedByUser?.Invoke(item.Id);
+        if (_taskList.Remove(item)) OnDraftChanged(structure: true);
     }
 
     bool IPlanTaskItemHost.CanMove(PlanTaskItemViewModel item, int offset) => _taskList.CanMove(item, offset);
@@ -580,7 +592,8 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     Task IPlanTaskItemHost.ResolvePausedAsync(PlanTaskItemViewModel item, bool regenerate) =>
         OnActivePlanAsync(() => _plans.ResolvePausedAsync(item.Id, regenerate));
 
-    Task IPlanTaskItemHost.RegenerateStaleAsync(PlanTaskItemViewModel item) => OnActivePlanAsync(() => _plans.RegenerateStaleAsync(item.Id));
+    Task IPlanTaskItemHost.RegenerateRunAsync(PlanTaskItemViewModel item, bool withoutEarlierChanges) =>
+        OnActivePlanAsync(() => _plans.RegenerateRunAsync(item.Id, withoutEarlierChanges));
 
     /// <summary>
     /// The coordinator acts on its active plan only. A plan shown after a restart (or opened from history) is made

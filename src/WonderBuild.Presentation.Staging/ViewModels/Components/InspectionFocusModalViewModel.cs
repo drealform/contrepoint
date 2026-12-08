@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Input;
 using WonderBuild.Core.Attributes;
+using WonderBuild.Presentation.Staging.Services;
 
 namespace WonderBuild.Presentation.Staging.ViewModels.Components;
 
@@ -12,7 +13,6 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     private readonly IDiagnosticsLogSink? _logSink;
     private AlternativeVertex? _currentParentAlternative;
     private IReadOnlyList<IMutationVertexProjection>? _currentReadOnlyQueue;
-    private CancellationTokenSource? _allDoneCts;
     private bool _isDisposed;
 
     [GenProp]
@@ -25,6 +25,44 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
 
     [GenProp]
     private bool _isAllDone;
+
+    /// <summary>The completion card's title: the task (of how many) done, the plan done, or every change applied.</summary>
+    [GenProp]
+    private string _allDoneText = AllChangesAppliedText;
+
+    public const string AllChangesAppliedText = "✓ Every change is applied";
+    public const string AllChangesHandledText = "✓ Every change is handled";
+
+    /// <summary>What happened to the task's changes: "5 applied · 1 rejected · 3 files".</summary>
+    [GenProp]
+    private string _allDoneSummary = string.Empty;
+
+    /// <summary>The plan's next task to work on ("Next: 3. Use it"); empty without a plan or once it is done.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasAllDoneNext))]
+    [AlsoNotify(nameof(AllDoneContinueText))]
+    private string _allDoneNextText = string.Empty;
+
+    /// <summary>The last open task of the plan is done: every task of the plan is.</summary>
+    [GenProp]
+    private bool _isPlanDone;
+
+    public bool HasAllDoneNext => AllDoneNextText.Length > 0;
+
+    /// <summary>
+    /// The completion card's Continue button: the next open change (the next task's, once staged), else the next task's
+    /// editor to run it.
+    /// </summary>
+    public string AllDoneContinueText => _allDoneNextTask is { } next ? $"Continue with Task {next.Number}  (Ctrl+Space)" : string.Empty;
+
+    /// <summary>The plan task Continue (Ctrl+Space) opens from the completion card.</summary>
+    private IPlanTaskNode? _allDoneNextTask;
+
+    partial void OnIsAllDoneChanged(bool value) => NotifyFocusCommandsCanExecuteChanged();
+
+    /// <summary>Before/After: the anchor beside the new code, as a diff; kept across changes.</summary>
+    [GenProp]
+    private bool _isBeforeShown;
 
     private InspectionFocusViewModel? _inspectionFocusMutation;
     object? IInspectionFocusModal.InspectionFocusMutation => InspectionFocusMutation;
@@ -134,9 +172,52 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             _currentReadOnlyQueue = null;
         }
 
+        // Where the change sits: its plan task (when a plan is shown) and its place among the changes Prev/Next walk.
+        var queue = GetCurrentContextQueue();
+        int changeIndex = ApplyCursor.IndexOf(queue, vertex.Id);
+        var planTask = _coordinator.PlanTaskOf(vertex);
+        var (positionText, positionToolTip) = InspectionFocusViewModel.FormatPosition(
+            planTask?.Task.Number ?? 0, planTask?.TaskCount ?? 0, planTask?.Task.Title,
+            changeIndex + 1, changeIndex < 0 ? 0 : queue.Count);
+
         InspectionFocusMutation?.Dispose();
-        InspectionFocusMutation = new InspectionFocusViewModel(vertex, archDesc, altDesc);
+        InspectionFocusMutation = new InspectionFocusViewModel(vertex, archDesc, altDesc)
+        {
+            PositionText = positionText,
+            PositionToolTip = positionToolTip,
+            PlanTaskTitle = planTask is { } t ? $"{t.Task.Number}. {t.Task.Title}" : string.Empty
+        };
+        RefreshNextUp();
         IsFocusModeActive = true;
+        _ = ReadReplacedTextAsync(vertex);
+    }
+
+    /// <summary>
+    /// Before/After before Arm &amp; Locate: a change not yet in the editor has no old code of its own, so the editor is
+    /// asked for it quietly (nothing moves there). Not for an applied change: its file already holds the new code.
+    /// </summary>
+    private async Task ReadReplacedTextAsync(MutationVertex vertex)
+    {
+        if (vertex.ReplacedText != null || vertex.State == MutationState.Applied || vertex.IsMarkedDone) return;
+        if (vertex.Action is MutationAction.InsertBefore or MutationAction.CreateFile or MutationAction.DeleteFile) return;
+
+        string? text;
+        try
+        {
+            text = await _coordinator.ReadReplacedTextAsync(vertex);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Debug(ex, "[InspectionFocus] Reading the replaced code of '{Id}' failed", vertex.Id);
+            return;
+        }
+        if (string.IsNullOrEmpty(text)) return;
+
+        _dispatcher.Invoke(() =>
+        {
+            // Arm & Locate may have answered first, with the code it found itself; an apply may have landed meanwhile.
+            if (vertex.ReplacedText == null && vertex.State != MutationState.Applied) vertex.ReplacedText = text;
+        });
     }
 
     [GenCommand]
@@ -158,34 +239,42 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         IsAllDone = false;
     }
 
+    private CancellationTokenSource? _allDoneCts;
+
+    /// <summary>How long the completion card stays before Inspection Focus closes by itself.</summary>
+    public TimeSpan AllDoneAutoClose { get; set; } = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>The same with a plan's next task on the card: longer, so Continue (Ctrl+Space) can be reached.</summary>
+    public TimeSpan AllDoneAutoCloseWithNext { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The task's last change is handled: the completion card shows what happened and what comes next. Inspection Focus
+    /// closes by itself after <see cref="AllDoneAutoClose"/> (<see cref="AllDoneAutoCloseWithNext"/> when a plan task
+    /// comes next), or sooner with Close (Esc); Continue (Ctrl+Space) moves on.
+    /// </summary>
     public void AllIsDone()
     {
-        _allDoneCts?.Cancel();
-        _allDoneCts?.Dispose();
-        _allDoneCts = new CancellationTokenSource();
-        var token = _allDoneCts.Token;
-
+        CancelAllDone();
+        BuildAllDone();
         IsAllDone = true;
-        Task.Run(async () =>
+
+        var delay = HasAllDoneNext ? AllDoneAutoCloseWithNext : AllDoneAutoClose;
+        var cts = _allDoneCts = new CancellationTokenSource();
+        var token = cts.Token;
+        _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(2500, token);
-                if (token.IsCancellationRequested) return;
-
+                await Task.Delay(delay, token);
                 _dispatcher.Invoke(() =>
                 {
-                    if (token.IsCancellationRequested) return;
-                    IsAllDone = false;
-                    IsFocusModeActive = false;
-                    InspectionFocusMutation?.Dispose();
-                    InspectionFocusMutation = null;
+                    if (!token.IsCancellationRequested && IsAllDone) ExitFocusMode();
                 });
             }
             catch (OperationCanceledException)
             {
             }
-        }, token);
+        });
     }
 
     [GenCommand(nameof(CanExecuteLocateAndCopy))]
@@ -209,6 +298,29 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
 
         await _coordinator.DirectApplyMutationAsync(vertex.ScopedId);
     }
+
+    ICommand IInspectionFocusModal.DirectApplyAndShowCommand => DirectApplyAndShowCommand;
+
+    /// <summary>Apply &amp; see: the direct apply, then the editor brought forward on the applied code (one click only: never past the hold).</summary>
+    [GenCommand(nameof(CanExecuteDirectApplyAndShow), Name = "DirectApplyAndShowCommand")]
+    public async Task ExecuteDirectApplyAndShowAsync()
+    {
+        if (InspectionFocusMutation == null) return;
+
+        var vertex = InspectionFocusMutation.Vertex;
+        if (!vertex.CanDirectApply || vertex.RequiresHoldToApply) return;
+
+        await _coordinator.DirectApplyAndShowAsync(vertex.ScopedId);
+    }
+
+    ICommand IInspectionFocusModal.ShowLastAppliedCommand => ShowLastAppliedCommand;
+
+    /// <summary>The symbol of the change a direct apply wrote last, or null: what Show last applied shows.</summary>
+    public string? LastAppliedSymbol => _coordinator.LastDirectApplied?.TargetSymbol;
+
+    /// <summary>Brings the editor forward on the change a direct apply wrote last; open or closed Inspect alike.</summary>
+    [GenCommand(nameof(CanExecuteShowLastApplied), Name = "ShowLastAppliedCommand")]
+    public Task ExecuteShowLastAppliedAsync() => _coordinator.ShowLastAppliedInEditorAsync();
 
     ICommand IInspectionFocusModal.ReArmCommand => ReArmCommand;
 
@@ -256,6 +368,11 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     }
 
     ICommand IInspectionFocusModal.AskAboutThisCommand => AskAboutThisCommand;
+
+    /// <summary>Copies the task's whole notes (Context shows at most 15 lines).</summary>
+    [GenCommand(Name = "CopyArchitectureDescriptionCommand")]
+    public Task CopyArchitectureDescriptionAsync() =>
+        _coordinator.CopyTextAsync(InspectionFocusMutation?.ArchitectureDescription ?? string.Empty);
 
     /// <summary>Quick Ask about the change shown.</summary>
     [GenCommand(nameof(CanAskAboutThis), Name = "AskAboutThisCommand")]
@@ -307,6 +424,75 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         }
     }
 
+    /// <summary>Before/After (B): shows the anchor beside the new code as a diff, or hides it.</summary>
+    [GenCommand(nameof(CanToggleBefore), Name = "ToggleBeforeCommand")]
+    public void ToggleBefore() => IsBeforeShown = !IsBeforeShown;
+
+    private bool CanToggleBefore() => IsFocusModeActive && InspectionFocusMutation is { OffersBeforeAfter: true };
+
+    private void BuildAllDone()
+    {
+        var queue = GetCurrentContextQueue();
+        int applied = queue.Count(m => m.State == MutationState.Applied);
+        int rejected = queue.Count(m => m.IsRejected);
+        int skipped = queue.Count(m => m.State == MutationState.Skipped && !m.IsRejected);
+        int failed = queue.Count(m => m.State is MutationState.Error or MutationState.Conflict && !m.IsRejected);
+        int files = queue.Where(m => m.State == MutationState.Applied).Select(m => m.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        AllDoneSummary = string.Join(" · ", new[]
+        {
+            Count(applied, "applied"), Count(rejected, "rejected"), Count(skipped, "skipped"), Count(failed, "failed"),
+            files > 0 ? (files == 1 ? "1 file" : $"{files} files") : null
+        }.Where(part => part != null));
+
+        bool allApplied = applied == queue.Count && queue.Count > 0;
+        if (InspectionFocusMutation is not { } shown || _coordinator.PlanTaskOf(shown.Vertex) is not { } task)
+        {
+            (AllDoneText, _allDoneNextTask, IsPlanDone) = (allApplied ? AllChangesAppliedText : AllChangesHandledText, null, false);
+            AllDoneNextText = string.Empty;
+            return;
+        }
+
+        (AllDoneText, _allDoneNextTask, IsPlanDone) = DescribePlanStep(task.Task, task.TaskCount, _coordinator.PlanTaskNodes);
+        AllDoneNextText = _allDoneNextTask is { } next ? $"Next: {next.Number}. {next.Title}" : string.Empty;
+
+        static string? Count(int n, string what) => n > 0 ? $"{n} {what}" : null;
+    }
+
+    /// <summary>
+    /// The completion card for a plan task: "Task n/c done" with the next open task (the next by number, else an earlier
+    /// one still open), or "Plan done" when no other task is open.
+    /// </summary>
+    public static (string Title, IPlanTaskNode? Next, bool PlanDone) DescribePlanStep(
+        IPlanTaskNode done, int taskCount, IReadOnlyList<IPlanTaskNode> tasks)
+    {
+        var open = tasks.Where(t => t.Id != done.Id && !t.HasSettledRun).OrderBy(t => t.Number).ToList();
+        if (open.Count == 0)
+            return (taskCount == 1 ? "✓ Plan done" : $"✓ Plan done · all {taskCount} tasks", null, true);
+
+        var next = open.FirstOrDefault(t => t.Number > done.Number) ?? open[0];
+        return ($"✓ Task {done.Number}/{taskCount} done", next, false);
+    }
+
+    /// <summary>
+    /// The change after the one shown, in the order Prev/Next walk and the Arm Chain arms: the first open one after it,
+    /// wrapping around (none when it is the last open one).
+    /// </summary>
+    private void RefreshNextUp()
+    {
+        if (InspectionFocusMutation is not { } shown) return;
+        if (shown.IsReadOnly)
+        {
+            shown.NextUpText = string.Empty;
+            return;
+        }
+
+        var queue = GetCurrentContextQueue();
+        var next = ApplyCursor.Next(queue, ApplyCursor.IndexOf(queue, shown.Vertex.Id));
+        shown.NextUpText = next == null || ReferenceEquals(next, shown.Vertex)
+            ? "Last open change"
+            : $"Next: {next.TargetSymbol} · {System.IO.Path.GetFileName(next.FilePath)}";
+    }
+
     [GenCommand(nameof(CanNavigatePrevious))]
     public void NavigatePrevious()
     {
@@ -340,31 +526,11 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             return;
         }
 
-        int currentIndex = -1;
-        for (int i = 0; i < queue.Count; i++)
-        {
-            if (string.Equals(queue[i].Id, completedMutationId, StringComparison.OrdinalIgnoreCase))
-            {
-                currentIndex = i;
-                break;
-            }
-        }
-
-        MutationVertex? nextTarget = null;
-        if (currentIndex >= 0)
-        {
-            for (int i = currentIndex + 1; i < queue.Count; i++)
-            {
-                var candidate = queue[i];
-                if ((candidate.State is MutationState.Pending or MutationState.Active) && !candidate.IsRejected)
-                {
-                    nextTarget = candidate as MutationVertex;
-                    if (nextTarget != null) break;
-                }
-            }
-        }
-
-        nextTarget ??= queue.FirstOrDefault(m => (m.State is MutationState.Pending or MutationState.Active) && !m.IsRejected) as MutationVertex;
+        // The task's next change when this list holds it: the one the Arm Chain arms, so what is shown is what is armed.
+        var nextTarget = _coordinator.NextToApply is MutationVertex shared && ApplyCursor.IsOpen(shared)
+                         && !string.Equals(shared.Id, completedMutationId, StringComparison.OrdinalIgnoreCase) && queue.Contains(shared)
+            ? shared
+            : ApplyCursor.Next(queue, ApplyCursor.IndexOf(queue, completedMutationId));
 
         if (nextTarget != null)
         {
@@ -380,13 +546,20 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     [GenCommand(nameof(CanFocusFirstMutation), Name = "FocusFirstMutationCommand")]
     public async Task FocusFirstAvailableMutationAsync()
     {
+        // Continue from the completion card: on to an open change (a staged task's), else open the next task to run it.
+        // With no change open, the first focusable one is a handled one, such as the finished task's own.
+        var nextTask = IsAllDone ? _allDoneNextTask : null;
         if (IsAllDone)
         {
             ExitFocusMode();
         }
 
         var target = await _coordinator.PrepareFirstAvailableMutationAsync();
-        if (target != null)
+        if (nextTask != null && (target == null || !ApplyCursor.IsOpen(target)))
+        {
+            _coordinator.OpenPlanTask(nextTask);
+        }
+        else if (target != null)
         {
             _dispatcher.Invoke(() => EnterFocusModeFor(target));
         }
@@ -396,13 +569,19 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         }
     }
 
-    public bool CanFocusFirstMutation() => _coordinator?.CanFocusFirstMutation() == true;
+    public bool CanFocusFirstMutation() =>
+        (IsAllDone && _allDoneNextTask != null) || _coordinator?.CanFocusFirstMutation() == true;
 
     private bool CanExecuteLocateAndCopy() =>
         IsFocusModeActive && InspectionFocusMutation != null && InspectionFocusMutation.Vertex.CanArm;
 
     private bool CanExecuteDirectApply() =>
         IsFocusModeActive && InspectionFocusMutation != null && InspectionFocusMutation.Vertex.CanDirectApply;
+
+    private bool CanExecuteDirectApplyAndShow() =>
+        CanExecuteDirectApply() && !InspectionFocusMutation!.Vertex.RequiresHoldToApply;
+
+    private bool CanExecuteShowLastApplied() => _coordinator.LastDirectApplied != null;
 
     private bool CanExecuteReArm() =>
         IsFocusModeActive && InspectionFocusMutation != null && InspectionFocusMutation.Vertex.CanReArm;
@@ -480,6 +659,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             {
                 AdvanceFocusModeNext(InspectionFocusMutation.Vertex.Id);
             }
+            RefreshNextUp();
             NotifyFocusCommandsCanExecuteChanged();
         });
     }
@@ -493,13 +673,25 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         {
             _dispatcher.Invoke(NotifyFocusCommandsCanExecuteChanged);
         }
+        else if (e.PropertyName == nameof(IStagingAreaCoordinator.LastDirectApplied))
+        {
+            _dispatcher.Invoke(() =>
+            {
+                OnPropertyChanged(nameof(LastAppliedSymbol));
+                NotifyFocusCommandsCanExecuteChanged();
+            });
+        }
     }
 
     private void OnWorkflowItemStateChanged(MutationItemState item) =>
         _dispatcher.Invoke(NotifyFocusCommandsCanExecuteChanged);
 
     private void OnWorkflowArmedItemChanged(MutationItemState? armedItem) =>
-        _dispatcher.Invoke(NotifyFocusCommandsCanExecuteChanged);
+        _dispatcher.Invoke(() =>
+        {
+            RefreshNextUp();
+            NotifyFocusCommandsCanExecuteChanged();
+        });
 
     private void OnInspectionFocusPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -526,10 +718,6 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
 
     public void Unbind()
     {
-        _allDoneCts?.Cancel();
-        _allDoneCts?.Dispose();
-        _allDoneCts = null;
-
         _coordinator.OnMutationQueueStateChanged -= OnQueueStateChanged;
         _coordinator.ItemStateChanged -= OnWorkflowItemStateChanged;
         _coordinator.ArmedItemChanged -= OnWorkflowArmedItemChanged;
@@ -550,6 +738,10 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     {
         if (_isDisposed) return;
         _isDisposed = true;
+        // The completion card's auto-close must not fire on a closed window (no property change raised here).
+        _allDoneCts?.Cancel();
+        _allDoneCts?.Dispose();
+        _allDoneCts = null;
         Unbind();
     }
 }

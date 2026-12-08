@@ -121,7 +121,8 @@ public sealed class AgentProfileApiKeyStorageTests : IDisposable
         section.Profiles[0].ApiKey = "new-key";
         await section.SaveSecretsOrSideEffectsAsync();
 
-        Assert.Equal("new-key", _manager.GetStoredSecret(ProfileApiKeyNames.Stored(profile)));
+        Assert.Equal("new-key", _manager.GetStoredSecret(ProfileApiKeyNames.Keyring(profile)));
+        Assert.Null(_manager.GetStoredSecret(ProfileApiKeyNames.Stored(profile)));
         Assert.Null(_manager.GetStoredSecret(ProfileApiKeyNames.Legacy(profile)));
     }
 
@@ -159,6 +160,7 @@ public sealed class AgentProfileApiKeyStorageTests : IDisposable
         await section.SaveSecretsOrSideEffectsAsync();
 
         Assert.Null(_manager.GetSecret(KeyName(_profile)));
+        Assert.Null(_manager.GetStoredProfileApiKey(_profile));
     }
 
     [Fact]
@@ -182,7 +184,8 @@ public sealed class AgentProfileApiKeyStorageTests : IDisposable
         await section.SaveSecretsOrSideEffectsAsync();
 
         Assert.Null(_manager.GetSecret(KeyName(_profile)));
-        Assert.Equal("kept-key", _manager.GetSecret(KeyName(other)));
+        Assert.Null(_manager.GetStoredProfileApiKey(_profile));
+        Assert.Equal("kept-key", _manager.GetStoredProfileApiKey(other));
     }
 
     [Fact]
@@ -195,7 +198,60 @@ public sealed class AgentProfileApiKeyStorageTests : IDisposable
         section.Profiles[0].ProfileName = renamed;
         await section.SaveSecretsOrSideEffectsAsync();
 
-        Assert.Equal("stored-key", _manager.GetSecret(KeyName(renamed)));
-        Assert.Null(_manager.GetSecret(KeyName(_profile)));
+        Assert.Equal("stored-key", _manager.GetStoredProfileApiKey(renamed));
+        Assert.Null(_manager.GetStoredProfileApiKey(_profile));
+    }
+
+    [Fact]
+    public async Task Clearing_a_key_removes_both_case_variants_and_the_migrated_account()
+    {
+        _manager.SetSecret(ProfileApiKeyNames.Stored(_profile), "old-key");
+        _manager.SetSecret(ProfileApiKeyNames.Legacy(_profile), "old-key");
+        var section = Load(_profile);
+        Assert.Equal("old-key", section.Profiles[0].ApiKey);
+
+        section.Profiles[0].ApiKey = string.Empty;
+        await section.SaveSecretsOrSideEffectsAsync();
+
+        Assert.Null(_manager.GetStoredProfileApiKey(_profile));
+        Assert.Null(_manager.GetStoredSecret(ProfileApiKeyNames.Legacy(_profile)));
+    }
+
+    [Fact]
+    public async Task Two_profiles_with_the_same_old_account_can_save_distinct_keys()
+    {
+        const string first = "Keyring Smoke";
+        const string second = "Keyring-Smoke";
+        string[] names = [first, second];
+        var settings = new UserSettings { AgentProfiles = names.Select(name => new ModelProviderConfig { ProfileName = name }).ToList() };
+        var section = new AgentProfilesSettingsSectionViewModel(_manager);
+        _manager.SetSecret(ProfileApiKeyNames.Stored(first), "shared-old-key");
+        section.LoadFrom(settings);
+        Assert.All(section.Profiles, profile => Assert.Contains("shared by multiple profiles", profile.ApiKeyNote));
+
+        section.Profiles[0].ApiKey = "first-key";
+        section.Profiles[1].ApiKey = "second-key";
+        section.PrepareSave();
+        await section.SaveSecretsOrSideEffectsAsync();
+
+        Assert.Equal("first-key", _manager.GetStoredProfileApiKey(first, names));
+        Assert.Equal("second-key", _manager.GetStoredProfileApiKey(second, names));
+        Assert.Null(_manager.GetStoredSecret(ProfileApiKeyNames.Stored(first)));
+    }
+
+    [Fact]
+    public void Removing_an_ambiguous_profile_does_not_assign_the_old_key_to_the_other()
+    {
+        const string first = "Keyring Smoke";
+        const string second = "Keyring-Smoke";
+        var settings = new UserSettings { AgentProfiles = [new() { ProfileName = first }, new() { ProfileName = second }] };
+        var section = new AgentProfilesSettingsSectionViewModel(_manager);
+        _manager.SetSecret(ProfileApiKeyNames.Stored(first), "shared-old-key");
+        section.LoadFrom(settings);
+
+        section.Profiles.RemoveAt(0);
+        section.PrepareSave();
+
+        Assert.Null(_manager.GetStoredProfileApiKey(second, [second]));
     }
 }

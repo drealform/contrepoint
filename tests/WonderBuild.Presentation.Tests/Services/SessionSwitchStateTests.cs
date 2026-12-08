@@ -56,7 +56,7 @@ public sealed class SessionSwitchStateTests
         state.Begin();
         var run = pipeline.ExecuteAsync("Add a test");
 
-        await Task.Delay(200);
+        await Eventually.WaitAsync(() => pipeline.IsWaitingForSessionSwitch);
         Assert.False(run.IsCompleted);
         Assert.False(pipeline.IsGenerating);
         Assert.True(pipeline.IsWaitingForSessionSwitch);

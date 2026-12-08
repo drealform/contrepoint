@@ -93,7 +93,7 @@ internal static partial class ArchGraphProjector
             if (anchorStep != null && vertexById.TryGetValue(anchorStep.Id, out var stepVertex))
             {
                 var (src, tgt) = portal.IsIncoming ? ((IStagingVertex)portalVertex, stepVertex) : (stepVertex, (IStagingVertex)portalVertex);
-                graph.AddEdge(new StagingEdge(src, tgt, NormalEdgeColorHex) { Kind = StagingEdgeKind.PlanNeed });
+                graph.AddEdge(new StagingEdge(src, tgt, NormalEdgeColorHex) { Kind = StagingEdgeKind.ArchHop });
             }
         }
 
@@ -339,6 +339,8 @@ internal static partial class ArchGraphProjector
                 graph.AddEdge(new StagingEdge(src, tgt, NormalEdgeColorHex)
                 {
                     Kind = StagingEdgeKind.Dependency,
+                    Weight = Math.Max(1, edge.ReferencedTypes.Count),
+                    ReferenceNames = edge.ReferencedTypes,
                     Reason = edge.ReferencedTypes.Count > 0 ? string.Join(", ", edge.ReferencedTypes) : string.Empty
                 });
             }

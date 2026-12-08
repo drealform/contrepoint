@@ -92,7 +92,7 @@ public sealed class CelestialEdgeRouteToPathConverter : IMultiValueConverter
             }
         }
 
-        if (routeInformation == null && kind is StagingEdgeKind.Dependency or StagingEdgeKind.PlanNeed or StagingEdgeKind.Divergence)
+        if (routeInformation == null && kind is StagingEdgeKind.Dependency or StagingEdgeKind.PlanNeed or StagingEdgeKind.ArchHop or StagingEdgeKind.Divergence)
         {
             // Architecture cards sit at saved, user-dragged positions, not in layers: route between where they are.
             bool isArchitecture = sourceVertex is WonderBuild.Presentation.Architecture.Graph.IArchPositionedVertex;

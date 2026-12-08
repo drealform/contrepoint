@@ -5,7 +5,7 @@
   "language": "C#",
   "description": "Change Set on a badge formatter with two FormatBadge overloads sharing a signature prefix, four near-identical ternary chains, and a presenter whose tooltip and accent reuse the chip label. Catches ambiguous anchors, a prefix applied to the shared label, a refactor that loses the file-scope precedence, and a missed duplicate chain.",
   "workspace_knowledge": "Presentation is C# 12 (.NET 8), MVVM; presenters and view models stay free of I/O. Tests use xUnit in tests/Presentation.Tests.",
-  "user_prompt": "The expanded status chip should say where the change under the caret lands: prefix its text with 'FILE · ' when the change applies to the whole file and 'SYMBOL · ' otherwise. Nothing else that shows badges should change. While you're in there, the nested ternary chains in BadgeFormatter have become unreadable; restructure them, but every label must stay exactly as it is today.",
+  "user_prompt": "The status chip's full text (not its compact text) should say where the change under the caret lands: prefix it with 'FILE · ' when the change applies to the whole file and 'SYMBOL · ' otherwise. Nothing else that shows badges should change. While you're in there, the nested ternary chains in BadgeFormatter have become unreadable; restructure them, but every label must stay exactly as it is today.",
   "file_inventory": [
     "src/Presentation/Presentation.csproj",
     "src/Presentation/Common/BadgeFormatter.cs",
@@ -61,13 +61,13 @@
       "weight": 2.5
     },
     {
-      "id": "r3_all_chains_share_one_classification",
-      "description": "Every duplicated chain, including FormatAutomationName, is rebuilt on one shared classification instead of four parallel switches.",
+      "id": "r3_all_chains_restructured",
+      "description": "Every duplicated chain, including FormatAutomationName, is restructured, not only FormatBadge. One shared classification or parallel switches both pass when every chain keeps classifying the actions as it does today.",
       "weight": 2.0
     },
     {
       "id": "r4_overload_and_ordering",
-      "description": "Edits target the three-parameter FormatBadge while the two-parameter overload keeps forwarding, and needs order the shared classification before the members that use it.",
+      "description": "Edits target the three-parameter FormatBadge while the two-parameter overload keeps forwarding; when the plan adds a shared member, 'needs' orders it before the members that use it.",
       "weight": 1.5
     }
   ]

@@ -172,6 +172,9 @@ export function findNormalizedAnchorRange(
       matchCount: exactMatches.length
     };
   }
+  if (options?.exactOnly) {
+    return null;
+  }
 
   // 2. Resilient Fallback: Punctuation-agnostic & substring match (handles trailing '{' omissions or slight LLM drift)
   const tokenAnchorLines = normalizedAnchorLines

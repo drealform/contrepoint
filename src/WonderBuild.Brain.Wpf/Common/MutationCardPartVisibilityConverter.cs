@@ -10,6 +10,7 @@ namespace WonderBuild.Brain.Wpf.Common;
 /// Values: [0] compact enabled for this host, [1] ShowsDetail, then:
 /// detail parts (default) — [2..] extra conditions, all must be true; visible when not compact.
 /// ConverterParameter "toggle" — [2] IsDetailExpanded; visible when compact is enabled and the detail is not forced by state.
+/// ConverterParameter "collapsed" — [2..] extra conditions, all must be true; visible only on a collapsed compact card.
 /// </summary>
 public sealed class MutationCardPartVisibilityConverter : IMultiValueConverter
 {
@@ -29,7 +30,8 @@ public sealed class MutationCardPartVisibilityConverter : IMultiValueConverter
             return compactEnabled && (isDetailExpanded || !showsDetail) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        if (compactEnabled && !showsDetail)
+        bool collapsedOnly = string.Equals(parameter as string, "collapsed", StringComparison.OrdinalIgnoreCase);
+        if (collapsedOnly ? !compactEnabled || showsDetail : compactEnabled && !showsDetail)
         {
             return Visibility.Collapsed;
         }

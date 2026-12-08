@@ -121,16 +121,25 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
         public Task ApplyMutationAsync(ScopedMutationId targetId) => _owner.RunShownAsync(_session, () => Services.Actions.ArmAsync(targetId));
         public Task DirectApplyMutationAsync(ScopedMutationId targetId) => _owner.RunShownAsync(_session, () => Services.Actions.DirectApplyAsync(targetId));
+        public Task ArmNextAsync() => _owner.RunShownAsync(_session, () => _owner.ArmNextAsync(_session));
+
+        public Task CopyTextAsync(string text) => _owner.CopyTextAsync(text);
         public Task DisarmMutationAsync() => Services.Actions.DisarmAsync();
         public Task DisarmMutationAsync(ScopedMutationId targetId) => Services.Actions.DisarmAsync(targetId);
         public Task MarkDoneMutationAsync(ScopedMutationId targetId) => Services.Actions.MarkDoneAsync(targetId);
         public void RejectMutation(ScopedMutationId targetId) => Services.Actions.ToggleReject(targetId, () => _owner.NotifyGraphChanged(_session));
 
         public Task RetryMutationAsync(ScopedMutationId targetId) =>
-            _owner._branchSynthesisService.RetryMutationSynthesisAsync(targetId, this, _owner._agentConfig);
+            _owner._branchSynthesisService.RetryMutationSynthesisAsync(targetId, this, _owner._agentConfig, contextFiles: ContextFiles);
 
         public Task LoadUnloadedActiveMutationsAsync() =>
-            Services.Results.GenerateMissingAsync((changes, title) => _owner._branchSynthesisService.SynthesizeMutationsBatchAsync(changes, title, this, _owner._agentConfig));
+            Services.Results.GenerateMissingAsync((changes, title) => _owner._branchSynthesisService.SynthesizeMutationsBatchAsync(changes, title, this, _owner._agentConfig, contextFiles: ContextFiles));
+
+        public Task RetryFailedMutationsAsync() =>
+            Services.Results.RetryFailedAsync((changes, title) => _owner._branchSynthesisService.SynthesizeMutationsBatchAsync(changes, title, this, _owner._agentConfig, contextFiles: ContextFiles));
+
+        /// <summary>The files the change set was planned from: code generated again reads them (SynthesizeMutationsBatchAsync).</summary>
+        private IReadOnlyList<string>? ContextFiles => _session.ChangeSet?.HydratedFiles;
 
         public Task LoadAlternativeBranchAsync(AlternativeVertex vertex, PlanAlternative alternative)
         {
@@ -144,6 +153,12 @@ public sealed partial class StagingAreaCoordinatorViewModel
             return Task.CompletedTask;
         });
 
+        public void RequestRegenerate(bool withoutEarlierChanges) => _ = _owner.RunShownAsync(_session, () =>
+        {
+            _owner.RegenerateRequested?.Invoke(withoutEarlierChanges);
+            return Task.CompletedTask;
+        });
+
         public void RequestQuickAsk(ScopedMutationId? change) => _ = _owner.RunShownAsync(_session, () =>
         {
             _owner.QuickAskRequested?.Invoke(change);
@@ -153,6 +168,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
         public void ShowHydrationFiles(IReadOnlyList<string> files) => _owner.RequestHydrationFiles(files);
         public void ShowRawOutput(ScopedMutationId targetId) => _owner.ShowRawOutput(_session, targetId);
         public void ToggleBookmark(MutationVertex change) => _owner.ToggleBookmark(change);
+        public void ShowAppliedInEditor(MutationVertex change) => _ = _owner.ShowAppliedInEditorAsync(change);
 
         public IMutationQueueStore QueueStore => _session.Queue;
         public void UpdateMutationResult(MutationCodeResult result) => _owner.UpdateMutationResult(_session, result);

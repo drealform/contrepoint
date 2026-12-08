@@ -18,8 +18,10 @@ public partial class FocusSpotlightModalViewNode : Control
     private const long AskMenuId = 4;
     private const long ReArmMenuId = 5;
     private const long ReDirectApplyMenuId = 6;
-    private const string NavigationHintText = "[←/A] Previous • [→/F] Next • [R] Retry Synthesis";
-    private const string DefaultHotkeyHintText = "[Space] Arm & Locate • [L] Peek • [M] Mark Done • [Del] Discard • [Esc] Exit";
+    private const long ShowLastAppliedMenuId = 7;
+    private const long DirectApplyAndShowMenuId = 8;
+    private const string NavigationHintText = InspectionFocusViewModel.NavigationHintText;
+    private const string DefaultHotkeyHintText = "[Space] Arm & Locate • [L] Peek • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit";
 
     private static readonly Color ContextToggleBackground = GodotStyleFactory.ParseHex("#181C24");
 
@@ -93,6 +95,9 @@ public partial class FocusSpotlightModalViewNode : Control
     private PanelContainer? _kindBadgePanel;
     private Label? _kindBadgeLabel;
     private StyleBoxFlat? _kindBadgeStyle;
+    private HBoxContainer? _positionPanel;
+    private StyleBoxFlat? _modalStyle;
+    private Label? _positionLabel;
 
     private readonly ModalFontZoom _zoom = new(
         "FocusSpotlight", s => s.FocusSpotlightZoomScale, (s, scale) => s.FocusSpotlightZoomScale = scale);
@@ -102,6 +107,7 @@ public partial class FocusSpotlightModalViewNode : Control
     public override void _Ready()
     {
         ValidateExportedNodes();
+        AddToGroup(Effects.Disintegration.GraphCoverGroup); // shown, it hides the graph's cards
         _modalCard.CustomMinimumSize = new Vector2(200, 180);
         _codePayloadBox.CustomMinimumSize = new Vector2(0, 80);
         StyleHeaderAndBody();

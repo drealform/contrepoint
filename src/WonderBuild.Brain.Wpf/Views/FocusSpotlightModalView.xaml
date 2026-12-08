@@ -20,19 +20,31 @@
               Margin="0,32,0,0"
               Visibility="{Binding IsFocusModeActive, Converter={StaticResource BooleanToVisibilityConverter}}">
 
-        <!-- Fluid Responsive Modal Container: stretches smoothly in small/docked windows and caps cleanly on large screens -->
+        <!-- Fluid Responsive Modal Container: takes the window's whole width (as in Godot), so long lines and
+             Before/After have room; only its height is capped on tall screens -->
         <Border Background="{DynamicResource SurfaceBackgroundBrush}"
-                BorderBrush="{DynamicResource AccentPrimaryBrush}"
-                BorderThickness="1.5"
                 CornerRadius="8"
                 Margin="16,8,16,8"
                 MinWidth="340"
                 MinHeight="280"
-                MaxWidth="1480"
                 MaxHeight="1040"
                 VerticalAlignment="Stretch" 
                 HorizontalAlignment="Stretch">
             
+            <!-- Armed: the graph's armed colour on the frame, so the two read as one state -->
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                    <Setter Property="BorderThickness" Value="1.5"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding InspectionFocusMutation.IsArmed}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource MutationArmedBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="2.5"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
             <Border.Effect>
                 <DropShadowEffect BlurRadius="28" Color="{DynamicResource ShadowColor}" Opacity="0.85" ShadowDepth="0"/>
             </Border.Effect>
@@ -48,26 +60,77 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Plan Completion Overlay Banner -->
+                <!-- Completion card: what happened to the task's changes and what comes next; stays until Continue or Close -->
                 <Border Visibility="{Binding FocusModal.IsAllDone, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        Background="{DynamicResource ModalBackdropBrush}"
+                        Background="{DynamicResource PanelBackgroundBrush}"
                         Grid.RowSpan="3"
                         Panel.ZIndex="10"
                         Margin="12"
-                        Padding="24,20"
-                        VerticalAlignment="Center" 
+                        Padding="28,22"
+                        MinWidth="340"
+                        VerticalAlignment="Center"
                         HorizontalAlignment="Center"
                         BorderThickness="2"
-                        CornerRadius="8"
-                        BorderBrush="{DynamicResource AccentPrimaryBrush}">
-                    <TextBlock Text="✓ ALL MUTATIONS APPLIED! Closing focus..."
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource AccentPrimaryBrush}"  
-                               FontSize="{DynamicResource AppFontSize.16}"/>
+                        CornerRadius="10">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding FocusModal.IsPlanDone}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <TextBlock AutomationProperties.AutomationId="InspectionFocus.AllDone" Text="{Binding FocusModal.AllDoneText}"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   FontWeight="Bold"
+                                   FontSize="{DynamicResource AppFontSize.18}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FocusModal.IsPlanDone}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentSuccessBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock AutomationProperties.AutomationId="InspectionFocus.AllDoneSummary" Text="{Binding FocusModal.AllDoneSummary}"
+                                   Margin="0,8,0,0"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.13}"/>
+                        <TextBlock Text="{Binding FocusModal.AllDoneNextText}"
+                                   Visibility="{Binding FocusModal.HasAllDoneNext, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   Margin="0,14,0,0"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.14}"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
+                            <Button AutomationProperties.AutomationId="InspectionFocus.AllDoneContinue"
+                                    Content="{Binding FocusModal.AllDoneContinueText}"
+                                    Command="{Binding FocusModal.FocusFirstMutationCommand}"
+                                    Visibility="{Binding FocusModal.HasAllDoneNext, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Style="{DynamicResource PrimaryAccentButtonStyle}"
+                                    Padding="14,6"
+                                    Margin="0,0,10,0"/>
+                            <Button AutomationProperties.AutomationId="InspectionFocus.AllDoneClose"
+                                    Content="Close  (Esc)"
+                                    Command="{Binding FocusModal.ExitFocusModeCommand}"
+                                    Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                    Padding="14,6"/>
+                        </StackPanel>
+                    </StackPanel>
                 </Border>
 
                 <!-- ================= LOGICAL BLOCK: HEADER ================= -->

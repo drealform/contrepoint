@@ -16,6 +16,7 @@ public partial class SettingsModalViewNode : Control
         SetTabTitle("Audio", "Audio & Notifications", "Settings.AudioTab", SettingsTabIcons.Audio);
         SetTabTitle("Workspace AST", "Workspace", "Settings.WorkspaceTab", SettingsTabIcons.Workspace);
         SetTabTitle("Appearance", "Appearance", "Settings.AppearanceTab", SettingsTabIcons.Appearance);
+        SetTabTitle("Licence", "Licence", "Settings.LicenceTab", SettingsTabIcons.Licence);
         SetTabTitle("About", "About", "Settings.AboutTab", SettingsTabIcons.About);
     }
 

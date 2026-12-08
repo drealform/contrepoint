@@ -72,4 +72,23 @@ public sealed class PeripheralSyncCoordinatorTests
         peripheral.RaiseCloseRequested();
         Assert.True(dockingService.CloseRequested);
     }
+
+    [Fact]
+    public void The_editors_close_asks_the_user_answers_the_editor_and_a_cancel_keeps_the_app_open()
+    {
+        var peripheral = new FakeEditorPeripheral();
+        var dockingService = new DummyHostDockingService { ConfirmCloseAnswer = false };
+        var coordinator = new PeripheralSyncCoordinator(peripheral, new StubWorkflowEngine(), new ImmediateUiDispatcher(), dockingService);
+
+        peripheral.RaiseCloseRequested();
+        Assert.False(dockingService.CloseRequested);
+        Assert.Equal(new[] { false }, peripheral.CloseAnswers);
+
+        // A later close asks again, and this time the user says yes: the answer goes out before the close.
+        dockingService.ConfirmCloseAnswer = true;
+        peripheral.RaiseCloseRequested();
+        Assert.True(dockingService.CloseRequested);
+        Assert.Equal(new[] { false, true }, peripheral.CloseAnswers);
+        Assert.Equal(2, dockingService.ConfirmCloseCount);
+    }
 }

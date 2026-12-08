@@ -51,21 +51,27 @@ public sealed class OwnSessionRunTests
 
         /// <summary>A session with two staged task runs, the later one (one change, s1) shown.</summary>
         /// <param name="wrapRepository">Wraps the store the app writes through (the test still reads <see cref="Repository"/> directly).</param>
-        public static async Task<Harness> StartAsync(Func<ISessionRepository, ISessionRepository>? wrapRepository = null)
+        /// <param name="seed">Adds to the saved session before the app starts; it may name another latest tab (the shown task is then not checked).</param>
+        public static async Task<Harness> StartAsync(Func<ISessionRepository, ISessionRepository>? wrapRepository = null,
+            Func<Harness, Task<Guid?>>? seed = null)
         {
             var h = new Harness(wrapRepository);
             var sessionId = Guid.NewGuid();
             h.Earlier = Task(sessionId, 1, "Earlier task", "e1");
             h.Shown = Task(sessionId, 2, "Shown task", "s1");
-            await h.Repository.SaveSessionAsync(new SessionRecord(sessionId, "Own sessions", null, null, DateTime.UtcNow, DateTime.UtcNow,
-                2, h.Shown.Id, 3, SessionTokenTotals.Empty, SessionContextState.Empty));
             await h.Repository.SaveTaskAsync(h.Earlier);
             await h.Repository.SaveTaskAsync(h.Shown);
+            var latest = (seed != null ? await seed(h) : null) ?? h.Shown.Id;
+            await h.Repository.SaveSessionAsync(new SessionRecord(sessionId, "Own sessions", null, null, DateTime.UtcNow, DateTime.UtcNow,
+                2, latest, 3, SessionTokenTotals.Empty, SessionContextState.Empty));
             await h.Repository.SetCurrentSessionIdAsync(sessionId);
 
             await h.History.InitializeAsync();
-            Assert.Equal(h.Shown.Id, h.StagedRun.StagedRunId);
-            Assert.Equal("s1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
+            if (latest == h.Shown.Id)
+            {
+                Assert.Equal(h.Shown.Id, h.StagedRun.StagedRunId);
+                Assert.Equal("s1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
+            }
             return h;
         }
 
@@ -274,6 +280,66 @@ public sealed class OwnSessionRunTests
         Assert.Equal(h.Earlier.Id, h.Sessions.Selected.RunId);
         Assert.Equal(planned.Id, h.Sessions.Selected.PlanTaskId);
         Assert.Same(h.Sessions.Selected, h.Sessions.FindByPlanTask(planned.Id));
+    }
+
+    /// <summary>The session's plan: its own tab (the planning call), a staged task run by the earlier task, and one task left.</summary>
+    private static async Task<(PlanRecord Plan, TaskRecord Tab)> SeedResumablePlanAsync(Harness h, int tabSequence)
+    {
+        _ = h.Services.GetRequiredService<PlanGraphLink>(); // the app creates it with the window
+        var plan = new PlanRecord
+        {
+            Id = Guid.NewGuid(), SessionId = h.Earlier.SessionId, Goal = "Cache", State = PlanState.Approved,
+            Tasks = new[]
+            {
+                new PlannedTask { Id = Guid.NewGuid(), Order = 0, Prompt = "Cache store", Status = PlanTaskStatus.Staged, TaskRecordId = h.Earlier.Id },
+                new PlannedTask { Id = Guid.NewGuid(), Order = 1, Prompt = "Use the cache", Status = PlanTaskStatus.Pending }
+            }
+        };
+        await h.Repository.SavePlanAsync(plan);
+        await h.Repository.SaveTaskAsync(h.Earlier with { PlanId = plan.Id });
+        var tab = new TaskRecord
+        {
+            Id = Guid.NewGuid(), SessionId = h.Earlier.SessionId, Sequence = tabSequence, UserPrompt = "Cache", PromptType = "Plan",
+            PlanId = plan.Id, Status = TaskRunStatus.Completed, StartedAtUtc = DateTime.UtcNow
+        };
+        await h.Repository.SaveTaskAsync(tab);
+        return (plan, tab);
+    }
+
+    [Fact]
+    public async Task On_start_a_plain_latest_task_is_shown_with_the_sessions_unfinished_plan_loaded_but_not_in_front()
+    {
+        PlanRecord plan = null!;
+        var h = await Harness.StartAsync(seed: async h =>
+        {
+            plan = (await SeedResumablePlanAsync(h, tabSequence: 0)).Plan;
+            return null;
+        });
+        var planView = h.Services.GetRequiredService<PlanViewModel>();
+
+        await Eventually.WaitAsync(() => planView.PlanId == plan.Id); // ready to resume from the Plan panel
+        Assert.True(planView.CanResume);
+        Assert.Null(h.Staging.ShownPlan);
+        Assert.Equal(h.Shown.Id, h.StagedRun.StagedRunId);
+        Assert.Equal(h.Shown.Id, h.History.SelectedTaskTab?.Id);
+    }
+
+    [Fact]
+    public async Task On_start_a_plans_own_latest_tab_shows_the_plan_over_its_staged_tasks_run()
+    {
+        PlanRecord plan = null!;
+        TaskRecord tab = null!;
+        var h = await Harness.StartAsync(seed: async h =>
+        {
+            (plan, tab) = await SeedResumablePlanAsync(h, tabSequence: 3);
+            return tab.Id;
+        });
+
+        await Eventually.WaitAsync(() => h.Staging.ShownPlan != null);
+        Assert.Equal(plan.Id, h.Staging.ShownPlan!.PlanId);
+        Assert.Equal(h.Earlier.Id, h.StagedRun.StagedRunId);
+        Assert.Equal("e1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
+        Assert.Equal(tab.Id, h.History.SelectedTaskTab?.Id);
     }
 
     [Fact]
@@ -529,11 +595,14 @@ public sealed class OwnSessionRunTests
         context.MarkCompleted();
         h.Pipeline.EndExecution(context);
 
-        // The run's save never finishes: the drain gives up within its one budget, not after each wait's own.
+        // The production budget fits in the 3 s exit teardown; the test uses a shorter budget to verify both waits share it.
+        Assert.True(TaskSnapshotCoordinator.DefaultLifecycleDrainBudget <= TimeSpan.FromSeconds(1.5));
+        var coordinator = h.Services.GetRequiredService<TaskSnapshotCoordinator>();
+        coordinator.LifecycleDrainBudget = TimeSpan.FromMilliseconds(120);
         var closing = System.Diagnostics.Stopwatch.StartNew();
-        await h.Services.GetRequiredService<TaskSnapshotCoordinator>().DisposeAsync();
+        await coordinator.DisposeAsync();
 
-        Assert.True(closing.Elapsed < TimeSpan.FromSeconds(3), $"closing took {closing.Elapsed}");
+        Assert.True(closing.Elapsed < TimeSpan.FromSeconds(1.5), $"closing took {closing.Elapsed}");
         store.Release();
     }
 

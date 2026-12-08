@@ -273,7 +273,7 @@ public sealed class StageFailoverExecutorTests : IDisposable
     {
         var backup = Profile("Backup");
         // Two attempts allowed: a stall must not spend the second on the same profile.
-        var primary = Profile("Primary", fallback: backup.ProfileName, maxRetries: 2) with { StallTimeoutSeconds = 1 };
+        var primary = Profile("Primary", fallback: backup.ProfileName, maxRetries: 2) with { StallTimeoutOverride = TimeSpan.FromMilliseconds(120) };
         var primaryClient = new ScriptedClient(Stall(), Ok("never reached"));
         var backupClient = new ScriptedClient(Ok("from-backup"));
 
@@ -290,8 +290,8 @@ public sealed class StageFailoverExecutorTests : IDisposable
     [Fact]
     public async Task StallTimeout_IsDisarmedByTheFirstChunk()
     {
-        var primary = Profile("Primary") with { StallTimeoutSeconds = 1 };
-        var client = new SlowAfterFirstChunkClient(TimeSpan.FromSeconds(1.5));
+        var primary = Profile("Primary") with { StallTimeoutOverride = TimeSpan.FromMilliseconds(120) };
+        var client = new SlowAfterFirstChunkClient(TimeSpan.FromMilliseconds(220));
 
         var progress = await RunAsync(new StageFailoverExecutor(FactoryWith((primary, client)), primary, new[] { primary }));
 

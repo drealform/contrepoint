@@ -95,6 +95,7 @@ public partial class BrainGodotRoot
         _healthView?.Bind(vm.Health); // null until the Health tab is first shown (EnsureHealthView binds it then)
         _planEditor?.Bind(vm.Plan.Editor);
         _readingPill?.Bind(vm.ReadingPill);
+        BindLicenceReminder(vm.LicenseReminder);
 
         SyncWindowTitleAndTabs();
         _promptBarView.FocusPromptInput();
@@ -210,6 +211,7 @@ public partial class BrainGodotRoot
         _benchmarkModal?.Unbind();
         _commitDialogModal?.Unbind();
         _readingPill?.Unbind();
+        UnbindLicenceReminder();
 
         if (_subscribedHistory != null)
         {

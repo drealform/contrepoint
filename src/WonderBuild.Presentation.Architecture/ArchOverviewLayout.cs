@@ -19,7 +19,9 @@ namespace WonderBuild.Presentation.Architecture;
 /// <item>Height: each card as near its linked cards as the cards above and below it allow; a long line's placeholders
 /// sit where the straight line really runs, and the cards make way for them.</item>
 /// <item>A card with one link, to a card with more (a satellite), sits right above or below that card in its column
-/// instead of taking a column of its own: the line runs straight up or down.</item>
+/// (at most one above and one below, so lines never run through inner cards). When a hub has 3 or more satellites, a
+/// hub at an open end fans the rest in a curved arc on its open side; an interior hub returns the extras to the normal
+/// columns.</item>
 /// <item>A card nothing uses whose nearest target is an end card (one that uses nothing, such as an outside group the
 /// group uses) sits right under that end card: that line runs straight down and every other line is a column
 /// shorter.</item>
@@ -37,6 +39,12 @@ internal static class ArchOverviewLayout
     private const double PassGap = 34.0;
     // The gap between a card and the card it sits next to (a satellite): room for the line between them and its label.
     private const double StackGap = 70.0;
+    // At most one satellite above and one below in the anchor's column; more than two fan out on the open side
+    // (or rejoin the normal columns) so stacked lines never pass through inner cards.
+    private const int MaxStackedSatellites = 2;
+    private const double FanRowGap = 28.0;
+    private const double FanBulge = 80.0;
+    private const double FanSpokeClearance = 32.0;
     // An outside card on this map: its title takes two lines and a Go to row, much taller than a flow's portal chip
     // (ArchLevel1Layout.PortalCardHeight), which left no gap under it.
     private const double OutsideCardHeight = 110.0;
@@ -53,9 +61,12 @@ internal static class ArchOverviewLayout
         public IArchPositionedVertex? Card { get; } = card;
         public double Width { get; } = width;
         public double Height { get; } = height;
+        // Vertical room reserved in the column: equals Height except for a fanned hub, which reserves its whole fan span.
+        public double SlotHeight { get; set; } = height;
         public int Index { get; } = index;
         public bool IsPass => Card == null;
         public int Layer { get; set; }
+        public double X { get; set; }
         public double Y { get; set; }
         // A placeholder's line: the cards at its ends.
         public Node? From { get; init; }
@@ -68,12 +79,18 @@ internal static class ArchOverviewLayout
     }
 
     /// <summary>Each card's top-left; empty when the graph has none.</summary>
-    public static Dictionary<IArchPositionedVertex, (double X, double Y)> Calculate(StagingGraph graph)
+    public static Dictionary<IArchPositionedVertex, (double X, double Y)> Calculate(StagingGraph graph) =>
+        Calculate(graph, graph.Vertices.OfType<IArchPositionedVertex>());
+
+    /// <summary>Each card's top-left for the given subset of cards (ignoring any other vertices in <paramref name="graph"/>).</summary>
+    public static Dictionary<IArchPositionedVertex, (double X, double Y)> Calculate(
+        StagingGraph graph,
+        IEnumerable<IArchPositionedVertex> cards)
     {
         var result = new Dictionary<IArchPositionedVertex, (double X, double Y)>(ReferenceEqualityComparer.Instance);
         var nodes = new List<Node>();
         var nodeOf = new Dictionary<IStagingVertex, Node>(ReferenceEqualityComparer.Instance);
-        foreach (var card in graph.Vertices.OfType<IArchPositionedVertex>())
+        foreach (var card in cards)
         {
             var (w, h) = CardSize(card);
             var node = new Node(card, w, h, nodes.Count);
@@ -83,17 +100,34 @@ internal static class ArchOverviewLayout
         if (nodes.Count == 0) return result;
 
         var links = Links(graph, nodeOf);
-        var satellites = FindSatellites(nodes, links);
+        var allSatellites = FindSatellites(nodes, links);
         var core = nodes.Where(n => n.Anchor == null).ToList();
         var coreLinks = links.Where(l => l.From.Anchor == null && l.To.Anchor == null).ToList();
         AssignLayers(core, coreLinks);
-        var huggers = FindEndHuggers(core, coreLinks, satellites);
+
+        // Cap vertical stacking at 2 per anchor (1 above, 1 below) so lines never run through inner satellites.
+        // A hub at an open end of the graph fans its satellites in an arc on that open side; an interior hub returns
+        // satellites beyond the first 2 to the normal columns.
+        var (stackedSatellites, fannedHubs, returnedToCore) = PartitionSatellites(core, allSatellites);
+        if (returnedToCore)
+        {
+            core = nodes.Where(n => n.Anchor == null).ToList();
+            coreLinks = links.Where(l => l.From.Anchor == null && l.To.Anchor == null).ToList();
+            AssignLayers(core, coreLinks);
+        }
+
+        foreach (var (anchor, (_, group)) in fannedHubs)
+        {
+            anchor.SlotHeight = Math.Max(anchor.Height, MeasureFanSpan(anchor, group));
+        }
+
+        var huggers = FindEndHuggers(core, coreLinks, stackedSatellites, fannedHubs.Keys);
         var layers = BuildLayers(core.Where(n => n.Anchor == null).ToList(), coreLinks);
-        AddSatellites(layers, satellites.Concat(huggers));
+        AddSatellites(layers, stackedSatellites.Concat(huggers));
         OrderLayers(layers);
 
         // Columns as wide as their widest card.
-        double x = 0, minY = double.MaxValue;
+        double x = 0;
         var columnX = new double[layers.Count];
         var columnCentre = new double[layers.Count];
         for (int l = 0; l < layers.Count; l++)
@@ -106,11 +140,28 @@ internal static class ArchOverviewLayout
 
         PlaceHeights(layers, columnCentre);
 
+        foreach (var layer in layers)
+        {
+            foreach (var n in layer)
+            {
+                if (!n.IsPass) n.X = columnX[n.Layer];
+            }
+        }
+        foreach (var (anchor, (dir, group)) in fannedHubs)
+        {
+            PlaceHubFan(anchor, dir, group);
+        }
+
         // Everything moved so the top-left card sits at 0, 0.
-        foreach (var node in nodes) minY = Math.Min(minY, node.Y - node.Height / 2);
+        double minX = double.MaxValue, minY = double.MaxValue;
         foreach (var node in nodes)
         {
-            result[node.Card!] = (Math.Round(columnX[node.Layer], 1), Math.Round(node.Y - node.Height / 2 - minY, 1));
+            minX = Math.Min(minX, node.X);
+            minY = Math.Min(minY, node.Y - node.Height / 2);
+        }
+        foreach (var node in nodes)
+        {
+            result[node.Card!] = (Math.Round(node.X - minX, 1), Math.Round(node.Y - node.Height / 2 - minY, 1));
         }
         return result;
     }
@@ -173,15 +224,114 @@ internal static class ArchOverviewLayout
         return satellites;
     }
 
+    private static (List<Node> Stacked, Dictionary<Node, (int Dir, List<Node> Group)> Fanned, bool ReturnedToCore)
+        PartitionSatellites(List<Node> core, List<Node> allSatellites)
+    {
+        var stacked = new List<Node>();
+        var fanned = new Dictionary<Node, (int Dir, List<Node> Group)>();
+        bool returned = false;
+        int lastLayer = core.Max(n => n.Layer);
+
+        foreach (var group in allSatellites.GroupBy(s => s.Anchor!))
+        {
+            var anchor = group.Key;
+            var list = group.ToList();
+            if (list.Count <= MaxStackedSatellites)
+            {
+                stacked.AddRange(list);
+                continue;
+            }
+
+            // Open right at the rightmost column, or open left at column 0 when columns exist to the right.
+            int dir = anchor.Layer == lastLayer ? 1 : anchor.Layer == 0 ? -1 : 0;
+            if (dir != 0)
+            {
+                fanned[anchor] = (dir, list);
+                continue;
+            }
+
+            stacked.AddRange(list.Take(MaxStackedSatellites));
+            foreach (var extra in list.Skip(MaxStackedSatellites))
+            {
+                extra.Anchor = null;
+                returned = true;
+            }
+        }
+        return (stacked, fanned, returned);
+    }
+
+    private static double MeasureFanSpan(Node anchor, List<Node> group)
+    {
+        var (topOffset, bottomOffset, halfSpan, maxSideH) = ComputeFanGeometry(anchor, group);
+        double topExtent = Math.Max(halfSpan + maxSideH / 2.0, topOffset + group[0].Height / 2.0);
+        double bottomExtent = Math.Max(halfSpan + maxSideH / 2.0, bottomOffset + group[1].Height / 2.0);
+        return topExtent + bottomExtent;
+    }
+
+    /// <summary>
+    /// Places a hub's satellites without stacking lines through cards: one directly above, one directly below (clear of
+    /// every side spoke), and the rest in a gentle curved arc on the hub's open side (<paramref name="dir"/>).
+    /// </summary>
+    private static void PlaceHubFan(Node anchor, int dir, List<Node> group)
+    {
+        var topCap = group[0];
+        var bottomCap = group[1];
+        int sideCount = group.Count - 2;
+        var (topOffset, bottomOffset, halfSpan, maxSideH) = ComputeFanGeometry(anchor, group);
+        double rowStep = maxSideH + FanRowGap;
+
+        topCap.X = anchor.X;
+        topCap.Y = anchor.Y - topOffset;
+        bottomCap.X = anchor.X;
+        bottomCap.Y = anchor.Y + bottomOffset;
+
+        for (int i = 0; i < sideCount; i++)
+        {
+            var sat = group[2 + i];
+            double dy = (i - (sideCount - 1) / 2.0) * rowStep;
+            double norm = halfSpan > 0 ? dy / halfSpan : 0.0;
+            double bulge = sideCount >= 3 ? (1.0 - norm * norm) * FanBulge : 0.0;
+            sat.X = dir > 0
+                ? anchor.X + anchor.Width + ColumnGap + bulge
+                : anchor.X - ColumnGap - bulge - sat.Width;
+            sat.Y = anchor.Y + dy;
+        }
+    }
+
+    private static (double TopOffset, double BottomOffset, double HalfSpan, double MaxSideH) ComputeFanGeometry(Node anchor, List<Node> group)
+    {
+        var topCap = group[0];
+        var bottomCap = group[1];
+        int sideCount = group.Count - 2;
+        double maxSideH = 0, maxSideW = 0;
+        for (int i = 2; i < group.Count; i++)
+        {
+            maxSideH = Math.Max(maxSideH, group[i].Height);
+            maxSideW = Math.Max(maxSideW, group[i].Width);
+        }
+        double rowStep = maxSideH + FanRowGap;
+        double halfSpan = (sideCount - 1) * rowStep / 2.0;
+        double dx = anchor.Width / 2.0 + ColumnGap + maxSideW / 2.0;
+        double spokeOffset = dx > 0 ? halfSpan * (anchor.Width / 2.0) / dx : 0.0;
+        double topOffset = Math.Max(anchor.Height / 2.0 + StackGap + topCap.Height / 2.0, spokeOffset + topCap.Height / 2.0 + FanSpokeClearance);
+        double bottomOffset = Math.Max(anchor.Height / 2.0 + StackGap + bottomCap.Height / 2.0, spokeOffset + bottomCap.Height / 2.0 + FanSpokeClearance);
+        return (topOffset, bottomOffset, halfSpan, maxSideH);
+    }
+
     /// <summary>
     /// The cards nothing uses whose one nearest target uses nothing itself: each moves into that target's column, to
     /// sit right under it (its other links then start a column later than before, so each is a column shorter).
     /// </summary>
-    private static List<Node> FindEndHuggers(List<Node> core, List<(Node From, Node To, double Weight)> links, List<Node> satellites)
+    private static List<Node> FindEndHuggers(
+        List<Node> core,
+        List<(Node From, Node To, double Weight)> links,
+        List<Node> stackedSatellites,
+        IEnumerable<Node> fannedAnchors)
     {
-        // A card with a satellite stays in the column order: the satellite is placed next to it, and its link (left out
-        // of these links) means the card may well be used after all.
-        var hasSatellite = new HashSet<Node>(satellites.Select(s => s.Anchor!));
+        // A card with a satellite stays in the column order, and an end card that already holds a satellite or hugger
+        // never stacks a second card under it.
+        var hasSatellite = new HashSet<Node>(stackedSatellites.Select(s => s.Anchor!).Concat(fannedAnchors));
+        var huggerTargetTaken = new HashSet<Node>(hasSatellite);
         var outgoing = core.ToDictionary(n => n, _ => new List<Node>());
         var usedBy = core.ToDictionary(n => n, _ => 0);
         foreach (var (from, to, _) in links)
@@ -195,7 +345,8 @@ internal static class ArchOverviewLayout
         {
             if (usedBy[n] > 0 || outgoing[n].Count < 2 || hasSatellite.Contains(n)) continue;
             var nearest = outgoing[n].MinBy(t => t.Layer)!;
-            if (outgoing[n].Count(t => t.Layer == nearest.Layer) > 1 || outgoing[nearest].Count > 0 || nearest.Anchor != null) continue;
+            if (outgoing[n].Count(t => t.Layer == nearest.Layer) > 1 || outgoing[nearest].Count > 0 ||
+                nearest.Anchor != null || !huggerTargetTaken.Add(nearest)) continue;
             n.Layer = nearest.Layer;
             n.Anchor = nearest;
             n.Side = 1;
@@ -456,9 +607,9 @@ internal static class ArchOverviewLayout
 
     // The distance between the centres of two neighbours in a column.
     private static double Gap(Node above, Node below) =>
-        above.Height / 2
+        above.SlotHeight / 2
         + (above.IsPass || below.IsPass ? PassGap : above.Anchor == below || below.Anchor == above ? StackGap : RowGap)
-        + below.Height / 2;
+        + below.SlotHeight / 2;
 
     /// <summary>
     /// Puts the column's nodes, in order, as near their wanted heights as the gaps allow (least squares): the gaps are

@@ -198,10 +198,13 @@ describe('locateAndPrepareMutation for whole-file actions', () => {
     const { editor } = selectingEditor(doc);
     openIn(doc, editor);
 
-    await locateAndPrepareMutation({
+    const replaced = await locateAndPrepareMutation({
       mutationId: 'mut-delete-block-1', filePath: 'src/A.cs', action: 'DeleteBlock', targetSymbol: 'Old', anchor: 'void Old() {}', expectedReplacement: ''
     });
 
+    // The code it deletes goes back to the Brain (Inspection Focus's Before/After).
+    assert.ok(replaced?.includes('void Old() {}'));
+    assert.ok(!replaced?.includes('Keep'));
     assert.equal(writes, 0);
     assert.ok(warnings.some((w) => w.includes('DELETE') && w.includes('Do not paste')));
   });
@@ -215,11 +218,12 @@ describe('locateAndPrepareMutation for whole-file actions', () => {
     openIn(doc, editor);
 
     const newFile = 'import { a } from "./a";\nclass New {}\nexport {};';
-    await locateAndPrepareMutation({
+    const replaced = await locateAndPrepareMutation({
       mutationId: 'mut-replace-file-1', filePath: 'src/Old.ts', action: 'ReplaceFile', targetSymbol: 'Old.ts', anchor: '', expectedReplacement: newFile
     });
 
     assert.deepEqual([seen.selection?.start.line, seen.selection?.start.character, seen.selection?.end.line], [0, 0, 2]);
     assert.equal(staged.text, newFile);
+    assert.equal(replaced, doc.getText()); // the whole old file is what it replaces
   });
 });

@@ -8,12 +8,17 @@ settings and what the screens show. Most defaults are fine; these are the ones w
 | Control | What it does |
 | :--- | :--- |
 | `ᛏ` Tiwaz | Sends the prompt. |
-| `ᛞ` Dagaz, `Ctrl+Space` | Opens Inspection Focus on the first open change. |
-| `Space` | Arm & Locate: copies the code and selects its target in VS Code. |
-| `Ctrl+V`, then `Ctrl+S` | Paste and save: the change is applied and the app takes focus again. |
+| `ᛞ` Dagaz, `Ctrl+Space` | Opens Inspection Focus on the armed change, else on the change Arm next would arm. |
+| `Space` | Arm & Locate: copies the code and selects its target in VS Code. On the graph while a change is armed: goes to it in VS Code (or arms the next change the HUD offers). |
+| `Ctrl+Shift+Space`, **☞ Arm next** | Arm & Locate on the task's next change, without Inspection Focus (the root card and the HUD have the button). While a change is armed: goes to it in VS Code. |
+| `Ctrl+V`, then `Ctrl+S` | Paste and save: the change is applied, the app takes focus again and the next change is already armed for you to read. |
 | `Ctrl+Alt+S` | Save and mark applied, for when you turned off advance-on-save. |
 | `Ctrl+Alt+D` | Jumps from VS Code back to the app. |
 | `←` `→`, `S`, `M`, `X`, `R`, `Esc` | In Inspection Focus: previous/next, skip, mark done, reject, retry, leave. |
+| `D`, `M`, `X` (`Delete`, `S`) | On the graph while a change is armed, as in Inspection Focus: disarm, mark done, reject. A text field with the cursor keeps these keys and `Space`. |
+| `L`, `Shift+L` | In Inspection Focus: Peek the change shown; show the change the last Apply wrote, in VS Code. |
+| `B` | In Inspection Focus: Before/After, the old code beside the new with what changed coloured as in a diff tool (Godot sets the changed words in bold italics). Only for a Replace block or Delete block: other changes' anchors are not the old code. |
+| Completion card | In Inspection Focus once the task's last change is handled: the task (of how many) or the plan done, what happened to the changes (applied, rejected, skipped, failed, files), and the next task. It stays until you act: `Ctrl+Space` goes on to the next open change (the next task's, once staged), else opens the next task to run it; `Esc` closes. The change keys do nothing while it shows. |
 | Focus Candle | Lit while the app has focus, so a glance tells you where your keys go. |
 | Errors pill | Appears when the editor reports errors; click it to add them below your prompt. |
 
@@ -30,7 +35,8 @@ In the app:
 | `Ctrl+V` in the prompt | Pastes a screenshot as an attachment; files can be dropped in too. |
 | `Ctrl+Shift+E` | Adds the editor's current errors below the prompt. |
 | `Ctrl+Shift+Q` | Opens Quick Ask. |
-| `Esc` while a change is armed | Disarms it. |
+| `Ctrl+Shift+L` | Brings VS Code forward with the code the last Apply wrote selected (Direct Apply leaves you in the app). |
+| `Esc` while a change is armed | Disarms it, which also stops arming the next change after each save. While the HUD offers the next change: hides it. |
 | `Alt+←`, `Alt+→` | In the plan task editor: previous and next task. |
 | `Ctrl` + wheel, `Ctrl` `+`/`-`, `Ctrl+0` | Zooms the text in Inspection Focus and the plan task editor. |
 

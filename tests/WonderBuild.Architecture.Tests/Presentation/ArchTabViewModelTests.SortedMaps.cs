@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Two real flows (a game's board and its kernel) laid out by Sort: side steps, jumps and portals.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
 {
     /// <summary>
     /// A board flow: start → a decision that switches to the map, the haven (each comes back to it) or the encounter, then
@@ -218,6 +218,44 @@ public sealed partial class ArchTabViewModelTests
     }
 
     [Fact]
+    public async Task The_portals_of_the_users_combat_map_as_saved_stand_in_one_row_and_no_link_runs_through_a_card()
+    {
+        // Not sorted: the steps where the user left them. Execute Card Effects has a link in (Godot UI) and a link out
+        // (CoreKernel), and Execute Shadowmind right above it takes the side over it: both go under it, side by side,
+        // instead of one stacked under the other with its link through it.
+        var graph = (await OpenedViewAsync(RealCombatRooms)).ArchitectureGraph!;
+        var portals = graph.Vertices.OfType<ArchPortalVertex>().ToList();
+        Assert.Equal(3, portals.Count);
+        var godot = portals.Single(p => p.DisplayTitle.Contains("Godot UI", StringComparison.Ordinal));
+        var mutate = portals.Single(p => p.DisplayTitle.Contains("Mutate CitadelChassis", StringComparison.Ordinal));
+        var execute = Step(graph, "execute-card-effects-and-telemetry");
+        Assert.Equal(godot.SavedY, mutate.SavedY);
+        Assert.True(godot.SavedY > execute.SavedY, $"Godot UI at {godot.SavedY}, the step at {execute.SavedY}");
+
+        var cards = graph.Vertices.OfType<IArchPositionedVertex>()
+            .Where(v => v is ArchStepVertex or ArchPortalVertex && v.SavedX.HasValue && v.SavedY.HasValue)
+            .ToList();
+        foreach (var portal in portals)
+        {
+            var box = ArchCanvasGeometry.RectOf(portal);
+            var joined = graph.Edges.Where(e => ReferenceEquals(e.Source, portal) || ReferenceEquals(e.Target, portal))
+                .Select(e => ReferenceEquals(e.Source, portal) ? e.Target : e.Source)
+                .OfType<ArchStepVertex>()
+                .Select(ArchCanvasGeometry.RectOf)
+                .ToList();
+            foreach (var other in cards.Where(c => !ReferenceEquals(c, portal)))
+            {
+                var otherBox = ArchCanvasGeometry.RectOf(other);
+                Assert.False(box.Overlaps(otherBox), $"{portal.DisplayTitle} is on {other.DisplayTitle}");
+                foreach (var step in joined.Where(s => !(Math.Abs(s.X - otherBox.X) < 0.5 && Math.Abs(s.Y - otherBox.Y) < 0.5)))
+                {
+                    Assert.False(ArchCanvasGeometry.LinkCrosses(step, box, otherBox), $"{portal.DisplayTitle}'s link runs through {other.DisplayTitle}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public async Task Sort_leaves_room_for_the_label_between_two_side_steps()
     {
         var graph = await SortedAsync(CombatFlow);
@@ -293,6 +331,14 @@ public sealed partial class ArchTabViewModelTests
 
     private async Task<ArchTabViewModel> SortedViewAsync(Func<string, ArchLevel1Graph> flow)
     {
+        var vm = await OpenedViewAsync(flow);
+        vm.ResetLayout();
+        return vm;
+    }
+
+    /// <summary>The flow opened with its steps where they were saved (not sorted).</summary>
+    private async Task<ArchTabViewModel> OpenedViewAsync(Func<string, ArchLevel1Graph> flow)
+    {
         var map = new WorkspaceSymbolMapPayload(new[]
         {
             new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
@@ -302,7 +348,6 @@ public sealed partial class ArchTabViewModelTests
         var vm = harness.ViewModel;
         await vm.RefreshWithSymbolMapAsync(map);
         vm.ZoomInSubsystem(coreId);
-        vm.ResetLayout();
         return vm;
     }
 

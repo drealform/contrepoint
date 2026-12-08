@@ -9,8 +9,11 @@ public static class ArchStepKindColors
     /// <summary>A step that branches: soft gold, paler than the amber of "needs an update".</summary>
     public const string Decision = "#E5C07B";
 
-    /// <summary>A step where the flow leaves its own code (I/O, network, another process): cyan.</summary>
-    public const string Boundary = "#56B6C2";
+    /// <summary>
+    /// A step where the flow leaves its own code (I/O, network, another process): periwinkle, so it does not blend into
+    /// the teal arrows of the flow (it was cyan until 2026-12-05).
+    /// </summary>
+    public const string Boundary = "#8B9CF7";
 
     /// <summary>A step that runs only when something fails: the error-path rose.</summary>
     public const string ErrorHandler = ArchEdgeColors.ErrorBranch;

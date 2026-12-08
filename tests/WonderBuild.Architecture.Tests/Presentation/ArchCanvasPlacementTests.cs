@@ -1,4 +1,5 @@
 using WonderBuild.Architecture;
+using WonderBuild.Architecture.Staleness;
 using WonderBuild.Presentation.Architecture;
 using WonderBuild.Presentation.Architecture.Graph;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
@@ -53,7 +54,7 @@ public sealed class ArchCanvasPlacementTests
     /// <summary>The main flow of the user's CoreCombat map, as saved: three bands (top, middle, bottom) in one row band.</summary>
     private static (List<ArchCanvasRect> Steps, Dictionary<string, ArchCanvasRect> ById, List<ArchEdgePath> Edges) CombatMainFlow()
     {
-        var map = ArchTabViewModelTests.RealCombatRooms("sub:corecombat");
+        var map = ArchTabFlowLayoutTests.RealCombatRooms("sub:corecombat");
         var main = map.Steps.Where(s => s.FlowId == "flow:sub:corecombat:main_flow").ToList();
         var byId = main.ToDictionary(s => s.Id, s => new ArchCanvasRect(s.SavedX!.Value, s.SavedY!.Value, ArchLevel1Layout.StepCardWidth, ArchLevel1Layout.StepCardHeight));
         var edges = map.Edges.Where(e => byId.ContainsKey(e.SourceStepId) && byId.ContainsKey(e.TargetStepId))
@@ -230,9 +231,14 @@ public sealed class ArchCanvasPlacementTests
         Assert.True(Math.Abs(ArchCanvasGeometry.RectOf(far).CX - ArchCanvasGeometry.RectOf(a).CX) > ArchJumpPlanner.MaxEdgeLength);
         Assert.Empty(ArchJumpPlanner.Plan(new[] { a, b, c, far }, With(far)));
 
-        // As long, but down a row: it still becomes a jump.
+        // As long, but down a row and still clear: an edge too, up to MaxClearEdgeLength.
         var low = new ArchStepVertex { NodeId = "step:low", SubsystemId = "sub:core", SavedX = 920, SavedY = 300 };
-        Assert.Same(low, Assert.Single(ArchJumpPlanner.Plan(new[] { a, b, c, low }, With(low))).Far);
+        Assert.Empty(ArchJumpPlanner.Plan(new[] { a, b, c, low }, With(low)));
+
+        // Past MaxClearEdgeLength down a row: a jump.
+        var lower = new ArchStepVertex { NodeId = "step:lower", SubsystemId = "sub:core", SavedX = 1250, SavedY = 300 };
+        Assert.True(Math.Abs(ArchCanvasGeometry.RectOf(lower).CX - ArchCanvasGeometry.RectOf(a).CX) > ArchJumpPlanner.MaxClearEdgeLength);
+        Assert.Same(lower, Assert.Single(ArchJumpPlanner.Plan(new[] { a, b, c, lower }, With(lower))).Far);
 
         // Past MaxClearRowEdgeLength along the row: a jump too.
         var farther = new ArchStepVertex { NodeId = "step:farther", SubsystemId = "sub:core", SavedX = 1800, SavedY = 0 };
@@ -253,6 +259,44 @@ public sealed class ArchCanvasPlacementTests
             Assert.DoesNotContain(steps, s => ArchCanvasGeometry.RectOf(s).Overlaps(boxes[i]));
             Assert.DoesNotContain(boxes.Skip(i + 1), b => b.Overlaps(boxes[i]));
         }
+    }
+
+    /// <summary>
+    /// A card is crossed only as the edge is drawn: the straight line between centres clipping a card's corner, where the
+    /// curve passes by, leaves a short edge an edge.
+    /// </summary>
+    [Fact]
+    public void A_short_edge_whose_straight_line_only_clips_a_card_the_curve_misses_stays_an_edge()
+    {
+        var a = new ArchStepVertex { NodeId = "step:a", SubsystemId = "sub:core", SavedX = 0, SavedY = 0 };
+        var b = new ArchStepVertex { NodeId = "step:b", SubsystemId = "sub:core", SavedX = 350, SavedY = 0 };
+        var far = new ArchStepVertex { NodeId = "step:far", SubsystemId = "sub:core", SavedX = 300, SavedY = -650 };
+        var near = new ArchStepVertex { NodeId = "step:near", SubsystemId = "sub:core", SavedX = 350, SavedY = -500 };
+        var (ra, rf, rn) = (ArchCanvasGeometry.RectOf(a), ArchCanvasGeometry.RectOf(far), ArchCanvasGeometry.RectOf(near));
+        Assert.True(ArchCanvasGeometry.SegmentCrosses(ra.CX, ra.CY, rf.CX, rf.CY, rn));
+        Assert.False(ArchCanvasGeometry.PathCrosses(ArchEdgePath.Between(ra, rf), rn));
+
+        Assert.Empty(ArchJumpPlanner.Plan(new[] { a, b, far, near }, new List<StagingEdge> { new(a, b), new(a, far) }));
+    }
+
+    /// <summary>A jump card keeps off the edges still drawn: with one running through each side of its step, it moves a row out.</summary>
+    [Fact]
+    public void A_jump_card_is_not_put_on_an_edge()
+    {
+        var steps = Row(4);
+        var under = (From: Step("step:p", 600, 140), To: Step("step:q", 1500, 140));
+        var over = (From: Step("step:p2", 600, -150), To: Step("step:q2", 1500, -150));
+        var all = steps.Concat(new[] { under.From, under.To, over.From, over.To }).ToList();
+        var lines = new[] { new StagingEdge(under.From, under.To), new StagingEdge(over.From, over.To) };
+        var back = new StagingEdge(steps[3], steps[0]);
+
+        var card = Assert.Single(ArchJumpPlanner.Plan(all, Chain(steps).Concat(lines).Append(back).ToList()));
+
+        var box = new ArchCanvasRect(card.X, card.Y, ArchRoomLinkVertex.JumpWidth, ArchRoomLinkVertex.JumpHeight);
+        Assert.All(lines, line => Assert.True(ArchCanvasGeometry.CardClearOfEdge(line, box)));
+        Assert.DoesNotContain(all, s => ArchCanvasGeometry.RectOf(s).Overlaps(box));
+
+        static ArchStepVertex Step(string id, double x, double y) => new() { NodeId = id, SubsystemId = "sub:core", SavedX = x, SavedY = y };
     }
 
     [Fact]
@@ -296,5 +340,150 @@ public sealed class ArchCanvasPlacementTests
         Assert.Equal(36, ArchCardHeights.TitleMaxHeightAt(0));
         Assert.Equal(24.48, ArchCardHeights.TitleMaxHeightAt(-4), 2);
         Assert.Equal(47.52, ArchCardHeights.TitleMaxHeightAt(4), 2);
+    }
+
+    [Fact]
+    public void Expanding_moves_only_cards_below_in_same_column_and_details_height_grows_with_wrapped_lines()
+    {
+        var cards = new[]
+        {
+            new ArchCardBox("grown", 100, 100, 270, 66),
+            new ArchCardBox("below", 110, 200, 270, 66),
+            new ArchCardBox("above", 100, 0, 270, 66),
+            new ArchCardBox("beside", 500, 220, 270, 66),
+            new ArchCardBox("touching", 362, 300, 270, 66)
+        };
+
+        var moves = ArchExpandRoom.PushDown(cards, "grown", 60);
+        Assert.Equal(new[] { "below" }, moves.Keys);
+        Assert.Equal(260, moves["below"]);
+        Assert.Empty(ArchExpandRoom.PushDown(cards, "grown", 0));
+        Assert.Empty(ArchExpandRoom.PushDown(cards, "missing", 60));
+
+        Assert.Equal(0, ArchCardDetails.EstimateExtraHeight(Array.Empty<ArchCardDetailLine>()));
+        Assert.Equal(8 + 15, ArchCardDetails.EstimateExtraHeight(new[] { new ArchCardDetailLine(null, "Short.") }));
+        Assert.Equal(8 + 3 * 15, ArchCardDetails.EstimateExtraHeight(new[] { new ArchCardDetailLine(null, new string('x', 120)) }));
+    }
+
+    [Fact]
+    public void FlowsOverview_AggregatesHandOversByMajorityDirection_AndBreaksTiesFromEarlierRoom()
+    {
+        var noReport = new ArchEvaluationReport(true, new Dictionary<string, ArchSubsystemStalenessResult>(), Array.Empty<ArchDivergenceEdge>());
+        (string From, string To, string Label) OverviewArrow(params (string From, string To)[] handOvers)
+        {
+            var steps = new List<ArchStepNode>();
+            var edges = new List<ArchStepEdge>();
+            foreach (var flow in new[] { "a", "b" })
+            {
+                steps.Add(new ArchStepNode($"step:{flow}0", "sub:x", $"{flow} 0", "s", FlowId: $"flow:{flow}"));
+                steps.Add(new ArchStepNode($"step:{flow}1", "sub:x", $"{flow} 1", "s", FlowId: $"flow:{flow}"));
+                edges.Add(new ArchStepEdge($"e:{flow}", $"step:{flow}0", $"step:{flow}1", "ok"));
+            }
+            int i = 0;
+            foreach (var (from, to) in handOvers) edges.Add(new ArchStepEdge($"h:{i++}", from, to, "hand over"));
+            var graph = new ArchLevel1Graph("sub:x", steps, edges,
+                Flows: new[] { new ArchLevel1Flow("flow:a", "A", IsMain: true), new ArchLevel1Flow("flow:b", "B") });
+            var sub = new ArchSubsystemNode("sub:x", "X", "", Array.Empty<string>(), "src/X", Level1Graph: graph);
+            var projected = ArchGraphProjector.ProjectFlowsOverview(sub, noReport, _ => { });
+            var edge = Assert.Single(projected.Edges.OfType<StagingEdge>());
+            return (((ArchFlowCardVertex)edge.Source).Title, ((ArchFlowCardVertex)edge.Target).Title, edge.ConditionLabel);
+        }
+
+        Assert.Equal(("B", "A", "3 hand-overs · 2 back"),
+            OverviewArrow(("step:a1", "step:b0"), ("step:a0", "step:b1"), ("step:b1", "step:a0"), ("step:b0", "step:a1"), ("step:b1", "step:a1")));
+        Assert.Equal(("A", "B", "1 hand-over · 1 back"), OverviewArrow(("step:b1", "step:a0"), ("step:a1", "step:b0")));
+        Assert.Equal(("B", "A", "2 hand-overs"), OverviewArrow(("step:b1", "step:a0"), ("step:b0", "step:a0")));
+    }
+
+    private static ArchStepVertex PlacedStep(string id, double x, double y) =>
+        new() { NodeId = $"step:{id}", SubsystemId = "sub:core", SavedX = x, SavedY = y };
+
+    [Fact]
+    public void NudgeTargets_LongJump_KeepsFarStepAtOriginalPosition()
+    {
+        var a = PlacedStep("a", 0, 0);
+        var b = PlacedStep("b", 0, 300);
+        var c = PlacedStep("c", 350, 300);
+        var far = PlacedStep("far", 1250, 300);
+        var placed = new IArchPositionedVertex[] { a, b, c, far };
+        var edges = new List<StagingEdge> { new(a, b), new(b, c), new(a, far) };
+
+        var plan = ArchJumpPlanner.Plan(placed, edges);
+        Assert.Single(plan);
+
+        var moved = ArchJumpPlanner.NudgeTargets(placed, edges, plan);
+
+        Assert.Empty(moved);
+        Assert.Equal((1250.0, 300.0), (far.SavedX!.Value, far.SavedY!.Value));
+    }
+
+    [Fact]
+    public void NudgeTargets_BlockedOnAllSides_RestoresOriginalPosition()
+    {
+        var start = PlacedStep("start", 300, 1234);
+        var dispatch = PlacedStep("dispatch", 1110, 1234);
+        var mid = PlacedStep("mid", 1900, 1234);
+        var mid2 = PlacedStep("mid2", 2600, 1234);
+        var end = PlacedStep("end", 3300, 1234);
+        var probe = PlacedStep("probe", 1570, 960);
+        var ingest = PlacedStep("ingest", 1720, 690);
+        // Box ingest in on all 4 sides (with after right beside it) so every offset within NudgeReach overlaps a card.
+        var after = PlacedStep("after", 2015, 690);
+        var blockers = new[]
+        {
+            PlacedStep("block-l", 1425, 690),
+            PlacedStep("block-u", 1720, 599),
+            PlacedStep("block-d", 1720, 781)
+        };
+        var placed = new IArchPositionedVertex[] { start, dispatch, mid, mid2, end, probe, ingest, after }
+            .Concat(blockers).ToList();
+        var edges = new List<StagingEdge>
+        {
+            new(start, dispatch), new(dispatch, mid), new(mid, mid2), new(mid2, end),
+            new(dispatch, probe), new(dispatch, ingest), new(ingest, after)
+        };
+
+        var plan = ArchJumpPlanner.Plan(placed, edges);
+        Assert.Contains(plan, c => ReferenceEquals(c.Far, ingest));
+
+        var moved = ArchJumpPlanner.NudgeTargets(placed, edges, plan);
+
+        Assert.Empty(moved);
+        Assert.Equal((1720.0, 690.0), (ingest.SavedX!.Value, ingest.SavedY!.Value));
+    }
+
+    [Fact]
+    public void NudgeTargets_WhenJumpCandidatesExceedMaxJumpCards_StillNudgesCrossingTarget()
+    {
+        var start = PlacedStep("start", 300, 1234);
+        var dispatch = PlacedStep("dispatch", 1110, 1234);
+        var mid = PlacedStep("mid", 1900, 1234);
+        var mid2 = PlacedStep("mid2", 2600, 1234);
+        var end = PlacedStep("end", 3300, 1234);
+        var probe = PlacedStep("probe", 1570, 960);
+        var ingest = PlacedStep("ingest", 1720, 690);
+        var after = PlacedStep("after", 2100, 690);
+        // Two extra clear long edges (> MaxClearEdgeLength) saturate MaxJumpCards = 2 even after dispatch → ingest is cleared.
+        var far1 = PlacedStep("far1", 300, 2600);
+        var far2 = PlacedStep("far2", 1900, 2600);
+
+        var placed = new IArchPositionedVertex[] { start, dispatch, mid, mid2, end, probe, ingest, after, far1, far2 };
+        var edges = new List<StagingEdge>
+        {
+            new(start, dispatch), new(dispatch, mid), new(mid, mid2), new(mid2, end),
+            new(dispatch, probe), new(dispatch, ingest), new(ingest, after),
+            new(start, far1), new(mid, far2)
+        };
+
+        var plan = ArchJumpPlanner.Plan(placed, edges);
+        Assert.Equal(ArchJumpPlanner.MaxJumpCards, plan.Count);
+        Assert.Contains(plan, c => ReferenceEquals(c.Far, ingest));
+
+        var moved = ArchJumpPlanner.NudgeTargets(placed, edges, plan);
+
+        Assert.True(moved.ContainsKey(ingest.NodeId));
+        Assert.Equal((ingest.SavedX!.Value, ingest.SavedY!.Value), moved[ingest.NodeId]);
+        var afterPlan = ArchJumpPlanner.Plan(placed, edges);
+        Assert.DoesNotContain(afterPlan, c => ReferenceEquals(c.Far, ingest));
     }
 }

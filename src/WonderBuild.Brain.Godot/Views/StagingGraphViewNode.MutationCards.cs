@@ -22,7 +22,7 @@ public partial class StagingGraphViewNode
         int padY = showsDetail ? 14 : 7;
         // The card's hover summary (target, file, status, first lines of anchor and code); chips and buttons keep their own.
         var card = CreatePlateCard(palette, brushes, minWidth, brushes.SurfaceBackground, border, thickness, padX, padY, mut.IsRead,
-            new MutationTipPanel { TipSource = () => mut.CardTip });
+            new MutationTipPanel { TipSource = () => mut.CardTip }, glow: mut.IsArmed && mut.IsBranchActive ? brushes.MutationArmedBorder : null);
         card.TooltipText = mut.CardTip.ToString();
         card.AddChild(new ThreadStripeOverlay(GodotStyleFactory.ParseHex(mut.FileColorHex)));
         var vbox = CreateCardVBox(card);
@@ -84,14 +84,6 @@ public partial class StagingGraphViewNode
 
         switch (mut.State)
         {
-            case MutationState.Active:
-                border = brushes.AccentPrimary;
-                thickness = 2.5f;
-                break;
-            case MutationState.Copied:
-                border = brushes.CodeString;
-                thickness = 2.5f;
-                break;
             case MutationState.Applied:
                 border = brushes.AccentSuccess;
                 thickness = 2.0f;
@@ -110,6 +102,13 @@ public partial class StagingGraphViewNode
         {
             border = brushes.AccentSuccess;
             thickness = 3.5f;
+        }
+
+        // Armed (Active or Copied) wins over Read (selected): the theme's armed colour, apart from Ready and Next.
+        if (mut.IsArmed)
+        {
+            border = brushes.MutationArmedBorder;
+            thickness = 3.0f;
         }
 
         if (!mut.IsBranchActive)
@@ -158,6 +157,15 @@ public partial class StagingGraphViewNode
 
         AddMutationHeaderChips(mut, brushes, chipRow);
         AddMutationStatus(mut, brushes, statusRow);
+        if (mut.ShowsCompactArm && mut.ApproveCommand != null)
+        {
+            var arm = CreateCommandButton($"{SymbolGlyphs.Locate} Arm", mut.ApproveCommand, mut, HeaderButtonHeight, 10)
+                .WithAutomationId("Graph.Change.CompactArm");
+            arm.Disabled = !mut.CanArm;
+            arm.TooltipText = $"{mut.ArmToolTip} ({WonderBuild.Presentation.ViewModels.Components.ActiveArmingHudViewModel.ArmNextShortcutText})";
+            StagingGraphStyleKit.ApplyPrimaryButton(arm, brushes, padX: 8, padY: 0);
+            statusRow.AddChild(arm);
+        }
         // No toggle while the state forces the detail open (armed, conflict, error): there is nothing to collapse.
         if (mut.IsDetailExpanded || !showsDetail)
         {
@@ -191,6 +199,25 @@ public partial class StagingGraphViewNode
     {
         var (scopeBorder, scopeText) = ResolveScopeBadgeColors(mut, brushes);
         row.AddChild(StagingGraphStyleKit.CreateMetaChipLabel(mut.SymbolScopeBadge, scopeBorder, scopeText, 9, GodotFonts.Bold));
+
+        // The state in words, not by colour alone.
+        if (mut.IsArmed)
+        {
+            var armedChip = StagingGraphStyleKit.CreateMetaChipLabel("◉ ARMED", brushes.MutationArmedBorder, brushes.MutationArmedBorder, 9, GodotFonts.Bold)
+                .WithAutomationId("Graph.Change.ArmedChip");
+            armedChip.TooltipText =
+                $"Armed: copy or edit it in the editor and save, or Mark Done; Space goes to it, D disarms, M marks it done, X rejects it";
+            row.AddChild(armedChip);
+        }
+
+        if (mut.IsNextToApply)
+        {
+            var nextChip = StagingGraphStyleKit.CreateMetaChipLabel("NEXT", brushes.PrimaryButtonBorder, brushes.TextBright, 9, GodotFonts.Bold)
+                .WithAutomationId("Graph.Change.NextChip");
+            nextChip.TooltipText =
+                $"The next change to apply: Arm next ({WonderBuild.Presentation.ViewModels.Components.ActiveArmingHudViewModel.ArmNextShortcutText}) arms it";
+            row.AddChild(nextChip);
+        }
 
         if (mut.IsRejected)
         {

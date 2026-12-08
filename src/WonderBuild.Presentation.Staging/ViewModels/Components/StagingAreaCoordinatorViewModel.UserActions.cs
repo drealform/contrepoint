@@ -52,12 +52,12 @@ public sealed partial class StagingAreaCoordinatorViewModel
             if (FindInSessions(activeSessions, requireUnblocked: false, IsOpenLoaded) is { } open) return open;
             if (FindInSessions(activeSessions, requireUnblocked: false, IsFocusable) is { } focusable) return focusable;
         }
-        else if (FindMatching(Session.ActiveQueue, IsOpenLoaded) is { } open)
+        else if (FindFromCursor(Session, IsOpenLoaded) is { } open)
         {
             return (Session, open);
         }
 
-        return FindMatching(Session.ActiveQueue, IsFocusable) is { } fallback ? (Session, fallback) : null;
+        return FindFromCursor(Session, IsFocusable) is { } fallback ? (Session, fallback) : null;
     }
 
     private List<TaskStagingSession> ActivePlanSessions(IPlanGraphSource plan)
@@ -78,14 +78,14 @@ public sealed partial class StagingAreaCoordinatorViewModel
     {
         if (sessions.Contains(Session) && (!requireUnblocked || Session.ApplyBlockedReason == null))
         {
-            if (FindMatching(Session.ActiveQueue, predicate) is { } selectedMatch) return (Session, selectedMatch);
+            if (FindFromCursor(Session, predicate) is { } selectedMatch) return (Session, selectedMatch);
         }
 
         foreach (var session in sessions)
         {
             if (ReferenceEquals(session, Session)) continue;
             if (requireUnblocked && session.ApplyBlockedReason != null) continue;
-            if (FindMatching(session.ActiveQueue, predicate) is { } match) return (session, match);
+            if (FindFromCursor(session, predicate) is { } match) return (session, match);
         }
 
         return null;
@@ -93,8 +93,12 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
     private static MutationVertex? FindFocusableInSession(TaskStagingSession session) =>
         FindMatching(session.ActiveQueue, IsArmedLoaded)
-        ?? FindMatching(session.ActiveQueue, IsOpenLoaded)
-        ?? FindMatching(session.ActiveQueue, IsFocusable);
+        ?? FindFromCursor(session, IsOpenLoaded)
+        ?? FindFromCursor(session, IsFocusable);
+
+    // Inspection Focus starts where Arm next does: the first change after the one armed or applied last, wrapping around.
+    private static MutationVertex? FindFromCursor(TaskStagingSession session, Func<MutationVertex, bool> predicate) =>
+        ApplyCursor.Next(session.ActiveQueue, ApplyCursor.IndexOf(session.ActiveQueue, session.ApplyCursorAfter), predicate);
 
     private static MutationVertex? FindMatching(IReadOnlyList<MutationVertex> queue, Func<MutationVertex, bool> predicate)
     {
@@ -106,7 +110,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     }
 
     private static bool IsArmedLoaded(MutationVertex m) => m.IsLoaded && m.State is MutationState.Active or MutationState.Copied;
-    private static bool IsOpenLoaded(MutationVertex m) => m.IsLoaded && !m.IsRejected && m.State is MutationState.Pending or MutationState.Conflict;
+    private static bool IsOpenLoaded(MutationVertex m) => m.IsLoaded && ApplyCursor.IsOpen(m);
     private static bool IsFocusable(MutationVertex m) => m.IsLoaded && !m.IsRejected && m.State != MutationState.Error;
 
     public void InspectMutation(MutationVertex change) => ActivateVertex(change);
@@ -145,7 +149,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     /// Opens a plan task's editor; a generating or staged task with a live session not shown has that session shown
     /// (the plan stays in front), so its changes are the ones the editor, Quick Ask and Revise act on.
     /// </summary>
-    private void OpenPlanTask(IPlanTaskNode task)
+    public void OpenPlanTask(IPlanTaskNode task)
     {
         if (task.IsActive && SessionOf(task) is { } session && !IsSelected(session)) _ = TryShowAsync(session);
         PlanTaskFocusRequested?.Invoke(task);
@@ -189,11 +193,50 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
     public void RequestRevision(string note) => RevisionRequested?.Invoke(note);
 
+    public void RequestRegenerate(bool withoutEarlierChanges) => RegenerateRequested?.Invoke(withoutEarlierChanges);
+
     public void RequestQuickAsk(ScopedMutationId? change) => QuickAskRequested?.Invoke(change);
 
     public Task ApplyMutationAsync(string targetId) => ApplyMutationAsync(ScopedMutationId.Direct(targetId));
     public Task ApplyMutationAsync(ScopedMutationId targetId) => ArmMutationAsync(targetId);
     public Task<bool> ArmMutationAsync(ScopedMutationId scopedId) => Services.Actions.ArmAsync(scopedId);
+
+    public IMutationVertexProjection? NextToApply => Session.NextToApply;
+
+    public Task<bool> ArmNextAsync(bool bringEditorForward = true) => ArmNextAsync(Session, bringEditorForward);
+
+    Task IMutationGraphActionHandler.ArmNextAsync() => ArmNextAsync();
+
+    /// <summary>
+    /// Arm &amp; Locate on <paramref name="session"/>'s next change to apply (the one its graph marks Next), or on its
+    /// armed change again: the Arm Chain arms the next change with the app in front, and Arm next then goes to it.
+    /// </summary>
+    private Task<bool> ArmNextAsync(TaskStagingSession session, bool bringEditorForward = true)
+    {
+        var services = _selected.ServicesFor(session);
+        if (session.Engine.CurrentlyArmedItem is { } armed) return services.Actions.ArmAsync(armed.Id, bringEditorForward);
+        if (session.NextToApply is not { } next)
+        {
+            services.Status.Report("Arm next: no change is left to apply in this task.");
+            return Task.FromResult(false);
+        }
+        return bringEditorForward ? services.Actions.ArmAsync(next.ScopedId) : ArmInBackgroundAsync(services, next);
+    }
+
+    // The Arm Chain arms with the app in front: the graph brings the armed card into view, as Inspection Focus shows it.
+    private async Task<bool> ArmInBackgroundAsync(StagingSessionServices services, MutationVertex next)
+    {
+        bool armed = await services.Actions.ArmAsync(next.ScopedId, bringEditorForward: false);
+        if (armed)
+        {
+            // UI thread: the views move their camera on the request.
+            _dispatcher.Invoke(() =>
+            {
+                if (StagingGraph is StagingGraph shown && shown.ContainsVertex(next)) shown.RequestLocate(new IStagingVertex[] { next });
+            });
+        }
+        return armed;
+    }
     public Task<bool> ExecuteDirectApplyMutationAsync(ScopedMutationId targetId) => Services.Actions.DirectApplyAsync(targetId);
     public Task<bool> DirectApplyMutationAsync(ScopedMutationId scopedId) => Services.Actions.DirectApplyAsync(scopedId);
     async Task IMutationGraphActionHandler.DirectApplyMutationAsync(ScopedMutationId targetId) => await Services.Actions.DirectApplyAsync(targetId);
@@ -202,6 +245,13 @@ public sealed partial class StagingAreaCoordinatorViewModel
     public Task DisarmMutationAsync(ScopedMutationId targetId) => Services.Actions.DisarmAsync(targetId);
     public Task DiscardMutationAsync(ScopedMutationId scopedId) => Services.Actions.RejectAsync(scopedId, NotifyGraphChanged);
     public Task LocateAgainMutationAsync() => Session.Engine.LocateAgainAsync();
+
+    public Task<string?> ReadReplacedTextAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        if (_stagingDispatcher == null || string.IsNullOrWhiteSpace(mutation.FilePath)) return Task.FromResult<string?>(null);
+        return _stagingDispatcher.ReadReplacedTextAsync(mutation.ToDomainItem(0), ct);
+    }
 
     public async Task<bool> PeekInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
     {
@@ -233,6 +283,63 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
         return ok;
     }
+
+    // ================= SHOW LAST APPLIED =================
+
+    private MutationVertex? _lastDirectApplied;
+
+    public IMutationVertexProjection? LastDirectApplied =>
+        _lastDirectApplied is { State: MutationState.Applied, Action: not MutationAction.DeleteFile } change ? change : null;
+
+    private void OnDirectlyApplied(MutationVertex change)
+    {
+        _lastDirectApplied = change;
+        _dispatcher.Invoke(() => OnPropertyChanged(nameof(LastDirectApplied)));
+    }
+
+    public Task<bool> ShowLastAppliedInEditorAsync(CancellationToken ct = default) =>
+        LastDirectApplied is { } change ? ShowAppliedInEditorAsync(change, ct) : Task.FromResult(false);
+
+    public async Task<bool> ShowAppliedInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        if (string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
+
+        if (_stagingDispatcher == null)
+        {
+            Services.Status.Report("WARN", "Cannot show the change in the editor: editor dispatcher is unavailable.");
+            return false;
+        }
+
+        bool ok = await _stagingDispatcher.ShowAppliedInEditorAsync(
+            mutation.FilePath,
+            mutation.ReplacementCode,
+            mutation.SearchAnchor,
+            mutation.TargetSymbol,
+            mutation.Action,
+            ct);
+
+        string fileName = Path.GetFileName(mutation.FilePath);
+        if (ok) Services.Status.Report($"Showing applied '{mutation.TargetSymbol}' in {fileName}.");
+        else Services.Status.Report("WARN", $"Could not find applied '{mutation.TargetSymbol}' in {fileName}.");
+
+        return ok;
+    }
+
+    public async Task<bool> DirectApplyAndShowAsync(ScopedMutationId scopedId)
+    {
+        if (!await Services.Actions.DirectApplyAsync(scopedId)) return false;
+        return Session.Queue.Find(scopedId) is { } change && await ShowAppliedInEditorAsync(change);
+    }
+
+    public (IPlanTaskNode Task, int TaskCount)? PlanTaskOf(IMutationVertexProjection mutation) =>
+        mutation is MutationVertex change && _planOverlay.Plan is { } plan && _planOverlay.TaskOf(change) is { } task
+            ? (task, plan.TaskNodes.Count)
+            : null;
+
+    public IReadOnlyList<IPlanTaskNode> PlanTaskNodes => _planOverlay.Plan?.TaskNodes ?? Array.Empty<IPlanTaskNode>();
+
+    public Task CopyTextAsync(string text) => _clipboard.SetTextAsync(text ?? string.Empty);
 
     public object? FindChangeSetGraphFor(IMutationVertexProjection mutation)
     {

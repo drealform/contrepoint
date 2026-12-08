@@ -109,7 +109,11 @@ public sealed partial class ArchStructuralFileVertex
 
 public sealed partial class ArchFolderLabelVertex
 {
-    public ArchCardToolTip CardTip => new(FolderPath, "Folder", Facts: ArchCardToolTip.FactsOf(("Files", ArchGraphProjector.Plural(FileCount, "file"))));
+    public ArchCardToolTip CardTip => new(
+        FolderPath,
+        KindLabel,
+        Summary,
+        ArchCardToolTip.FactsOf(("Files", ArchGraphProjector.Plural(FileCount, "file"))));
 }
 
 public sealed partial class ArchLaneTitleVertex

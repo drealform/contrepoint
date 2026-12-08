@@ -218,35 +218,69 @@ public partial class ArchitectureTabViewNode : VBoxContainer
         AddChild(_editDialog);
     }
 
+    /// <summary>The foundations and tests strip: the footer row's left part (built here, placed by <see cref="BuildFooter"/>).</summary>
     private void BuildStrip()
     {
-        _strip = new PanelContainer { Visible = false };
+        _strip = new PanelContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ShrinkBegin, SizeFlagsVertical = SizeFlags.ShrinkCenter };
         _stripFlow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _stripFlow.AddThemeConstantOverride("h_separation", 4);
         _stripFlow.AddThemeConstantOverride("v_separation", 3);
         _strip.AddChild(_stripFlow);
-        AddChild(_strip);
     }
 
+    /// <summary>One row: the strip on the left, the status line in the rest (it was a row of its own below the strip).</summary>
     private void BuildFooter()
     {
         _footer = new PanelContainer();
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
+        row.AddThemeConstantOverride("separation", 14);
         _statusLabel = ArchUi.EllipsisLabel(string.Empty, WpfColors.TextMuted, 12);
         _exactStatusLabel = ArchUi.Label("Verifying L1-Exact call edges…", WpfColors.TextMuted, 12);
         _exactStatusLabel.Visible = false;
+        row.AddChild(_strip);
         row.AddChild(_statusLabel);
         row.AddChild(_exactStatusLabel);
         _footer.AddChild(row);
         AddChild(_footer);
+        _footer.Resized += ScheduleStripWidth;
+    }
+
+    private bool _stripWidthQueued;
+
+    private void ScheduleStripWidth()
+    {
+        if (_stripWidthQueued) return;
+        _stripWidthQueued = true;
+        Callable.From(UpdateStripWidth).CallDeferred();
+    }
+
+    /// <summary>
+    /// A flow container asks only for its widest chip, so the strip is given its chips' width in one line, up to 60% of the
+    /// footer; past that it wraps, and the status line keeps the rest.
+    /// </summary>
+    private void UpdateStripWidth()
+    {
+        _stripWidthQueued = false;
+        if (!GodotObject.IsInstanceValid(_stripFlow) || !_strip.Visible) return;
+        float line = 0;
+        int shown = 0;
+        foreach (var child in _stripFlow.GetChildren())
+        {
+            if (child is not Control { Visible: true } control) continue;
+            line += control.GetCombinedMinimumSize().X;
+            shown++;
+        }
+        line += Math.Max(0, shown - 1) * _stripFlow.GetThemeConstant("h_separation");
+        float cap = _footer.Size.X * 0.6f;
+        float width = cap > 0 ? Math.Min(line, cap) : line;
+        if (!Mathf.IsEqualApprox(_strip.CustomMinimumSize.X, width)) _strip.CustomMinimumSize = new Vector2(width, 0);
     }
 
     private void ApplyTheme()
     {
         _header.ApplyTheme();
         _inspector.ApplyTheme();
-        _strip.AddThemeStyleboxOverride("panel", ArchUi.BarStyle(WpfColors.PanelBackground, 10, 4));
+        _strip.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
         var footerStyle = ArchUi.BarStyle(WpfColors.SurfaceBackground, 10, 2);
         footerStyle.BorderWidthBottom = 0;
         footerStyle.BorderWidthTop = 1;
@@ -482,6 +516,7 @@ public partial class ArchitectureTabViewNode : VBoxContainer
                 foreach (var suite in vm.TestSuiteSubsystems) _stripFlow.AddChild(BuildStripChip(suite, vm));
             }
         }
+        ScheduleStripWidth();
     }
 
     private Button BuildStripChip(ArchSubsystemVertex vertex, ArchTabViewModel vm)

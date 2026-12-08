@@ -7,6 +7,7 @@ using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Services;
 
 namespace WonderBuild.Presentation.ViewModels.Components;
 
@@ -18,8 +19,28 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     private readonly IStagingAreaCoordinator? _staging;
     private readonly IInspectionFocusModal? _focusModal;
 
+    // Arm & Locate outside Inspection Focus: after an apply the chain arms the next change itself.
+    private readonly ArmChain? _chain;
+
     [GenProp]
+    [AlsoNotify(nameof(IsShown))]
     private bool _isArmed;
+
+    /// <summary>The chain could not arm the next change after an apply (still loading, refused): the HUD offers Arm next.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(IsShown))]
+    private bool _isNextReady;
+
+    [GenProp]
+    private string _nextTargetSymbol = string.Empty;
+
+    [GenProp]
+    private string _nextFilePath = string.Empty;
+
+    /// <summary>The HUD is on screen: a change is armed, or the next one is ready to arm.</summary>
+    public bool IsShown => IsArmed || IsNextReady;
+
+    public const string ArmNextShortcutText = "Ctrl+Shift+Space";
 
     [GenProp]
     private string _armedTargetSymbol = string.Empty;
@@ -39,16 +60,47 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         IMutationWorkflowEngine workflowEngine,
         IUiDispatcher dispatcher,
         IStagingAreaCoordinator? staging = null,
-        IInspectionFocusModal? focusModal = null)
+        IInspectionFocusModal? focusModal = null,
+        ArmChain? armChain = null)
     {
         _workflowEngine = workflowEngine ?? throw new ArgumentNullException(nameof(workflowEngine));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _staging = staging;
         _focusModal = focusModal;
+        _chain = armChain;
 
         _workflowEngine.ArmedItemChanged += OnArmedItemChanged;
         UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+        if (_staging != null)
+        {
+            _staging.OnMutationQueueStateChanged += OnQueueStateChanged;
+            _staging.SelectedSessionChanged += OnSelectedSessionChanged;
+        }
+        if (_focusModal != null) _focusModal.PropertyChanged += OnFocusModalPropertyChanged;
+        if (_chain != null) _chain.Changed += OnChainChanged;
         UpdateFromArmedItem(_workflowEngine.CurrentlyArmedItem);
+        RefreshNext();
+    }
+
+    private bool CanArmNext() => (IsArmed || _staging?.NextToApply != null) && _focusModal?.IsFocusModeActive != true;
+
+    /// <summary>
+    /// Ctrl+Shift+Space outside Inspection Focus: goes to the armed change in the editor (the Arm Chain armed it while
+    /// the app was in front), or arms the shown task's next change when none is.
+    /// </summary>
+    [GenCommand(nameof(CanArmNext), Name = "ArmNextCommand")]
+    private async Task ExecuteArmNextAsync()
+    {
+        if (_staging == null) return;
+        await _staging.ArmNextAsync();
+    }
+
+    /// <summary>Hides the next change offered after an apply (Esc) and ends the chain; Arm next still works.</summary>
+    [GenCommand(nameof(IsNextReady), Name = "DismissNextCommand")]
+    private void ExecuteDismissNext()
+    {
+        _chain?.Stop();
+        RefreshNext();
     }
 
     private bool CanInspect() => IsArmed && _focusModal != null && _staging != null;
@@ -77,6 +129,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     [GenCommand(nameof(IsArmed))]
     private async Task ExecuteDisarmAsync()
     {
+        _chain?.Stop();
         if (_staging != null) await _staging.DisarmMutationAsync();
         else await _workflowEngine.DisarmAsync();
     }
@@ -110,13 +163,36 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         }
     }
 
-    private void OnArmedItemChanged(MutationItemState? armedItem)
+    // INVARIANT: the event only says the armed change may have changed; the HUD shows the engine's armed change as it
+    // is now. An event delivered late (after the chain already armed the next change) cannot overwrite a newer arm.
+    private void OnArmedItemChanged(MutationItemState? _)
     {
         _dispatcher.Invoke(() =>
         {
-            UpdateFromArmedItem(armedItem);
-            RaiseCommandStates();
+            UpdateFromArmedItem(_workflowEngine.CurrentlyArmedItem);
+            RefreshNext();
         });
+    }
+
+    private void OnQueueStateChanged() => _dispatcher.Invoke(RefreshNext);
+
+    private void OnSelectedSessionChanged() => _dispatcher.Invoke(RefreshNext);
+
+    private void OnChainChanged() => _dispatcher.Invoke(RefreshNext);
+
+    private void OnFocusModalPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(IInspectionFocusModal.IsFocusModeActive)) return;
+        _dispatcher.Invoke(RefreshNext);
+    }
+
+    private void RefreshNext()
+    {
+        var next = _staging?.NextToApply;
+        NextTargetSymbol = next?.TargetSymbol ?? string.Empty;
+        NextFilePath = next == null ? string.Empty : Path.GetFileName(next.FilePath);
+        IsNextReady = _chain?.AwaitsArm == true && !IsArmed && next != null && _focusModal?.IsFocusModeActive != true;
+        RaiseCommandStates();
     }
 
     private void UpdateFromArmedItem(MutationItemState? item)
@@ -153,5 +229,12 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     {
         UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
         _workflowEngine.ArmedItemChanged -= OnArmedItemChanged;
+        if (_staging != null)
+        {
+            _staging.OnMutationQueueStateChanged -= OnQueueStateChanged;
+            _staging.SelectedSessionChanged -= OnSelectedSessionChanged;
+        }
+        if (_focusModal != null) _focusModal.PropertyChanged -= OnFocusModalPropertyChanged;
+        if (_chain != null) _chain.Changed -= OnChainChanged;
     }
 }

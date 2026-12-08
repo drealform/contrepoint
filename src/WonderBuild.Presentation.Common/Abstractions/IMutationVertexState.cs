@@ -16,4 +16,7 @@ public interface IMutationVertexState
 
     /// <summary>Applied by the user's word (Mark Done), not by the tool; see <see cref="Core.History.MutationOverlay.IsMarkedDone"/>.</summary>
     bool IsMarkedDone { get; set; }
+
+    /// <summary>The code the change replaces, as the editor found it; see <see cref="Core.History.MutationOverlay.ReplacedText"/>.</summary>
+    string? ReplacedText { get; set; }
 }

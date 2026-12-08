@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="WonderBuild.Hands.VisualStudio.bac589e5-642f-4edd-b8b4-4718d61c050c" Version="0.9.0" Language="en-US" Publisher="drealform" />
+    <Identity Id="WonderBuild.Hands.VisualStudio.bac589e5-642f-4edd-b8b4-4718d61c050c" Version="0.9.1" Language="en-US" Publisher="drealform" />
     <DisplayName>Contrepoint for Visual Studio</DisplayName>
     <Description xml:space="preserve">The editor side of Contrepoint: lets the Contrepoint app read this workspace and place its changes in the editor.</Description>
     <License>LICENSE</License>

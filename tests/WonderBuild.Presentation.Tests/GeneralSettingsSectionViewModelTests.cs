@@ -19,7 +19,8 @@ public class GeneralSettingsSectionViewModelTests
         Assert.Equal(theme, vm.SelectedGraphTheme);
         var selector = Assert.IsType<EnumSettingPropertyViewModel>(Assert.Single(
             vm.PropertyItems, item => item.PropertyName == nameof(vm.SelectedGraphTheme)));
-        Assert.Equal("Spinoza's Conatus", selector.SelectedOption?.DisplayName);
+        // Conatus is a key benefit: offered from day one, marked as such.
+        Assert.Equal("Spinoza's Conatus (key benefit)", selector.SelectedOption?.DisplayName);
 
         var targetSettings = new UserSettings();
         vm.SaveTo(targetSettings);
@@ -32,9 +33,8 @@ public class GeneralSettingsSectionViewModelTests
         var vm = new GeneralSettingsSectionViewModel();
         var selector = Assert.IsType<EnumSettingPropertyViewModel>(Assert.Single(
             vm.PropertyItems, item => item.PropertyName == nameof(vm.SelectedGraphTheme)));
-        Assert.Equal(
-            new[] { "Aquinas Natural Law", "Tabula Rasa" },
-            selector.AvailableOptions.TakeLast(2).Select(option => option.DisplayName));
+        var names = selector.AvailableOptions.Select(option => option.DisplayName).ToList();
+        Assert.Equal(names.IndexOf("Aquinas Natural Law") + 1, names.IndexOf("Tabula Rasa"));
         Assert.Equal(CelestialGraphTheme.TabulaRasa, JsonSerializer.Deserialize<CelestialGraphTheme>("4"));
     }
 

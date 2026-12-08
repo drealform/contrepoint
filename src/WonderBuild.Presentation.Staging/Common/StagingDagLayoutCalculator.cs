@@ -384,7 +384,7 @@ public static class StagingDagLayoutCalculator
 
             int priority = GetParentEdgePriority(edge);
 
-            // Lower is nearer. Only plan needs are ranked by it; every other kind keeps the insertion order alone.
+            // Lower is nearer. Only plan needs and Architecture hops are ranked by it; every other kind keeps the insertion order alone.
             int nearness = priority == PlanNeedParentPriority ? -layerMap[edge.Source] : 0;
             var candidate = (priority, nearness, sourceOrder);
             if (parents.TryGetValue(edge.Target, out var current) &&
@@ -433,7 +433,8 @@ public static class StagingDagLayoutCalculator
         {
             StagingEdgeKind.FileThread => 0,
             StagingEdgeKind.Structure => 1,
-            StagingEdgeKind.PlanNeed => PlanNeedParentPriority,
+            // An Architecture hop places its card as a plan need did before it had a kind of its own.
+            StagingEdgeKind.PlanNeed or StagingEdgeKind.ArchHop => PlanNeedParentPriority,
             StagingEdgeKind.Divergence => 4,
             _ => 3
         }

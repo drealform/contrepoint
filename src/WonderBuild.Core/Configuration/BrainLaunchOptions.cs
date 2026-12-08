@@ -17,6 +17,12 @@ public sealed class BrainLaunchOptions
     public const string AutomationAgentArg = "--automation-agent";
     public const string ProfileRootArg = "--profile-root";
     public const string HandsPipeArg = "--hands-pipe";
+
+    /// <summary>Start, check the key store, log the result and exit: 0 passed, 2 failed (see <see cref="AppSelfTest"/>).</summary>
+    public const string SelfTestArg = "--self-test";
+
+    /// <summary>With <see cref="SelfTestArg"/>: check only that the app starts (a CI runner without a keyring).</summary>
+    public const string SelfTestNoKeyStoreArg = "--self-test-no-keystore";
     public const string AutomationPipeEnv = "WB_AUTOMATION_PIPE";
     public const string AutomationAgentEnv = "WB_AUTOMATION_AGENT";
     public const string ProfileRootEnv = "WB_PROFILE_ROOT";
@@ -41,6 +47,12 @@ public sealed class BrainLaunchOptions
     /// </summary>
     public bool IsUnattended { get; }
 
+    /// <summary><see cref="SelfTestArg"/>: a headless start-up check that exits by itself. Implies <see cref="IsUnattended"/>.</summary>
+    public bool IsSelfTest { get; }
+
+    /// <summary><see cref="SelfTestNoKeyStoreArg"/>: the self-test leaves the key store out.</summary>
+    public bool SelfTestSkipsKeyStore { get; private init; }
+
     public bool IsAutomationEnabled => AutomationPipeName != null;
     public bool IsIsolatedProfile => ProfileRoot != null;
 
@@ -51,9 +63,10 @@ public sealed class BrainLaunchOptions
         ? DefaultInstanceMutexName
         : $"{DefaultInstanceMutexName}_{HashPath(ProfileRoot)}";
 
-    private BrainLaunchOptions(string? automationPipeName, string? automationAgentPath, string? profileRoot, string handsPipeName, bool isUnattended)
+    private BrainLaunchOptions(string? automationPipeName, string? automationAgentPath, string? profileRoot, string handsPipeName, bool isUnattended, bool isSelfTest)
     {
-        IsUnattended = isUnattended;
+        IsSelfTest = isSelfTest;
+        IsUnattended = isUnattended || isSelfTest;
         AutomationPipeName = automationPipeName;
         AutomationAgentPath = automationAgentPath;
         ProfileRoot = profileRoot;
@@ -94,7 +107,12 @@ public sealed class BrainLaunchOptions
             throw new ArgumentException($"{UnattendedEnv} must be 1 or 0, got '{unattended}'.");
         }
 
-        return new BrainLaunchOptions(automationPipe, automationAgent, profileRoot, handsPipe ?? DefaultHandsPipeName, unattended == "1");
+        bool selfTest = Array.Exists(args, a => string.Equals(a, SelfTestArg, StringComparison.OrdinalIgnoreCase));
+        bool skipKeyStore = Array.Exists(args, a => string.Equals(a, SelfTestNoKeyStoreArg, StringComparison.OrdinalIgnoreCase));
+        return new BrainLaunchOptions(automationPipe, automationAgent, profileRoot, handsPipe ?? DefaultHandsPipeName, unattended == "1", selfTest || skipKeyStore)
+        {
+            SelfTestSkipsKeyStore = skipKeyStore
+        };
     }
 
     private static string? Resolve(string[] args, string argName, string envName, Func<string, string?> getEnv)

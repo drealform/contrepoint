@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:graph="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Graph;assembly=WonderBuild.Presentation.Staging"
-                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                    xmlns:helpers="clr-namespace:WonderBuild.Brain.Wpf.Common">
 
     <!-- ================= LOGICAL BLOCK: SHARED PLAN NODE RESOURCES ================= -->
     <ResourceDictionary.MergedDictionaries>
@@ -165,7 +166,8 @@
 
     <!-- ================= LOGICAL BLOCK: PLAN TASK VERTEX (one planned task) ================= -->
     <DataTemplate DataType="{x:Type graph:PlanTaskVertex}">
-        <Grid>
+        <!-- Pointing at the card shows its needs implied by the chain (StagingEdge.IsImpliedNeed) -->
+        <Grid helpers:HoverCommandBehavior.Command="{Binding HoverCommand}">
             <!-- Fades while a subsystem chip of the plan's impact line is hovered and this task does not touch it -->
             <Grid.Style>
                 <Style TargetType="Grid">
@@ -207,8 +209,20 @@
                         <TextBlock Text="{Binding Task.Number}" Foreground="{DynamicResource PlanTaskNumberForegroundBrush}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.11.5}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Task.StatusText}" Foreground="{Binding Task.StatusColorHex}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold"
-                               Margin="6,3,0,0" MaxWidth="110" TextTrimming="CharacterEllipsis"/>
+                    <!-- Tag: the theme is light (IsLightGraphTheme): the status takes its darkened colour (StatusColorLightHex) -->
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Task.StatusText}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold"
+                               Margin="6,3,0,0" MaxWidth="110" TextTrimming="CharacterEllipsis" Tag="{DynamicResource IsLightGraphTheme}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{Binding Task.StatusColorHex}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                        <Setter Property="Foreground" Value="{Binding Task.StatusColorLightHex}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBox Text="{Binding Task.Title, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Task.IsReadOnly}"
                              FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.12.5}" Style="{StaticResource PlanInlineTextBox}"/>
                 </DockPanel>
@@ -316,19 +330,47 @@
                             Visibility="{Binding HasChanges, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 </DockPanel>
 
-                <!-- Run actions offered by the task's state (the task's own list: PlanTaskItemViewModel.RunActions) -->
-                <ItemsControl ItemsSource="{Binding Task.RunActions}" Margin="0,6,0,0" Focusable="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}" Style="{StaticResource PlanNodeButton}"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <!-- Run actions offered by the task's state (the task's own list: PlanTaskItemViewModel.RunActions): the first
+                     as a button, the others behind "⋯" -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                            Visibility="{Binding Task.HasRunActions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button Content="{Binding Task.PrimaryRunAction.Label}" Command="{Binding Task.PrimaryRunAction.Command}"
+                            ToolTip="{Binding Task.PrimaryRunAction.Hint}" Style="{StaticResource PlanNodeButton}"/>
+                    <Grid Margin="6,0,0,0" Visibility="{Binding Task.HasMoreRunActions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleButton x:Name="MoreRunActionsToggle"
+                                      AutomationProperties.AutomationId="Graph.PlannedTask.MoreActions"
+                                      AutomationProperties.Name="More actions for this task"
+                                      Style="{DynamicResource SecondaryDarkToggleButtonStyle}"
+                                      Width="26" Padding="0" Cursor="Hand"
+                                      ToolTip="More actions for this task">
+                            <TextBlock Text="⋯" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+                        </ToggleButton>
+                        <Popup IsOpen="{Binding IsChecked, ElementName=MoreRunActionsToggle, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=MoreRunActionsToggle}"
+                               Placement="Bottom" VerticalOffset="4"
+                               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                            <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderMutedBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="4" MinWidth="200"
+                                    SnapsToDevicePixels="True">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="2" Opacity="0.55"/>
+                                </Border.Effect>
+                                <ItemsControl ItemsSource="{Binding Task.MoreRunActions}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{DynamicResource DropdownMenuActionButtonStyle}"
+                                                    Command="{Binding Command}" ToolTip="{Binding Hint}"
+                                                    helpers:MenuToggleCloser.ClosesPopup="True">
+                                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </ContentControl>
             <!-- Subsystem colour stripe (Architecture DAG): only when the card has ▣ chips -->

@@ -11,7 +11,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>A multi-flow map seen as rooms: the lobby, doors, back links, the breadcrumb chain, and the plan mark on doors.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabRoomsTests : ArchTabTestBase
 {
     private const string ExportFlow = "flow:sub:core:export";
 
@@ -180,9 +180,10 @@ public sealed partial class ArchTabViewModelTests
         });
         var (repo, coreId) = await SeedAsync(map, (record, core) =>
         {
-            // One flow in two rows: s0 s1 s2 over s3 s4 s5; s2 → s3 runs on to the next row; s5 → s0 loops back.
+            // One flow in two rows: s0 s1 s2 over s3 s4 s5; s2 → s3 runs on to the next row; s5 → s0 loops back, past
+            // the length a clear edge stays an edge.
             var steps = Enumerable.Range(0, 6)
-                .Select(i => new ArchStepNode($"step:s{i}", core, $"s {i}", "s", SavedX: (i % 3) * 400, SavedY: (i / 3) * 400))
+                .Select(i => new ArchStepNode($"step:s{i}", core, $"s {i}", "s", SavedX: (i % 3) * 600, SavedY: (i / 3) * 400))
                 .ToList();
             var edges = Enumerable.Range(1, 5).Select(i => new ArchStepEdge($"e:s{i}", $"step:s{i - 1}", $"step:s{i}")).ToList();
             edges.Add(new ArchStepEdge("e:loop", "step:s5", "step:s0", "next round"));
@@ -201,6 +202,50 @@ public sealed partial class ArchTabViewModelTests
         Assert.Equal(("↩", "step:s0"), (jump.Glyph, jump.JumpTargetId));
         Assert.False(jump.JumpToRoom);
         Assert.Null(jump.JumpKindColorHex);
+    }
+
+    /// <summary>
+    /// An edge whose curve only grazes a card's corner (the user's onboarding map: Dispatch → Ingest Webhooks past Probe)
+    /// is not a jump: its far step moves a little instead, and that spot is saved.
+    /// </summary>
+    [Fact]
+    public async Task A_step_whose_edge_only_grazes_a_card_moves_a_little_instead_of_becoming_a_jump()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
+        });
+        var (repo, coreId) = await SeedAsync(map, (record, core) =>
+        {
+            ArchStepNode Step(string id, double x, double y) => new($"step:{id}", core, id, "s", SavedX: x, SavedY: y);
+            var steps = new List<ArchStepNode>
+            {
+                Step("start", 300, 1234), Step("dispatch", 1110, 1234), Step("mid", 1900, 1234), Step("mid2", 2600, 1234),
+                Step("end", 3300, 1234), Step("probe", 1570, 960), Step("ingest", 1720, 690), Step("after", 2100, 690)
+            };
+            ArchStepEdge Edge(string from, string to) => new($"e:{from}-{to}", $"step:{from}", $"step:{to}");
+            var edges = new List<ArchStepEdge>
+            {
+                Edge("start", "dispatch"), Edge("dispatch", "mid"), Edge("mid", "mid2"), Edge("mid2", "end"),
+                Edge("dispatch", "probe"), Edge("dispatch", "ingest"), Edge("ingest", "after")
+            };
+            return WithLevel1(record, core, new ArchLevel1Graph(core, steps, edges, LayoutVersion: ArchLevel1Layout.Version));
+        });
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.ZoomInSubsystem(coreId);
+
+        var graph = vm.ArchitectureGraph!;
+        Assert.DoesNotContain(graph.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Jump);
+        var ingest = graph.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:ingest");
+        Assert.NotEqual((1720.0, 690.0), (ingest.SavedX!.Value, ingest.SavedY!.Value));
+        Assert.InRange(Math.Abs(ingest.SavedX!.Value - 1720), 0, ArchJumpPlanner.NudgeReach);
+        Assert.InRange(Math.Abs(ingest.SavedY!.Value - 690), 0, ArchJumpPlanner.NudgeReach);
+
+        await vm.FlushPendingSavesAsync();
+        var persisted = repo.LastSaved!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:ingest");
+        Assert.Equal((ingest.SavedX!.Value, ingest.SavedY!.Value), (persisted.SavedX, persisted.SavedY));
     }
 
     [Fact]
@@ -455,7 +500,7 @@ public sealed partial class ArchTabViewModelTests
     }
 
     [Fact]
-    public async Task A_multi_flow_project_opens_on_its_lobby_with_a_door_per_room_it_hands_over_to()
+    public async Task Lobby_ShowsDoorsGhostsAndLabels_NavigatesViaDoorGhostAndBreadcrumb_AndScopedMenusListRooms()
     {
         var (vm, coreId) = await RoomsHarnessAsync();
         using var _vm = vm;
@@ -471,119 +516,72 @@ public sealed partial class ArchTabViewModelTests
         Assert.Equal("out to plan 0", door.CardMetaText);
         Assert.NotNull(door.FlowColorHex);
         var ghost = Link(vm, ArchRoomLinkKind.Ghost, PlanFlow);
-        var handOver = vm.ArchitectureGraph.Edges.OfType<StagingEdge>().Single(e => ReferenceEquals(e.Target, ghost));
-        Assert.Equal("step:run3", ((ArchStepVertex)handOver.Source).NodeId);
-        Assert.Equal("hand over", handOver.ConditionLabel);
-        // The ghost sits under the step that hands over (the spots beside it belong to the row), the door below it.
+        StagingEdge HandOver() => vm.ArchitectureGraph!.Edges.OfType<StagingEdge>().Single(e => e.Target is ArchRoomLinkVertex { Kind: ArchRoomLinkKind.Ghost });
+        Assert.Equal("step:run3", ((ArchStepVertex)HandOver().Source).NodeId);
+        Assert.Equal("hand over", HandOver().ConditionLabel);
+
+        // Ghost sits under run3; door sits below the ghost; Export is in Other rooms.
         var run3 = vm.ArchitectureGraph.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:run3");
         Assert.True(ghost.SavedY >= run3.SavedY + ArchLevel1Layout.HeightOf(run3));
         Assert.True(ghost.SavedX < run3.SavedX + ArchLevel1Layout.StepCardWidth && run3.SavedX < ghost.SavedX + ArchRoomLinkVertex.GhostWidth);
         Assert.True(door.SavedY >= ghost.SavedY + ArchRoomLinkVertex.GhostHeight, $"door at {door.SavedY}, ghost at {ghost.SavedY}");
-
-        // Export: nothing hands over to it, so the lobby lists it under Other rooms.
         Assert.Equal("2 steps · starts at export 0", Link(vm, ArchRoomLinkKind.Other, ExportFlow).CardMetaText);
-        // One card per connected room (Plan drafting); Export is in the Other rooms strip.
         Assert.Contains("1 connected room", vm.ViewCaptionText);
-    }
 
-    [Fact]
-    public async Task Go_to_on_a_ghost_step_opens_its_room_and_blinks_the_step()
-    {
-        var (vm, coreId) = await RoomsHarnessAsync();
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        var ghost = Link(vm, ArchRoomLinkKind.Ghost, PlanFlow);
-
-        ghost.OpenCommand!.Execute(null);
-
-        Assert.Equal("Plan drafting", vm.Breadcrumb[^1].Label);
-        var located = Assert.Single(vm.ArchitectureGraph!.PendingLocate!);
-        Assert.Equal(ghost.StepId, ((ArchStepVertex)located).NodeId);
-        Assert.True(vm.ArchitectureGraph.PendingLocateBlinks);
-    }
-
-    [Fact]
-    public async Task A_hand_over_label_to_a_ghost_shows_only_while_the_ghost_is_selected()
-    {
-        var (vm, coreId) = await RoomsHarnessAsync();
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-        var ghost = Link(vm, ArchRoomLinkKind.Ghost, PlanFlow);
-        StagingEdge HandOver() => vm.ArchitectureGraph!.Edges.OfType<StagingEdge>().Single(e => e.Target is ArchRoomLinkVertex { Kind: ArchRoomLinkKind.Ghost });
-
+        // Hand-over label to ghost shows only while the ghost is selected.
         Assert.True(HandOver().IsLabelHidden);
-        vm.SelectNode("step:run3");   // the step on the other end does not show it: the label would cross the ghost
+        vm.SelectNode("step:run3");
         Assert.True(HandOver().IsLabelHidden);
         vm.SelectNode(ghost.NodeId);
         Assert.False(HandOver().IsLabelHidden);
         vm.SelectNode(null);
         Assert.True(HandOver().IsLabelHidden);
-    }
 
-    [Fact]
-    public async Task A_door_opens_its_room_with_the_entered_step_selected_and_the_breadcrumb_leads_back()
-    {
-        var (vm, coreId) = await RoomsHarnessAsync();
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
+        // Go-to on a ghost opens its room and blinks the step.
+        ghost.OpenCommand!.Execute(null);
+        Assert.Equal("Plan drafting", vm.Breadcrumb[^1].Label);
+        var located = Assert.Single(vm.ArchitectureGraph!.PendingLocate!);
+        Assert.Equal(ghost.StepId, ((ArchStepVertex)located).NodeId);
+        Assert.True(vm.ArchitectureGraph.PendingLocateBlinks);
 
+        // Back to lobby, then open via door: entered step selected, lobby card points back, no Other strip.
+        vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
         vm.OpenNode(Link(vm, ArchRoomLinkKind.Door, PlanFlow).NodeId);
-
         Assert.Equal(new[] { "Run pipeline", "Plan drafting" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
         Assert.Equal("step:plan0", vm.SelectedNodeId);
         Assert.DoesNotContain(vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>(), s => s.FlowId != PlanFlow);
-        // The lobby is one card here too: the way in, so its arrow comes from the card into plan 0.
         var back = Link(vm, ArchRoomLinkKind.Door, RunFlow);
         Assert.Equal("in from run 3", back.CardMetaText);
         var run3Ghost = Link(vm, ArchRoomLinkKind.Ghost, RunFlow);
         Assert.Equal("step:run3", run3Ghost.StepId);
         Assert.Contains(vm.ArchitectureGraph.Edges.OfType<StagingEdge>(), e => ReferenceEquals(e.Source, run3Ghost) && e.Target is ArchStepVertex { NodeId: "step:plan0" });
         Assert.Contains(vm.ArchitectureGraph.Edges.OfType<StagingEdge>(), e => ReferenceEquals(e.Source, run3Ghost) && ReferenceEquals(e.Target, back));
-        // No Other rooms strip outside the lobby.
         Assert.DoesNotContain(vm.ArchitectureGraph.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Other);
 
-        // The lobby crumb goes back; the lobby's card does too, with the step that handed over selected.
+        // Lobby crumb and lobby card both return to lobby (card selects handing-over step).
         vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
         Assert.Equal("Run pipeline", vm.Breadcrumb[^1].Label);
         vm.OpenNode(Link(vm, ArchRoomLinkKind.Door, PlanFlow).NodeId);
         vm.OpenNode(Link(vm, ArchRoomLinkKind.Door, RunFlow).NodeId);
         Assert.Equal("Run pipeline", vm.Breadcrumb[^1].Label);
         Assert.Equal("step:run3", vm.SelectedNodeId);
-    }
 
-    [Fact]
-    public async Task Going_to_a_step_of_another_room_opens_that_room_and_the_menu_lists_the_rooms()
-    {
-        var (vm, coreId) = await RoomsHarnessAsync();
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
-
+        // Jumping to a step in another room opens it; lobby crumb lists every room + overviews; leaf room has no menu.
         vm.NavigateToNode("step:export1", coreId);
-
         Assert.Equal("Export", vm.Breadcrumb[^1].Label);
         Assert.Contains(vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>(), s => s.NodeId == "step:export1");
-        // The lobby crumb's ▾ is the map of rooms (every room but the lobby, then the overviews); Export, with no room
-        // inside it, has no menu of its own.
         var lobby = LobbyCrumb(vm);
         Assert.Equal("Run pipeline", lobby.Label);
-        var menu = lobby.Siblings!.Select(a => a.Label).ToList();
-        Assert.Contains(menu, l => l.TrimStart().StartsWith("Plan drafting · 4 steps", StringComparison.Ordinal));
-        Assert.Contains(menu, l => l.TrimStart().StartsWith("Export ·", StringComparison.Ordinal));
-        Assert.Contains(ArchNavigation.FlowsOverviewLabel, menu);
-        Assert.Contains(ArchNavigation.AllFlowsLabel, menu);
+        var lobbyMenu = lobby.Siblings!.Select(a => a.Label).ToList();
+        Assert.Contains(lobbyMenu, l => l.TrimStart().StartsWith("Plan drafting · 4 steps", StringComparison.Ordinal));
+        Assert.Contains(lobbyMenu, l => l.TrimStart().StartsWith("Export ·", StringComparison.Ordinal));
+        Assert.Contains(ArchNavigation.FlowsOverviewLabel, lobbyMenu);
+        Assert.Contains(ArchNavigation.AllFlowsLabel, lobbyMenu);
         Assert.Null(vm.Breadcrumb[^1].Siblings);
-    }
 
-    [Fact]
-    public async Task A_room_crumb_lists_only_the_rooms_inside_it()
-    {
-        var (vm, coreId) = await RoomsHarnessAsync();
-        using var _vm = vm;
-        vm.ZoomInSubsystem(coreId);
+        // Every room crumb lists only the rooms nested inside it.
         var graph = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
         var tree = ArchRoomTree.From(graph)!;
-
-        // Every room lists exactly the rooms inside it (by title), and nothing else: no lobby, no overviews.
         foreach (var room in tree.Rooms.Where(r => !r.IsMain))
         {
             vm.NavigateToNode(graph.Steps.First(s => string.Equals(s.FlowId, room.FlowId, StringComparison.OrdinalIgnoreCase)).Id, coreId);
@@ -604,10 +602,6 @@ public sealed partial class ArchTabViewModelTests
             return false;
         }
     }
-
-    /// <summary>The lobby's crumb: the one whose ▾ goes to any room of the project.</summary>
-    private static ArchBreadcrumbItem LobbyCrumb(ArchTabViewModel vm) =>
-        vm.Breadcrumb.Single(c => c.MenuButtonToolTip == "Go to any room of this project");
 
     [Fact]
     public async Task Pinning_a_room_is_one_pin_that_a_run_reads_as_the_rooms_steps()

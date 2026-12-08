@@ -63,6 +63,31 @@ public static class StagingGraphEvaluator
                                 queue.All(m => m.IsApplied || m.IsRejected || m.State == MutationState.Skipped);
             root.IsDone = anyAltDone || allQueueDone;
             root.UpdateUnloadedMutationsState(queue.Count(m => !m.IsLoaded && !m.IsSynthesizing && m.State != MutationState.Error));
+            root.FailedMutationsCount = queue.Count(WonderBuild.Presentation.Staging.Coordination.SynthesisResults.IsFailed);
+        }
+    }
+
+    /// <summary>
+    /// Marks the next change to apply (<see cref="MutationVertex.IsNextToApply"/>): the first open change after
+    /// <paramref name="after"/> in <paramref name="queue"/>, never an armed one. The root card's Arm next follows it.
+    /// <paramref name="allChanges"/> lets a change of a branch no longer active drop its mark.
+    /// </summary>
+    public static void RefreshNextToApply(StagingGraph? graph, IReadOnlyList<MutationVertex> queue, IEnumerable<MutationVertex> allChanges, ScopedMutationId? after)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(allChanges);
+
+        var next = ApplyCursor.Next(queue, ApplyCursor.IndexOf(queue, after));
+        if (next is { IsArmed: true }) next = null;
+
+        foreach (var change in allChanges)
+        {
+            change.IsNextToApply = ReferenceEquals(change, next);
+        }
+
+        if (graph?.Vertices.OfType<ChangeSetRootVertex>().FirstOrDefault() is { } root)
+        {
+            root.UpdateNextToApply(next?.TargetSymbol, queue.Count(ApplyCursor.IsOpen), queue.Any(m => m.IsArmed));
         }
     }
 

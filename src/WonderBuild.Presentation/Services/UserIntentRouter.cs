@@ -31,8 +31,11 @@ public sealed class UserIntentRouter : IUserIntentRouter
         BuildDefinitions();
     }
 
-    public bool TryExecuteShortcut(IntentShortcut shortcut, object? parameter = null)
+    public bool TryExecuteShortcut(IntentShortcut shortcut, object? parameter = null, bool textFieldFocused = false)
     {
+        // The graph's Inspect keys (Space, D, M, X...) never take a letter typed into the prompt or another text field.
+        if (textFieldFocused && shortcut.IsTypingKey && !_focusModal.IsFocusModeActive) return false;
+
         for (int i = 0; i < _definitions.Count; i++)
         {
             var def = _definitions[i];
@@ -60,6 +63,12 @@ public sealed class UserIntentRouter : IUserIntentRouter
         return false;
     }
 
+    /// <summary>
+    /// Inspect shows a change, not the completion card: over the card only Esc (Close), Ctrl+Space (Continue) and
+    /// Shift+L (show the last apply) act, so a stray key does nothing to the change under it.
+    /// </summary>
+    private bool IsOnAChange() => _focusModal.IsFocusModeActive && !_focusModal.IsAllDone;
+
     private void BuildDefinitions()
     {
         _definitions.AddRange(new IntentDefinition[]
@@ -76,64 +85,88 @@ public sealed class UserIntentRouter : IUserIntentRouter
             {
                 Action = UserIntentAction.AdvanceOrLocate,
                 Command = _focusModal.LocateAndCopyCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.Space)]
             },
             new()
             {
                 Action = UserIntentAction.DisarmFocus,
                 Command = _focusModal.DisarmCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.D)]
             },
             new()
             {
                 Action = UserIntentAction.MarkDoneFocus,
                 Command = _focusModal.MarkDoneCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.M)]
             },
             new()
             {
                 Action = UserIntentAction.DiscardFocus,
                 Command = _focusModal.DiscardCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.Delete), new(AppKey.X)]
             },
             new()
             {
                 Action = UserIntentAction.SkipMutation,
                 Command = _focusModal.SkipMutationCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.S)]
             },
             new()
             {
                 Action = UserIntentAction.NavigatePreviousFocus,
                 Command = _focusModal.NavigatePreviousCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.Left), new(AppKey.A)]
             },
             new()
             {
                 Action = UserIntentAction.NavigateNextFocus,
                 Command = _focusModal.NavigateNextCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.Right), new(AppKey.F)]
             },
             new()
             {
                 Action = UserIntentAction.RetryFocus,
                 Command = _focusModal.RetryCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.R)]
+            },
+            new()
+            {
+                Action = UserIntentAction.ToggleBeforeFocus,
+                Command = _focusModal.ToggleBeforeCommand,
+                IsActive = IsOnAChange,
+                Shortcuts = [new(AppKey.B)]
             },
             new()
             {
                 Action = UserIntentAction.PeekInEditorFocus,
                 Command = _focusModal.PeekInEditorCommand,
-                IsActive = () => _focusModal.IsFocusModeActive,
+                IsActive = IsOnAChange,
                 Shortcuts = [new(AppKey.L)]
+            },
+
+            // A direct apply leaves the editor behind; this brings it forward on the applied code. Shift+L sits next to
+            // Peek (L) in Inspect; outside it only Ctrl+Shift+L, since a bare Shift+L belongs to typing.
+            new()
+            {
+                Action = UserIntentAction.ShowLastApplied,
+                Command = _focusModal.ShowLastAppliedCommand,
+                IsActive = () => _focusModal.IsFocusModeActive,
+                Shortcuts = [new(AppKey.L, KeyModifier.Shift), new(AppKey.L, KeyModifier.Ctrl | KeyModifier.Shift)]
+            },
+            new()
+            {
+                Action = UserIntentAction.ShowLastApplied,
+                Command = _focusModal.ShowLastAppliedCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive,
+                Shortcuts = [new(AppKey.L, KeyModifier.Ctrl | KeyModifier.Shift)]
             },
 
             // Armed HUD Intents (Active when modal is closed but mutation is armed)
@@ -142,14 +175,45 @@ public sealed class UserIntentRouter : IUserIntentRouter
                 Action = UserIntentAction.DisarmArmed,
                 Command = _armingHud.DisarmCommand,
                 IsActive = () => !_focusModal.IsFocusModeActive && _armingHud.IsArmed,
-                Shortcuts = [new(AppKey.Escape)]
+                Shortcuts = [new(AppKey.Escape), new(AppKey.D)]
             },
             new()
             {
                 Action = UserIntentAction.MarkDoneArmed,
                 Command = _armingHud.MarkDoneCommand,
                 IsActive = () => !_focusModal.IsFocusModeActive && _armingHud.IsArmed,
-                Shortcuts = [new(AppKey.Enter, KeyModifier.Ctrl)]
+                Shortcuts = [new(AppKey.Enter, KeyModifier.Ctrl), new(AppKey.M)]
+            },
+            new()
+            {
+                Action = UserIntentAction.DiscardArmed,
+                Command = _armingHud.DiscardCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive && _armingHud.IsArmed,
+                Shortcuts = [new(AppKey.X), new(AppKey.Delete), new(AppKey.S)]
+            },
+
+            // Arm & Locate without Inspection Focus: the shown task's next change (Inspect has Space for this)
+            new()
+            {
+                Action = UserIntentAction.ArmNext,
+                Command = _armingHud.ArmNextCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive,
+                Shortcuts = [new(AppKey.Space, KeyModifier.Ctrl | KeyModifier.Shift)]
+            },
+            // The graph's Space, as in Inspect: to the armed change in the editor, or arms the next one the HUD offers.
+            new()
+            {
+                Action = UserIntentAction.ArmNext,
+                Command = _armingHud.ArmNextCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive && (_armingHud.IsArmed || _armingHud.IsNextReady),
+                Shortcuts = [new(AppKey.Space)]
+            },
+            new()
+            {
+                Action = UserIntentAction.DismissNextArmed,
+                Command = _armingHud.DismissNextCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive && !_armingHud.IsArmed && _armingHud.IsNextReady,
+                Shortcuts = [new(AppKey.Escape)]
             },
 
             // Visual Graph / Spotlight Entry

@@ -10,7 +10,17 @@ namespace WonderBuild.Benchmarking.Scoring;
 /// <summary>Mechanical checks for PlanChangeSet responses: anchors, targets, missing-file ejects, dependencies.</summary>
 internal static class ChangeSetMechanicalEvaluator
 {
-    internal static BenchmarkMechanicalResult Evaluate(BenchmarkFixture fixture, string rawResponse)
+    /// <summary>
+    /// The most a case can score once its plan needed a file request it did not need: the plan may be right, but the
+    /// app paid a cut stream, a load and a second planning pass for it.
+    /// </summary>
+    internal const double UnneededRequestCap = 7.0;
+
+    /// <param name="firstPassRequests">
+    /// When <paramref name="rawResponse"/> is the terminal pass the benchmark ran after the first pass asked for files:
+    /// the files asked for. Null when it is the first pass (its own missing_files then count as the request).
+    /// </param>
+    internal static BenchmarkMechanicalResult Evaluate(BenchmarkFixture fixture, string rawResponse, IReadOnlyList<string>? firstPassRequests = null)
     {
         bool truncated = JsonStabilizer.RequiredEofTruncationRepair(rawResponse);
         string repairedContent = ChangeListShapeRepair.Repair(rawResponse, out int shapeRepairs);
@@ -138,6 +148,28 @@ internal static class ChangeSetMechanicalEvaluator
             int changesIdx = changesKey.Success ? changesKey.Index : -1;
             string streamedBeforeChanges = changesIdx < 0 ? raw : raw[..changesIdx];
             return MissingFilesStreamDetector.Inspect(streamedBeforeChanges, out _) == MissingFilesInspectionStatus.TriggerEject;
+        }
+
+        // The case needs no file: any request (the first pass's, or this answer's own when it is the first pass) cost
+        // the app a cut stream and a second pass. Always checked, so runs with and without a request share one scale.
+        IReadOnlyList<string> requests = firstPassRequests
+            ?? (MissingFilesStreamDetector.Inspect(rawResponse, out var ownRequests) == MissingFilesInspectionStatus.TriggerEject
+                ? ownRequests
+                : Array.Empty<string>());
+        bool noRequest = requests.Count == 0;
+        checks.Add(new BenchmarkCheckOutcome(
+            "Planned without needless file requests",
+            noRequest,
+            3.0,
+            noRequest
+                ? "Planned from the files provided."
+                : firstPassRequests != null
+                    ? $"The first pass asked for {string.Join(", ", requests)}, which the task does not need; the app would load them and plan again, so this answer is that second, terminal pass."
+                    : $"Asked for {string.Join(", ", requests)}, which the task does not need."));
+        if (!noRequest)
+        {
+            driftFlags.Add("unneeded_file_request");
+            cap = MechanicalScoring.MinCap(cap, UnneededRequestCap);
         }
 
         var targets = TaskPlanningPhase.ResolveAllTargets(outline);

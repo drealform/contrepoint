@@ -120,20 +120,13 @@ public sealed class ArchDeclarationHeaderTests
 
     [Theory]
     [MemberData(nameof(SampleNames))]
-    public void ExtractsExactlyTheDeclarationHeader(string name)
+    public void ExtractsDeclarationHeader_KeepsHashOnBodyEdit_AndChangesHashOnSignatureEdit(string name)
     {
         var sample = Samples[name];
         string[] lines = sample.Text.Split('\n');
         Assert.Equal(sample.Header, ArchSymbolUtilities.ExtractDeclarationHeader(lines, 1, lines.Length));
-    }
 
-    [Theory]
-    [MemberData(nameof(SampleNames))]
-    public void BodyEditKeepsTheSignatureHash_SignatureEditChangesIt(string name)
-    {
-        var sample = Samples[name];
         string original = Hash(sample.Text, sample.Kind);
-
         if (sample.BodyEdit is { } body)
         {
             Assert.Contains(body.Old, sample.Text);

@@ -40,4 +40,12 @@ public static class PlanColors
         PlanTaskStatus.Generating => TaskAccent,
         _ => "#858585"
     };
+
+    /// <summary>
+    /// <see cref="StatusText"/> on a light theme. Those colours are made for dark panels: on a light one (the plan task
+    /// card's #EEF2FF) amber and green fall under 2:1. The same hue is darkened as a light status chip's text is
+    /// (<see cref="StatusChipColors.ForLightTheme"/>), so it reads on the pale panels.
+    /// </summary>
+    public static string StatusTextOnLight(PlanTaskStatus status, bool holdsPlan, bool isStale = false) =>
+        StatusChipColors.ForLightTheme(StatusText(status, holdsPlan, isStale)).Text;
 }

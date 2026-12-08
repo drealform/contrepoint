@@ -36,6 +36,10 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     [GenProp]
     [AlsoNotify(nameof(HasHydratedFiles))]
     [AlsoNotify(nameof(HydratedFilesSummary))]
+    [AlsoNotify(nameof(OffersHydratedFiles))]
+    [AlsoNotify(nameof(HydratedFilesBadgeText))]
+    [AlsoNotify(nameof(OffersMoreMenu))]
+    [AlsoNotify(nameof(HasActionRow))]
     private IReadOnlyList<string> _hydratedFiles = Array.Empty<string>();
 
     [GenProp]
@@ -72,6 +76,16 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     public string GlobalChallengeLevel { get; init; } = "moderate";
     public string ArchitecturalNotes { get; init; } = string.Empty;
 
+    /// <summary>The notes as the card shows them: at most 15 lines, ending in "…" when cut (Copy all has the rest).</summary>
+    public string ArchitecturalNotesShown => TextClamp.Clamp(ArchitecturalNotes).Shown;
+
+    public bool AreArchitecturalNotesClamped => TextClamp.Clamp(ArchitecturalNotes).IsClamped;
+
+    /// <summary>Copies the whole notes; offered while the card shows them cut.</summary>
+    public ICommand? CopyArchitecturalNotesCommand { get; init; }
+
+    public bool OffersCopyArchitecturalNotes => AreArchitecturalNotesClamped && CopyArchitecturalNotesCommand != null;
+
     [GenProp]
     [AlsoNotify(nameof(WarningBadgeText))]
     private bool _hasIncompleteContext;
@@ -82,6 +96,9 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
 
     [GenProp]
     [AlsoNotify(nameof(OffersRevision))]
+    [AlsoNotify(nameof(OffersRegenerateNow))]
+    [AlsoNotify(nameof(OffersMoreMenu))]
+    [AlsoNotify(nameof(HasActionRow))]
     private bool _isDone;
 
     [GenProp]
@@ -109,6 +126,47 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     public string UnloadedMutationsButtonText => $"Load All Unloaded ({UnloadedMutationsCount})";
 
     public ICommand? LoadUnloadedMutationsCommand { get; set; }
+
+    /// <summary>The active changes whose code generation failed; "Retry Failed" shows only while there are some.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(CanRetryFailed))]
+    [AlsoNotify(nameof(FailedMutationsButtonText))]
+    private int _failedMutationsCount;
+
+    public bool CanRetryFailed => FailedMutationsCount > 0;
+
+    public string FailedMutationsButtonText => $"↻ Retry Failed ({FailedMutationsCount})";
+
+    public const string RetryFailedToolTip = "Generate the code again for every change whose generation failed, in one request.";
+
+    public ICommand? RetryFailedMutationsCommand { get; set; }
+
+    /// <summary>Runs the task again from the start: its change set is made anew (a live change set only).</summary>
+    public ICommand? RegenerateCommand { get; set; }
+
+    /// <summary>The same, without the changes of the tasks a plan task needs that are not on disk yet.</summary>
+    public ICommand? RegenerateWithoutEarlierChangesCommand { get; set; }
+
+    /// <summary>Regenerate is wired: a live change set only.</summary>
+    public bool OffersRegenerate => RegenerateCommand != null;
+
+    /// <summary>Regenerate in the card's "⋯" menu: with Revise, while the change set has changes left.</summary>
+    public bool OffersRegenerateNow => OffersRegenerate && OffersRevision;
+
+    /// <summary>The card's "⋯" menu (bottom row, after Revise…): Regenerate while offered, and the hydrated files.</summary>
+    public bool OffersMoreMenu => OffersRegenerateNow || OffersHydratedFiles;
+
+    public bool OffersHydratedFiles => HasHydratedFiles && ShowHydrationFilesCommand != null;
+
+    public const string HydratedFilesToolTip = "View workspace files hydrated into LLM context";
+
+    /// <summary>The card's bottom row: Arm next, Revise… and the "⋯" menu (the header keeps the title and status).</summary>
+    public bool HasActionRow => CanArmNext || OffersRevision || OffersMoreMenu;
+
+    public const string RegenerateLabel = "Regenerate task";
+    public const string RegenerateToolTip = "Run this task again from the start on the current files: a new change set replaces this one (changes already applied stay on disk)";
+    public const string RegenerateWithoutEarlierChangesLabel = "Regenerate without earlier changes";
+    public const string RegenerateWithoutEarlierChangesToolTip = "For a plan task: the same, written against the files as they are, without the changes of the tasks it needs that are not applied yet (its code may clash with them when they are applied)";
 
     [GenProp]
     [AlsoNotify(nameof(IsCheckingErrors))]
@@ -141,6 +199,38 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     };
 
     public ICommand? FixErrorsCommand { get; set; }
+
+    /// <summary>Arms the next change to apply without opening Inspection Focus (a live change set only).</summary>
+    public ICommand? ArmNextCommand { get; set; }
+
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(CanArmNext))]
+    [AlsoNotify(nameof(ArmNextToolTip))]
+    [AlsoNotify(nameof(HasActionRow))]
+    private string? _nextToApplySymbol;
+
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(ArmNextButtonText))]
+    private int _openChangeCount;
+
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(CanArmNext))]
+    [AlsoNotify(nameof(HasActionRow))]
+    private bool _hasArmedChange;
+
+    /// <summary>Arm next is offered while the change set has a next change to apply and none is armed.</summary>
+    public bool CanArmNext => ArmNextCommand != null && NextToApplySymbol != null && !HasArmedChange;
+
+    public string ArmNextButtonText => $"{SymbolGlyphs.Locate} Arm next ({OpenChangeCount} left)";
+
+    public string ArmNextToolTip => $"Arm & Locate '{NextToApplySymbol}' in the editor, without Inspection Focus (Ctrl+Shift+Space)";
+
+    public void UpdateNextToApply(string? nextSymbol, int openCount, bool hasArmedChange)
+    {
+        NextToApplySymbol = nextSymbol;
+        OpenChangeCount = openCount;
+        HasArmedChange = hasArmedChange;
+    }
 
     public void UpdateUnloadedMutationsState(int unloadedCount)
     {

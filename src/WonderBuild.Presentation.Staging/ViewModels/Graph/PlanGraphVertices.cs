@@ -88,6 +88,12 @@ public sealed partial class PlanTaskVertex : StagingVertexBase, IArchDimmable
     /// <summary>Opens the task's editor (every field, its needs and its actions).</summary>
     public ICommand? OpenCommand { get; set; }
 
+    /// <summary>
+    /// The card is pointed at (<c>true</c>) or no longer (<c>false</c>): its implied needs show while it is
+    /// (<see cref="StagingEdge.IsImpliedNeed"/>). Shells that track the hover themselves draw them without it.
+    /// </summary>
+    public ICommand? HoverCommand { get; set; }
+
     /// <summary>Clickable <c>▣ Subsystem ▸ Step</c> chips populated only when Architecture DAG is enabled.</summary>
     public ObservableCollection<ArchContextChipViewModel> ArchContextChips { get; } = new();
     public bool HasArchContextChips => ArchContextChips.Count > 0;

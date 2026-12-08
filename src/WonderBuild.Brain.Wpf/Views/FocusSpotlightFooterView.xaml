@@ -6,6 +6,7 @@
              xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
              xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
              xmlns:hints="clr-namespace:WonderBuild.Presentation.Common;assembly=WonderBuild.Presentation.Common"
+             xmlns:comps="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Components;assembly=WonderBuild.Presentation.Staging"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance Type=vm:MainWindowViewModel}">
 
@@ -51,12 +52,12 @@
                                        FontSize="{DynamicResource AppFontSize.12}"
                                        Foreground="{DynamicResource AccentLightBrush}"
                                        Margin="0,0,0,6"/>
-                            <TextBlock Text="{Binding InspectionFocusMutation.HotkeyHintText, FallbackValue='[Space] Arm &amp; Locate • [L] Peek • [M] Mark Done • [Del] Discard • [Esc] Exit'}"
+                            <TextBlock Text="{Binding InspectionFocusMutation.HotkeyHintText, FallbackValue='[Space] Arm &amp; Locate • [L] Peek • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit'}"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
                                        FontSize="{DynamicResource AppFontSize.11.5}"
                                        FontFamily="Consolas"
                                        Margin="0,0,0,4"/>
-                            <TextBlock Text="[←/A] Previous • [→/F] Next • [R] Retry Synthesis"
+                            <TextBlock Text="{x:Static comps:InspectionFocusViewModel.NavigationHintText}"
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        FontSize="{DynamicResource AppFontSize.11}"
                                        FontFamily="Consolas"/>
@@ -110,6 +111,19 @@
                 </StackPanel>
             </Button>
         </StackPanel>
+
+        <!-- What comes after this change: the one the Arm Chain arms once this one is applied -->
+        <TextBlock Grid.Column="1"
+                   AutomationProperties.AutomationId="InspectionFocus.NextUp"
+                   Text="{Binding InspectionFocusMutation.NextUpText}"
+                   ToolTip="The change after this one: the Arm Chain arms it once this one is applied"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   FontSize="{DynamicResource AppFontSize.11}"
+                   FontFamily="Consolas"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center"
+                   Margin="12,0,8,0"
+                   Visibility="{Binding InspectionFocusMutation.HasNextUp, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
         <!-- ================= LOGICAL BLOCK: STATE-DRIVEN ACTION BUTTON CLUSTER (ARM & LOCATE BIG, APPLY SMALL, OVERFLOW) ================= -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

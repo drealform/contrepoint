@@ -81,23 +81,3 @@ export function brainScopeArgs(scope: BrainScope): string[] {
   }
   return args;
 }
-
-/**
- * PowerShell filter selecting Brain processes that belong to this scope:
- * - default: Brains with neither a profile root nor a pipe of their own (started from a default window, or by hand);
- * - fallback: only Brains started with this window's own pipe;
- * - isolated: only Brains started with its own profile root.
- */
-export function buildScopeProcessFilter(scope: BrainScope): string {
-  if (scope.profileRoot) {
-    const escaped = scope.profileRoot.replace(/'/g, "''");
-    return `($_.CommandLine -and $_.CommandLine.Contains('${escaped}'))`;
-  }
-  if (scope.kind === 'fallback') {
-    // Pipe names hold only [A-Za-z0-9._-]; the name must end there, so ...-123 never matches ...-1234. The optional quote
-    // is written \x22: the filter reaches powershell.exe as a command-line argument, where a literal " needs escaping.
-    const pattern = `--hands-pipe\\s+\\x22?${scope.pipeName.replace(/\./g, '\\.')}\\x22?(\\s|$)`;
-    return `($_.CommandLine -and $_.CommandLine -match '${pattern}')`;
-  }
-  return "-not ($_.CommandLine -and ($_.CommandLine.Contains('--profile-root') -or $_.CommandLine.Contains('--hands-pipe')))";
-}

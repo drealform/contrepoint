@@ -9,9 +9,10 @@ using WonderBuild.Presentation.Architecture;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// The Architecture tab's "where am I" chrome: the header row (breadcrumb, level badge, issues chip, the one primary
-/// action and the "⋯" menu), the sub-header row (view caption, Graph | List, All | Scope | Task, Flow | Files, the
-/// inspector toggle), the pick-mode bar and the git baseline notice.
+/// The Architecture tab's "where am I" chrome: one header row (breadcrumb, level badge, git baseline chip, view caption,
+/// Graph | List, All | Scope | Task, Flow | Files, Links, the inspector toggle, issues chip, the one primary action and
+/// the "⋯" menu), then the pick-mode bar and the task lens. Only the caption gives way: whole, then its counts ("6
+/// projects", the whole on hover), then on a second row with the view switches (<see cref="UpdateHeaderLayout"/>).
 /// </summary>
 internal sealed partial class ArchHeaderBarNode : VBoxContainer
 {
@@ -19,8 +20,12 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     private readonly List<Action> _dynamicTeardowns = new();
     private ArchTabViewModel? _viewModel;
 
+    private const int RowSeparation = 8;
+
     private PanelContainer _headerBar = null!;
+    private HBoxContainer _headerRow = null!;
     private HBoxContainer _crumbs = null!;
+    private Button _gitChip = null!;
     private PanelContainer _graphKindBadge = null!;
     private Label _graphKindLabel = null!;
     private Button _issuesChip = null!;
@@ -31,7 +36,12 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     private Button _moreButton = null!;
 
     private PanelContainer _subBar = null!;
+    private HBoxContainer _subRow = null!;
+    private HBoxContainer _switches = null!;
+    private Label _linksLabel = null!;
     private Label _caption = null!;
+    private bool _headerTwoRows;
+    private bool _headerLayoutQueued;
     private ArchSegmentedControl _viewSegments = null!;
     private ArchSegmentedControl _filterSegments = null!;
     private ArchSegmentedControl _levelSegments = null!;
@@ -42,13 +52,10 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     private Label _pickIcon = null!;
     private Label _pickLabel = null!;
     private Button _cancelPickButton = null!;
-    private PanelContainer _gitBar = null!;
     private PanelContainer _lensBar = null!;
     private Label _lensIcon = null!;
     private Label _lensLabel = null!;
     private Button _clearLensButton = null!;
-    private Label _gitLabel = null!;
-    private Label _gitIcon = null!;
 
     private ArchActionPopup _menuPopup = null!;
     private ArchIssuesPopup _issuesPopup = null!;
@@ -93,9 +100,11 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     private void BuildHeaderRow()
     {
         _headerBar = new PanelContainer();
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
+        var row = _headerRow = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", RowSeparation);
         _headerBar.AddChild(row);
+        _headerBar.Resized += ScheduleHeaderLayout;
+        _teardowns.Add(() => { if (GodotObject.IsInstanceValid(_headerBar)) _headerBar.Resized -= ScheduleHeaderLayout; });
 
         // Back is the crumbs themselves, plus Backspace, the mouse back button, or double-click empty canvas.
         _crumbs = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter }.WithAutomationId("Arch.Breadcrumb", "Breadcrumb");
@@ -120,7 +129,19 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         });
         row.AddChild(_graphKindBadge);
 
-        row.AddChild(ArchUi.Spacer());
+        // The git baseline / multi-root notice: a chip, the whole notice on hover; a click opens the hints (Refresh).
+        _gitChip = new Button { FocusMode = FocusModeEnum.None, Visible = false, SizeFlagsVertical = SizeFlags.ShrinkCenter }
+            .WithAutomationId("Arch.GitBaselineChip", "Git baseline");
+        ArchUi.OnPressed(_gitChip, () => OpenIssues(_gitChip), _teardowns);
+        row.AddChild(_gitChip);
+
+        // The caption fills the room between (its text set by UpdateHeaderLayout); the view switches follow.
+        _caption = ArchUi.EllipsisLabel(string.Empty, WpfColors.TextMuted, 11);
+        _caption.MouseFilter = MouseFilterEnum.Stop;
+        _caption.CustomMinimumSize = Vector2.Zero;
+        row.AddChild(_caption);
+        BuildSwitches();
+        row.AddChild(_switches);
 
         // Working indicator: shown while the tab is busy, with what a paid call does and on which model.
         _busyBox = new HBoxContainer { Visible = false, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }
@@ -139,7 +160,7 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
 
         _issuesChip = new Button { FocusMode = FocusModeEnum.None, Visible = false, TooltipText = "Show the hints about this view" }
             .WithAutomationId("Arch.Issues", "Issues");
-        ArchUi.OnPressed(_issuesChip, OpenIssues, _teardowns);
+        ArchUi.OnPressed(_issuesChip, () => OpenIssues(_issuesChip), _teardowns);
         row.AddChild(_issuesChip);
 
         _primaryHost = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
@@ -154,16 +175,21 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         AddChild(_headerBar);
     }
 
+    /// <summary>The second header row: empty and hidden unless the caption and the view switches moved down to it.</summary>
     private void BuildSubHeaderRow()
     {
-        _subBar = new PanelContainer();
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
-        _subBar.AddChild(row);
+        _subBar = new PanelContainer { Visible = false };
+        _subRow = new HBoxContainer();
+        _subRow.AddThemeConstantOverride("separation", RowSeparation);
+        _subBar.AddChild(_subRow);
+        AddChild(_subBar);
+    }
 
-        _caption = ArchUi.EllipsisLabel(string.Empty, WpfColors.TextMuted, 11);
-        _caption.MouseFilter = MouseFilterEnum.Stop;
-        row.AddChild(_caption);
+    /// <summary>Graph | List, All | Scope | Task, Flow | Files, Links, the inspector toggle.</summary>
+    private void BuildSwitches()
+    {
+        var row = _switches = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        row.AddThemeConstantOverride("separation", RowSeparation);
 
         _viewSegments = new ArchSegmentedControl();
         _viewSegments.AddSegment("Graph", ArchHeaderToolTips.Graph, () => ArchUi.Execute(_viewModel?.ShowGraphCommand), _teardowns);
@@ -181,9 +207,13 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _levelSegments.AddSegment("Files", ArchHeaderToolTips.Files, () => ArchUi.Execute(_viewModel?.ShowFilesCommand), _teardowns);
         row.AddChild(_levelSegments);
 
+        // Links: all of them, or the main ones (busy cards' minor links hidden; ArchBusyLinks).
+        _linksLabel = ArchUi.Label("Links", WpfColors.TextMuted, 10);
+        _linksLabel.Visible = false;
+        row.AddChild(_linksLabel);
         _linkSegments = new ArchSegmentedControl { Visible = false };
-        _linkSegments.AddSegment("All links", ArchHeaderToolTips.LinksAll, () => ArchUi.Execute(_viewModel?.ShowAllLinksCommand), _teardowns);
-        _linkSegments.AddSegment("Busy hidden", ArchHeaderToolTips.LinksBusyHidden, () => ArchUi.Execute(_viewModel?.HideBusyLinksCommand), _teardowns);
+        _linkSegments.AddSegment("All", ArchHeaderToolTips.LinksAll, () => ArchUi.Execute(_viewModel?.ShowAllLinksCommand), _teardowns);
+        _linkSegments.AddSegment("Main", ArchHeaderToolTips.LinksBusyHidden, () => ArchUi.Execute(_viewModel?.HideBusyLinksCommand), _teardowns);
         row.AddChild(_linkSegments);
 
         _inspectorToggle = new Button { Text = "◧", ToggleMode = true, ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = "Show or hide the inspector" };
@@ -191,8 +221,6 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _inspectorToggle.Toggled += OnInspectorToggled;
         _teardowns.Add(() => { if (GodotObject.IsInstanceValid(_inspectorToggle)) _inspectorToggle.Toggled -= OnInspectorToggled; });
         row.AddChild(_inspectorToggle);
-
-        AddChild(_subBar);
     }
 
     private void BuildBars()
@@ -208,17 +236,6 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         pickRow.AddChild(_cancelPickButton);
         _pickBar.AddChild(pickRow);
         AddChild(_pickBar);
-
-        _gitBar = new PanelContainer { Visible = false };
-        var gitRow = new HBoxContainer();
-        gitRow.AddThemeConstantOverride("separation", 6);
-        _gitIcon = ArchUi.Label("⎇", ArchUi.Amber, 11, GodotFonts.Bold);
-        gitRow.AddChild(_gitIcon);
-        _gitLabel = ArchUi.EllipsisLabel(string.Empty, WpfColors.TextSecondary, 10);
-        _gitLabel.MouseFilter = MouseFilterEnum.Stop;
-        gitRow.AddChild(_gitLabel);
-        _gitBar.AddChild(gitRow);
-        AddChild(_gitBar);
 
         // Task lens: one plan task's footprint lit (opened from a ▣ chip on a task card in the plan graph).
         _lensBar = new PanelContainer { Visible = false }.WithAutomationId("Arch.TaskLens", "Task lens");
@@ -245,10 +262,11 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     public void ApplyTheme()
     {
         _headerBar.AddThemeStyleboxOverride("panel", ArchUi.BarStyle(WpfColors.PanelBackground, 10, 6));
-        _subBar.AddThemeStyleboxOverride("panel", ArchUi.BarStyle(WpfColors.SurfaceBackground, 10, 4));
+        _subBar.AddThemeStyleboxOverride("panel", ArchUi.BarStyle(WpfColors.PanelBackground, 10, 4));
         _busySpinner.ArcColor = WpfColors.AccentLight;
         _busyLabel.AddThemeColorOverride("font_color", _viewModel?.IsModelBusy == true ? WpfColors.AccentLight : WpfColors.TextMuted);
         _caption.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        _linksLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         GodotStyleFactory.ApplyWpfButton(_moreButton, WpfButtonKind.Secondary, 8, 2, 4, 13);
         GodotStyleFactory.ApplyWpfButton(_inspectorToggle, WpfButtonKind.Secondary, 7, 1, 4, 12);
         _inspectorToggle.AddThemeColorOverride("font_pressed_color", WpfColors.AccentLight);
@@ -280,14 +298,19 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _pickLabel.AddThemeColorOverride("font_color", WpfColors.TextBright);
         GodotStyleFactory.ApplyWpfButton(_cancelPickButton, WpfButtonKind.Secondary, 9, 2, 4, 10);
 
-        var gitStyle = GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, ArchUi.Amber, 0, 10, 3);
-        gitStyle.BorderWidthTop = 0;
-        gitStyle.BorderWidthRight = 0;
-        gitStyle.BorderWidthBottom = 0;
-        gitStyle.BorderWidthLeft = 3;
-        _gitBar.AddThemeStyleboxOverride("panel", gitStyle);
-        _gitIcon.AddThemeColorOverride("font_color", ArchUi.Amber);
-        _gitLabel.AddThemeColorOverride("font_color", WpfColors.TextSecondary);
+        // The git baseline chip: amber, like the bar it replaced.
+        Color amber = ArchUi.Amber;
+        GodotStyleFactory.ApplyButtonStates(
+            _gitChip,
+            GodotStyleFactory.CreateBox(new Color(amber, 0.12f), new Color(amber, 0.55f), 10, 8, 1),
+            GodotStyleFactory.CreateBox(new Color(amber, 0.20f), amber, 10, 8, 1),
+            GodotStyleFactory.CreateBox(new Color(amber, 0.26f), amber, 10, 8, 1),
+            GodotStyleFactory.CreateBox(Colors.Transparent, new Color(amber, 0.55f), 10, 8, 1),
+            amber,
+            amber.Lightened(0.15f),
+            WpfColors.TextDisabled,
+            GodotFonts.SemiBold);
+        _gitChip.SetAppFontSize(10);
 
         var lensStyle = GodotStyleFactory.CreateBox(WpfColors.PlanAccentBackground, WpfColors.PlanAccent, 0, 10, 3);
         lensStyle.BorderWidthTop = 0;
@@ -322,26 +345,91 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         RebuildPrimaryAction(vm);
         _moreButton.Visible = vm.MenuActions.Count > 0;
 
-        _caption.Text = vm.ViewCaptionText;
         _caption.TooltipText = vm.ViewCaptionText;
         _viewSegments.Select(vm.IsGraphMode ? 0 : 1);
         _filterSegments.Select(vm.IsFilterAll ? 0 : vm.IsFilterScope ? 1 : 2);
         _levelSegments.Visible = vm.IsLevel1 || vm.IsStructuralView;
         _levelSegments.Select(vm.IsLevel1 ? 0 : 1);
         _linkSegments.Visible = vm.ShowsLinksToggle;
+        _linksLabel.Visible = vm.ShowsLinksToggle;
         _linkSegments.Select(vm.IsLinksAll ? 0 : 1);
 
         _pickBar.Visible = vm.IsPickMode;
         _pickLabel.Text = vm.PickModeText;
         _pickLabel.TooltipText = vm.PickModeText;
-        _gitBar.Visible = vm.HasGitBaselineNotice;
+        _gitChip.Visible = vm.HasGitBaselineNotice;
+        _gitChip.Text = vm.GitBaselineChipText;
+        _gitChip.TooltipText = vm.GitBaselineNotice ?? string.Empty;
         _lensBar.Visible = vm.HasTaskLens;
         _lensLabel.Text = vm.TaskLensText;
         _lensLabel.TooltipText = vm.TaskLensText;
-        _gitLabel.Text = vm.GitBaselineNotice ?? string.Empty;
-        _gitLabel.TooltipText = vm.GitBaselineNotice ?? string.Empty;
 
         RefreshIssues();
+        ScheduleHeaderLayout();
+    }
+
+    // ================================================================== Header layout
+
+    private void ScheduleHeaderLayout()
+    {
+        if (_headerLayoutQueued) return;
+        _headerLayoutQueued = true;
+        Callable.From(UpdateHeaderLayout).CallDeferred();
+    }
+
+    /// <summary>
+    /// The breadcrumb, the switches and the actions keep their size; the caption shows whole when it fits, then its counts
+    /// ("6 projects"), and when even those do not fit it moves to a second row with the switches.
+    /// </summary>
+    private void UpdateHeaderLayout()
+    {
+        _headerLayoutQueued = false;
+        var vm = _viewModel;
+        if (vm == null || !GodotObject.IsInstanceValid(_headerRow) || _headerRow.Size.X <= 0) return;
+
+        // What the first row needs without the caption and the switches, wherever they are now.
+        float switchesWidth = _switches.GetCombinedMinimumSize().X;
+        float rowMin = _headerRow.GetCombinedMinimumSize().X;
+        if (_caption.GetParent() == _headerRow) rowMin -= _caption.GetCombinedMinimumSize().X + RowSeparation;
+        if (_switches.GetParent() == _headerRow) rowMin -= switchesWidth + RowSeparation;
+        float room = _headerRow.Size.X - rowMin - 2 * RowSeparation - switchesWidth;
+
+        string whole = vm.ViewCaptionText ?? string.Empty;
+        string counts = vm.ViewCaptionShortText ?? string.Empty;
+        bool twoRows = false;
+        string text = whole;
+        if (CaptionWidth(whole) > room)
+        {
+            if (CaptionWidth(counts) <= room) text = counts;
+            else twoRows = true;
+        }
+        _caption.Text = text;
+        if (twoRows == _headerTwoRows) return;
+        _headerTwoRows = twoRows;
+
+        if (twoRows)
+        {
+            _caption.Reparent(_subRow, false);
+            _switches.Reparent(_subRow, false);
+        }
+        else
+        {
+            // Back between the git chip and the busy indicator.
+            int at = _gitChip.GetIndex() + 1;
+            _caption.Reparent(_headerRow, false);
+            _headerRow.MoveChild(_caption, at);
+            _switches.Reparent(_headerRow, false);
+            _headerRow.MoveChild(_switches, at + 1);
+        }
+        _subBar.Visible = twoRows;
+    }
+
+    private float CaptionWidth(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var font = _caption.GetThemeFont("font");
+        int size = _caption.GetThemeFontSize("font_size");
+        return Mathf.Ceil(font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X);
     }
 
     public void RefreshIssues()
@@ -369,7 +457,7 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
             _ => "Show the hints about this view"
         };
 
-        _issuesPopup.RefreshIfOpen(vm.Issues.ToList(), _issuesChip.GetGlobalRect());
+        _issuesPopup.RefreshIfOpen(vm.Issues.ToList(), (_issuesAnchor ?? _issuesChip).GetGlobalRect());
     }
 
     private void RebuildBreadcrumb(ArchTabViewModel vm)
@@ -447,7 +535,10 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _menuPopup.ShowActions(vm.MenuActions, _moreButton.GetGlobalRect());
     }
 
-    private void OpenIssues()
+    /// <summary>The chip the hints popup opened under: the Hints chip or the git baseline chip.</summary>
+    private Control? _issuesAnchor;
+
+    private void OpenIssues(Control anchor)
     {
         var vm = _viewModel;
         if (vm == null || !vm.HasIssues) return;
@@ -456,7 +547,8 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
             _issuesPopup.Hide();
             return;
         }
-        _issuesPopup.ShowIssues(vm.Issues.ToList(), _issuesChip.GetGlobalRect(), id => _viewModel?.SelectNode(id));
+        _issuesAnchor = anchor;
+        _issuesPopup.ShowIssues(vm.Issues.ToList(), anchor.GetGlobalRect(), id => _viewModel?.SelectNode(id));
     }
 
     /// <summary>Opens <paramref name="actions"/> as a dropdown at <paramref name="viewportPosition"/> (a card's right-click menu).</summary>

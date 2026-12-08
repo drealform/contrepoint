@@ -218,7 +218,7 @@ public partial class LinearManuscriptViewNode
 
         if (item != null)
         {
-            var statusLabel = CreateLabel(item.StatusText, GodotStyleFactory.ParseHex(item.StatusColorHex), 11, GodotFonts.SemiBold);
+            var statusLabel = CreateLabel(item.StatusText, GodotStyleFactory.ParseHex(item.StatusColorHexFor(WpfColors.IsLightTheme)), 11, GodotFonts.SemiBold);
             statusLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             head.AddChild(statusLabel);
         }

@@ -136,6 +136,8 @@ public partial class BrainGodotRoot : Control
         }
         UseSourceBuildForBuildDate();
         AppLogger.Initialize();
+        Serilog.Log.Information("Godot {GodotVersion}, display {DisplayServer}, rendering {Rendering}",
+            Engine.GetVersionInfo()["string"].AsString(), DisplayServer.GetName(), RenderingServer.GetCurrentRenderingDriverName());
         StartupTimeline.Start();
         // LiteDB's one-time cost (library load, type mappings, engine code) on a worker, before the real open needs it.
         _ = Task.Run(LiteDbSessionRepository.WarmUp);

@@ -18,4 +18,10 @@ public static class ArchStatusColors
     /// means only this on the canvas.
     /// </summary>
     public const string Stale = ArchEdgeColors.Divergence;
+
+    /// <summary>
+    /// Waiting in the Staging Area: a step with staged changes ("1 staged"). Lime: far from the teal of the flow's
+    /// arrows (<see cref="ArchEdgeColors.Normal"/>), which the theme's success accent used to match.
+    /// </summary>
+    public const string Staged = "#A3E635";
 }

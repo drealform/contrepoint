@@ -237,7 +237,7 @@ public partial class PlanTaskEditorModalNode : Control
         title.AddChild(BoundControls.InlineLabel($"{task.Number}.", WpfColors.PlanTaskAccent, 17, GodotFonts.Bold));
         var titleInput = _controls.AddLineEdit(title, task.Title, task.IsReadOnly, text => task.Title = text)
             .WithAutomationId("PlannedTaskEditor.Title", "Title");
-        title.AddChild(BoundControls.InlineLabel(task.StatusText, GodotStyleFactory.ParseHex(task.StatusColorHex), 13, GodotFonts.SemiBold));
+        title.AddChild(BoundControls.InlineLabel(task.StatusText, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 13, GodotFonts.SemiBold));
 
         _content.AddChild(BoundControls.Label("Prompt", WpfColors.TextMuted, 13));
         var prompt = _controls.AddTextEdit(_content, task.Prompt, task.IsReadOnly, 110, text => task.Prompt = text).WithAutomationId("PlannedTaskEditor.Prompt", "Prompt");

@@ -130,8 +130,8 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
 
     public bool IsLinksAll => !HideBusyLinks;
 
-    /// <summary>The Links toggle: on the canvas of Level 0 and of an opened group, where project links can crowd.</summary>
-    public bool ShowsLinksToggle => IsGraphMode && (IsLevel0 || IsGroupView);
+    /// <summary>The Links toggle: on the canvas of Level 0, an opened group and Files, where links can crowd.</summary>
+    public bool ShowsLinksToggle => IsGraphMode && (IsLevel0 || IsGroupView || IsStructuralView);
 
     [GenProp]
     private bool _isTestsExpanded;
@@ -178,6 +178,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
 
     [GenProp]
     [AlsoNotify(nameof(HasGitBaselineNotice))]
+    [AlsoNotify(nameof(GitBaselineChipText))]
     private string? _gitBaselineNotice;
 
     /// <summary>
@@ -185,6 +186,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
     /// multi-root collision notice alone shows the banner without the Re-sync button.
     /// </summary>
     [GenProp]
+    [AlsoNotify(nameof(GitBaselineChipText))]
     private bool _canResyncBaseline;
 
     [GenProp]
@@ -209,6 +211,12 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
     public bool HasTestSuites => IsLevel0 && TestSuiteSubsystems.Count > 0;
     public string TestsPillText => $"Tests ({TestSuiteSubsystems.Count})";
     public bool HasGitBaselineNotice => !string.IsNullOrWhiteSpace(GitBaselineNotice);
+
+    /// <summary>
+    /// The header's chip for <see cref="GitBaselineNotice"/> (the whole notice is its tooltip, and the hints carry Refresh):
+    /// "⚠ Baseline" when a flow was mapped on other history, "⚠ Notice" for a multi-root collision alone.
+    /// </summary>
+    public string GitBaselineChipText => CanResyncBaseline ? "⚠ Baseline" : "⚠ Notice";
     /// <summary>True when the divergence strip has anything to show: divergences or forbidden rules.</summary>
     public bool HasDivergences => ActiveDivergences.Count > 0 || ForbiddenRules.Count > 0;
     public WorkspaceArchitectureRecord? CurrentArchitecture => _store.Current;
@@ -354,6 +362,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
     /// <summary>The last step of a commit: redraw, or only refresh the shell state when the canvas is kept as it is.</summary>
     private void OnCommitted(bool reproject)
     {
+        AnnounceRemoval(); // before the redraw replaces the cards
         if (reproject) _projector.RequestReproject();
         else if (_projector.IsTabActive) RefreshShellState();
     }

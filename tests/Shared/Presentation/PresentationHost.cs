@@ -17,7 +17,8 @@ internal static class PresentationHost
     /// Runs after the default doubles and before the Presentation registrations, so it can replace a double
     /// (last registration wins) or supply a service Presentation only adds when missing, such as ISessionRepository.
     /// </param>
-    public static IServiceProvider Create(Action<IServiceCollection>? configure = null)
+    /// <param name="replace">Runs after the Presentation registrations: replaces one of Presentation's own services.</param>
+    public static IServiceProvider Create(Action<IServiceCollection>? configure = null, Action<IServiceCollection>? replace = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IUiDispatcher, ImmediateUiDispatcher>();
@@ -34,6 +35,7 @@ internal static class PresentationHost
         services.AddBrainPresentationStaging();
         services.AddBrainPresentationArchitecture();
         services.AddBrainPresentation();
+        replace?.Invoke(services);
         return services.BuildServiceProvider();
     }
 }

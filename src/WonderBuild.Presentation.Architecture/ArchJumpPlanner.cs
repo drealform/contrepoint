@@ -27,27 +27,49 @@ internal sealed class ArchJumpCard(IArchPositionedVertex far, bool over, bool is
 }
 
 /// <summary>
-/// Which edges become jumps and where their cards go. An edge whose straight line runs through another card, or that is
-/// longer than <see cref="MaxEdgeLength"/> (<see cref="MaxClearRowEdgeLength"/> for a clear one along its row), is a candidate; the main path and the run-on between wrapped rows never are.
-/// The few that untangle most get cards (at most <see cref="MaxJumpCards"/>; edges sharing a card count once), each beside
-/// its steps on the clearer side, side by side with the other cards of its row.
+/// Which edges become jumps and where their cards go. An edge that, as drawn, runs through another card, or that crosses
+/// none but is longer than <see cref="MaxClearEdgeLength"/> (<see cref="MaxClearRowEdgeLength"/> along its row), is a
+/// candidate; the main path and the run-on between wrapped rows never are. The few that untangle most get cards (at most
+/// <see cref="MaxJumpCards"/>; edges sharing a card count once), each beside its steps on the clearer side, side by side
+/// with the other cards of its row, at the nearby spot that sits on the fewest edges.
 /// </summary>
 internal static class ArchJumpPlanner
 {
     /// <summary>The most jump cards a view shows: the edges that untangle most become jumps, the rest stay edges.</summary>
     internal const int MaxJumpCards = 2;
 
-    /// <summary>An edge longer than this (centre to centre, about two and a half columns) becomes a jump.</summary>
+    /// <summary>About two and a half columns (centre to centre): the length a jump's score counts in.</summary>
     internal const double MaxEdgeLength = 2.5 * (ArchLevel1Layout.StepCardWidth + 80);
 
     /// <summary>
+    /// An edge that runs through no card becomes a jump only past this length (centre to centre, about three and a half
+    /// columns): a clear curve, even across rows, reads easily.
+    /// </summary>
+    internal const double MaxClearEdgeLength = 1200;
+
+    /// <summary>
     /// An edge that runs through no card and stays in its row (both ends at about the same height) becomes a jump only
-    /// past this length (about five columns): a clear straight line along a row reads easily even when long.
+    /// past this length (about five columns): a straight line along a row reads easily even when longer.
     /// </summary>
     internal const double MaxClearRowEdgeLength = 2 * MaxEdgeLength;
 
     /// <summary>Steps of one row this close (centre to centre, about one and a half columns) share a jump card to the same place.</summary>
     internal const double MergeDistance = 1.5 * (ArchLevel1Layout.StepCardWidth + 80);
+
+    /// <summary>How far <see cref="NudgeTargets"/> moves a step at most, in each direction.</summary>
+    internal const double NudgeReach = 120;
+
+    // A nudged step keeps at least this far from every other card.
+    private const double NudgeClearance = 24;
+
+    // The tried moves, nearest first: 30 to NudgeReach in steps of 30, along the axes before the diagonals.
+    private static readonly (double X, double Y)[] NudgeSteps = Enumerable.Range(1, (int)(NudgeReach / 30))
+        .SelectMany(i => new (double X, double Y)[]
+        {
+            (30 * i, 0), (-30 * i, 0), (0, -30 * i), (0, 30 * i),
+            (30 * i, -30 * i), (-30 * i, -30 * i), (30 * i, 30 * i), (-30 * i, 30 * i)
+        })
+        .ToArray();
 
     // A jump card sits this far from its step (clear of the step's edges), and this far from the next jump card in its row.
     private const double JumpGap = 72, JumpRowGap = 14;
@@ -62,13 +84,15 @@ internal static class ArchJumpPlanner
     {
         var steps = placed.OfType<ArchStepVertex>().ToList();
         var rects = placed.ToDictionary<IArchPositionedVertex, IStagingVertex, ArchCanvasRect>(v => v, ArchCanvasGeometry.RectOf, ReferenceEqualityComparer.Instance);
-        var candidates = Candidates(steps, rects, edges);
+        // Edges are judged as the canvas draws them: a straight line between centres can clip a card the curve misses.
+        var paths = new ArchEdgePathCache();
+        var candidates = Candidates(steps, rects, edges, paths);
         if (candidates.Count == 0) return Array.Empty<ArchJumpCard>();
 
         var stepRects = steps.Select(s => rects[s]).ToList();
         var lines = edges
             .Where(e => rects.ContainsKey(e.Source) && rects.ContainsKey(e.Target))
-            .Select(e => (Edge: e, From: rects[e.Source], To: rects[e.Target]))
+            .Select(e => (Edge: e, Path: paths.Of(e)))
             .ToList();
         // Which side of its step a jump card goes: the usual one, unless the other side is clearer (fewer cards in the
         // band from the step to the card, fewer edges running through it), so it does not sit on another edge.
@@ -78,7 +102,7 @@ internal static class ArchJumpPlanner
             double top = over ? a.Y - H - JumpGap : a.Y + a.H;
             var band = new ArchCanvasRect(a.CX - W / 2, top, W, H + JumpGap);
             int cards = rects.Count(kv => !ReferenceEquals(kv.Key, anchor) && kv.Value.Overlaps(band));
-            int crossing = lines.Count(l => !ReferenceEquals(l.Edge, own) && ArchCanvasGeometry.SegmentCrosses(l.From.CX, l.From.CY, l.To.CX, l.To.CY, band));
+            int crossing = lines.Count(l => !ReferenceEquals(l.Edge, own) && ArchCanvasGeometry.PathCrosses(l.Path, band));
             return 10 * cards + crossing;
         }
         bool GoesOver(Candidate c)
@@ -88,10 +112,174 @@ internal static class ArchJumpPlanner
         }
 
         var cards = Merge(Choose(candidates, rects, GoesOver), rects);
-        return Place(cards, rects);
+        // The edges that stay drawn: a jump card should not sit on one (the long edges it replaces are gone).
+        var replaced = new HashSet<StagingEdge>(cards.SelectMany(c => c.Edges.Select(x => x.Edge)), ReferenceEqualityComparer.Instance);
+        return Place(cards, rects, lines.Where(l => !replaced.Contains(l.Edge)).Select(l => l.Path).ToList());
     }
 
-    private static List<Candidate> Candidates(IReadOnlyList<ArchStepVertex> steps, Dictionary<IStagingVertex, ArchCanvasRect> rects, IReadOnlyList<StagingEdge> edges)
+    /// <summary>
+    /// Moves each crossing-only jump's far step a little (at most <see cref="NudgeReach"/>) when that turns the jump
+    /// back into an edge, returning the moved step coordinates to persist. Long jumps keep their steps where the layout
+    /// put them. A move is taken only when the step lands on no card, its own edges cross no more cards, it covers no
+    /// more edges, and total jump candidates strictly decrease with none targeting the moved step.
+    /// </summary>
+    public static Dictionary<string, (double X, double Y)> NudgeTargets(
+        IReadOnlyList<IArchPositionedVertex> placed,
+        IReadOnlyList<StagingEdge> edges,
+        IReadOnlyList<ArchJumpCard> plan)
+    {
+        var moved = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
+        if (plan.Count == 0) return moved;
+
+        var initialCandidates = FindCandidates(placed, edges);
+        var targets = CrossingOnlyTargets(plan, initialCandidates);
+        if (targets.Count == 0) return moved;
+
+        var positionedEdges = edges
+            .Where(e => e.Source is IArchPositionedVertex { SavedX: not null, SavedY: not null } &&
+                        e.Target is IArchPositionedVertex { SavedX: not null, SavedY: not null })
+            .ToList();
+        int candidateCount = initialCandidates.Count;
+
+        foreach (var far in targets)
+        {
+            if (TryNudgeTarget(far, placed, edges, positionedEdges, ref candidateCount))
+            {
+                moved[far.NodeId] = (far.SavedX!.Value, far.SavedY!.Value);
+            }
+        }
+
+        return moved;
+    }
+
+    private static List<Candidate> FindCandidates(IReadOnlyList<IArchPositionedVertex> placed, IReadOnlyList<StagingEdge> edges)
+    {
+        var steps = placed.OfType<ArchStepVertex>().ToList();
+        var rects = placed.ToDictionary<IArchPositionedVertex, IStagingVertex, ArchCanvasRect>(v => v, ArchCanvasGeometry.RectOf, ReferenceEqualityComparer.Instance);
+        return Candidates(steps, rects, edges, new ArchEdgePathCache());
+    }
+
+    private static List<ArchStepVertex> CrossingOnlyTargets(IReadOnlyList<ArchJumpCard> plan, List<Candidate> candidates)
+    {
+        var hasLongJump = new HashSet<IStagingVertex>(ReferenceEqualityComparer.Instance);
+        foreach (var c in candidates)
+        {
+            if (c.Far is ArchStepVertex && IsLong(
+                    ArchCanvasGeometry.RectOf((IArchPositionedVertex)c.Edge.Source),
+                    ArchCanvasGeometry.RectOf((IArchPositionedVertex)c.Edge.Target)))
+            {
+                hasLongJump.Add(c.Far);
+            }
+        }
+
+        var targets = new List<ArchStepVertex>();
+        var seen = new HashSet<IStagingVertex>(ReferenceEqualityComparer.Instance);
+        foreach (var card in plan)
+        {
+            if (card.Far is ArchStepVertex far && !hasLongJump.Contains(far) && seen.Add(far))
+            {
+                targets.Add(far);
+            }
+        }
+        return targets;
+    }
+
+    private static bool TryNudgeTarget(
+        ArchStepVertex far,
+        IReadOnlyList<IArchPositionedVertex> placed,
+        IReadOnlyList<StagingEdge> allEdges,
+        List<StagingEdge> positionedEdges,
+        ref int candidateCount)
+    {
+        var own = new List<StagingEdge>();
+        var otherPaths = new List<ArchEdgePath>();
+        for (int i = 0; i < positionedEdges.Count; i++)
+        {
+            var e = positionedEdges[i];
+            if (ReferenceEquals(e.Source, far) || ReferenceEquals(e.Target, far)) own.Add(e);
+            else otherPaths.Add(ArchEdgePath.Of(e));
+        }
+
+        var otherRects = new List<(IArchPositionedVertex Vertex, ArchCanvasRect Rect)>(placed.Count);
+        for (int i = 0; i < placed.Count; i++)
+        {
+            var v = placed[i];
+            if (!ReferenceEquals(v, far)) otherRects.Add((v, ArchCanvasGeometry.RectOf(v)));
+        }
+
+        double x0 = far.SavedX!.Value, y0 = far.SavedY!.Value;
+        var initialRect = ArchCanvasGeometry.RectOf(far);
+        int crossedBefore = CountCrossedCards(own, otherRects);
+        int coveredBefore = CountCoveredEdges(otherPaths, initialRect);
+
+        foreach (var (dx, dy) in NudgeSteps)
+        {
+            far.SavedX = Math.Round(x0 + dx, 1);
+            far.SavedY = Math.Round(y0 + dy, 1);
+            var candidateRect = ArchCanvasGeometry.RectOf(far);
+            if (OverlapsAnyCard(candidateRect, otherRects) ||
+                CountCrossedCards(own, otherRects) > crossedBefore ||
+                CountCoveredEdges(otherPaths, candidateRect) > coveredBefore)
+            {
+                continue;
+            }
+
+            var candidatesAfter = FindCandidates(placed, allEdges);
+            if (candidatesAfter.Count >= candidateCount || candidatesAfter.Any(c => ReferenceEquals(c.Far, far)))
+            {
+                continue;
+            }
+
+            candidateCount = candidatesAfter.Count;
+            return true;
+        }
+
+        (far.SavedX, far.SavedY) = (x0, y0);
+        return false;
+    }
+
+    private static bool OverlapsAnyCard(ArchCanvasRect rect, List<(IArchPositionedVertex Vertex, ArchCanvasRect Rect)> otherRects)
+    {
+        var grown = new ArchCanvasRect(rect.X - NudgeClearance, rect.Y - NudgeClearance, rect.W + 2 * NudgeClearance, rect.H + 2 * NudgeClearance);
+        for (int i = 0; i < otherRects.Count; i++)
+        {
+            if (otherRects[i].Rect.Overlaps(grown)) return true;
+        }
+        return false;
+    }
+
+    private static int CountCrossedCards(List<StagingEdge> own, List<(IArchPositionedVertex Vertex, ArchCanvasRect Rect)> otherRects)
+    {
+        int total = 0;
+        for (int i = 0; i < own.Count; i++)
+        {
+            var edge = own[i];
+            var path = ArchEdgePath.Of(edge);
+            for (int j = 0; j < otherRects.Count; j++)
+            {
+                var entry = otherRects[j];
+                if (!ReferenceEquals(entry.Vertex, edge.Source) && !ReferenceEquals(entry.Vertex, edge.Target) &&
+                    ArchCanvasGeometry.PathCrosses(path, entry.Rect))
+                {
+                    total++;
+                }
+            }
+        }
+        return total;
+    }
+
+    private static int CountCoveredEdges(List<ArchEdgePath> otherPaths, ArchCanvasRect rect)
+    {
+        int count = 0;
+        for (int i = 0; i < otherPaths.Count; i++)
+        {
+            if (!ArchCanvasGeometry.CardClearOfEdge(otherPaths[i], rect)) count++;
+        }
+        return count;
+    }
+
+    private static List<Candidate> Candidates(IReadOnlyList<ArchStepVertex> steps, Dictionary<IStagingVertex, ArchCanvasRect> rects,
+        IReadOnlyList<StagingEdge> edges, ArchEdgePathCache paths)
     {
         // The edges that close a loop: one of them going down and left is a loop back, not the flow running on.
         var stepEdges = edges.Where(e => e.Kind != StagingEdgeKind.Divergence && e.Source is ArchStepVertex && e.Target is ArchStepVertex).ToList();
@@ -123,12 +311,12 @@ internal static class ArchJumpPlanner
             if (e.Far is ArchRoomLinkVertex { BesideStepId: { } beside } && string.Equals(beside, e.Anchor.NodeId, StringComparison.OrdinalIgnoreCase)) continue;
             // The main path (start to end) is the flow itself: never a jump.
             if (mainPath.Contains(edge)) continue;
-            double length = Math.Sqrt(Math.Pow(to.CX - from.CX, 2) + Math.Pow(to.CY - from.CY, 2));
+            double length = Length(from, to);
+            var path = paths.Of(edge);
             int crossed = rects.Count(kv => !ReferenceEquals(kv.Key, edge.Source) && !ReferenceEquals(kv.Key, edge.Target) &&
-                                            ArchCanvasGeometry.SegmentCrosses(from.CX, from.CY, to.CX, to.CY, kv.Value));
-            // An edge that runs through no card along its row is easy to follow: it is a jump only when much longer.
-            bool clearInRow = crossed == 0 && Math.Abs(to.CY - from.CY) < ArchLevel1Layout.StepCardHeight;
-            if (crossed == 0 && length <= (clearInRow ? MaxClearRowEdgeLength : MaxEdgeLength)) continue;
+                                            ArchCanvasGeometry.PathCrosses(path, kv.Value));
+            // An edge that runs through no card is easy to follow: it is a jump only when long (along its row, longer still).
+            if (crossed == 0 && !IsLong(from, to)) continue;
             // What a jump untangles: every card the line runs through, and its length. Loop-backs and the far hand-overs
             // to a room (or from one) matter least to reading the flow, so they go first; other forward edges count half.
             double untangles = 2.0 * crossed + length / MaxEdgeLength;
@@ -137,6 +325,16 @@ internal static class ArchJumpPlanner
         }
         return candidates;
     }
+
+    private static double Length(ArchCanvasRect from, ArchCanvasRect to) =>
+        Math.Sqrt(Math.Pow(to.CX - from.CX, 2) + Math.Pow(to.CY - from.CY, 2));
+
+    /// <summary>
+    /// Whether an edge between these cards is a jump by its length alone: past <see cref="MaxClearEdgeLength"/>, or
+    /// <see cref="MaxClearRowEdgeLength"/> when both ends are in one row.
+    /// </summary>
+    internal static bool IsLong(ArchCanvasRect from, ArchCanvasRect to) =>
+        Length(from, to) > (Math.Abs(to.CY - from.CY) < ArchLevel1Layout.StepCardHeight ? MaxClearRowEdgeLength : MaxClearEdgeLength);
 
     // The few that untangle most: at most MaxJumpCards cards (edges sharing a card count once); the rest stay edges. A card
     // is shared only by edges going the same way to the same far end, on the same side of the row, within MergeDistance.
@@ -183,7 +381,7 @@ internal static class ArchJumpPlanner
 
     // Each card is centred on its steps; cards on one side of a row are put side by side (left to right in the order of
     // where they lead), so no short edge runs through a neighbouring card; a group of them stays centred on its steps.
-    private static List<ArchJumpCard> Place(List<ArchJumpCard> cards, Dictionary<IStagingVertex, ArchCanvasRect> rects)
+    private static List<ArchJumpCard> Place(List<ArchJumpCard> cards, Dictionary<IStagingVertex, ArchCanvasRect> rects, List<ArchEdgePath> lines)
     {
         var occupied = rects.Values.ToList();
         var placed = new List<ArchJumpCard>(cards.Count);
@@ -215,8 +413,11 @@ internal static class ArchJumpPlanner
                 double y = row.Key.Over
                     ? card.Anchors.Min(a => a.SavedY!.Value) - H - JumpGap
                     : card.Anchors.Max(a => a.SavedY!.Value + ArchLevel1Layout.HeightOf(a)) + JumpGap;
-                (card.X, card.Y) = Free(occupied, lefts[i], y, row.Key.Over);
+                (card.X, card.Y) = Free(occupied, lines, lefts[i], y, row.Key.Over);
                 placed.Add(card);
+                // Its short edges are drawn too: a later jump card keeps off them.
+                var box = new ArchCanvasRect(card.X, card.Y, W, H);
+                foreach (var anchor in card.Anchors) lines.Add(ArchEdgePath.Between(rects[anchor], box));
             }
         }
         return placed;
@@ -226,16 +427,27 @@ internal static class ArchJumpPlanner
     // run through the card that took the spot; only then one row further out.
     private static readonly int[] SideSteps = { 0, 1, -1, 2, -2, 3, -3 };
 
-    private static (double X, double Y) Free(List<ArchCanvasRect> occupied, double x, double y, bool upward)
+    // How many rows out a spot clear of every edge is looked for; past that the free spot on the fewest edges is taken.
+    private const int ClearSearchLevels = 2;
+
+    private static (double X, double Y) Free(List<ArchCanvasRect> occupied, IReadOnlyList<ArchEdgePath> lines, double x, double y, bool upward)
     {
         double step = W + JumpRowGap, rowStep = H + ArchRoomPlacement.StackGap;
+        (double X, double Y, int Covered)? best = null;
         for (int level = 0; level < 20; level++)
         {
             double ly = y + (upward ? -level : level) * rowStep;
             foreach (int k in SideSteps)
             {
-                if (IsFree(occupied, x + k * step, ly)) return Take(occupied, x + k * step, ly);
+                double sx = x + k * step;
+                if (!IsFree(occupied, sx, ly)) continue;
+                // A spot clear of every drawn edge and its label wins; else the one on the fewest.
+                var box = new ArchCanvasRect(sx, ly, W, H);
+                int covered = lines.Count(l => !ArchCanvasGeometry.CardClearOfEdge(l, box));
+                if (covered == 0) return Take(occupied, sx, ly);
+                if (best == null || covered < best.Value.Covered) best = (sx, ly, covered);
             }
+            if (best is { } b && level + 1 >= ClearSearchLevels) return Take(occupied, b.X, b.Y);
         }
         return Take(occupied, x, y);
     }

@@ -60,6 +60,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public ICommand DiscardCommand => FocusModal.DiscardCommand;
     public ICommand LocateAgainCommand => FocusModal.LocateAgainCommand;
     public ICommand PeekInEditorCommand => FocusModal.PeekInEditorCommand;
+    public ICommand DirectApplyAndShowCommand => FocusModal.DirectApplyAndShowCommand;
+    public ICommand ShowLastAppliedCommand => FocusModal.ShowLastAppliedCommand;
+    public string? LastAppliedSymbol => FocusModal.LastAppliedSymbol;
 
     public ICommand NavigatePreviousMutationCommand => FocusModal.NavigatePreviousCommand;
     public ICommand NavigateNextMutationCommand => FocusModal.NavigateNextCommand;
@@ -74,6 +77,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public string AgentResponse => PromptExecution.AgentResponse;
     public bool IsGenerating => PromptExecution.IsGenerating;
+
+    /// <summary>The prompt bar's working spinner (<see cref="PromptExecutionViewModel.IsWorking"/>).</summary>
+    public bool IsWorking => PromptExecution.IsWorking;
     public bool CanSendPrompt => PromptExecution.CanSendPrompt;
     public bool CanConfigurePrompt => PromptExecution.CanConfigurePrompt;
     public bool CanCancelGeneration => PromptExecution.CanCancelGeneration;
@@ -87,6 +93,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     /// <summary>The errors pill below the prompt: appends the editor's Problems list to the prompt.</summary>
     public ProblemsPillViewModel ProblemsPill { get; }
+
+    /// <summary>The reminder after the trial (null where licensing is not registered); both shells show it as a strip.</summary>
+    public LicenseReminderViewModel? LicenseReminder { get; }
+
+    private readonly WonderBuild.Presentation.Licensing.LicenseService? _license;
     public IReadOnlyList<string> HydrationFiles => PromptExecution.HydrationFiles;
     public string HydrationFilesButtonText => PromptExecution.HydrationFilesButtonText;
     public bool CanShowHydrationFiles => PromptExecution.HasHydrationFiles;
@@ -316,9 +327,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ReadingPillViewModel readingPill,
         ProblemsPillViewModel problemsPill,
         IArchTabCoordinator? architecture = null,
-        HostAttachCoordinator? hostAttach = null)
+        HostAttachCoordinator? hostAttach = null,
+        WonderBuild.Presentation.Licensing.LicenseService? license = null,
+        LicenseReminderViewModel? licenseReminder = null)
     {
         Architecture = architecture;
+        _license = license;
+        LicenseReminder = licenseReminder;
+        // Get a key on the reminder: the checkout opens in the browser and Settings › Licence here, ready for the key.
+        if (licenseReminder != null) licenseReminder.LicenceTabRequested += () => OpenSettingsOn(SettingsTabNames.Licence);
         _hostAttach = hostAttach;
         ReadingPill = readingPill ?? throw new ArgumentNullException(nameof(readingPill));
         ProblemsPill = problemsPill ?? throw new ArgumentNullException(nameof(problemsPill));
@@ -353,6 +370,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Staging.PlanTaskFocusRequested += OnPlanTaskFocusRequested;
         Staging.HydrationFilesRequested += OnStagingHydrationFilesRequested;
         PromptExecution.StatusUpdated += OnPromptStatusUpdated;
+        History.StatusReported += OnHistoryStatusReported;
         if (Composition.Journal is { } journal) journal.PropertyChanged += OnJournalPropertyChanged;
         PromptExecution.TaskFinished += OnPromptTaskFinished;
         ArmingHud.PropertyChanged += OnArmingHudPropertyChanged;
@@ -396,9 +414,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private Task OpenQuickAskAsync() => _quickAsk.OpenAsync(QuickAskSubject.Nothing);
 
     [GenCommand(Name = "OpenSettingsCommand")]
-    private void OpenSettings()
+    private void OpenSettings() => OpenSettingsOn(null);
+
+    private void OpenSettingsOn(string? startTab)
     {
-        if (_settingsDialogService.ShowDialog() == true)
+        if (_settingsDialogService.ShowDialog(startTab) == true)
         {
             AgentConfig.RefreshFromSettings();
             UpdateStatusFromCurrentClient();
@@ -448,6 +468,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 StartupTimeline.Mark("LLM factory initialized");
                 await History.InitializeAsync();
                 StartupTimeline.Mark("History.InitializeAsync");
+
+                // Without a key, a key-benefit theme left in the settings (the old default, a removed key) goes back
+                // to the free one before the window settles on it.
+                if (_license != null)
+                {
+                    try
+                    {
+                        await _license.EnforceKeyBenefitsAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Warning(ex, "[MainWindowViewModel] Key benefits could not be checked at startup.");
+                    }
+                }
             });
         }
         catch (Exception ex)
@@ -554,6 +588,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _hydrationDialogService.ShowDialog(files is { Count: > 0 } ? files : PromptExecution.HydrationFiles);
     private void OnStagingStatusReported(string statusMsg) => Status = statusMsg;
     private void OnPromptStatusUpdated(string statusMsg) => Status = statusMsg;
+    private void OnHistoryStatusReported(string statusMsg) => _dispatcher.Invoke(() => Status = statusMsg);
 
     /// <summary>Compact Journal can start from the Tools menu, away from its tab: its progress and result also show in the prompt's status.</summary>
     private void OnJournalPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -656,6 +691,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         else if (e.PropertyName == nameof(PromptExecutionViewModel.IsGenerating))
         {
             OnPropertyChanged(nameof(IsGenerating));
+        }
+        else if (e.PropertyName == nameof(PromptExecutionViewModel.IsWorking))
+        {
+            OnPropertyChanged(nameof(IsWorking));
         }
         else if (e.PropertyName is nameof(PromptExecutionViewModel.CanConfigurePrompt) or nameof(PromptExecutionViewModel.CanSendPrompt)
             or nameof(PromptExecutionViewModel.CanCancelGeneration))
@@ -772,6 +811,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Staging.PlanTaskFocusRequested -= OnPlanTaskFocusRequested;
         Staging.HydrationFilesRequested -= OnStagingHydrationFilesRequested;
         PromptExecution.StatusUpdated -= OnPromptStatusUpdated;
+        History.StatusReported -= OnHistoryStatusReported;
         if (Composition.Journal is { } journal) journal.PropertyChanged -= OnJournalPropertyChanged;
         PromptExecution.TaskFinished -= OnPromptTaskFinished;
         ArmingHud.PropertyChanged -= OnArmingHudPropertyChanged;

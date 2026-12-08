@@ -28,4 +28,7 @@ public interface IMutationVertexProjection
 
     /// <summary>Applied by the user's word (Mark Done), not by the tool.</summary>
     bool IsMarkedDone { get; }
+
+    /// <summary>The code the change replaces, as the editor found it when it located or applied it; null until then.</summary>
+    string? ReplacedText { get; }
 }

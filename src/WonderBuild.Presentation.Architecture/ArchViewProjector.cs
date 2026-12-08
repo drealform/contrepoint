@@ -156,8 +156,8 @@ internal sealed partial class ArchViewProjector
     /// (<see cref="ArchLevel1Graph.LayoutVersion"/>, laid out again once), the steps get the calculated positions, which
     /// are saved with the version. A graph of several flows is laid out as lanes, one flow per band. Steps added later
     /// to a placed flow go to a column right of that flow's steps; the steps of a flow with none placed yet (Map the
-    /// rest) get a lane of their own below everything the flow already shows. Portals are not saved: each keeps the
-    /// offset from its step that the calculator gives it, so it follows the step.
+    /// rest) get a lane of their own below everything the flow already shows. Portals are not saved: each is placed
+    /// beside its steps as they now stand (<see cref="PlacePortals"/>), so it follows them.
     /// Whether the whole graph is laid out is the record's call, not the drawn steps': a view narrowed to one flow
     /// draws part of the graph, so there the whole graph (<paramref name="wholeGraph"/>, every flow as a lane) is laid
     /// out and saved, and the version stamped with it holds for the flows not shown too.
@@ -214,28 +214,7 @@ internal sealed partial class ArchViewProjector
             PlaceAddedSteps(graph, steps, unsaved, level1, LaneOf, laneOrder, calc, placed);
         }
 
-        foreach (var portal in graph.Vertices.OfType<ArchPortalVertex>())
-        {
-            if (!calc.TryGetValue(portal, out var portalSlot)) continue;
-            // A portal linked from steps in two lanes is placed in one of them: anchor it to the linked step the
-            // calculator put nearest (its own lane), else the offset spans the lane gap and it lands far from both.
-            var step = graph.Edges
-                .Where(e => ReferenceEquals(e.Source, portal) || ReferenceEquals(e.Target, portal))
-                .Select(e => (ReferenceEquals(e.Source, portal) ? e.Target : e.Source) as ArchStepVertex)
-                .Where(s => s != null && calc.ContainsKey(s))
-                .OrderBy(s => Math.Abs(calc[s!].Y - portalSlot.Y) + Math.Abs(calc[s!].X - portalSlot.X))
-                .FirstOrDefault();
-            if (step != null && calc.TryGetValue(step, out var stepSlot) && step.SavedX is { } sx && step.SavedY is { } sy)
-            {
-                portal.SavedX = Math.Round(sx + (portalSlot.X - stepSlot.X), 1);
-                portal.SavedY = Math.Round(sy + (portalSlot.Y - stepSlot.Y), 1);
-            }
-            else
-            {
-                portal.SavedX = Math.Round(portalSlot.X, 1);
-                portal.SavedY = Math.Round(portalSlot.Y, 1);
-            }
-        }
+        PlacePortals(graph, calc);
 
         if (wholeFlow) PersistLevel1Layout?.Invoke(subsystemId, placed);
         else if (placed.Count > 0) PersistInitialPositions?.Invoke(placed);
@@ -735,8 +714,6 @@ internal sealed partial class ArchViewProjector
                     : null;
                 projected = ArchGraphProjector.ProjectStructuralFiles(
                     structSub, symbolMap, ArchSubsystemMembership.For(architecture, symbolMap), _level0Builder, _callbacks, focusFiles);
-                // A project's files (not a step's code, which is small and shows its references best): a grid by folder.
-                if (focusFiles == null) ArchFileGridLayout.Arrange(projected.Graph, structSub.RootPath);
             }
         }
         else
@@ -778,6 +755,19 @@ internal sealed partial class ArchViewProjector
             ArchBusyLinks.Apply(projected.Graph, _view.HideBusyLinks && _view.TaskLens == null && _view.MappingSubsystemId == null);
             // After the merges: one line per pair, and the hidden links known, is what the layout weighs.
             ArrangeOverview(projected.Graph);
+        }
+        else if (_view.ViewLevel == ArchViewLevel.StructuralFiles && _navigation.ResolveActiveSubsystem() is { } fileSub)
+        {
+            // A step's code view (FocusStepId != null) shows a small neighbourhood: keep every link visible and label
+            // unlinked anchors relative to this view, not the whole project.
+            bool isFocusedStep = _navigation.FocusStepId != null;
+            ArchTwoWayLinks.Merge(projected.Graph);
+            bool hideAll = !isFocusedStep && ArchFileGridLayout.ShouldUseFolderGrid(projected.Graph);
+            ArchBusyLinks.Apply(projected.Graph,
+                !isFocusedStep && _view.HideBusyLinks && _view.TaskLens == null && _view.MappingSubsystemId == null,
+                hideAll);
+            ArchFileGridLayout.Arrange(projected.Graph, fileSub.RootPath,
+                isFocusedStep ? ArchFileGridLayout.StepUnlinkedHeading : ArchFileGridLayout.UnlinkedHeading);
         }
 
         _baseOpacityByNodeId.Clear();

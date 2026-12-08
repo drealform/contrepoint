@@ -89,7 +89,7 @@ internal static partial class ArchGraphProjector
         {
             if (room.ParentFlowId == null || !cards.TryGetValue(room.ParentFlowId, out var parent) || !cards.TryGetValue(room.FlowId, out var child)) continue;
             if (linked.Contains((parent.FlowId, child.FlowId))) continue;
-            graph.AddEdge(new StagingEdge(parent, child, NormalEdgeColorHex) { Kind = StagingEdgeKind.PlanNeed });
+            graph.AddEdge(new StagingEdge(parent, child, NormalEdgeColorHex) { Kind = StagingEdgeKind.ArchHop });
         }
 
         foreach (var (vertex, slot) in ArchLevel1Layout.Calculate(graph))

@@ -105,8 +105,20 @@
 
                     <!-- Title and status -->
                     <DockPanel Grid.Row="0" LastChildFill="True">
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{Binding StatusColorHex}" FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.13}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <!-- Tag: the theme is light (IsLightGraphTheme): the status takes its darkened colour (StatusColorLightHex) -->
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" FontWeight="SemiBold" FontSize="{DynamicResource AppFontSize.13}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" Tag="{DynamicResource IsLightGraphTheme}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{Binding StatusColorHex}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                            <Setter Property="Foreground" Value="{Binding StatusColorLightHex}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <TextBlock DockPanel.Dock="Left" Text="{Binding Number, StringFormat={}{0}.}" Foreground="{DynamicResource PlanTaskAccentBrush}"
                                    FontWeight="Bold" FontSize="{DynamicResource AppFontSize.17}" Margin="0,2,8,0"/>
                         <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Title" x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"

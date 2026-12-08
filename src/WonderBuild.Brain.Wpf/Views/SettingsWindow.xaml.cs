@@ -15,11 +15,26 @@ public partial class SettingsWindow : Window
         DataContext = viewModel;
         // Built here with its DataContext set directly: as Footer content it is outside the tree an ancestor binding walks.
         PipelineSectionView.Footer = new Views.Settings.PromptsSettingsView { DataContext = viewModel.PromptsSection };
+        SelectStartTab(viewModel.StartTab);
 
         viewModel.RequestClose += (dialogResult) =>
         {
             DialogResult = dialogResult;
             Close();
         };
+    }
+
+    /// <summary>Opens on the tab the caller asked for (its header, e.g. Licence from the licence reminder).</summary>
+    private void SelectStartTab(string? startTab)
+    {
+        if (string.IsNullOrEmpty(startTab)) return;
+        foreach (var item in SettingsTabs.Items)
+        {
+            if (item is System.Windows.Controls.TabItem tab && tab.Header as string == startTab)
+            {
+                tab.IsSelected = true;
+                return;
+            }
+        }
     }
 }

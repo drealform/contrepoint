@@ -14,11 +14,101 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
 
     public string ArchitectureDescription { get; init; } = string.Empty;
     public string AlternativeDescription { get; init; } = string.Empty;
+
+    /// <summary>The task's notes as Context shows them: at most 15 lines, ending in "…" when cut (Copy all has the rest).</summary>
+    public string ArchitectureDescriptionShown => TextClamp.Clamp(ArchitectureDescription).Shown;
+
+    public bool IsArchitectureDescriptionClamped => TextClamp.Clamp(ArchitectureDescription).IsClamped;
     public string Description => Vertex.Description;
     public string FilePath => Vertex.FilePath;
     public string TargetSymbol => Vertex.TargetSymbol;
     public string Action => Vertex.Action.ToString();
     public string Anchor => Vertex.SearchAnchor;
+
+    /// <summary>
+    /// Before/After compares the old code with the new. The old code is what the editor found when it located or applied
+    /// the change (<see cref="MutationVertex.ReplacedText"/>); before that, only a Replace block or Delete block has it,
+    /// as its anchor (a Replace symbol's anchor is its declaration line, an Insert before's the code it goes before).
+    /// </summary>
+    public bool OffersBeforeAfter => Before.Length > 0;
+
+    /// <summary>The old code Before/After shows: as the editor found it, else the anchor of a Replace or Delete block.</summary>
+    private string Before =>
+        !string.IsNullOrEmpty(Vertex.ReplacedText) && Vertex.Action != MutationAction.InsertBefore ? Vertex.ReplacedText!
+        : HasAnchor && Vertex.Action is MutationAction.ReplaceBlock or MutationAction.DeleteBlock ? Anchor ?? string.Empty
+        : string.Empty;
+
+    private SideBySideDiff? _beforeAfterDiff;
+    private (string Before, string After) _diffInputs;
+    private bool _lastOffersBeforeAfter;
+
+    /// <summary>The anchor (Before) against the new code (After; nothing for a delete), as a diff tool shows them.</summary>
+    public SideBySideDiff BeforeAfterDiff
+    {
+        get
+        {
+            var inputs = DiffInputs();
+            if (_beforeAfterDiff == null || inputs != _diffInputs)
+            {
+                _diffInputs = inputs;
+                _beforeAfterDiff = TextDiff.Compare(inputs.Before, inputs.After);
+            }
+            return _beforeAfterDiff;
+        }
+    }
+
+    private (string Before, string After) DiffInputs() =>
+        (Before, Vertex.Action is MutationAction.DeleteBlock or MutationAction.DeleteSymbol ? string.Empty : CodePayload);
+
+    /// <summary>Notifies Before/After only when what it shows changed: the vertex raises its code more often than it changes it.</summary>
+    private void RefreshBeforeAfterInputs()
+    {
+        bool offers = OffersBeforeAfter;
+        if (offers != _lastOffersBeforeAfter)
+        {
+            _lastOffersBeforeAfter = offers;
+            OnPropertyChanged(nameof(OffersBeforeAfter));
+        }
+        if (_beforeAfterDiff != null && DiffInputs() != _diffInputs) OnPropertyChanged(nameof(BeforeAfterDiff));
+    }
+
+    /// <summary>
+    /// The anchor's first line, with how many more follow ("void Run() {  … +12 lines"); the whole anchor is in the
+    /// tooltip, so a long anchor never takes the code's room.
+    /// </summary>
+    public string AnchorPreview => FormatAnchorPreview(Vertex.SearchAnchor);
+
+    /// <summary>Where the change sits: "Task 2/5 · Change 3/7" in a plan, "Change 3/7" otherwise; empty when unknown.</summary>
+    public string PositionText { get; init; } = string.Empty;
+
+    public string PositionToolTip { get; init; } = string.Empty;
+
+    public bool HasPosition => !string.IsNullOrEmpty(PositionText);
+
+    /// <summary>The plan task holding the change ("2. Add caching"), shown under Context; empty without a plan.</summary>
+    public string PlanTaskTitle { get; init; } = string.Empty;
+
+    public bool HasPlanTask => !string.IsNullOrEmpty(PlanTaskTitle);
+
+    /// <summary>The user's bookmark is on this change (one per task, or per plan while a plan is shown).</summary>
+    public bool IsBookmarked => Vertex.IsBookmarked;
+
+    private string _nextUpText = string.Empty;
+
+    /// <summary>
+    /// The change after this one ("Next: Run3 · B.cs"), the one the Arm Chain arms once this one is applied; "Last open
+    /// change" when none is left. Kept current by Inspection Focus; empty on a saved (read-only) change set.
+    /// </summary>
+    public string NextUpText
+    {
+        get => _nextUpText;
+        set
+        {
+            if (SetProperty(ref _nextUpText, value ?? string.Empty)) OnPropertyChanged(nameof(HasNextUp));
+        }
+    }
+
+    public bool HasNextUp => !string.IsNullOrEmpty(NextUpText);
 
     public bool IsCreateFile => Vertex.IsCreateFile;
     public bool IsDeleteFile => Vertex.IsDeleteFile;
@@ -47,8 +137,11 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             : (IsCreateFile ? "Create & Stage" : "Arm & Locate"));
 
     public string HotkeyHintText => IsArmed
-        ? "[Space] Re-Locate • [L] Peek • [D] Disarm • [M] Mark Done • [Del] Discard • [Esc] Exit"
-        : "[Space] Arm & Locate • [L] Peek • [M] Mark Done • [Del] Discard • [Esc] Exit";
+        ? "[Space] Locate Again • [L] Peek • [D] Disarm • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit"
+        : "[Space] Arm & Locate • [L] Peek • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit";
+
+    /// <summary>The second line of the shortcut hints: moving between changes and the rest.</summary>
+    public const string NavigationHintText = "[←/A] Previous • [→/F] Next • [R] Retry • [⇧L] Show the last apply in the editor";
 
     public bool IsBlockedByDiscardedPrerequisite => Vertex.IsBlockedByDiscardedPrerequisite;
     public string? DiscardedPrerequisiteWarning => Vertex.DiscardedPrerequisiteWarning;
@@ -126,6 +219,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
         ArchitectureDescription = architectureDescription ?? string.Empty;
         AlternativeDescription = alternativeDescription ?? string.Empty;
 
+        _lastOffersBeforeAfter = OffersBeforeAfter;
         Vertex.PropertyChanged += OnVertexPropertyChanged;
     }
 
@@ -139,7 +233,12 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
                 OnPropertyChanged(nameof(IsApplied));
                 OnPropertyChanged(nameof(HotkeyHintText));
                 return;
+            case nameof(MutationVertex.ReplacedText):
+                // The editor reported the code it replaces (located or applied): Before/After can show it.
+                RefreshBeforeAfterInputs();
+                return;
             case nameof(MutationVertex.Action):
+                RefreshBeforeAfterInputs();
                 OnPropertyChanged(nameof(Action));
                 OnPropertyChanged(nameof(ScopeBadgeText));
                 OnPropertyChanged(nameof(IsSurgical));
@@ -182,7 +281,8 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             nameof(MutationVertex.IsDeleteAction) => nameof(IsDeleteAction),
             nameof(MutationVertex.ReplacesEntireSymbol) => nameof(ReplacesEntireSymbol),
             nameof(MutationVertex.IsFileLevel) => nameof(IsFileLevel),
-            nameof(MutationVertex.SearchAnchor) => nameof(Anchor),
+            nameof(MutationVertex.SearchAnchor) => nameof(AnchorPreview),
+            nameof(MutationVertex.IsBookmarked) => nameof(IsBookmarked),
             nameof(MutationVertex.HasSearchAnchor) => nameof(HasAnchor),
             _ => null
         };
@@ -190,7 +290,36 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
         if (forwarded != null)
         {
             OnPropertyChanged(forwarded);
+            if (forwarded == nameof(AnchorPreview)) OnPropertyChanged(nameof(Anchor));
+            if (forwarded is nameof(AnchorPreview) or nameof(CodePayload) or nameof(HasAnchor)) RefreshBeforeAfterInputs();
         }
+    }
+
+    /// <summary>The position label and its tooltip; <paramref name="changeNumber"/> is 1-based, 0 when unknown.</summary>
+    public static (string Text, string ToolTip) FormatPosition(int taskNumber, int taskCount, string? taskTitle, int changeNumber, int changeCount)
+    {
+        string change = changeNumber > 0 && changeCount > 0 ? $"Change {changeNumber}/{changeCount}" : string.Empty;
+        if (taskNumber <= 0 || taskCount <= 0)
+        {
+            return (change, change.Length == 0 ? string.Empty : $"Change {changeNumber} of the {changeCount} shown, in apply order");
+        }
+
+        string task = $"Task {taskNumber}/{taskCount}";
+        string text = change.Length == 0 ? task : $"{task} · {change}";
+        string tip = $"Plan task {taskNumber} of {taskCount}: {taskTitle}";
+        if (change.Length > 0) tip += $"\nChange {changeNumber} of its {changeCount}, in apply order";
+        return (text, tip);
+    }
+
+    private static string FormatAnchorPreview(string? anchor)
+    {
+        if (string.IsNullOrWhiteSpace(anchor)) return string.Empty;
+        var lines = anchor.Replace("\r\n", "\n").Split('\n');
+        int first = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        int last = Array.FindLastIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        int more = last - first;
+        string head = lines[first].Trim();
+        return more > 0 ? $"{head}  … +{more} {(more == 1 ? "line" : "lines")}" : head;
     }
 
     public void Dispose()

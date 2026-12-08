@@ -1,4 +1,5 @@
 using WonderBuild.Architecture;
+using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
 using WonderBuild.Architecture.Llm;
@@ -14,18 +15,8 @@ using WonderBuild.Presentation.Architecture.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>The shell-facing layer of the Architecture tab: where am I, actions, issues, inspector, pick mode, empty states.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabShellTests : ArchTabTestBase
 {
-    private static readonly ModelProviderConfig TestProfile = new()
-    {
-        ProfileName = "TestProfile",
-        ProviderId = "openai",
-        ModelName = "gpt-4o",
-        ApiKey = "test-key"
-    };
-
-    private static string[] Labels(IEnumerable<ArchActionItem> actions) => actions.Select(a => a.Label).ToArray();
-
     [Fact]
     public async Task Breadcrumb_level_badge_and_caption_follow_the_view_and_GoUp_returns_with_the_node_selected()
     {
@@ -34,6 +25,7 @@ public sealed partial class ArchTabViewModelTests
         await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap()); // auto-grouped on this first load
 
         Assert.Equal("3 groups · 1 project · arrows = code dependencies", vm.ViewCaptionText);
+        Assert.Equal("3 groups · 1 project", vm.ViewCaptionShortText); // the counts, for a narrow header
         // The badge after the breadcrumb: project dependencies here, with no loop between these projects.
         Assert.Equal("Dependencies · DAG", vm.GraphKindText);
         Assert.False(vm.GraphKindHasLoops);
@@ -61,6 +53,7 @@ public sealed partial class ArchTabViewModelTests
         Assert.NotNull(vm.Breadcrumb[0].NavigateCommand);
         Assert.True(vm.Breadcrumb[1].IsCurrent);
         Assert.Equal("3 projects · arrows = code dependencies · pills = links outside the group", vm.ViewCaptionText);
+        Assert.Equal("3 projects", vm.ViewCaptionShortText);
 
         // An unmapped subsystem opens on its files.
         var memberA = vm.CurrentArchitecture!.Subsystems.Single(s => s.Title == "Acme.Core.A");
@@ -289,7 +282,7 @@ public sealed partial class ArchTabViewModelTests
             return mapped with { ForbiddenLevel0Edges = new[] { ArchForbiddenEdges.Key(orchId!, core) } };
         });
 
-        var harness = CreateHarness(enableArchDag: true, git: new GatedGit(), repo: repo);
+        var harness = CreateHarness(enableArchDag: true, git: new FakeWorkspaceGit { HeadSha = "0123456789abcdef", Branch = "main" }, repo: repo);
         using var vm = harness.ViewModel;
         await vm.RefreshWithSymbolMapAsync(map);
 
@@ -557,22 +550,43 @@ public sealed partial class ArchTabViewModelTests
     [Fact]
     public async Task A_refresh_cancelled_by_a_newer_one_does_not_clear_the_busy_flag()
     {
-        var git = new SequencedGit();
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var git = new FakeWorkspaceGit
+        {
+            Branch = "main",
+            OnGetHeadShaAsync = async (call, _, _) =>
+            {
+                if (call == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await firstGate.Task;
+                }
+                else if (call == 2)
+                {
+                    secondEntered.TrySetResult();
+                    await secondGate.Task;
+                }
+                return "0123456789abcdef";
+            }
+        };
         var harness = CreateHarness(enableArchDag: true, git: git);
         using var vm = harness.ViewModel;
         var map = CreateSampleSymbolMap();
 
         var first = vm.RefreshWithSymbolMapAsync(map);
-        await git.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var second = vm.RefreshWithSymbolMapAsync(map); // cancels the first
-        await git.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(vm.IsBusy);
 
-        git.First.SetResult();
+        firstGate.SetResult();
         await first.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(vm.IsBusy); // the newer refresh still runs
 
-        git.Second.SetResult();
+        secondGate.SetResult();
         await second.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(vm.IsBusy);
         Assert.NotNull(vm.CurrentArchitecture);
@@ -792,49 +806,6 @@ public sealed partial class ArchTabViewModelTests
         Assert.NotNull(Assert.Single(vm.CurrentArchitecture.Subsystems, s => s.Id == "sub:core").Level1Graph);
     }
 
-    private static ArchLevel1ExtractionService ExtractionReplying(List<string> calls, string reply) =>
-        new((profile, _, _, _, _) =>
-        {
-            lock (calls) calls.Add(profile.ProfileName ?? string.Empty);
-            return Task.FromResult<(string, TokenUsageInfo?)>((reply, null));
-        }, new FakePromptCatalog());
-
-    private static WorkspaceArchitectureRecord WithLevel1(WorkspaceArchitectureRecord record, string subsystemId, ArchLevel1Graph graph) =>
-        record with
-        {
-            Subsystems = record.Subsystems
-                .Select(s => string.Equals(s.Id, subsystemId, StringComparison.OrdinalIgnoreCase) ? s with { Level1Graph = graph } : s)
-                .ToList()
-        };
-
-    /// <summary>Builds the map's record once, edits it (with the Core subsystem's id) and stores it in a fresh repository.</summary>
-    private async Task<(SpyArchRepo Repo, string CoreId)> SeedAsync(
-        WorkspaceSymbolMapPayload map,
-        Func<WorkspaceArchitectureRecord, string, WorkspaceArchitectureRecord> edit)
-    {
-        var repo = new SpyArchRepo();
-        WorkspaceArchitectureRecord record;
-        using (var seed = CreateHarness(enableArchDag: true, repo: repo).ViewModel)
-        {
-            await seed.RefreshWithSymbolMapAsync(map);
-            record = seed.CurrentArchitecture!;
-        }
-
-        string coreId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Core/Engine.cs")!;
-        await repo.SaveArchitectureAsync(edit(record, coreId));
-        return (repo, coreId);
-    }
-
-    /// <summary>Prompts that are their own ids: enough to build and estimate a request.</summary>
-    private sealed class FakePromptCatalog : IPromptCatalog
-    {
-        public bool IsLoaded => true;
-        public string Get(string id) => id;
-        public string Format(string id, params (string Name, string Value)[] values) =>
-            id + " " + string.Join(" ", values.Select(v => v.Value));
-        public event EventHandler? Reloaded { add { } remove { } }
-    }
-
     [Fact]
     public async Task A_mapped_subsystem_lists_its_files_no_step_covers()
     {
@@ -933,33 +904,11 @@ public sealed partial class ArchTabViewModelTests
         Assert.Same(second, Assert.Single(goal.ArchImpactChips)); // nothing changed: the chips are kept
     }
 
-    private sealed class PlanStub : WonderBuild.Presentation.Abstractions.IPlanGraphSource
-    {
-        public Guid? PlanId => null;
-        public IReadOnlyList<WonderBuild.Presentation.Abstractions.IPlanTaskNode> TaskNodes => Array.Empty<WonderBuild.Presentation.Abstractions.IPlanTaskNode>();
-        public IReadOnlyList<WonderBuild.Core.Models.PlanChallenge> RootChallenges => Array.Empty<WonderBuild.Core.Models.PlanChallenge>();
-        public void OnChallengeChosen(WonderBuild.Core.Models.PlanChallenge challenge) { }
-        public event Action? StructureChanged { add { } remove { } }
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
-    }
-
-    private sealed class TaskNodeStub(int number) : WonderBuild.Presentation.Abstractions.IPlanTaskNode
-    {
-        public Guid Id { get; } = Guid.NewGuid();
-        public int Number => number;
-        public string Title => $"Task {number}";
-        public IReadOnlyList<Guid> NeedIds => Array.Empty<Guid>();
-        public Guid? TaskRecordId => null;
-        public bool IsActive => false;
-        public bool HasSettledRun => false;
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
-    }
-
     [Fact]
     public async Task In_a_flow_with_nothing_lit_the_lens_bar_names_the_projects_files_that_are_in_no_step()
     {
         var (repo, coreId) = await SeedRepoWithEngineStepAsync();
-        var git = new ChangedFilesGit { Changed = new[] { "src/Core/Helper.cs" } };
+        var git = new FakeWorkspaceGit { HeadSha = "0123456789abcdef", Branch = "main", DirtyFiles = new[] { "src/Core/Helper.cs" } };
         var harness = CreateHarness(enableArchDag: true, git: git, repo: repo);
         using var vm = harness.ViewModel;
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
@@ -974,7 +923,7 @@ public sealed partial class ArchTabViewModelTests
     public async Task Show_uncommitted_changes_lights_the_changed_parts_of_the_map()
     {
         var (repo, coreId) = await SeedRepoWithEngineStepAsync();
-        var git = new ChangedFilesGit { Changed = new[] { "src/Core/Engine.cs" } };
+        var git = new FakeWorkspaceGit { HeadSha = "0123456789abcdef", Branch = "main", DirtyFiles = new[] { "src/Core/Engine.cs" } };
         var harness = CreateHarness(enableArchDag: true, git: git, repo: repo);
         using var vm = harness.ViewModel;
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
@@ -993,63 +942,174 @@ public sealed partial class ArchTabViewModelTests
         Assert.Contains("file:src/Core/Engine.cs", vm.TaskLens.NodeIds);
 
         // After a commit the lens from before would show a state that no longer exists: it is cleared.
-        git.Changed = Array.Empty<string>();
+        git.DirtyFiles = Array.Empty<string>();
         await vm.ShowUncommittedChangesAsync();
         Assert.False(vm.HasTaskLens);
         Assert.Equal("No uncommitted changes.", vm.StatusMessage);
     }
 
-    /// <summary>Git that reports a fixed list of uncommitted files (and a fixed HEAD).</summary>
-    private sealed class ChangedFilesGit : IWorkspaceGit
+    [Fact]
+    public async Task A_mapped_subsystem_shows_its_coverage_and_the_mapped_files_no_step_covers()
     {
-        public IReadOnlyList<string> Changed { get; set; } = Array.Empty<string>();
-        public Task<IReadOnlyList<string>> GetChangedFilesSinceAsync(string workspaceRoot, string? baseCommitSha, CancellationToken ct = default) =>
-            Task.FromResult(baseCommitSha == null ? Changed : (IReadOnlyList<string>)Array.Empty<string>());
-        public Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("0123456789abcdef");
-        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("main");
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        var map = new WorkspaceSymbolMapPayload(new[] { "Engine", "Models", "Wiring", "Extra/Helper" }
+            .Select(n => new FileSymbolOutline($"src/Core/{n}.cs", new[] { new OutlineSymbol(n.Split('/')[^1], "class", 1, 10, new[] { new OutlineSymbol("Do()", "method", 2, 5) }) }))
+            .ToList());
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", string.Empty, "file", string.Empty) }) },
+            Array.Empty<ArchStepEdge>(),
+            MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Models.cs", "src/Core/Wiring.cs" })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        vm.SelectNode(coreId);
+
+        Assert.Contains(vm.Inspector.Details, d => d == "Flow: 1 step · anchor 1 of 4 files");
+        var coverage = Assert.Single(vm.Inspector.Sections, s => s.Title == ArchInspectorBuilder.CoverageSectionTitle);
+        Assert.True(coverage.IsCollapsible);
+        Assert.Equal("1 new · 2 not covered", coverage.Note);
+        Assert.StartsWith("Steps anchor 1 of 4 files.", coverage.NoteToolTip);
+        Assert.Equal(new[] { "Helper.cs" }, CoverageGroup(vm.Inspector, ArchInspectorBuilder.NewFilesGroup).Select(l => l.Label));
+        Assert.Equal(new[] { "Models.cs", "Wiring.cs" }, CoverageGroup(vm.Inspector, ArchInspectorBuilder.OtherFilesGroup).Select(l => l.Label));
+        Assert.Null(CoverageGroup(vm.Inspector, ArchInspectorBuilder.OtherFilesGroup)[0].Detail);
+        Assert.Equal("Extra", CoverageGroup(vm.Inspector, ArchInspectorBuilder.NewFilesGroup)[0].Detail);
     }
 
-    /// <summary>Git whose first two HEAD lookups each wait for their own gate, ignoring cancellation.</summary>
-    private sealed class SequencedGit : IWorkspaceGit
-    {
-        private int _calls;
-        public TaskCompletionSource First { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource FirstEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource SecondEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    [Theory]
+    [InlineData("src/Core/Engine.cs", "src/Core", null)]
+    [InlineData("src/Core/Llm/Prompt.cs", "src/Core", "Llm")]
+    [InlineData("src/Other/X.cs", "src/Core", "src/Other")]
+    [InlineData("src/Core/X.cs", ".", "src/Core")]
+    [InlineData("Root.cs", ".", null)]
+    public void A_coverage_row_names_only_the_folder_within_the_project(string file, string root, string? expected) =>
+        Assert.Equal(expected, ArchInspectorBuilder.FolderWithin(file, root));
 
-        public async Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default)
+    [Fact]
+    public async Task Plan_here_and_Task_here_show_on_a_project_and_a_step_and_focus_the_next_run_without_pinning()
+    {
+        var map = CreateSampleSymbolMap();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[] { new ArchStepNode("step:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }) },
+            Array.Empty<ArchStepEdge>())));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        bool jumped = false;
+        vm.JumpToStagingRequested += () => jumped = true;
+
+        vm.SelectNode(coreId);
+        var labels = vm.Inspector.Actions.Select(a => a.Label).ToList();
+        Assert.Contains(ArchInspectorBuilder.PlanHereLabel, labels);
+        Assert.Contains(ArchInspectorBuilder.TaskHereLabel, labels);
+
+        vm.Inspector.Actions.Single(a => a.Label == ArchInspectorBuilder.PlanHereLabel).Command.Execute(null);
+        Assert.True(harness.Bridge.PlanHandoffCalled);
+        Assert.False(harness.Bridge.TaskHandoffCalled);
+        Assert.Equal(new[] { coreId }, harness.Bridge.LastFocusIds);
+        Assert.Null(harness.Bridge.LastSuggestedPrompt);
+        Assert.True(jumped);
+        Assert.EndsWith("· type the request", vm.StatusMessage);
+        Assert.StartsWith("Plan focused on ", vm.StatusMessage);
+        Assert.Empty(vm.CurrentArchitecture!.SelectedNodeIds ?? Array.Empty<string>());
+
+        vm.ZoomInSubsystem(coreId);
+        vm.SelectNode("step:run");
+        vm.Inspector.Actions.Single(a => a.Label == ArchInspectorBuilder.TaskHereLabel).Command.Execute(null);
+        Assert.True(harness.Bridge.TaskHandoffCalled);
+        Assert.Equal(new[] { "step:run" }, harness.Bridge.LastFocusIds);
+        Assert.Contains("▸ Run engine", vm.StatusMessage);
+
+        // Not offered on foundations or test suites.
+        string testsId = vm.CurrentArchitecture!.Subsystems.First(s => s.Tier == ArchSubsystemTier.TestSuite).Id;
+        vm.NavigateToLevel0();
+        vm.SelectNode(testsId);
+        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == ArchInspectorBuilder.PlanHereLabel);
+
+        vm.ToggleFoundationTier(coreId);
+        vm.SelectNode(coreId);
+        Assert.DoesNotContain(vm.Inspector.Actions, a => a.Label == ArchInspectorBuilder.PlanHereLabel || a.Label == ArchInspectorBuilder.TaskHereLabel);
+    }
+
+    [Fact]
+    public async Task A_step_whose_code_uses_another_projects_step_shows_the_process_across_projects()
+    {
+        var map = CreateSampleSymbolMap();
+        string orchId = string.Empty;
+        var (repo, coreId) = await SeedAsync(map, (record, core) =>
         {
-            int call = Interlocked.Increment(ref _calls);
-            if (call == 1)
-            {
-                FirstEntered.TrySetResult();
-                await First.Task;
-            }
-            else if (call == 2)
-            {
-                SecondEntered.TrySetResult();
-                await Second.Task;
-            }
-            return "0123456789abcdef";
-        }
+            orchId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Orchestration/Runner.cs")!;
+            var withCore = WithLevel1(record, core, new ArchLevel1Graph(core,
+                new[] { new ArchStepNode("step:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+                Array.Empty<ArchStepEdge>()));
+            return WithLevel1(withCore, orchId, new ArchLevel1Graph(orchId,
+                new[] { new ArchStepNode("step:exec", orchId, "Execute", "Runs the engine.", Anchors: new[] { new ArchAnchor("src/Orchestration/Runner.cs", "Runner.Execute", "method", string.Empty) }) },
+                Array.Empty<ArchStepEdge>()));
+        });
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
 
-        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("main");
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+        vm.ZoomInSubsystem(orchId);
+        vm.SelectNode("step:exec");
+
+        var section = Assert.Single(vm.Inspector.Sections, s => s.Title == ArchInspectorBuilder.TraceSectionTitle);
+        Assert.Equal(2, section.Links.Count);
+        Assert.EndsWith("› Execute", section.Links[0].Label);
+        Assert.EndsWith("› Run engine", section.Links[1].Label);
+        Assert.StartsWith("uses ", section.Links[1].Detail);
+
+        section.Links[1].Command!.Execute(null);
+        Assert.Equal(coreId, vm.ActiveSubsystemId);
+
+        vm.SelectNode("step:run");
+        Assert.DoesNotContain(vm.Inspector.Sections, s => s.Title == ArchInspectorBuilder.TraceSectionTitle);
     }
+
+#pragma warning disable CS0618
+    [Fact]
+    public async Task A_stored_map_with_Intent_nodes_loads_without_them_says_so_once_and_saves_the_stripped_map()
+    {
+        var map = CreateSampleSymbolMap();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }),
+                new ArchStepNode("step:planned", core, "Planned", "Not written.", Kind: ArchStepKind.Intent)
+            },
+            new[] { new ArchStepEdge("e:planned", "step:run", "step:planned", "planned") })));
+
+        var stored = (await repo.GetArchitectureAsync(repo.LastSaved!.WorkspaceKey))!;
+        var legacy = stored with
+        {
+            Subsystems = stored.Subsystems
+                .Append(new ArchSubsystemNode("intent:billing", "Billing", "Planned", Array.Empty<string>(), string.Empty))
+                .ToList(),
+            SubsystemEdges = stored.SubsystemEdges
+                .Append(new ArchSubsystemEdge("edge:intent", "intent:billing", coreId, 0, Array.Empty<string>()))
+                .ToList(),
+            SelectedNodeIds = new[] { "intent:billing", coreId }
+        };
+        await repo.SaveArchitectureAsync(legacy);
+
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        var arch = vm.CurrentArchitecture!;
+        Assert.DoesNotContain(arch.Subsystems, s => s.Id == "intent:billing");
+        Assert.DoesNotContain(arch.SubsystemEdges, e => e.Id == "edge:intent");
+        Assert.DoesNotContain(arch.Subsystems.SelectMany(s => s.Level1Graph?.Steps ?? Array.Empty<ArchStepNode>()), s => s.Kind == ArchStepKind.Intent);
+        Assert.Equal(new[] { coreId }, arch.SelectedNodeIds);
+        Assert.Equal(ArchLegacyIntentStrip.StatusText(2), vm.StatusMessage);
+
+        await vm.FlushPendingSavesAsync();
+        Assert.DoesNotContain(repo.LastSaved!.Subsystems, s => s.Id == "intent:billing");
+
+        await vm.RefreshWithSymbolMapAsync(map);
+        Assert.NotEqual(ArchLegacyIntentStrip.StatusText(2), vm.StatusMessage);
+    }
+#pragma warning restore CS0618
 }

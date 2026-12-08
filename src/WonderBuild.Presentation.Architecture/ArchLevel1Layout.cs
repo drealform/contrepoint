@@ -361,69 +361,11 @@ internal static class ArchLevel1Layout
             }
         }
 
-        // A portal keeps its place beside its step: over it for a link in, under it for a link out. Several at one step
-        // stand side by side in a row centred on it, not on top of each other.
-        var portalsAt = new List<(IStagingVertex Portal, VertexLayoutSlot Slot, VertexLayoutSlot Step, bool Incoming)>();
-        foreach (var (vertex, slot) in slots.Where(kv => kv.Key is ArchPortalVertex))
-        {
-            var link = edges.FirstOrDefault(e => (ReferenceEquals(e.Source, vertex) && result.ContainsKey(e.Target)) ||
-                                                 (ReferenceEquals(e.Target, vertex) && result.ContainsKey(e.Source)));
-            if (link == null)
-            {
-                result[vertex] = slot;
-                continue;
-            }
-            bool incoming = ReferenceEquals(link.Source, vertex);
-            portalsAt.Add((vertex, slot, result[incoming ? link.Target : link.Source], incoming));
-        }
-        // Which side: a step on a side row above the main row takes its portals above it, one below the row under it (the
-        // outer side, never the band between two rows); a main-row step, a link in above and a link out below. A side
-        // that a card (or another step's portals) already takes is left for the other; both taken: further out past them.
-        var cardsAt = result.Where(kv => kv.Key is not ArchPortalVertex)
-            .Select(kv => (X: kv.Value.X, Y: kv.Value.Y, W: w, H: HeightOf(kv.Key)))
-            .ToList();
-        bool Clear(double x, double y, double width) => !cardsAt.Any(t =>
-            x - PortalClearance < t.X + t.W && t.X < x + width + PortalClearance &&
-            y - PortalClearance < t.Y + t.H && t.Y < y + PortalCardHeight + PortalClearance);
-        foreach (var group in portalsAt.GroupBy(p => (p.Step.X, p.Step.Y, p.Incoming)))
-        {
-            var list = group.ToList();
-            var step = list[0].Step;
-            double span = list.Count * PortalCardWidth + (list.Count - 1) * PortalGap;
-            double left = step.X + w / 2 - span / 2;
-            double over = step.Y - PortalCardHeight - RoomLinkClearance, under = step.Y + HeightOf(step.Vertex) + RoomLinkClearance;
-            bool up = step.Y < -0.5 || (Math.Abs(step.Y) <= 0.5 && group.Key.Incoming);
-            double y = up ? over : under;
-            if (!Clear(left, y, span))
-            {
-                if (Clear(left, up ? under : over, span))
-                {
-                    y = up ? under : over;
-                }
-                else
-                {
-                    for (int guard = 0; guard < 40 && !Clear(left, y, span); guard++) y += up ? -(PortalCardHeight + PortalClearance) : PortalCardHeight + PortalClearance;
-                }
-            }
-            cardsAt.Add((left, y, span, PortalCardHeight));
-            for (int i = 0; i < list.Count; i++)
-            {
-                result[list[i].Portal] = list[i].Slot with
-                {
-                    Layer = step.Layer,
-                    X = Math.Round(left + i * (PortalCardWidth + PortalGap), 1),
-                    Y = Math.Round(y, 1)
-                };
-            }
-        }
+        // Portals keep the calculator's slot here: the projector places them beside their steps as those finally stand
+        // (ArchViewProjector.PlacePortals, with the room cards' placement), clear of cards and edges.
+        foreach (var (vertex, slot) in slots.Where(kv => kv.Key is ArchPortalVertex)) result[vertex] = slot;
         return result;
     }
-
-    // How far a portal sits from its step (room for its edge's arrow, as a room card), and from the next portal of that step.
-    private const double RoomLinkClearance = 72, PortalGap = 24;
-
-    // The room a portal row keeps from any other card (its edge and label need it).
-    private const double PortalClearance = 30;
 
     /// <summary>
     /// A flow of more than <see cref="MaxColumnsPerRow"/> columns wrapped into rows of about equal length: each row

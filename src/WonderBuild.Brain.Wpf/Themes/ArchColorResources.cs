@@ -37,6 +37,7 @@ internal static class ArchColorResources
         dictionary["IsLightGraphTheme"] = light;
         dictionary["ArchStaleBrush"] = Frozen(Themed(ArchStatusColors.Stale, light));
         dictionary["ArchInProgressBrush"] = Frozen(Themed(ArchStatusColors.InProgress, light));
+        dictionary["ArchStagedBrush"] = Frozen(Themed(ArchStatusColors.Staged, light));
         var (linkFill, linkText) = ArchThemeColors.LinkBadgeColors(light, monochrome);
         dictionary["ArchLinkBadgeBrush"] = Frozen((Color)ColorConverter.ConvertFromString(linkFill));
         dictionary["ArchLinkBadgeTextBrush"] = Frozen((Color)ColorConverter.ConvertFromString(linkText));

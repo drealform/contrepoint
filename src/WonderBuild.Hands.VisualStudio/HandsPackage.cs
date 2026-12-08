@@ -50,6 +50,9 @@ public sealed class HandsPackage : AsyncPackage
     private BrainLauncher? _brain;
     private BrainScope? _scope;
 
+    /// <summary>Gets the app for this extension's version when none is found (released builds only; null in development builds).</summary>
+    private AppInstaller? _apps;
+
     /// <summary>
     /// A test window (an automation agent is bound to it) holds no user work, so it may be restarted over the pipe
     /// (<c>window/reload</c>), as VS Code Hands allows in automation windows.
@@ -73,7 +76,10 @@ public sealed class HandsPackage : AsyncPackage
         await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
         _log = await HandsLog.CreateAsync(this, cancellationToken);
         _editor = await VsEditorHost.CreateAsync(this, _log, cancellationToken);
-        _brain = new BrainLauncher(() => Options.ToBrainSettings(), ExtensionDirectory, RepositoryRoot, _log.Write);
+        // A development build (stamped with its repository) uses the repository's builds and never offers a download.
+        if (RepositoryRoot == null && _editor.Identity.HandsVersion is { Length: > 0 } appVersion) _apps = AppInstaller.ForVisualStudio(appVersion, _log.Write);
+        var apps = _apps;
+        _brain = new BrainLauncher(() => Options.ToBrainSettings(), ExtensionDirectory, RepositoryRoot, _log.Write, downloadedApp: apps == null ? null : host => apps.FindInstalled(host));
 
         var locator = new CoreLocator();
         locator.Warm();
@@ -137,6 +143,17 @@ public sealed class HandsPackage : AsyncPackage
             await _editor.ShowMessageAsync($"Contrepoint: {PipeNameEnv} is set without {ProfileRootEnv}; an isolated window needs its own Contrepoint profile.", isWarning: true, DisposalToken);
             return;
         }
+        if (_apps != null && _brain.Resolve() == null)
+        {
+            var provided = await _apps.ProvideAsync(_brain.Host, AskAboutAppAsync, PickOwnAppAsync, DisposalToken);
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            if (provided.Outcome == AppProvision.Cancelled) return;
+            if (provided.Outcome == AppProvision.Failed)
+            {
+                await _editor.ShowMessageAsync($"Contrepoint: {provided.Message}", isWarning: true, DisposalToken);
+                return;
+            }
+        }
         var workspace = await _editor.GetWorkspaceAsync(DisposalToken);
         if (_brain.Launch(_scope, _editor.Identity, workspace) is { } error)
         {
@@ -145,21 +162,78 @@ public sealed class HandsPackage : AsyncPackage
     }
 
     /// <summary>
-    /// Asks the Brain to close and gives it time to write its history, then ends any Brain process of this window's
-    /// scope still running (others are left alone).
+    /// The download question, before the first download of a version. A standard message box: Yes downloads and
+    /// verifies, No picks an app the user has, Cancel does nothing; the README link in the text says how to build it.
+    /// </summary>
+    private async System.Threading.Tasks.Task<AppChoice> AskAboutAppAsync(AppOffer offer, CancellationToken ct)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(ct);
+        string text = offer.Question + Environment.NewLine + Environment.NewLine + "Yes: Download and verify.    No: Use an app I have.    Cancel: not now.";
+        int answer = VsShellUtilities.ShowMessageBox(this, text, "Contrepoint: download the app?",
+            OLEMSGICON.OLEMSGICON_QUERY, OLEMSGBUTTON.OLEMSGBUTTON_YESNOCANCEL, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+        const int IdYes = 6, IdNo = 7; // Win32 message box results
+        if (answer == IdYes)
+        {
+            _log?.Write($"Downloading the app ({AppRelease.Describe(offer.File)}); progress is logged here.");
+            return AppChoice.Download;
+        }
+        return answer == IdNo ? AppChoice.UseOwn : AppChoice.Cancel;
+    }
+
+    /// <summary>Use an app I have: picks its program and stores it in the option the launcher reads. False when nothing was picked.</summary>
+    private async System.Threading.Tasks.Task<bool> PickOwnAppAsync(string host, CancellationToken ct)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(ct);
+        bool godot = AppRelease.IsGodot(host);
+        string program = AppRelease.ProgramName(host);
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = godot ? "Choose the cross-platform app (Godot)" : "Choose the Windows app (WPF)",
+            Filter = $"{program}|{program}|Programs (*.exe)|*.exe",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true) return false;
+        if (godot) Options.GodotBrainExecutablePath = dialog.FileName;
+        else Options.BrainExecutablePath = dialog.FileName;
+        Options.SaveSettingsToStorage();
+        _log?.Write($"Using the app picked by the user: {dialog.FileName}");
+        return true;
+    }
+
+    /// <summary>
+    /// Asks the Brain to close. It asks its user first when there is work to lose and answers (CloseRequest): cancelled
+    /// leaves it open; no answer within 10 s leaves it as it is; closing gives it time to write its history, after which
+    /// only the Brain this window started is ended if it hangs. The pipe keeps serving either way.
     /// </summary>
     private async Task CloseBrainAsync()
     {
-        if (_brain == null || _scope == null || _editor == null) return;
+        if (_brain == null || _scope == null || _editor == null || _commands == null) return;
         if (_server is { IsConnected: true } server)
         {
-            server.Notify("window/closeBrain", new { });
+            var outcome = await _commands.CloseRequests.AskAsync(
+                () => server.Notify("window/closeBrain", new { }),
+                () => server.IsConnected,
+                CloseRequest.AnswerTimeout,
+                DisposalToken);
+            if (outcome == CloseOutcome.Cancelled)
+            {
+                _log?.Write("Close Brain: the Brain's user kept it open.");
+                await _editor.ShowMessageAsync("Contrepoint: the app stays open; closing was cancelled there.", isWarning: false, DisposalToken);
+                return;
+            }
+            if (outcome == CloseOutcome.NoAnswer)
+            {
+                _log?.Write($"Close Brain: no answer within {CloseRequest.AnswerTimeout.TotalSeconds:0} s; the Brain is left as it is.");
+                await _editor.ShowMessageAsync($"Contrepoint: the app did not answer within {CloseRequest.AnswerTimeout.TotalSeconds:0} s, so it was left running.", isWarning: true, DisposalToken);
+                return;
+            }
             if (!await _brain.WaitForGracefulCloseAsync(() => server.IsConnected, BrainLauncher.GracefulCloseTimeout, DisposalToken))
             {
-                _log?.Write($"Close Brain: the Brain did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending it.");
+                _log?.Write($"Close Brain: the Brain did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending the one this window started, if any.");
             }
         }
-        await _brain.CloseScopeAsync(_scope);
+        // A Brain this window started that hangs, or never connected; nothing else is touched.
+        _brain.EndStartedBrain();
         await _editor.ShowMessageAsync("Contrepoint: the Contrepoint app is closed.", isWarning: false, DisposalToken);
     }
 
@@ -213,5 +287,6 @@ public sealed class HandsPackage : AsyncPackage
         _pipe?.Dispose();
         _commands?.Dispose();
         _editor?.Dispose();
+        _apps?.Dispose();
     }
 }

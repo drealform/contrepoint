@@ -71,7 +71,8 @@ internal sealed partial class ArchLegendNode : PanelContainer
     private readonly List<Action> _teardowns = new();
     private readonly VBoxContainer _rows = new();
     private readonly Button _toggle;
-    private bool _expanded = true;
+    // As the user last left it (saved).
+    private bool _expanded = !WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.IsArchLegendCollapsed;
     private IReadOnlyList<ArchLegendItem> _items = Array.Empty<ArchLegendItem>();
 
     public ArchLegendNode()
@@ -119,6 +120,13 @@ internal sealed partial class ArchLegendNode : PanelContainer
     {
         _expanded = !_expanded;
         Render(_items, Visible);
+        bool collapsed = !_expanded;
+        _ = WonderBuild.Core.Configuration.UserSettingsManager.Instance.UpdateIfChangedAsync(settings =>
+        {
+            if (settings.IsArchLegendCollapsed == collapsed) return false;
+            settings.IsArchLegendCollapsed = collapsed;
+            return true;
+        }, notify: false); // only this view reads it
     }
 }
 
@@ -261,7 +269,7 @@ internal sealed partial class ArchLegendSwatchNode : Control
         ArchLegendSwatch.DriftedBadge => ArchUi.Amber,
         ArchLegendSwatch.EditedBadge => WpfColors.TextMuted,
         ArchLegendSwatch.InProgressBadge => ArchUi.Themed(ArchStatusColors.InProgress),
-        ArchLegendSwatch.StagedBadge => WpfColors.AccentSuccess,
+        ArchLegendSwatch.StagedBadge => ArchUi.Themed(ArchStatusColors.Staged),
         ArchLegendSwatch.BlastRadiusBadge => WpfColors.TextSecondary,
         _ => WpfColors.TextMuted
     };

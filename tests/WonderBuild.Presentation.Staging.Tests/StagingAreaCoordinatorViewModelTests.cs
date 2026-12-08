@@ -129,6 +129,24 @@ public sealed class StagingAreaCoordinatorViewModelTests
     }
 
     [Fact]
+    public void The_Task_Roots_menu_asks_to_regenerate_the_task_with_or_without_the_earlier_tasks_changes()
+    {
+        var coordinator = CreateCoordinator();
+        coordinator.BuildInitialGraph(new PlanBuilder().WithDirectTargets(PlanBuilder.Target("m1", "FileA.cs", "A")).Build());
+        var root = coordinator.StagingGraph!.Vertices.OfType<ChangeSetRootVertex>().Single();
+        var requested = new List<bool>();
+        coordinator.RegenerateRequested += requested.Add;
+
+        Assert.True(root.OffersRegenerateNow);
+        Assert.True(root.OffersMoreMenu);
+        Assert.True(root.HasActionRow); // Revise… and "⋯" on the card's bottom row
+        root.RegenerateCommand!.Execute(null);
+        root.RegenerateWithoutEarlierChangesCommand!.Execute(null);
+
+        Assert.Equal(new[] { false, true }, requested);
+    }
+
+    [Fact]
     public void Revise_is_offered_only_while_the_change_set_has_changes_left_to_apply()
     {
         var coordinator = CreateCoordinator();
@@ -140,6 +158,7 @@ public sealed class StagingAreaCoordinatorViewModelTests
 
         Assert.True(root.IsDone);
         Assert.False(root.OffersRevision); // nothing left to revise
+        Assert.False(root.OffersRegenerateNow); // the "⋯" menu keeps only the hydrated files, if any
     }
 
     [Fact]
@@ -361,7 +380,7 @@ public sealed class StagingAreaCoordinatorViewModelTests
 
         Assert.True(change.IsApplied);
         Assert.True(change.IsMarkedDone);
-        Assert.Equal("✓ MARKED DONE", change.StatusBadgeText);
+        Assert.Equal("✓ DONE (M)", change.StatusBadgeText);
 
         var snapshot = coordinator.CaptureGraphSnapshot()!;
         Assert.True(snapshot.Mutations.Single().IsMarkedDone);

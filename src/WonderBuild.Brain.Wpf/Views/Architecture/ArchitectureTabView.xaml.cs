@@ -30,9 +30,22 @@ public partial class ArchitectureTabView : UserControl
     // What the small editor popup edits and saves into (the tab's ArchEditRequest); null while it is closed.
     private ArchEditRequest? _editRequest;
 
+    private static void SaveLegendCollapsed(bool collapsed) =>
+        _ = WonderBuild.Core.Configuration.UserSettingsManager.Instance.UpdateIfChangedAsync(settings =>
+        {
+            if (settings.IsArchLegendCollapsed == collapsed) return false;
+            settings.IsArchLegendCollapsed = collapsed;
+            return true;
+        }, notify: false); // only this view reads it
+
     public ArchitectureTabView()
     {
         InitializeComponent();
+
+        // The legend opens as the user last left it, and keeps each change (saved).
+        ArchLegendToggle.IsChecked = !WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.IsArchLegendCollapsed;
+        ArchLegendToggle.Checked += (_, _) => SaveLegendCollapsed(false);
+        ArchLegendToggle.Unchecked += (_, _) => SaveLegendCollapsed(true);
 
         _archLayoutFactory = new ArchLayoutAlgorithmFactory(OnInitialTopLeftComputed);
         ArchGraphLayoutControl.LayoutAlgorithmFactory = _archLayoutFactory;
@@ -79,6 +92,7 @@ public partial class ArchitectureTabView : UserControl
         vm.IsTabActive = true;
         WatchGraph(vm.ArchitectureGraph);
         UpdateIssuesChip();
+        ScheduleHeaderLayout();
     }
 
     private void Detach()
@@ -102,13 +116,23 @@ public partial class ArchitectureTabView : UserControl
     private void WatchGraph(StagingGraph? graph)
     {
         if (ReferenceEquals(_watchedGraph, graph)) return;
-        if (_watchedGraph != null) _watchedGraph.LocateRequested -= OnGraphLocateRequested;
+        if (_watchedGraph != null)
+        {
+            _watchedGraph.LocateRequested -= OnGraphLocateRequested;
+            _watchedGraph.RemovedByUser -= OnGraphRemovedByUser;
+        }
         _watchedGraph = graph;
         if (graph == null) return;
         graph.LocateRequested += OnGraphLocateRequested;
+        graph.RemovedByUser += OnGraphRemovedByUser;
         // A request made before this view watched the graph (the tab was just shown) is caught up here.
         if (graph.PendingLocate is { Count: > 0 }) BeginLocate(graph);
     }
+
+    /// <summary>The user removed these cards (a room, a flow map, a group): they fade away while the map redraws.</summary>
+    private void OnGraphRemovedByUser(IReadOnlyList<IStagingVertex> vertices) =>
+        WonderBuild.Brain.Wpf.Common.RemovedCardFade.Play(ArchScrollViewer,
+            vertices.Select(v => ArchGraphLayoutControl.GetVertexControl(v)).OfType<FrameworkElement>().ToList());
 
     private void OnGraphLocateRequested(IReadOnlyList<IStagingVertex> _)
     {
@@ -121,6 +145,7 @@ public partial class ArchitectureTabView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ArchTabViewModel.ViewCaptionText)) ScheduleHeaderLayout();
         if (e.PropertyName != nameof(ArchTabViewModel.ArchitectureGraph) || sender is not ArchTabViewModel vm) return;
 
         // A redraw replaces the cards: an editor on a card that is gone has nothing left to save into.
@@ -158,6 +183,8 @@ public partial class ArchitectureTabView : UserControl
     {
         // The click that closed the popup (StaysOpen=False) must not reopen it.
         if ((DateTime.UtcNow - _issuesPopupClosedAtUtc).TotalMilliseconds < 250) return;
+        // The Hints chip and the baseline chip both open it, under the one that was clicked.
+        if (!IssuesPopup.IsOpen && sender is UIElement chip) IssuesPopup.PlacementTarget = chip;
         IssuesPopup.IsOpen = !IssuesPopup.IsOpen;
     }
 

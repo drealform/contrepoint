@@ -63,6 +63,9 @@ public sealed partial class ArchTabViewModel
     /// <summary>What is shown and how to read it ("3 groups · 2 projects · arrows = code dependencies").</summary>
     public string ViewCaptionText => _viewCaptionText;
 
+    /// <summary>The caption's counts alone ("6 projects"), for a header too narrow for the whole caption (its tooltip keeps it).</summary>
+    public string ViewCaptionShortText => ArchShellStateBuilder.ShortCaption(_viewCaptionText);
+
     public bool CanGoUp => ViewLevel != ArchViewLevel.Level0;
 
     /// <summary>One level up (Esc / Backspace): Files or Flow → the subsystem's group or Level 0; a group → Level 0.</summary>
@@ -315,6 +318,7 @@ public sealed partial class ArchTabViewModel
         OnPropertyChanged(nameof(GraphKindToolTip));
         OnPropertyChanged(nameof(GraphKindHasLoops));
         OnPropertyChanged(nameof(ViewCaptionText));
+        OnPropertyChanged(nameof(ViewCaptionShortText));
         OnPropertyChanged(nameof(PrimaryAction));
         OnPropertyChanged(nameof(MenuActions));
         OnPropertyChanged(nameof(FollowUpActions));
@@ -348,7 +352,11 @@ public sealed partial class ArchTabViewModel
     bool IArchTabView.IsLive => !_disposed && IsArchitectureDagEnabled;
     bool IArchTabView.IsViewDirty => _projector.IsViewDirty;
     void IArchTabView.Notify(string propertyName) => OnPropertyChanged(propertyName);
-    void IArchTabView.RequestReproject() => _projector.RequestReproject();
+    void IArchTabView.RequestReproject()
+    {
+        AnnounceRemoval(); // before the redraw replaces the cards
+        _projector.RequestReproject();
+    }
     void IArchTabView.RefreshShellState() => RefreshShellState();
     void IArchTabView.RefreshInspector() => SetInspector(BuildSelectionInspector());
 

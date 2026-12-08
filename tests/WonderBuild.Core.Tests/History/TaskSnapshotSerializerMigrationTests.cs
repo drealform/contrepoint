@@ -227,4 +227,26 @@ public sealed class TaskSnapshotSerializerMigrationTests
         Assert.Equal(MutationAction.DeleteSymbol, Assert.Single(restored.ChangeSet.DirectTargets).Action);
         Assert.Equal(MutationAction.DeleteSymbol, Assert.Single(restored.Mutations).Action);
     }
+
+    [Fact]
+    public void FileBaselines_RoundTripThroughSnapshotJson_AndLegacyHistoryWithoutThemLoadsNull()
+    {
+        var baselines = new[]
+        {
+            new FileBaseline("C:/Workspace/Src/Widget.cs", "class Widget {}\r\n"),
+            new FileBaseline("C:/Workspace/Src/Widget.cs", "class Widget { int X; }", "alt1:m2"),
+        };
+        var baseSnapshot = CreateSnapshot(new MutationTarget("m1", FilePath, "d", "Run", MutationAction.ReplaceBlock, "a"));
+        var withBaselines = baseSnapshot with { ChangeSet = baseSnapshot.ChangeSet with { FileBaselines = baselines } };
+
+        string json = TaskSnapshotSerializer.Serialize(withBaselines);
+        var restored = TaskSnapshotSerializer.Deserialize(json);
+        Assert.Equal(baselines, restored!.ChangeSet.FileBaselines);
+
+        var root = JsonNode.Parse(json)!.AsObject();
+        root["Plan"]!.AsObject().Remove("FileBaselines");
+        var legacy = TaskSnapshotSerializer.Deserialize(root.ToJsonString());
+        Assert.NotNull(legacy);
+        Assert.Null(legacy!.ChangeSet.FileBaselines);
+    }
 }

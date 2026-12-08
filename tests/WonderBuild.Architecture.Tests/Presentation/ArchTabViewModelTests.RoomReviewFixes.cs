@@ -10,11 +10,8 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Architecture.Tests.Presentation;
 
 /// <summary>Rooms expanded from a step, Expand with … retries and jump cards: fixes from a review.</summary>
-public sealed partial class ArchTabViewModelTests
+public sealed partial class ArchTabRoomsTests : ArchTabTestBase
 {
-    /// <summary>An answer of the fake model that makes the call fail instead.</summary>
-    private const string FailAnswer = "<fail>";
-
     private static (ArchStepNode[] Steps, ArchStepEdge[] Edges) RunPlayMix(string core) => (
         new[]
         {
@@ -95,39 +92,6 @@ public sealed partial class ArchTabViewModelTests
     }
 
     [Fact]
-    public void Taking_a_step_into_a_room_step_keeps_its_note_pin_allowed_divergences_and_the_users_edge()
-    {
-        ArchStepNode S(string id, string? note = null) =>
-            new(id, "sub", id, "s", Anchors: new[] { new ArchAnchor("a.cs", id.ToUpperInvariant(), "method", string.Empty) }, InvariantNote: note);
-        var graph = new ArchLevel1Graph("sub",
-            new[] { S("a", "Host note."), S("b", "Taken note."), S("c") },
-            new[]
-            {
-                // b → c comes first, but the user edited a → c: once b is in a, a → c is the one kept.
-                new ArchStepEdge("e:bc", "b", "c", "model"),
-                new ArchStepEdge("e:ac", "a", "c", "user", IsUserEdited: true)
-            },
-            Portals: new[]
-            {
-                new ArchExternalPortal("p:a", "sub:x", null, "X ▸ y", FromStepId: "a"),
-                new ArchExternalPortal("p:b", "sub:x", null, "X ▸ y", FromStepId: "b")
-            },
-            AllowedDivergenceKeys: new[] { "b->c", "c->b", "a->b" });
-
-        var next = ArchPatchReconciler.TakeIntoRoomStep(graph, "a", new[] { "b" });
-
-        var edge = Assert.Single(next.Edges);
-        Assert.Equal(("e:ac", "a", "c", "user"), (edge.Id, edge.SourceStepId, edge.TargetStepId, edge.ConditionLabel));
-        Assert.Equal("p:a", Assert.Single(next.Portals!).Id);
-        Assert.Equal(new[] { "a->c", "c->a" }, next.AllowedDivergenceKeys);
-        Assert.Equal("Host note.\nTaken note.", next.Steps.Single(s => s.Id == "a").InvariantNote);
-
-        var record = new WorkspaceArchitectureRecord("ws", "C:/Fake", Array.Empty<ArchSubsystemNode>(), Array.Empty<ArchSubsystemEdge>(),
-            SelectedNodeIds: new[] { "b", "x", "a" });
-        Assert.Equal(new[] { "a", "x" }, ArchPatchReconciler.MovePinsToRoomStep(record, "a", new[] { "b" }).SelectedNodeIds);
-    }
-
-    [Fact]
     public async Task Jump_cards_each_way_between_the_same_steps_are_separate_cards_with_their_own_ids()
     {
         var map = new WorkspaceSymbolMapPayload(new[]
@@ -162,5 +126,121 @@ public sealed partial class ArchTabViewModelTests
             var edges = graph.Edges.OfType<StagingEdge>().Where(e => ReferenceEquals(e.Source, jump) || ReferenceEquals(e.Target, jump)).ToList();
             Assert.True(edges.All(e => ReferenceEquals(e.Target, jump)) || edges.All(e => ReferenceEquals(e.Source, jump)), jump.NodeId);
         }
+    }
+
+    [Fact]
+    public async Task A_failed_paid_call_reports_itself_frees_the_slot_and_ends_the_busy_state()
+    {
+        var (vm, coreId, prompts) = await ExpandHarnessAsync(RunPlayMix, FailAnswer, FailAnswer);
+        using var _vm = vm;
+        vm.ZoomInSubsystem(coreId);
+        vm.SelectNode("step:run");
+
+        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith("Expand with \"Play\" into room · ", StringComparison.Ordinal)).Command).ExecuteAsync();
+
+        Assert.False(vm.IsBusy);
+        Assert.Null(vm.MappingSubsystemId);
+        Assert.StartsWith("Expand \"Run\" and \"Play\" into a room failed", vm.LlmFailure!.Text, StringComparison.Ordinal);
+        Assert.Equal(new[] { "step:play" }, vm.LlmFailure.WithTargetIds);
+
+        await ((AsyncRelayCommand)vm.Issues[0].Actions.Single(a => a.Label.StartsWith("Try again", StringComparison.Ordinal)).Command).ExecuteAsync();
+        Assert.Equal(2, prompts.Count);
+        Assert.False(vm.IsBusy);
+    }
+
+    [Fact]
+    public void An_estimate_is_kept_while_what_its_prompt_is_built_from_is_the_same()
+    {
+        var estimates = new ArchTokenEstimates();
+        object map = new(), record = new();
+        int built = 0;
+        int Build() => ++built * 100;
+
+        Assert.Equal(100, estimates.Get("update", "sub:core", map, record, "model|a.cs", Build));
+        Assert.Equal(100, estimates.Get("update", "SUB:CORE", map, record, "model|a.cs", Build));
+        Assert.Equal(200, estimates.Get("update", "sub:core", new object(), record, "model|a.cs", Build));
+        Assert.Equal(300, estimates.Get("update", "sub:core", map, record, "model|a.cs|b.cs", Build));
+        Assert.Equal(400, estimates.Get("update", "sub:other", map, record, "model|a.cs|b.cs", Build));
+        Assert.Equal(500, estimates.Get("map", "sub:core", null, null, null, Build));
+        Assert.Equal(600, estimates.Get("map", "sub:core", null, null, null, Build));
+        estimates.Clear();
+        Assert.Equal(700, estimates.Get("update", "sub:other", map, record, "model|a.cs|b.cs", Build));
+    }
+
+    private const string ExpandWithPlayAnswer = """
+        {"steps":[
+          {"id":"step:retry","title":"Retry the call","behaviorSummary":"r","kind":"Step","flow":"Retry loop",
+           "anchors":[{"relativeFilePath":"src/Core/RetryMachine.cs","symbolPath":"RetryMachine.Retry"}]},
+          {"id":"step:play-audio","title":"Play the audio","behaviorSummary":"p","kind":"Boundary","flow":"Retry loop",
+           "anchors":[{"relativeFilePath":"src/Core/Audio/Player.cs","symbolPath":"Player.Play"}]},
+          {"id":"step:giveup","title":"Give up","behaviorSummary":"g","kind":"Step","flow":"Retry loop",
+           "anchors":[{"relativeFilePath":"src/Core/RetryMachine.cs","symbolPath":"RetryMachine"}]}],
+         "edges":[{"sourceStepId":"step:retry","targetStepId":"step:play-audio"},{"sourceStepId":"step:retry","targetStepId":"step:giveup"}],"portals":[]}
+        """;
+
+    [Fact]
+    public async Task A_neighbour_taken_into_a_room_shows_as_a_ghost_beside_the_step_that_stands_for_the_room()
+    {
+        var (vm, coreId, _) = await ExpandHarnessAsync(RunPlayMix, ExpandWithPlayAnswer);
+        using var _vm = vm;
+        vm.ZoomInSubsystem(coreId);
+        vm.SelectNode("step:run");
+        await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label.StartsWith("Expand with \"Play\" into room · ", StringComparison.Ordinal)).Command).ExecuteAsync();
+
+        var graph = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
+        Assert.Contains(graph.Edges, e => e.SourceStepId == "step:play-audio" && e.TargetStepId == "step:mix" && e.ConditionLabel == "mixes");
+
+        vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
+        var view = vm.ArchitectureGraph!;
+        var run = view.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:run");
+        Assert.True(run.HasRoom);
+        var ghost = Assert.Single(view.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Ghost);
+        Assert.Equal(("step:play-audio", "Play the audio"), (ghost.StepId, ghost.StepTitle));
+        Assert.Contains(view.Edges.OfType<StagingEdge>(), e => ReferenceEquals(e.Source, ghost) && ReferenceEquals(e.Target, run) && e.Kind == StagingEdgeKind.Structure);
+        var mix = view.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == "step:mix");
+        Assert.Contains(view.Edges.OfType<StagingEdge>(), e => ReferenceEquals(e.Source, ghost) && ReferenceEquals(e.Target, mix));
+        Assert.DoesNotContain(view.Edges.OfType<StagingEdge>(), e => ReferenceEquals(e.Source, run) && ReferenceEquals(e.Target, mix));
+    }
+
+    [Fact]
+    public async Task Ghost_inside_room_keeps_normal_and_error_edges_separate_and_reads_step_with_description()
+    {
+        var map = RoomsMap();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[]
+            {
+                new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 0, SavedY: 0, FlowId: "flow:main"),
+                new ArchStepNode("step:mix", core, "Mix", "Mixes.", Anchors: new[] { new ArchAnchor("src/Core/Audio/Mixer.cs", "Mixer.Mix", "method", string.Empty) }, SavedX: 400, SavedY: 0, FlowId: "flow:main"),
+                new ArchStepNode("step:retry", core, "Retry", "Retries the call with a backoff", Anchors: new[] { new ArchAnchor("src/Core/RetryMachine.cs", "RetryMachine.Retry", "method", string.Empty) }, InvariantNote: "never more than 3 times", SavedX: 0, SavedY: 0, FlowId: "flow:room")
+            },
+            new[]
+            {
+                new ArchStepEdge("e:ok", "step:mix", "step:retry", "ok"),
+                new ArchStepEdge("e:err", "step:mix", "step:retry", "fails", IsErrorBranch: true)
+            },
+            MappedFiles: map.Outlines.Select(o => o.FilePath).ToList(),
+            LayoutVersion: ArchLevel1Layout.Version,
+            Flows: new[] { new ArchLevel1Flow("flow:main", "Main flow", IsMain: true), new ArchLevel1Flow("flow:room", "Retry loop", ParentStepId: "step:run") })));
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.ZoomInSubsystem(coreId);
+
+        var view = vm.ArchitectureGraph!;
+        var ghost = Assert.Single(view.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Ghost);
+        var fromGhost = view.Edges.OfType<StagingEdge>()
+            .Where(e => (ReferenceEquals(e.Target, ghost) || ReferenceEquals(e.Source, ghost)) && e.Kind != StagingEdgeKind.Structure)
+            .ToList();
+        Assert.Equal(new[] { false, true }, fromGhost.Select(e => e.IsErrorBranch).Order());
+
+        const string expected = "Retry. A step of the Retry loop room. Retries the call with a backoff. Note: never more than 3 times.";
+        Assert.Equal(expected, ArchReadAloudText.ForNode(vm.CurrentArchitecture!, ghost.NodeId, ghost));
+        vm.SelectNode(ghost.NodeId);
+        Assert.Equal(expected, vm.Inspector.ReadAloudText);
+        vm.SelectNode("step:mix");
+        Assert.Equal("Mix. Mixes.", vm.Inspector.ReadAloudText);
+        vm.SelectNode(null);
+        Assert.Null(vm.Inspector.ReadAloudText);
     }
 }

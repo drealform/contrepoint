@@ -8,7 +8,8 @@ import { showHarnessKnowledgeNotice } from './harnessKnowledgeNotice';
 import { NamedPipeServer, removeStaleUnixSocket } from './ipc/pipeServer';
 import { BrainScope, fallbackBrainScope, resolveBrainScope } from './ipc/brainScope';
 import { hostKindOf } from './commands/hostInfo';
-import { focusOrSpawnBrain, launchBrainApp, killAllBrainProcesses, waitForGracefulClose, GRACEFUL_CLOSE_TIMEOUT_MS } from './launcher/brainlauncher';
+import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, GRACEFUL_CLOSE_TIMEOUT_MS } from './launcher/brainlauncher';
+import { askBrainToClose, CLOSE_ANSWER_TIMEOUT_MS } from './launcher/closeRequest';
 import { initRepositoryContext, resetRepositoryChoice } from './repoContext';
 import { BRAIN_ATTACH_METHOD, BRAIN_STATUS_METHOD, BrainAttachReason, buildAttachRequest, controlPipePathFor, requestBrainControl } from './ipc/brainControl';
 import { mutationTracker } from './tracking/mutationTracker';
@@ -178,7 +179,7 @@ async function connectOrLaunchBrain(
     return;
   }
   if (await askRunningBrain(scope, reason)) return;
-  launchBrainApp(context, log, scope);
+  await launchBrainApp(context, log, scope);
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -219,22 +220,38 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const handleStopAndClose = async () => {
     log('Requested stop IPC listener and close Brain...');
-    try {
-      if (pipeServer?.isConnected) {
-        log('Sending CLOSE_BRAIN command to Brain...');
-        pipeServer.notify('window/closeBrain', {});
-        pipeServer.notify('CLOSE_BRAIN', {});
-        // Time to write its history and exit; a Brain still running after that is ended below.
-        if (!(await waitForGracefulClose(() => pipeServer?.isConnected === true, GRACEFUL_CLOSE_TIMEOUT_MS))) {
-          log(`The Brain did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending it.`);
-        }
-      }
-    } catch (err: any) {
-      log(`Error notifying Brain to close: ${err?.message}`);
-    }
+    const server = pipeServer;
+    if (server?.isConnected) {
+      // The Brain asks its user first when there is work to lose and answers (see closeRequest.ts).
+      const outcome = await askBrainToClose(() => {
+        server.notify('window/closeBrain', {});
+        server.notify('CLOSE_BRAIN', {});
+      }, () => server.isConnected);
 
-    // Force terminate remaining or untracked Brain processes of this window's scope only
-    await killAllBrainProcesses(activeScope ?? resolveBrainScope(), log);
+      if (outcome === 'cancelled') {
+        log('The Brain was asked to close; its user kept it open. Still listening.');
+        vscode.window.showInformationMessage('Contrepoint stays open: closing was cancelled in the app. The extension keeps listening.');
+        return;
+      }
+      if (outcome === 'noAnswer') {
+        log(`The Brain did not answer the close request within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s; it is left running.`);
+        await stopPipeServer();
+        log('IPC listener stopped.');
+        vscode.window.showWarningMessage(
+          `The Contrepoint app did not answer within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s, so it was left running. The extension stopped listening.`);
+        return;
+      }
+
+      // Closing: time to write its history and exit. Only the Brain this window started is ended if it hangs; a Brain
+      // started by hand or by another window is never killed.
+      if (!(await waitForGracefulClose(() => server.isConnected, GRACEFUL_CLOSE_TIMEOUT_MS))) {
+        log(`The Brain did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending the one this window started, if any.`);
+        killBrainProcess();
+      }
+    } else {
+      // Not connected: a Brain this window started that never connected is ended; nothing else is touched.
+      killBrainProcess();
+    }
 
     if (pipeServer) {
       await stopPipeServer();

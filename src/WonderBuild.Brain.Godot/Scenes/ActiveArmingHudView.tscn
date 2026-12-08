@@ -174,7 +174,7 @@ metadata/automation_id = "ArmingHud.Inspect"
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_vertical = 4
-tooltip_text = "Re-assert focus in host editor and re-highlight mutation range"
+tooltip_text = "Go to the armed change in the editor again (Space)"
 text = "Locate Again"
 metadata/automation_id = "ArmingHud.LocateAgain"
 
@@ -182,20 +182,20 @@ metadata/automation_id = "ArmingHud.LocateAgain"
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_vertical = 4
-tooltip_text = "Cancel active arming state and remove highlights in VS Code (Esc)"
+tooltip_text = "Cancel active arming state and remove highlights in VS Code (Esc or D)"
 metadata/automation_id = "ArmingHud.Disarm"
 
 [node name="MarkDoneButton" type="Button" parent="Row"]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_vertical = 4
-tooltip_text = "Bypass host validation and manually mark as Applied (Ctrl+Enter)"
+tooltip_text = "Bypass host validation and manually mark as Applied (Ctrl+Enter or M)"
 metadata/automation_id = "ArmingHud.MarkDone"
 
 [node name="DiscardButton" type="Button" parent="Row"]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 size_flags_vertical = 4
-tooltip_text = "Reject this mutation and skip it from remaining diffs"
+tooltip_text = "Reject this mutation and skip it from remaining diffs (X, Delete or S)"
 text = "Discard"
 metadata/automation_id = "ArmingHud.Reject"

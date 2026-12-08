@@ -25,6 +25,7 @@ public partial class PromptBarViewNode : PanelContainer
 {
     private const int StatusMaxChars = 56;
     private const int ScopeMaxChars = 52;
+    private const string QuickChipLead = AgentConfigViewModel.QuickChipLead;
     private const float PromptMinHeight = 28.0f;
     private const float PromptMaxHeight = 180.0f;
     private const int PromptPadding = 4;
@@ -132,8 +133,8 @@ public partial class PromptBarViewNode : PanelContainer
     {
         ValidateExportedNodes();
         _scopeButtonContent = new GodotKeycapButton(
-            _scopeMenuButton, SymbolGlyphs.Scope + " ", WpfColors.TextPrimary, 10, WpfColors.TextPrimary, 11, 6,
-            leadFont: GodotFonts.Ui, mainFont: GodotFonts.Ui);
+            _scopeMenuButton, string.Empty, WpfColors.AccentWarning, 11, WpfColors.TextPrimary, 11, 6,
+            leadFont: GodotFonts.Bold, mainFont: GodotFonts.Ui);
         _scopeButtonContent.SetText("ALL ▾");
         BuildStyleCache();
         ApplyStaticChrome();

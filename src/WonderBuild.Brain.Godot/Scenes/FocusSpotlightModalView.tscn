@@ -627,6 +627,6 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_all_done_panel")
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.478431, 0.8, 1)
 theme_override_font_sizes/font_size = 16
-text = "✓ ALL MUTATIONS APPLIED! Closing focus..."
+text = "✓ Every change is applied"
 horizontal_alignment = 1
 vertical_alignment = 1

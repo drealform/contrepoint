@@ -44,7 +44,8 @@ export async function resolveTargetRange(
 export async function locateInDocument(
   document: vscode.TextDocument,
   payload: LocateMutationPayload,
-  options?: AnchorSearchOptions
+  options?: AnchorSearchOptions,
+  quiet = false
 ): Promise<{ snapshot: TextSnapshot; resolution: TargetRangeResolution }> {
   const request = symbolLookupFor(payload, document.fileName);
   const symbolResult = request
@@ -53,7 +54,8 @@ export async function locateInDocument(
 
   const snapshot = snapshotOf(document);
   const resolution = resolveTargetRangeInSnapshot(snapshot, payload, options, symbolResult);
-  for (const warning of resolution.warnings ?? []) {
+  // A quiet lookup (reading the code for the Brain) shows nothing: the user did not ask for it here.
+  for (const warning of quiet ? [] : resolution.warnings ?? []) {
     void vscode.window.showWarningMessage(warning);
   }
   return { snapshot, resolution };

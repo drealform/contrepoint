@@ -141,7 +141,7 @@ public partial class StagingGraphViewNode
 
         // Bind now at the estimated sizes: the next frame's SyncEdgeAnchorsToCardSizes rebinds at the measured ones, but
         // it is skipped while the edge layer is hidden or the orbit runs, and edges of the previous graph must not linger.
-        _edgeLayer.BindGraphEdges(graph, _activeLayoutSlots, palette, _orientation, positionalRouting: _externalGraph != null);
+        _edgeLayer.BindGraphEdges(graph, _activeLayoutSlots, palette, _orientation, positionalRouting: _externalGraph != null, newScene: true);
         _edgeAnchorsDirty = true;
     }
 
@@ -252,6 +252,23 @@ public partial class StagingGraphViewNode
                 GodotVfxHelper.PlayCardShake(card, 7.0f);
             }
         }
+    }
+
+    /// <summary>
+    /// The task's root turned done. Right after an apply (the engine sets the state, then the completion, in one go) that
+    /// apply was its last change: Cathode Ray Sunshine plays from the root card. A task done by rejecting its last changes,
+    /// or found done when loaded, plays nothing.
+    /// </summary>
+    private void OnTaskDone(ChangeSetRootVertex root)
+    {
+        if (_lastAppliedMs == 0 || Time.GetTicksMsec() - _lastAppliedMs > 1500) return;
+        _lastAppliedMs = 0;
+
+        var viewportCenter = GetViewport().GetVisibleRect().GetCenter();
+        var origin = _vertexCards.TryGetValue(root, out var card) && GodotObject.IsInstanceValid(card) && card.IsVisibleInTree()
+            ? card.GetGlobalTransformWithCanvas() * (card.Size / 2f)
+            : viewportCenter;
+        CathodeRaySunshine.Play(this, origin);
     }
 
     private void RunTeardowns(IStagingVertex vertex)
@@ -402,6 +419,7 @@ public partial class StagingGraphViewNode
             // Hover fading is applied in place on the card (FollowArchDimming); rebuilding the graph would flicker.
             // So is the "Show in Staging Area" outline (FollowArchLocated).
             if (e.PropertyName is nameof(PlanTaskVertex.IsArchDimmed) or nameof(FileGroupVertex.IsArchLocated)) return;
+            if (vertex is ChangeSetRootVertex { IsDone: true } root && e.PropertyName == nameof(ChangeSetRootVertex.IsDone)) OnTaskDone(root);
             QueueRebuild();
         }
 
@@ -429,7 +447,11 @@ public partial class StagingGraphViewNode
                 {
                     _pendingStateEffects.Remove(mut);
                 }
+                _lastAppliedMs = mut.State == MutationState.Applied ? Time.GetTicksMsec() : 0;
             }
+
+            // A rejection finishing the task is no apply.
+            if (e.PropertyName == nameof(MutationVertex.IsRejected)) _lastAppliedMs = 0;
 
             QueueCardRefresh(mut);
         }

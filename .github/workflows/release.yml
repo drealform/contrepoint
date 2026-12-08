@@ -10,7 +10,8 @@
 # The marketplace jobs at the end are written but switched off (`if: false`) until licensing is in place; turning one
 # on also needs its token as a repository secret and the `marketplace` environment with a required reviewer.
 #
-# Every job runs only in drealform/contrepoint. Still to come: contrepoint-manifest.json, the list of files Hands reads.
+# Every job runs only in drealform/contrepoint. The checksums job also writes contrepoint-manifest.json, the list of
+# files the editor extensions read (scripts/release-manifest.ps1).
 name: Release
 
 on:
@@ -59,13 +60,21 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
-      # INVARIANT: the tag names the version the VSIX manifest carries, so the Release and the Marketplace agree.
-      - name: Check the tag against the manifest version
+      # INVARIANT: the tag names the version every built file carries (scripts/set-version.js writes them all), so the
+      # Release, the Marketplace and the apps agree even when a version was edited by hand.
+      - name: Check the tag against the version files
         id: version
         run: |
           [xml]$manifest = Get-Content src/WonderBuild.Hands.VisualStudio/source.extension.vsixmanifest
           $version = $manifest.PackageManifest.Metadata.Identity.Version
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match the VSIX manifest version $version." }
+          $found = [ordered]@{
+            'src/Directory.Build.props' = ([xml](Get-Content src/Directory.Build.props)).SelectSingleNode('//Version').InnerText
+            'WonderBuild.Hands/package.json' = (Get-Content WonderBuild.Hands/package.json -Raw | ConvertFrom-Json).version
+            'src/WonderBuild.Brain.Godot/project.godot' = (Select-String -Path src/WonderBuild.Brain.Godot/project.godot -Pattern '^config/version="([^"]*)"').Matches.Groups[1].Value
+          }
+          $wrong = @($found.GetEnumerator() | Where-Object { $_.Value -ne $version } | ForEach-Object { "$($_.Key) is '$($_.Value)'" })
+          if ($wrong.Count -gt 0) { throw "Tag $env:TAG (version $version) does not match: $($wrong -join '; ')." }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
@@ -246,6 +255,8 @@ jobs:
       PRESET: ${{ matrix.preset }}
       EXPORT: ${{ matrix.export }}
       ASSET: ${{ matrix.asset }}
+      # As in the other C# builds: the export's dotnet publish leaves no runner path in the released binaries.
+      ContinuousIntegrationBuild: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -324,11 +335,69 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $exported = Join-Path $out $env:EXPORT
 
-          # Imports the project's resources first: a fresh checkout has no .godot folder.
+          # Imports the project's resources first: a fresh checkout has no .godot folder. Both steps must exit 0: a failed
+          # export can leave a partial file behind, so the file being there proves nothing.
           & $godot --headless --path $project --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed (exit code $LASTEXITCODE)." }
           & $godot --headless --path $project --export-release $env:PRESET $exported
-          if (-not (Test-Path $exported)) { throw "Godot export failed (exit code $LASTEXITCODE): $exported is missing." }
+          if ($LASTEXITCODE -ne 0) { throw "Godot export failed (exit code $LASTEXITCODE)." }
+          if (-not (Test-Path $exported)) { throw "Godot export exited 0 but $exported is missing." }
           "folder=$out" >> $env:GITHUB_OUTPUT
+
+      # The exported app must start: headless, with a throwaway profile, it checks it got through start-up and that the
+      # key store keeps, reads and deletes a probe key (--self-test), then exits 0 or 2. Nobody tries the Linux and
+      # macOS builds by hand, so this is where a build that does not start, or a Keychain that cannot keep an API key,
+      # is caught. Linux checks start-up here and its Secret Service in the next step, which may fail without failing
+      # the release (a CI runner's keyring is set up by hand).
+      - name: Self-test the export
+        id: selftest
+        env:
+          FOLDER: ${{ steps.export.outputs.folder }}
+        run: |
+          $exported = Join-Path $env:FOLDER $env:EXPORT
+          if ($IsMacOS) {
+            # The export is a zip holding the .app; its program is the one file in Contents/MacOS.
+            $unpacked = Join-Path $env:RUNNER_TEMP 'selftest-app'
+            ditto -x -k $exported $unpacked
+            if ($LASTEXITCODE -ne 0) { throw "Could not unpack $exported." }
+            $app = Get-ChildItem $unpacked -Directory -Filter '*.app' | Select-Object -First 1
+            if (-not $app) { throw "No .app inside $exported." }
+            Write-Host "macOS app: $($app.Name)"
+            $program = (Get-ChildItem (Join-Path $app.FullName 'Contents/MacOS') -File | Select-Object -First 1).FullName
+          } else {
+            $program = $exported
+            if ($IsLinux) { chmod +x $program }
+          }
+          if (-not $program -or -not (Test-Path $program)) { throw "The exported program was not found ($exported)." }
+          "program=$program" >> $env:GITHUB_OUTPUT
+
+          $selfTest = if ($IsLinux) { '--self-test-no-keystore' } else { '--self-test' }
+          $profile = Join-Path $env:RUNNER_TEMP 'selftest-profile'
+          $arguments = @('--headless', '--', '--wb-brain', $selfTest, '--profile-root', $profile, '--hands-pipe', 'ContrepointSelfTest')
+          $process = Start-Process -FilePath $program -ArgumentList $arguments -PassThru
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'The self-test did not finish within 3 minutes.' }
+          Get-ChildItem (Join-Path $profile 'Logs') -Filter '*.log' -ErrorAction SilentlyContinue |
+            ForEach-Object { Select-String -Path $_.FullName -Pattern '===|Runtime:|Godot |\[SelfTest\]|\[FTL\]|\[ERR\]' } |
+            ForEach-Object { $_.Line }
+          if ($process.ExitCode -ne 0) { throw "The self-test failed (exit code $($process.ExitCode)); see the log lines above." }
+
+      - name: Self-test the Linux key store (Secret Service)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          PROGRAM: ${{ steps.selftest.outputs.program }}
+        shell: bash
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gnome-keyring libsecret-tools dbus
+          profile="$RUNNER_TEMP/selftest-keystore-profile"
+          # A session bus with an unlocked keyring, as a desktop login gives one.
+          code=0
+          dbus-run-session -- bash -c '
+            echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets --replace > /dev/null
+            "$PROGRAM" --headless -- --wb-brain --self-test --profile-root "$0" --hands-pipe ContrepointSelfTest
+          ' "$profile" || code=$?
+          grep -hE "\[SelfTest\]|\[ERR\]" "$profile"/Logs/*.log || true
+          exit $code
 
       - name: Package and attach
         env:
@@ -359,11 +428,12 @@ jobs:
           gh release upload $env:TAG $file $fixed --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # One checksum list for every file of the release, versioned and fixed names alike, and a build provenance attestation
-  # for each: GitHub signs that this workflow, at this commit of this repository, built the file with that SHA-256.
+  # contrepoint-manifest.json (what each file is, for the editor extensions), then one checksum list for every file of
+  # the release, versioned and fixed names alike, the manifest included, and a build provenance attestation for each:
+  # GitHub signs that this workflow, at this commit of this repository, built the file with that SHA-256.
   # A checksum shows a download is intact; the attestation shows where the file came from.
   checksums:
-    name: Checksums and attestation
+    name: Manifest, checksums and attestation
     needs: [prepare, visualstudio-vsix, vscode-vsix, wpf, godot]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -371,13 +441,29 @@ jobs:
       contents: write # upload to the release
       id-token: write # sign the attestation
       attestations: write # store the attestation
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - name: Checksum every file and attach the list
+      # Only the manifest script; the write token is not left in .git/config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+          sparse-checkout: scripts/release-manifest.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Write the manifest, checksum every file and attach both
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory files | Out-Null
           gh release download $env:TAG --dir files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The tag's commit (github.sha is the branch head when run by hand).
+          $commit = gh api "repos/$env:GH_REPO/commits/$env:TAG" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or -not $commit) { throw "Could not read the commit of $env:TAG." }
+          ./scripts/release-manifest.ps1 -Folder files -Version $env:VERSION -Tag $env:TAG -Commit $commit -Repository $env:GH_REPO
+          gh release upload $env:TAG files/contrepoint-manifest.json --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location files
           Remove-Item checksums.sha256 -ErrorAction SilentlyContinue
@@ -414,6 +500,11 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # The publisher's Node, not the runner's default (npx runs the pinned ovsx / vsce on it).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
       - name: Publish the VS Code extension
         env:
           GH_TOKEN: ${{ github.token }}
@@ -436,6 +527,11 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # The publisher's Node, not the runner's default (npx runs the pinned ovsx / vsce on it).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
       - name: Publish the VS Code extension
         env:
           GH_TOKEN: ${{ github.token }}
@@ -443,7 +539,7 @@ jobs:
         run: |
           gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --yes @vscode/vsce@4 publish --packagePath "contrepoint-vscode-$env:VERSION.vsix"
+          npx --yes @vscode/vsce@4.1.1 publish --packagePath "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # VsixPublisher reads the listing (overview, categories, repository) from publishManifest.json in the checkout. It

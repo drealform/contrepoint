@@ -175,3 +175,53 @@ public sealed class PlanNodeDecoratorsTests
     private static double Distance((double X, double Y) p) =>
         Math.Sqrt(Math.Pow(p.X - PlanNodeDecorators.Center, 2) + Math.Pow(p.Y - PlanNodeDecorators.Center, 2));
 }
+
+public sealed class PlanColorsTests
+{
+    [Theory]
+    [InlineData(PlanTaskStatus.Applied, false, "#4EC9B0")]  // green: done
+    [InlineData(PlanTaskStatus.Failed, false, "#F14C4C")]
+    [InlineData(PlanTaskStatus.Rejected, false, "#F14C4C")]
+    [InlineData(PlanTaskStatus.Staged, false, "#E5C07B")]   // amber: waits on the user
+    [InlineData(PlanTaskStatus.Completed, false, "#E5C07B")] // as staged: its changes still wait to be applied
+    [InlineData(PlanTaskStatus.Applied, true, "#E5C07B")]   // applied with new errors: the plan waits
+    [InlineData(PlanTaskStatus.Pending, false, "#858585")]
+    [InlineData(PlanTaskStatus.Cancelled, false, "#858585")]
+    [InlineData(PlanTaskStatus.Dropped, false, "#858585")]  // muted, as cancelled
+    public void A_task_status_has_the_colour_of_what_it_means(PlanTaskStatus status, bool holdsPlan, string hex)
+    {
+        Assert.Equal(hex, PlanColors.StatusText(status, holdsPlan));
+    }
+}
+
+/// <summary>A plan's tab and its tasks are grouped in the task strip (docs/plan-feature.md, step 1.9f).</summary>
+public sealed class TaskStripPlanGroupTests
+{
+    private static TaskTabViewModel Tab(int sequence, string promptType, Guid? planId) => new(new TaskHeaderRecord(
+        Guid.NewGuid(), Guid.Empty, sequence, $"Task {sequence}", null, DateTime.UtcNow, null, TaskRunStatus.Completed,
+        new TaskMutationSummary(0, 0, 0, 0), PromptType: promptType, PlanId: planId));
+
+    [Fact]
+    public void A_plan_and_its_tasks_form_one_group_and_its_tasks_link_back()
+    {
+        var plan = Guid.NewGuid();
+        var tabs = new[]
+        {
+            Tab(1, "Task", null),
+            Tab(2, "Plan", plan),
+            Tab(3, "Task", plan),
+            Tab(4, "Task", plan),
+            Tab(5, "Ask", null),
+            Tab(6, "Task", plan)
+        };
+
+        SessionHistoryViewModel.GroupPlans(tabs);
+
+        Assert.Equal(new[] { false, false, true, true, false, false }, tabs.Select(t => t.ContinuesPlanGroup));
+        Assert.Equal(new[] { false, false, false, true, false, true }, tabs.Select(t => t.EndsPlanGroup)); // the end ticks
+        Assert.True(tabs[1].IsPlanHead);
+        Assert.False(tabs[1].IsPlanMember);
+        Assert.True(tabs[5].IsPlanMember);
+        Assert.False(tabs[0].IsInPlan);
+    }
+}

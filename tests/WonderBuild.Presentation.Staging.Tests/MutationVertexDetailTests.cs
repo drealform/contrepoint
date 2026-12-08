@@ -158,6 +158,8 @@ public sealed class MutationVertexDetailTests
         public void ShowRawOutput(ScopedMutationId id) { }
         public Task LoadAlternativeBranchAsync(AlternativeVertex alt, PlanAlternative branch) => Task.CompletedTask;
         public Task LoadUnloadedActiveMutationsAsync() => Task.CompletedTask;
+        public Task RetryFailedMutationsAsync() => Task.CompletedTask;
+        public void RequestRegenerate(bool withoutEarlierChanges) { }
         public Task SynthesizeAlternativeAsync(string alternativeId) => Task.CompletedTask;
         public void SelectAlternativeBranch(string alternativeId) { }
         public void RequestFixErrors() { }

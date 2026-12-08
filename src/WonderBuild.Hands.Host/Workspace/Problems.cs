@@ -31,15 +31,17 @@ public sealed class Problems : IDisposable
     private readonly IEditorHost _editor;
     private readonly Action<string, object?> _notify;
     private readonly SettleTiming _settle;
+    private readonly TimeSpan _pushDebounce;
     private readonly object _gate = new();
     private Timer? _pushTimer;
     private ProblemsSummaryPayload? _lastPushed;
 
-    public Problems(IEditorHost editor, Action<string, object?> notify, SettleTiming? settle = null)
+    public Problems(IEditorHost editor, Action<string, object?> notify, SettleTiming? settle = null, TimeSpan? pushDebounce = null)
     {
         _editor = editor;
         _notify = notify;
         _settle = settle ?? DefaultSettle;
+        _pushDebounce = pushDebounce ?? PushDebounce;
         _editor.ProblemsChanged += OnProblemsChanged;
     }
 
@@ -131,7 +133,7 @@ public sealed class Problems : IDisposable
         lock (_gate)
         {
             _pushTimer?.Dispose();
-            _pushTimer = new Timer(_ => _ = PushIfChangedAsync(), null, PushDebounce, Timeout.InfiniteTimeSpan);
+            _pushTimer = new Timer(_ => _ = PushIfChangedAsync(), null, _pushDebounce, Timeout.InfiniteTimeSpan);
         }
     }
 

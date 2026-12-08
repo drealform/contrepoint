@@ -15,6 +15,13 @@
                       ShadowDepth="0"
                       Opacity="0.90"/>
 
+    <!-- An armed change's glow, in its theme colour (MutationArmedBorderColor); it wins over the read glow -->
+    <DropShadowEffect x:Key="ArmedNodeGlowEffect"
+                      Color="{DynamicResource MutationArmedBorderColor}"
+                      BlurRadius="30"
+                      ShadowDepth="0"
+                      Opacity="0.95"/>
+
     <!-- Default MaxWidth for nodes in the Visual Graph (overridden in Linear Manuscript view) -->
     <sys:Double x:Key="StagingNodeMaxWidth" xmlns:sys="clr-namespace:System;assembly=mscorlib">540</sys:Double>
 
@@ -207,7 +214,7 @@
                         <Path x:Name="EdgeHollow" Visibility="Collapsed" IsHitTestVisible="False"
                               Data="{Binding ElementName=EdgeLine, Path=Data}"
                               Stroke="{DynamicResource CanvasBackgroundBrush}" StrokeThickness="1.6"/>
-                        <!-- Arrowhead: closed filled triangle at the target vertex; shown only for Dependency and PlanNeed edges -->
+                        <!-- Arrowhead: closed filled triangle at the target vertex; shown only for Dependency, PlanNeed, ArchHop and Divergence edges -->
                         <Path x:Name="EdgeArrowHead"
                               Visibility="Collapsed"
                               Stroke="{TemplateBinding Foreground}"
@@ -268,8 +275,13 @@
                         <DataTrigger Binding="{Binding Edge.IsLabelHidden, RelativeSource={RelativeSource Self}}" Value="True">
                             <Setter TargetName="EdgeLabel" Property="Visibility" Value="Collapsed"/>
                         </DataTrigger>
-                        <!-- Plan need: theme dashes, with arrowhead -->
+                        <!-- Plan need: solid (a need is real, not a planned maybe), with arrowhead -->
                         <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="PlanNeed">
+                            <Setter TargetName="EdgeLine" Property="StrokeDashArray" Value="{x:Null}"/>
+                            <Setter TargetName="EdgeArrowHead" Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                        <!-- Architecture hop (to another project or room): theme dashes, with arrowhead -->
+                        <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="ArchHop">
                             <Setter TargetName="EdgeArrowHead" Property="Visibility" Value="Visible"/>
                         </DataTrigger>
                         <!-- Reflexion Divergence: amber dashed arrow -->
@@ -313,8 +325,23 @@
             <!-- Plan need: accent colour -->
             <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="PlanNeed">
                 <Setter Property="Foreground" Value="{Binding Edge.AccentColor, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="StrokeThickness" Value="1.4" />
+                <Setter Property="Opacity" Value="0.85" />
+            </DataTrigger>
+            <!-- Architecture hop: accent colour, as plan needs were before they turned solid -->
+            <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="ArchHop">
+                <Setter Property="Foreground" Value="{Binding Edge.AccentColor, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="StrokeThickness" Value="1.6" />
                 <Setter Property="Opacity" Value="0.85" />
+            </DataTrigger>
+            <!-- A plan link into a settled task: dim -->
+            <DataTrigger Binding="{Binding Edge.IsQuiet, RelativeSource={RelativeSource Self}}" Value="True">
+                <Setter Property="Opacity" Value="0.45" />
+            </DataTrigger>
+            <!-- A need implied by the chain, shown while a task it joins is pointed at: faint and thin -->
+            <DataTrigger Binding="{Binding Edge.IsImpliedNeed, RelativeSource={RelativeSource Self}}" Value="True">
+                <Setter Property="StrokeThickness" Value="1.2" />
+                <Setter Property="Opacity" Value="0.5" />
             </DataTrigger>
             <!-- Reflexion Divergence: amber warning dashed line with offending call-site tooltip -->
             <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="Divergence">

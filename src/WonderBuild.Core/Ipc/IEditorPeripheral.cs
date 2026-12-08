@@ -21,6 +21,12 @@ public interface IEditorPeripheral
     event Action? FocusRequested;
     event Action? CloseRequested;
 
+    /// <summary>
+    /// Tells the editor what came of its close request (window/closeAnswer): true when the Brain is closing, false when
+    /// the user cancelled. Hands waits 10 s for it and otherwise stops listening, leaving the Brain open.
+    /// </summary>
+    Task AnswerCloseAsync(bool closing, CancellationToken ct = default) => Task.CompletedTask;
+
     Task<ActiveFileData?> GetActiveEditorContextAsync(CancellationToken ct = default);
     Task<WorkspaceInfoPayload?> GetWorkspaceInfoAsync(CancellationToken ct = default);
     Task<IReadOnlyList<(string FilePath, string Content)>> ReadFilesBatchAsync(IEnumerable<string> filePaths, CancellationToken ct = default);
@@ -40,6 +46,20 @@ public interface IEditorPeripheral
         Task.FromResult(new ArchCallEdgesPayload(Array.Empty<ArchCallEdge>(), Array.Empty<string>()));
     /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since.</exception>
     Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default);
+
+    /// <summary>
+    /// The code the change would replace or delete as the file is now, read without showing, selecting or arming anything
+    /// (Inspection Focus's Before/After before the change is armed); null when not found or the editor cannot say.
+    /// </summary>
+    Task<string?> ReadReplacedTextAsync(LocateMutationPayload payload, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// As <see cref="LocateMutationAsync"/>, with the code the change replaces or deletes as the editor found it
+    /// (Inspection Focus's Before/After). An editor or fake that does not send it answers without it.
+    /// </summary>
+    /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since.</exception>
+    async Task<LocateMutationResultPayload> LocateMutationWithTextAsync(LocateMutationPayload payload, CancellationToken ct = default) =>
+        new(await LocateMutationAsync(payload, ct).ConfigureAwait(false));
     Task<ApplyMutationResultPayload> ApplyMutationAsync(LocateMutationPayload payload, CancellationToken ct = default);
     Task<bool> DisarmMutationAsync(DisarmMutationPayload payload, CancellationToken ct = default);
     Task<bool> NavigateAndSelectAsync(

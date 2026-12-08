@@ -45,6 +45,15 @@ internal sealed class FakeEditorPeripheral : IEditorPeripheral
     public void RaiseFocusRequested() => FocusRequested?.Invoke();
     public void RaiseCloseRequested() => CloseRequested?.Invoke();
 
+    /// <summary>The answers sent to the editor's close requests (window/closeAnswer), in order.</summary>
+    public List<bool> CloseAnswers { get; } = new();
+
+    public Task AnswerCloseAsync(bool closing, CancellationToken ct = default)
+    {
+        CloseAnswers.Add(closing);
+        return Task.CompletedTask;
+    }
+
     public Task<ActiveFileData?> GetActiveEditorContextAsync(CancellationToken ct = default)
         => GetActiveEditorContextHandler?.Invoke(ct) ?? Task.FromResult<ActiveFileData?>(null);
 

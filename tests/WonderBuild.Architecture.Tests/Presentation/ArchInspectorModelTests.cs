@@ -1,3 +1,4 @@
+using WonderBuild.Architecture;
 using WonderBuild.Presentation.Architecture;
 using WonderBuild.Presentation.Common;
 
@@ -52,4 +53,24 @@ public sealed class ArchInspectorModelTests
     [InlineData("Parses the 3 files it is given", "Parses the 3 files it is given")]
     public void A_project_summary_drops_its_file_count(string summary, string expected) =>
         Assert.Equal(expected, ArchInspectorBuilder.WithoutFileCount(summary));
+
+    [Fact]
+    public void NewFlowsOf_OrdersNewRoomsBeforeExistingFlows_AndStillSelectsNewStepInSingleFlowMap()
+    {
+        static ArchStepNode Step(string id, string? flow) => new($"step:{id}", "sub:core", id, id, FlowId: flow);
+        var before = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "step:a", "step:b" };
+
+        var multiFlow = new ArchLevel1Graph("sub:core",
+            new[] { Step("a", "f:main"), Step("b", "f:main"), Step("lone", "f:main"), Step("x", "f:new"), Step("y", "f:new"), Step("z", "f:new") },
+            Array.Empty<ArchStepEdge>(),
+            Flows: new[] { new ArchLevel1Flow("f:main", "Main", IsMain: true), new ArchLevel1Flow("f:new", "New") });
+        var (flows, first) = ArchLlmActions.NewFlowsOf(multiFlow, before);
+        Assert.Equal(new[] { "f:new", "f:main" }, flows.Select(f => f.Id));
+        Assert.Equal("step:x", first);
+
+        var singleFlow = new ArchLevel1Graph("sub:core", new[] { Step("a", null), Step("b", null), Step("lone", null) }, Array.Empty<ArchStepEdge>());
+        var (singleFlows, singleFirst) = ArchLlmActions.NewFlowsOf(singleFlow, before);
+        Assert.Empty(singleFlows);
+        Assert.Equal("step:lone", singleFirst);
+    }
 }

@@ -307,6 +307,7 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     {
         public event Action? OnMutationQueueStateChanged;
         public event Action<string>? RevisionRequested;
+        public event Action<bool>? RegenerateRequested { add { } remove { } }
         public event Action<ScopedMutationId?>? QuickAskRequested;
         public event Action<string>? StatusReported;
         public event Action<IMutationVertexProjection>? MutationFocusRequested;
@@ -329,6 +330,8 @@ public sealed class ArchHostAndSettingsTests : IDisposable
         public IReadOnlyList<IMutationVertexProjection> OrderedMutationQueue => Array.Empty<IMutationVertexProjection>();
         public MutationItemState? CurrentlyArmedItem => null;
         public IMutationVertexProjection? GetNextPendingMutation() => null;
+        public IMutationVertexProjection? NextToApply => null;
+        public Task<bool> ArmNextAsync(bool bringEditorForward = true) => Task.FromResult(false);
         public bool CanFocusFirstMutation() => false;
         public Task<IMutationVertexProjection?> PrepareFirstAvailableMutationAsync(CancellationToken ct = default) => Task.FromResult<IMutationVertexProjection?>(null);
         public Guid? SelectedRunId => null;
@@ -351,6 +354,10 @@ public sealed class ArchHostAndSettingsTests : IDisposable
         public Task DiscardMutationAsync(ScopedMutationId scopedId) => Task.CompletedTask;
         public Task LocateAgainMutationAsync() => Task.CompletedTask;
         public Task<bool> PeekInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default) => Task.FromResult(false);
+        public IMutationVertexProjection? LastDirectApplied => null;
+        public Task<bool> ShowAppliedInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> ShowLastAppliedInEditorAsync(CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> DirectApplyAndShowAsync(ScopedMutationId scopedId) => Task.FromResult(false);
         public object? FindChangeSetGraphFor(IMutationVertexProjection mutation) => null;
         public void RejectOpenMutations() { }
         public void RestoreRejectedMutations() { }

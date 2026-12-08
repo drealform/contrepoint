@@ -64,4 +64,19 @@ public sealed class UserSettingsJsonContextTests
 
         Assert.Same(UserSettingsJsonContext.Default, info.OriginatingResolver);
     }
+
+    [Fact]
+    public void EnableArchitectureDag_DefaultsToTrue_AndRoundTripsInSettingsJson()
+    {
+        Assert.True(new UserSettings().EnableArchitectureDag);
+
+        var options = UserSettingsJsonContext.CreateOptions();
+        string json = JsonSerializer.Serialize(new UserSettings { EnableArchitectureDag = false }, options);
+        var restored = JsonSerializer.Deserialize<UserSettings>(json, options);
+        Assert.NotNull(restored);
+        Assert.False(restored!.EnableArchitectureDag);
+
+        var old = JsonSerializer.Deserialize<UserSettings>("{}", options);
+        Assert.True(old!.EnableArchitectureDag);
+    }
 }

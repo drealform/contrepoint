@@ -20,7 +20,7 @@ public sealed partial class PlanCoordinator
     /// (a chained task may start then). <paramref name="first"/>, when it can run, goes first, with
     /// <paramref name="revisionNote"/> after its prompt (a revised change set of run <paramref name="revisedRun"/>).
     /// </summary>
-    private async Task RunNextAsync(Guid? first = null, string? revisionNote = null, Guid? revisedRun = null)
+    private async Task RunNextAsync(Guid? first = null, string? revisionNote = null, Guid? revisedRun = null, bool firstWithoutEarlierChanges = false)
     {
         while (true)
         {
@@ -59,10 +59,13 @@ public sealed partial class PlanCoordinator
                 string prompt = PlanTaskPrompt.Compose(current.Task.Prompt, current.Plan.Challenges);
                 if (current.Task.Id == first && revisionNote != null) prompt = ChangeSetRevisionPrompt.Compose(prompt, revisionNote);
                 // INVARIANT: the predecessor section comes last; the journal cuts a prompt from its heading on.
-                var delta = await _predecessorDelta.ComposeAsync(current.Plan, current.Task, ct);
+                // Regenerate without earlier changes: this one run is written against the files as they are.
+                var delta = current.Task.Id == first && firstWithoutEarlierChanges
+                    ? PredecessorDeltaResult.None
+                    : await _predecessorDelta.ComposeAsync(current.Plan, current.Task, ct);
                 if (delta.Section is { } section) prompt = $"{prompt.TrimEnd()}\n\n{section}";
                 await RecordReceivedAsync(current.Running, delta.Received, ct);
-                (first, revisionNote, revisedRun) = (null, null, null); // only the first run is the revision
+                (first, revisionNote, revisedRun, firstWithoutEarlierChanges) = (null, null, null, false); // only the first run is the revision
 
                 ct.ThrowIfCancellationRequested();
                 outcome = await _executor.RunPlanTaskAsync(new PlanTaskRun(

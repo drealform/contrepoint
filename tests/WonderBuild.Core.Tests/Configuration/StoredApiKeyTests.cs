@@ -6,7 +6,7 @@ using WonderBuild.Core.Llm.Providers;
 namespace WonderBuild.Core.Tests.Configuration;
 
 /// <summary>
-/// A profile's key is stored under one name, an older copy under the legacy name is moved there, and a stored key that
+/// A profile's key is stored under one keyring account, an older copy under a previous name is moved there, and a stored key that
 /// cannot be read is an error, never replaced by the profile's environment variable.
 /// </summary>
 public sealed class StoredApiKeyTests : IDisposable
@@ -37,7 +37,7 @@ public sealed class StoredApiKeyTests : IDisposable
     }
 
     [Fact]
-    public void A_key_stored_only_under_the_legacy_name_is_read_and_moved_to_the_one_name()
+    public void A_key_stored_only_under_the_legacy_name_is_read_and_moved_to_the_keyring_account()
     {
         var store = new MemoryStore();
         store.Set(ProfileApiKeyNames.Legacy(_profile), "old-key");
@@ -45,8 +45,8 @@ public sealed class StoredApiKeyTests : IDisposable
 
         Assert.Equal("old-key", manager.GetProfileApiKey(_profile));
 
-        Assert.Equal(new[] { ProfileApiKeyNames.Stored(_profile) }, store.Items.Keys);
-        Assert.Equal("old-key", store.Items[ProfileApiKeyNames.Stored(_profile)]);
+        Assert.Equal(new[] { ProfileApiKeyNames.Keyring(_profile) }, store.Items.Keys);
+        Assert.Equal("old-key", store.Items[ProfileApiKeyNames.Keyring(_profile)]);
     }
 
     [Fact]

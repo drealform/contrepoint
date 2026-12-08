@@ -1087,5 +1087,232 @@
         "}"
       ]
     }
+  },
+  {
+    "name": "block-anchor-past-field-taken-whole-arm",
+    "from": "HavenBoard (2026-12-06): an exact, unique anchor that runs past the named field into the next one is selected whole, not cut to the field",
+    "mode": "arm",
+    "document": {
+      "path": "/Board.cs",
+      "language": "csharp",
+      "lines": [
+        "public class Board",
+        "{",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Wind",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Water",
+        "    };",
+        "    public void Run() { }",
+        "}"
+      ]
+    },
+    "symbols": [
+      {
+        "name": "Board",
+        "kind": "Class",
+        "range": [0, 0, 9, 1],
+        "selection": [0, 13, 0, 18],
+        "children": [
+          {
+            "name": "_outer",
+            "kind": "Field",
+            "range": [2, 4, 4, 6],
+            "selection": [2, 35, 2, 41]
+          },
+          {
+            "name": "_inner",
+            "kind": "Field",
+            "range": [5, 4, 7, 6],
+            "selection": [5, 35, 5, 41]
+          },
+          {
+            "name": "Run",
+            "kind": "Method",
+            "range": [8, 4, 8, 26],
+            "selection": [8, 16, 8, 19]
+          }
+        ]
+      }
+    ],
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "_outer",
+      "anchor": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Wind\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Water\n        };",
+      "expectedReplacement": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Anemoi\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Tears\n        };",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [
+        "Contrepoint: The anchor runs past '_outer' (L3-L5); selected all of it (L3-L8)."
+      ],
+      "locatedRange": [2, 0, 7, 6],
+      "editRange": [2, 0, 7, 6],
+      "text": "    private static readonly Kind[] _outer = {\n        Kind.A, Kind.Anemoi\n    };\n    private static readonly Kind[] _inner = {\n        Kind.A, Kind.Tears\n    };",
+      "nextBaselineText": "public class Board\n{\n    private static readonly Kind[] _outer = {\n        Kind.A, Kind.Anemoi\n    };\n    private static readonly Kind[] _inner = {\n        Kind.A, Kind.Tears\n    };\n    public void Run() { }\n}",
+      "resultLines": [
+        "public class Board",
+        "{",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Anemoi",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Tears",
+        "    };",
+        "    public void Run() { }",
+        "}"
+      ]
+    }
+  },
+  {
+    "name": "block-anchor-past-field-taken-whole-direct",
+    "from": "HavenBoard (2026-12-06): direct apply takes the same exact, unique anchor whole",
+    "mode": "direct",
+    "document": {
+      "path": "/Board.cs",
+      "language": "csharp",
+      "lines": [
+        "public class Board",
+        "{",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Wind",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Water",
+        "    };",
+        "    public void Run() { }",
+        "}"
+      ]
+    },
+    "symbols": [
+      {
+        "name": "Board",
+        "kind": "Class",
+        "range": [0, 0, 9, 1],
+        "selection": [0, 13, 0, 18],
+        "children": [
+          {
+            "name": "_outer",
+            "kind": "Field",
+            "range": [2, 4, 4, 6],
+            "selection": [2, 35, 2, 41]
+          },
+          {
+            "name": "_inner",
+            "kind": "Field",
+            "range": [5, 4, 7, 6],
+            "selection": [5, 35, 5, 41]
+          },
+          {
+            "name": "Run",
+            "kind": "Method",
+            "range": [8, 4, 8, 26],
+            "selection": [8, 16, 8, 19]
+          }
+        ]
+      }
+    ],
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "_outer",
+      "anchor": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Wind\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Water\n        };",
+      "expectedReplacement": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Anemoi\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Tears\n        };",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": true,
+      "source": "AST",
+      "degraded": false,
+      "warnings": [
+        "Contrepoint: The anchor runs past '_outer' (L3-L5); selected all of it (L3-L8)."
+      ],
+      "locatedRange": [2, 0, 7, 6],
+      "editRange": [2, 0, 7, 6],
+      "text": "    private static readonly Kind[] _outer = {\n        Kind.A, Kind.Anemoi\n    };\n    private static readonly Kind[] _inner = {\n        Kind.A, Kind.Tears\n    };",
+      "nextBaselineText": "public class Board\n{\n    private static readonly Kind[] _outer = {\n        Kind.A, Kind.Anemoi\n    };\n    private static readonly Kind[] _inner = {\n        Kind.A, Kind.Tears\n    };\n    public void Run() { }\n}",
+      "resultLines": [
+        "public class Board",
+        "{",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Anemoi",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Tears",
+        "    };",
+        "    public void Run() { }",
+        "}"
+      ]
+    }
+  },
+  {
+    "name": "block-anchor-past-field-twice-not-widened-direct",
+    "from": "An anchor running past the field that matches twice in the file is not widened: direct apply refuses as before",
+    "mode": "direct",
+    "document": {
+      "path": "/Board.cs",
+      "language": "csharp",
+      "lines": [
+        "public class Board",
+        "{",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Wind",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Water",
+        "    };",
+        "    private static readonly Kind[] _outer = {",
+        "        Kind.A, Kind.Wind",
+        "    };",
+        "    private static readonly Kind[] _inner = {",
+        "        Kind.A, Kind.Water",
+        "    };",
+        "    public void Run() { }",
+        "}"
+      ]
+    },
+    "symbols": [
+      {
+        "name": "Board",
+        "kind": "Class",
+        "range": [0, 0, 15, 1],
+        "selection": [0, 13, 0, 18],
+        "children": [
+          {
+            "name": "_outer",
+            "kind": "Field",
+            "range": [2, 4, 4, 6],
+            "selection": [2, 35, 2, 41]
+          },
+          {
+            "name": "_inner",
+            "kind": "Field",
+            "range": [5, 4, 7, 6],
+            "selection": [5, 35, 5, 41]
+          },
+          {
+            "name": "Run",
+            "kind": "Method",
+            "range": [14, 4, 14, 26],
+            "selection": [14, 16, 14, 19]
+          }
+        ]
+      }
+    ],
+    "payload": {
+      "action": "ReplaceBlock",
+      "targetSymbol": "_outer",
+      "anchor": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Wind\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Water\n        };",
+      "expectedReplacement": "private static readonly Kind[] _outer = {\n            Kind.A, Kind.Anemoi\n        };\n        private static readonly Kind[] _inner = {\n            Kind.A, Kind.Tears\n        };",
+      "baselineText": "document"
+    },
+    "expected": {
+      "ok": false,
+      "stage": "Locator",
+      "reason": "Surgical anchor not found inside target symbol '_outer' (lines 3-5)."
+    }
   }
 ]

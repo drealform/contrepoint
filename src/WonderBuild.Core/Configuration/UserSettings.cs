@@ -57,8 +57,9 @@ public class UserSettings
     // The prompt typed and not sent, shown again at start; null when there is none (SettingsPromptDraftStore).
     public string? PromptDraft { get; set; }
 
-    // Celestial Graph Theme
-    public CelestialGraphTheme GraphTheme { get; set; } = CelestialGraphTheme.CopernicanHeliocentric;
+    // Celestial Graph Theme. The default is a free theme: Copernican Heliocentric and Conatus are key benefits
+    // (Presentation's KeyBenefits.FreeGraphTheme names this same default).
+    public CelestialGraphTheme GraphTheme { get; set; } = CelestialGraphTheme.CellariusHarmoniaMacrocosmica;
 
     // With a scope selected, the project file inventory sent to planning and code generation lists only in-scope
     // files, so the model cannot ask for files outside the scope by reading them off the list.
@@ -119,6 +120,15 @@ public class UserSettings
     /// other effects follow <see cref="DisableVisualEffects"/>.
     /// </summary>
     public bool DisableEdgeEffects { get; set; } = false;
+
+    /// <summary>
+    /// No Cathode Ray Sunshine when a task's last change is applied or the plan is done (the canvas menu's "Cathode Ray
+    /// Sunshine"). The other effects follow <see cref="DisableVisualEffects"/>.
+    /// </summary>
+    public bool DisableCathodeRaySunshine { get; set; } = false;
+
+    /// <summary>The architecture map's legend is folded to its "Legend" button (kept as the user last left it).</summary>
+    public bool IsArchLegendCollapsed { get; set; } = false;
     public bool IsTimelineCollapsed { get; set; } = false;
 
     // Codex & Workspace View Settings

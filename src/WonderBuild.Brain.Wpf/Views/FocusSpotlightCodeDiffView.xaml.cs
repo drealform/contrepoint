@@ -1,25 +1,30 @@
-using System.Windows;
 using System.Windows.Controls;
 
 namespace WonderBuild.Brain.Wpf.Views;
 
 public partial class FocusSpotlightCodeDiffView : UserControl
 {
-    private const double MaxAnchorPreviewHeight = 120;
+    private bool _syncingScroll;
 
     public FocusSpotlightCodeDiffView()
     {
         InitializeComponent();
-        AnchorPreview.MaxHeight = MaxAnchorPreviewHeight;
     }
 
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    /// <summary>Before/After scroll together, so a row stays beside its counterpart.</summary>
+    private void OnDiffScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        base.OnRenderSizeChanged(sizeInfo);
-
-        if (sizeInfo.HeightChanged)
+        if (_syncingScroll || (e.VerticalChange == 0 && e.HorizontalChange == 0)) return;
+        var other = ReferenceEquals(sender, BeforeDiffBox) ? AfterDiffBox : BeforeDiffBox;
+        _syncingScroll = true;
+        try
         {
-            AnchorPreview.MaxHeight = Math.Min(MaxAnchorPreviewHeight, sizeInfo.NewSize.Height / 3);
+            other.ScrollToVerticalOffset(e.VerticalOffset);
+            other.ScrollToHorizontalOffset(e.HorizontalOffset);
+        }
+        finally
+        {
+            _syncingScroll = false;
         }
     }
 }

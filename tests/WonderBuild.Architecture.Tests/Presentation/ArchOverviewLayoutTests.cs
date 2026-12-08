@@ -39,12 +39,11 @@ public sealed class ArchOverviewLayoutTests
     public void ACardWithOneLinkSitsRightAboveOrBelowItsCard()
     {
         var (a, b, c, satellite) = (Card("a"), Card("b"), Card("c"), Card("satellite"));
-        var graph = Graph(new[] { a, b, c, satellite }, (a, c), (b, c), (satellite, c));
+        var graph = Graph(new[] { a, b, c, satellite }, (a, b), (a, c), (b, c), (satellite, c));
 
         var at = ArchOverviewLayout.Calculate(graph);
 
         Assert.Equal(at[c].X, at[satellite].X);
-        var (_, height) = ArchCanvasGeometry.SizeOf(c);
         double distance = Math.Abs(at[satellite].Y - at[c].Y);
         Assert.InRange(distance, 170, 190);
     }
@@ -119,5 +118,102 @@ public sealed class ArchOverviewLayoutTests
 
         Assert.Equal(2, at.Count);
         Assert.NotEqual(at[a].X, at[b].X);
+    }
+
+    [Fact]
+    public void ManySatellitesOnAHubFanOutWithoutOverlapsOrLinesThroughCards()
+    {
+        // Mirrors WonderBuild.Benchmarking: a chain on the left feeding a sink hub with 8 single-link satellites.
+        var (runner, suite, liteDb, schema, repo, models) =
+            (Card("runner"), Card("suite"), Card("liteDb"), Card("schema"), Card("repo"), Card("models"));
+        var sats = Enumerable.Range(1, 8).Select(i => Card($"sat{i}")).ToList();
+        var links = new List<(ArchPortalVertex, ArchPortalVertex)>
+        {
+            (runner, schema), (runner, models), (suite, repo), (suite, models), (liteDb, repo), (schema, models), (repo, models)
+        };
+        links.AddRange(sats.Select(s => (s, models)));
+        var all = new[] { runner, suite, liteDb, schema, repo, models }.Concat(sats).ToList();
+        var graph = Graph(all, links.ToArray());
+
+        var at = ArchOverviewLayout.Calculate(graph);
+
+        // At most 2 satellites share the hub's column (1 above, 1 below); the rest fan to its open right.
+        Assert.Equal(2, sats.Count(s => Math.Abs(at[s].X - at[models].X) < 1));
+        Assert.Equal(6, sats.Count(s => at[s].X > at[models].X));
+
+        // No two cards overlap.
+        var rects = all.ToDictionary(c => c, c =>
+        {
+            var (w, h) = ArchOverviewLayout.CardSize(c);
+            return new ArchCanvasRect(at[c].X, at[c].Y, w, h);
+        });
+        for (int i = 0; i < all.Count; i++)
+        {
+            for (int j = i + 1; j < all.Count; j++)
+            {
+                Assert.False(rects[all[i]].Overlaps(rects[all[j]]), $"{all[i].NodeId} overlaps {all[j].NodeId}");
+            }
+        }
+
+        // No satellite-to-hub spoke runs through any other card.
+        var (mw, mh) = ArchOverviewLayout.CardSize(models);
+        double mx = at[models].X + mw / 2, my = at[models].Y + mh / 2;
+        foreach (var sat in sats)
+        {
+            var (sw, sh) = ArchOverviewLayout.CardSize(sat);
+            double sx = at[sat].X + sw / 2, sy = at[sat].Y + sh / 2;
+            foreach (var other in all.Where(o => !ReferenceEquals(o, sat) && !ReferenceEquals(o, models)))
+            {
+                Assert.False(ArchCanvasGeometry.SegmentCrosses(sx, sy, mx, my, rects[other]),
+                    $"Spoke {sat.NodeId} → models crosses {other.NodeId}");
+            }
+        }
+    }
+
+    [Fact]
+    public void InteriorHubCapsStackedSatellitesAtTwoAndReturnsExtrasToColumns()
+    {
+        var (a, b, mid, d, e) = (Card("a"), Card("b"), Card("mid"), Card("d"), Card("e"));
+        var sats = Enumerable.Range(1, 5).Select(i => Card($"sat{i}")).ToList();
+        var links = new List<(ArchPortalVertex, ArchPortalVertex)>
+        {
+            (a, mid), (b, mid), (a, b), (mid, d), (mid, e), (d, e)
+        };
+        links.AddRange(sats.Select(s => (s, mid)));
+        var all = new[] { a, b, mid, d, e }.Concat(sats).ToList();
+        var graph = Graph(all, links.ToArray());
+
+        var at = ArchOverviewLayout.Calculate(graph);
+
+        Assert.Equal(2, sats.Count(s => Math.Abs(at[s].X - at[mid].X) < 1));
+        Assert.Equal(3, sats.Count(s => at[s].X < at[mid].X));
+    }
+
+    [Fact]
+    public void TwoFannedHubsInTheSameColumnDoNotOverlap()
+    {
+        var (src, hub1, hub2) = (Card("src"), Card("hub1"), Card("hub2"));
+        var sats1 = Enumerable.Range(1, 5).Select(i => Card($"a{i}")).ToList();
+        var sats2 = Enumerable.Range(1, 5).Select(i => Card($"b{i}")).ToList();
+        var links = new List<(ArchPortalVertex, ArchPortalVertex)> { (src, hub1), (src, hub2) };
+        links.AddRange(sats1.Select(s => (s, hub1)));
+        links.AddRange(sats2.Select(s => (s, hub2)));
+        var all = new[] { src, hub1, hub2 }.Concat(sats1).Concat(sats2).ToList();
+        var graph = Graph(all, links.ToArray());
+
+        var at = ArchOverviewLayout.Calculate(graph);
+
+        var rects = all.Select(c =>
+        {
+            var (w, h) = ArchOverviewLayout.CardSize(c);
+            return (c.NodeId, Rect: new ArchCanvasRect(at[c].X, at[c].Y, w, h));
+        }).ToList();
+        for (int i = 0; i < rects.Count; i++)
+        {
+            for (int j = i + 1; j < rects.Count; j++)
+            {
+                Assert.False(rects[i].Rect.Overlaps(rects[j].Rect), $"{rects[i].NodeId} overlaps {rects[j].NodeId}");
+            }
+        }
     }
 }

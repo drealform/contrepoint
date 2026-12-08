@@ -20,12 +20,19 @@ public static class StagingGraphStyleKit
         float borderThickness,
         int padX,
         int padY,
-        bool isRead)
+        bool isRead,
+        Color? glow = null)
     {
         ArgumentNullException.ThrowIfNull(brushes);
 
         var style = GodotStyleFactory.CreateBox(background, border, brushes.NodeCornerRadius, padX, padY, (int)Math.Round(borderThickness));
-        if (isRead)
+        // A state glow (an armed change's) wins over the read glow.
+        if (glow is { } stateGlow)
+        {
+            style.ShadowColor = new Color(stateGlow, 0.90f);
+            style.ShadowSize = 16;
+        }
+        else if (isRead)
         {
             style.ShadowColor = new Color(brushes.AccentSuccess, 0.90f);
             style.ShadowSize = 14;
@@ -79,11 +86,51 @@ public static class StagingGraphStyleKit
     public static void ApplyPrimaryButton(Button button, StagingGraphBrushSet brushes, int padX = 14, int padY = 4)
     {
         ArgumentNullException.ThrowIfNull(brushes);
+        if (WpfColors.IsLightTheme)
+        {
+            var soft = SoftPrimary(brushes.PrimaryButtonBackground, brushes.PrimaryButtonPressed);
+            ApplyButtonStates(
+                button, brushes,
+                soft.Normal, soft.Border, soft.Hover, soft.Border, soft.Pressed,
+                soft.Text, soft.Text, brushes.BorderMuted, padX, padY);
+            return;
+        }
+
         ApplyButtonStates(
             button, brushes,
             brushes.PrimaryButtonBackground, brushes.PrimaryButtonBorder,
             brushes.PrimaryButtonHover, brushes.PrimaryButtonBorder,
-            brushes.PrimaryButtonPressed, brushes.TextBright, brushes.TextBright, brushes.BorderMuted, padX, padY);
+            brushes.PrimaryButtonPressed, brushes.PrimaryButtonForeground, brushes.PrimaryButtonForeground, brushes.BorderMuted, padX, padY);
+    }
+
+    /// <summary>
+    /// A light theme's primary button: a pale tint of the primary blue (stronger on hover and press) with a blue border
+    /// and dark blue text. Solid blue blocks read too heavy on its white cards and panels.
+    /// </summary>
+    public static (Color Normal, Color Hover, Color Pressed, Color Border, Color Text) SoftPrimary(Color primary, Color pressed) =>
+        (primary.Lerp(Colors.White, 0.86f), primary.Lerp(Colors.White, 0.74f), primary.Lerp(Colors.White, 0.62f), primary, pressed);
+
+    /// <summary>
+    /// Recolours a button already styled as primary to <see cref="SoftPrimary"/> on a light theme, keeping its shapes
+    /// (corners, padding) and its disabled look; on a dark theme it is left as it is.
+    /// </summary>
+    public static void SoftenPrimaryOnLight(Button button)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        if (!WpfColors.IsLightTheme) return;
+        var soft = SoftPrimary(WpfColors.PrimaryButtonBackground, WpfColors.PrimaryButtonPressed);
+        foreach (var (state, fill) in new[] { ("normal", soft.Normal), ("hover", soft.Hover), ("pressed", soft.Pressed), ("hover_pressed", soft.Pressed), ("focus", soft.Normal) })
+        {
+            if (button.GetThemeStylebox(state) is not StyleBoxFlat box) continue;
+            var recoloured = (StyleBoxFlat)box.Duplicate();
+            if (recoloured.BgColor.A > 0) recoloured.BgColor = fill;
+            recoloured.BorderColor = soft.Border;
+            button.AddThemeStyleboxOverride(state, recoloured);
+        }
+        foreach (var color in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
+        {
+            button.AddThemeColorOverride(color, soft.Text);
+        }
     }
 
     public static void ApplySecondaryButton(Button button, StagingGraphBrushSet brushes, int padX = 8, int padY = 4, Color? foreground = null)
@@ -103,7 +150,7 @@ public static class StagingGraphStyleKit
             button, brushes,
             brushes.DangerButtonBackground, brushes.DangerButtonBorder,
             brushes.DangerButtonHover, brushes.DangerButtonBorder,
-            brushes.DangerButtonPressed, brushes.TextBright, brushes.TextBright, brushes.BorderMuted, padX, padY);
+            brushes.DangerButtonPressed, brushes.PrimaryButtonForeground, brushes.PrimaryButtonForeground, brushes.BorderMuted, padX, padY);
     }
 
     public static void ApplyRetryButton(Button button, StagingGraphBrushSet brushes)

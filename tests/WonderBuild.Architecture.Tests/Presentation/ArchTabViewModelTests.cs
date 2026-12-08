@@ -1,46 +1,16 @@
-using System.Collections.Concurrent;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Windows.Input;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level0;
-using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
-using WonderBuild.Core.History;
+using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Ipc;
-using WonderBuild.Core.Llm;
-using WonderBuild.Core.Models;
-using WonderBuild.Core.Orchestration.PromptCache.Sources;
-using WonderBuild.Core.Vcs;
-using WonderBuild.Presentation.Abstractions;
-using WonderBuild.Presentation.Common;
-using WonderBuild.Presentation.Segments;
-using WonderBuild.Presentation.Staging.ViewModels.Components;
-using WonderBuild.Presentation.Staging.ViewModels.Graph;
 using WonderBuild.Presentation.Architecture;
 using WonderBuild.Presentation.Architecture.Graph;
+using WonderBuild.Presentation.Staging.ViewModels.Graph;
 
 namespace WonderBuild.Architecture.Tests.Presentation;
 
-public sealed partial class ArchTabViewModelTests : IDisposable
+public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 {
-    private readonly string _settingsDir = Path.Combine(Path.GetTempPath(), $"WB_ArchTab_{Guid.NewGuid():N}");
-
-    public ArchTabViewModelTests()
-    {
-        Directory.CreateDirectory(_settingsDir);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(_settingsDir)) Directory.Delete(_settingsDir, recursive: true);
-        }
-        catch { }
-    }
-
     [Fact]
     public async Task DisabledMasterSwitch_PerformsZeroRepositoryReadsWrites_AndZeroIpcCalls()
     {
@@ -230,7 +200,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task EditMadeWhileRefreshAwaits_SurvivesTheRefresh_AndIsWhatGetsSaved()
     {
         using var dispatcher = new DedicatedThreadDispatcher();
-        var git = new GatedGit();
+        var git = new FakeWorkspaceGit { HeadSha = "0123456789abcdef", Branch = "main" };
         var harness = CreateHarness(enableArchDag: true, dispatcher, git);
         using var vm = harness.ViewModel;
 
@@ -239,9 +209,9 @@ public sealed partial class ArchTabViewModelTests : IDisposable
         string coreId = dispatcher.Invoke(() =>
             vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.Title.Contains("Core")).NodeId);
 
-        var gate = git.Block();
+        var gate = git.BlockHeadLookup();
         var refresh = Task.Run(() => vm.RefreshWithSymbolMapAsync(map));
-        await git.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         // The user drags a card and edits its note while the refresh is parked on git.
         dispatcher.Invoke(() =>
@@ -271,17 +241,39 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     [Fact]
     public async Task PersistQueue_NeverRunsTwoSavesAtOnce_AndWritesTheNewestRecordLast()
     {
-        var repo = new SpyArchRepo { SaveDelay = TimeSpan.FromMilliseconds(15) };
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = async (call, _, ct) =>
+            {
+                if (call == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await firstGate.Task.WaitAsync(ct);
+                }
+                else if (call == 2)
+                {
+                    secondEntered.TrySetResult();
+                    await secondGate.Task.WaitAsync(ct);
+                }
+            }
+        };
         using var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.Zero);
         var records = Enumerable.Range(0, 40)
             .Select(i => WorkspaceArchitectureRecord.Empty("ws-test") with { UpdatedAtUtc = DateTime.UnixEpoch.AddSeconds(i) })
             .ToList();
 
-        for (int i = 0; i < records.Count; i++)
-        {
-            queue.Enqueue(records[i]);
-            if (i % 5 == 0) await Task.Delay(10);
-        }
+        queue.Enqueue(records[0]);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        for (int i = 1; i <= 20; i++) queue.Enqueue(records[i]);
+        firstGate.SetResult();
+
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        for (int i = 21; i < records.Count; i++) queue.Enqueue(records[i]);
+        secondGate.SetResult();
 
         await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -295,17 +287,36 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     [Fact]
     public async Task RapidEdits_AreSavedOneAtATime_AndDisposeFlushesTheNewestRecord()
     {
-        var harness = CreateHarness(enableArchDag: true, repo: new SpyArchRepo { SaveDelay = TimeSpan.FromMilliseconds(20) });
+        var editEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool gateNextSave = false;
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = async (_, _, ct) =>
+            {
+                if (gateNextSave)
+                {
+                    gateNextSave = false;
+                    editEntered.TrySetResult();
+                    await editGate.Task.WaitAsync(ct);
+                }
+            }
+        };
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
         var vm = harness.ViewModel;
 
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
         var coreId = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.Title.Contains("Core")).NodeId;
 
-        for (int i = 0; i < 12; i++)
-        {
-            vm.SaveNodePosition(coreId, i * 10, i * 20);
-            if (i % 4 == 0) await vm.FlushPendingSavesAsync();
-        }
+        gateNextSave = true;
+        vm.SaveNodePosition(coreId, 0, 0);
+        await editEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        for (int i = 1; i < 6; i++) vm.SaveNodePosition(coreId, i * 10, i * 20);
+        editGate.SetResult();
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        for (int i = 6; i < 12; i++) vm.SaveNodePosition(coreId, i * 10, i * 20);
 
         var newest = vm.CurrentArchitecture;
         vm.Dispose();
@@ -319,7 +330,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task HostBridgeSync_RunsOnTheDispatcherThread_AndPromptBarPinChangesAreCommitted()
     {
         using var dispatcher = new DedicatedThreadDispatcher();
-        var harness = CreateHarness(enableArchDag: true, dispatcher, new GatedGit());
+        var harness = CreateHarness(enableArchDag: true, dispatcher, new FakeWorkspaceGit { HeadSha = "0123456789abcdef", Branch = "main" });
         using var vm = harness.ViewModel;
 
         // Started from a pool thread, as a shell may do; git continuations also land on pool threads.
@@ -380,7 +391,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task FailingSymbolMapFetch_SetsStatusMessage_AndNoExceptionEscapes()
     {
         var harness = CreateHarness(enableArchDag: true);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromException<WorkspaceSymbolMapPayload?>(new InvalidOperationException("outline pipe broke"));
         using var vm = harness.ViewModel;
 
@@ -403,7 +414,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task OpeningTheTabAfterAWorkspaceSwitch_LoadsTheNewWorkspacesMap()
     {
         var harness = CreateHarness(enableArchDag: true);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(CreateSampleSymbolMap());
         using var vm = harness.ViewModel;
         await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
@@ -420,7 +431,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task AWorkspaceSwitchWhileTheTabIsLoaded_RefreshesIt_AndTheSameWorkspaceDoesNot()
     {
         var harness = CreateHarness(enableArchDag: true);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(CreateSampleSymbolMap());
         using var vm = harness.ViewModel;
         await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
@@ -430,7 +441,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
 
         harness.Bridge.WorkspaceKey = "ws-other";
         harness.Bridge.RaiseWorkspaceChanged();
-        for (int i = 0; i < 200 && vm.CurrentArchitecture?.WorkspaceKey != "ws-other"; i++) await Task.Delay(25);
+        await WaitForWorkspaceAsync(vm, "ws-other");
         Assert.Equal("ws-other", vm.CurrentArchitecture?.WorkspaceKey);
         Assert.Equal(2, harness.Peripheral.SymbolMapCalls);
     }
@@ -439,7 +450,7 @@ public sealed partial class ArchTabViewModelTests : IDisposable
     public async Task ConcurrentEnsureLoaded_FetchesTheSymbolMapOnce_AndRefreshesDuringARunCoalesce()
     {
         var harness = CreateHarness(enableArchDag: true);
-        harness.Peripheral.Connected = true;
+        harness.Peripheral.IsConnected = true;
         var firstFetch = new TaskCompletionSource<WorkspaceSymbolMapPayload?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondFetch = new TaskCompletionSource<WorkspaceSymbolMapPayload?>(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Peripheral.SymbolMapSource = call => call switch
@@ -562,77 +573,6 @@ public sealed partial class ArchTabViewModelTests : IDisposable
             Assert.False(step.IsUnsaved);
             Assert.DoesNotContain("failed", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    /// <summary>A repository holding the sample map's record with one Level 1 step anchored on Engine.Run.</summary>
-    private async Task<(SpyArchRepo Repo, string CoreId)> SeedRepoWithEngineStepAsync()
-    {
-        var repo = new SpyArchRepo();
-        WorkspaceArchitectureRecord record;
-        var map = CreateSampleSymbolMap();
-        using (var seed = CreateHarness(enableArchDag: true, repo: repo).ViewModel)
-        {
-            await seed.RefreshWithSymbolMapAsync(map);
-            record = seed.CurrentArchitecture!;
-        }
-
-        string coreId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Core/Engine.cs")!;
-        var level1 = new ArchLevel1Graph(
-            coreId,
-            new[]
-            {
-                new ArchStepNode("step:engine", coreId, "Run engine", "Runs", ArchStepKind.Step,
-                    new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
-            },
-            Array.Empty<ArchStepEdge>());
-        var seeded = record with
-        {
-            Subsystems = record.Subsystems
-                .Select(s => string.Equals(s.Id, coreId, StringComparison.OrdinalIgnoreCase) ? s with { Level1Graph = level1 } : s)
-                .ToList()
-        };
-        await repo.SaveArchitectureAsync(seeded);
-        return (repo, coreId);
-    }
-
-    private sealed class StubWorkspaceActions : IEditorWorkspaceActions
-    {
-        private int _listCalls;
-        public bool Connected { get; set; }
-        public bool Throw { get; set; }
-        public IReadOnlyList<string> DirtyFiles { get; set; } = Array.Empty<string>();
-        public int ListCalls => Volatile.Read(ref _listCalls);
-        public bool IsConnected => Connected;
-
-        public Task<IReadOnlyList<string>> ListDirtyFilesAsync(CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref _listCalls);
-            if (Throw) throw new InvalidOperationException("editor went away");
-            return Task.FromResult(DirtyFiles);
-        }
-
-        public Task<IReadOnlyList<string>> SaveAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ShowCommitChangesAsync(ShowCommitChangesPayload payload, CancellationToken ct = default) => throw new NotSupportedException();
-    }
-
-    private static WorkspaceSymbolMapPayload CreateGroupedSymbolMap()
-    {
-        static FileSymbolOutline Type(string path, string name, string method) =>
-            new(path, new[] { new OutlineSymbol(name, "class", 1, 20, new[] { new OutlineSymbol(method, "method", 3, 9) }) });
-
-        return new WorkspaceSymbolMapPayload(new[]
-        {
-            Type("src/Acme.Core.A/Engine.cs", "Engine", "Run()"),
-            Type("src/Acme.Core.B/Ledger.cs", "Ledger", "Post()"),
-            Type("src/Acme.Core.C/Rules.cs", "Rules", "Check()"),
-            Type("src/Acme.Ui.Web/Page.cs", "Page", "Show(Engine engine)"),
-            Type("src/Acme.Ui.Admin/Panel.cs", "Panel", "Edit(Ledger ledger)"),
-            Type("src/Acme.Ui.Mobile/Screen.cs", "Screen", "Draw()"),
-            Type("src/Acme.Infra.Db/Store.cs", "Store", "Save(Ledger ledger)"),
-            Type("src/Acme.Infra.Queue/Bus.cs", "Bus", "Send()"),
-            Type("src/Acme.Infra.Cache/Cache.cs", "Cache", "Get()"),
-            Type("src/Acme.Tools/Tool.cs", "Tool", "Main()")
-        }, WorkspaceRoot: "C:/FakeRepo");
     }
 
     [Fact]
@@ -775,394 +715,4 @@ public sealed partial class ArchTabViewModelTests : IDisposable
         Assert.Equal(0, harness.Repo.SaveCalls);
         Assert.False(vm.HasUngroupedHint);
     }
-
-    private (ArchTabViewModel ViewModel, StubHostBridge Bridge, SpyArchRepo Repo, StubPeripheral Peripheral) CreateHarness(
-        bool enableArchDag,
-        IUiDispatcher? dispatcher = null,
-        IWorkspaceGit? git = null,
-        SpyArchRepo? repo = null,
-        bool tabActive = true,
-        IEditorWorkspaceActions? workspaceActions = null,
-        WonderBuild.Architecture.Llm.ArchLevel1ExtractionService? extraction = null,
-        ModelProviderConfig? profile = null)
-    {
-        // The dialog answers a test set (_confirmation): null, destructive actions run without asking.
-        var settingsMgr = new UserSettingsManager(_settingsDir);
-        settingsMgr.Current.EnableArchitectureDag = enableArchDag;
-        var bridge = new StubHostBridge { Profile = profile };
-        var peripheral = new StubPeripheral();
-        var staging = new StubStagingCoordinator();
-        var symbolSource = new WorkspaceSymbolContextSource(peripheral);
-        repo ??= new SpyArchRepo();
-
-        var vm = new ArchTabViewModel(
-            dispatcher ?? new ImmediateDispatcher(),
-            settingsMgr,
-            bridge,
-            staging,
-            peripheral,
-            symbolSource,
-            architectureRepo: repo,
-            git: git,
-            extractionService: extraction,
-            workspaceActions: workspaceActions,
-            confirmation: _confirmation);
-        vm.IsTabActive = tabActive;
-
-        return (vm, bridge, repo, peripheral);
-    }
-
-    private static WorkspaceSymbolMapPayload CreateSampleSymbolMap(string engineMethod = "Run(IDto dto)") =>
-        new(
-            Outlines: new[]
-            {
-                new FileSymbolOutline("src/Contracts/IDto.cs", new[] { new OutlineSymbol("IDto", "interface", 1, 5) }),
-                new FileSymbolOutline("src/Core/Engine.cs", new[]
-                {
-                    new OutlineSymbol("Engine : IDto", "class", 1, 20, new[] { new OutlineSymbol(engineMethod, "method", 3, 10) })
-                }),
-                new FileSymbolOutline("src/Orchestration/Runner.cs", new[]
-                {
-                    new OutlineSymbol("Runner", "class", 1, 20, new[] { new OutlineSymbol("Execute(Engine engine, IDto dto)", "method", 3, 12) })
-                }),
-                new FileSymbolOutline("tests/Core.Tests/EngineTests.cs", new[]
-                {
-                    new OutlineSymbol("EngineTests", "class", 1, 15, new[] { new OutlineSymbol("Runs(Engine engine)", "method", 3, 8) })
-                })
-            },
-            WorkspaceRoot: "C:/FakeRepo");
-
-    private sealed class ImmediateDispatcher : IUiDispatcher
-    {
-        public bool CheckAccess() => true;
-        public void Invoke(Action action) => action();
-        public T Invoke<T>(Func<T> func) => func();
-        public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
-        public Task InvokeAsync(Func<Task> action) => action();
-        public Task<T> InvokeAsync<T>(Func<T> func) => Task.FromResult(func());
-    }
-
-    /// <summary>A real single UI thread: work posted from other threads runs there, in order.</summary>
-    private sealed class DedicatedThreadDispatcher : IUiDispatcher, IDisposable
-    {
-        private readonly BlockingCollection<Action> _queue = new();
-        private readonly Thread _thread;
-
-        public DedicatedThreadDispatcher()
-        {
-            _thread = new Thread(() =>
-            {
-                foreach (var work in _queue.GetConsumingEnumerable()) work();
-            }) { IsBackground = true, Name = "Test UI thread" };
-            _thread.Start();
-        }
-
-        public int ThreadId => _thread.ManagedThreadId;
-        private bool CheckAccess() => Thread.CurrentThread == _thread;
-
-        public void Invoke(Action action)
-        {
-            if (CheckAccess()) { action(); return; }
-            InvokeAsync(action).GetAwaiter().GetResult();
-        }
-
-        public T Invoke<T>(Func<T> callback) =>
-            CheckAccess() ? callback() : InvokeAsync(callback).GetAwaiter().GetResult();
-
-        public Task InvokeAsync(Action action) =>
-            InvokeAsync<bool>(() => { action(); return true; });
-
-        public Task<T> InvokeAsync<T>(Func<T> callback)
-        {
-            if (CheckAccess()) return Task.FromResult(callback());
-            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _queue.Add(() =>
-            {
-                try { tcs.SetResult(callback()); }
-                catch (Exception ex) { tcs.SetException(ex); }
-            });
-            return tcs.Task;
-        }
-
-        public void Dispose() => _queue.CompleteAdding();
-    }
-
-    /// <summary>Git whose HEAD lookup can be held open, to park a refresh mid-flight.</summary>
-    private sealed class GatedGit : IWorkspaceGit
-    {
-        private volatile TaskCompletionSource? _gate;
-        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource Block()
-        {
-            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _gate = gate;
-            return gate;
-        }
-
-        public async Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default)
-        {
-            await Task.Yield();
-            var gate = _gate;
-            if (gate != null)
-            {
-                Entered.TrySetResult();
-                await gate.Task.WaitAsync(ct);
-            }
-            return "0123456789abcdef";
-        }
-
-        public Task<string?> GetCurrentBranchAsync(string workspaceRoot, CancellationToken ct = default) => Task.FromResult<string?>("main");
-
-        public Task<GitWorkspaceStatus> GetStatusAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo> CommitAllAsync(string workspaceRoot, string message, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<string> DescribeChangesAsync(string workspaceRoot, int maxChars, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<GitFileChange>> GetCommitFilesAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-    }
-
-    private sealed class StubModelChoice : ViewModelBase, IModelChoice
-    {
-        public ObservableCollection<string> AvailableProfiles { get; } = new() { "Default" };
-        public ObservableCollection<string> AvailableReasoningLevels { get; } = new() { "None", "Medium" };
-        public string? SelectedProfileName { get; set; } = "Default";
-        public string SelectedReasoningLevel { get; set; } = "Medium";
-        public int ReasoningSliderIndex { get; set; } = 1;
-        public ICommand CycleReasoningLevelCommand { get; } = new RelayCommand(() => { });
-    }
-
-#pragma warning disable CS0067
-    private sealed class StubHostBridge : IArchHostBridge
-    {
-        private readonly object _gate = new();
-        private readonly List<int> _syncThreadIds = new();
-        private List<string> _pinned = new();
-        private ArchNodeScopeMode _mode = ArchNodeScopeMode.Seeded;
-        public event Action? ScopeSelectionChanged;
-        public event Action? WorkspaceChanged;
-        public void RaiseWorkspaceChanged() => WorkspaceChanged?.Invoke();
-        public bool PlanHandoffCalled { get; private set; }
-        public IModelChoice ExtractionModelChoice { get; } = new StubModelChoice();
-        public string? WorkspaceKey { get; set; } = "ws-test";
-        public string? WorkspaceRootPath => "C:/FakeRepo";
-        public string ActiveFilePath => string.Empty;
-        public IReadOnlyList<string> PinnedArchNodeIds => _pinned;
-        public ArchNodeScopeMode PinnedArchScopeMode => _mode;
-        public WorkspaceArchitectureRecord? LastArchitecture { get; private set; }
-
-        /// <summary>Managed thread id of every architecture push from the tab.</summary>
-        public IReadOnlyList<int> SyncThreadIds { get { lock (_gate) return _syncThreadIds.ToList(); } }
-
-        public ModelProviderConfig? Profile { get; init; }
-        public ModelProviderConfig? ResolveProfile(string? profileName) => Profile;
-        public IReadOnlyList<WorkspaceScopeDefinition> GetSelectedFolderScopes() => Array.Empty<WorkspaceScopeDefinition>();
-
-        // Like AgentConfigViewModel, a push raises the scope-changed notification back at the tab.
-        public void SetPinnedArchNodes(WorkspaceArchitectureRecord architecture, IEnumerable<string> nodeIds, ArchNodeScopeMode? mode = null)
-        {
-            lock (_gate) _syncThreadIds.Add(Environment.CurrentManagedThreadId);
-            LastArchitecture = architecture;
-            _pinned = nodeIds.ToList();
-            if (mode.HasValue) _mode = mode.Value;
-            ScopeSelectionChanged?.Invoke();
-        }
-
-        public void SetActiveArchitecture(WorkspaceArchitectureRecord? architecture)
-        {
-            lock (_gate) _syncThreadIds.Add(Environment.CurrentManagedThreadId);
-            LastArchitecture = architecture;
-        }
-
-        public WorkspaceSymbolMapPayload? LastSymbolMap { get; private set; }
-
-        public void SetArchSymbolMap(WorkspaceSymbolMapPayload? symbolMap) => LastSymbolMap = symbolMap;
-
-        /// <summary>Simulates the prompt-bar chip changing the pins or the scope mode.</summary>
-        public void RaiseHostChange(IEnumerable<string> pins, ArchNodeScopeMode mode)
-        {
-            _pinned = pins.ToList();
-            _mode = mode;
-            ScopeSelectionChanged?.Invoke();
-        }
-
-        public PlanRecord? ActivePlan { get; set; }
-        public PlanRecord? GetActivePlanRecord() => ActivePlan;
-        public IReadOnlyList<string>? LastFocusIds { get; private set; }
-
-        public bool TaskHandoffCalled { get; private set; }
-        public string? LastSuggestedPrompt { get; private set; }
-
-        public void FocusNextRun(PromptType runType, IReadOnlyList<string> nodeIds, string? suggestedPrompt = null)
-        {
-            if (runType == PromptType.Task) TaskHandoffCalled = true;
-            else PlanHandoffCalled = true;
-            LastFocusIds = nodeIds.ToList();
-            LastSuggestedPrompt = suggestedPrompt;
-        }
-        public void Dispose() { }
-    }
-
-    private sealed class SpyArchRepo : IWorkspaceArchitectureRepository
-    {
-        private readonly object _gate = new();
-        private readonly Dictionary<string, WorkspaceArchitectureRecord> _store = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<WorkspaceArchitectureRecord> _savedHistory = new();
-        private int _getCalls;
-        private int _saveCalls;
-        private int _inFlight;
-        private int _maxInFlight;
-
-        public TimeSpan SaveDelay { get; init; }
-        public int GetCalls => Volatile.Read(ref _getCalls);
-        public int SaveCalls => Volatile.Read(ref _saveCalls);
-        public int MaxConcurrentSaves => Volatile.Read(ref _maxInFlight);
-        public IReadOnlyList<WorkspaceArchitectureRecord> SavedHistory { get { lock (_gate) return _savedHistory.ToList(); } }
-        public WorkspaceArchitectureRecord? LastSaved { get { lock (_gate) return _savedHistory.LastOrDefault(); } }
-
-        public Task<WorkspaceArchitectureRecord?> GetArchitectureAsync(string workspaceKey, CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref _getCalls);
-            lock (_gate)
-            {
-                _store.TryGetValue(workspaceKey, out var rec);
-                return Task.FromResult(rec);
-            }
-        }
-
-        public async Task SaveArchitectureAsync(WorkspaceArchitectureRecord record, CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref _saveCalls);
-            int now = Interlocked.Increment(ref _inFlight);
-            int seen;
-            while (now > (seen = Volatile.Read(ref _maxInFlight)) && Interlocked.CompareExchange(ref _maxInFlight, now, seen) != seen)
-            {
-            }
-
-            try
-            {
-                if (SaveDelay > TimeSpan.Zero) await Task.Delay(SaveDelay, ct);
-                lock (_gate)
-                {
-                    _store[record.WorkspaceKey] = record;
-                    _savedHistory.Add(record);
-                }
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _inFlight);
-            }
-        }
-
-        public Task DeleteArchitectureAsync(string workspaceKey, CancellationToken ct = default)
-        {
-            lock (_gate) _store.Remove(workspaceKey);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class StubPeripheral : IEditorPeripheral
-    {
-        private int _symbolMapCalls;
-        public int SymbolMapCalls => Volatile.Read(ref _symbolMapCalls);
-        public bool Connected { get; set; }
-        public bool IsConnected => Connected;
-
-        /// <summary>Answers the n-th (1-based) symbol-map request; unset answers with no map.</summary>
-        public Func<int, Task<WorkspaceSymbolMapPayload?>>? SymbolMapSource { get; set; }
-        public event Action<string, bool>? ConnectionStatusChanged;
-        public event Action<string, int>? ActiveFileChanged;
-        public event Action<MutationStatusEventPayload>? MutationStatusChanged;
-        public event Action<MutationDisarmedEventPayload>? MutationDisarmed;
-        public event Action? FocusRequested;
-        public event Action? CloseRequested;
-
-        public Task<ActiveFileData?> GetActiveEditorContextAsync(CancellationToken ct = default) => Task.FromResult<ActiveFileData?>(null);
-        public Task<WorkspaceInfoPayload?> GetWorkspaceInfoAsync(CancellationToken ct = default) => Task.FromResult<WorkspaceInfoPayload?>(null);
-        public Task<IReadOnlyList<(string FilePath, string Content)>> ReadFilesBatchAsync(IEnumerable<string> filePaths, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<(string, string)>>(Array.Empty<(string, string)>());
-        public Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default)
-        {
-            int call = Interlocked.Increment(ref _symbolMapCalls);
-            return SymbolMapSource?.Invoke(call) ?? Task.FromResult<WorkspaceSymbolMapPayload?>(null);
-        }
-        public Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<WorkspaceKnowledgeFile>>(Array.Empty<WorkspaceKnowledgeFile>());
-        public Task<ReferenceExcerptsPayload> GetReferenceExcerptsAsync(ReferenceExcerptsRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new ReferenceExcerptsPayload(Array.Empty<ReferenceExcerpt>(), Array.Empty<string>()));
-        public Task<bool> LocateMutationAsync(LocateMutationPayload payload, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<ApplyMutationResultPayload> ApplyMutationAsync(LocateMutationPayload payload, CancellationToken ct = default) =>
-            Task.FromResult(new ApplyMutationResultPayload(false, false, "stub"));
-        public Task<bool> DisarmMutationAsync(DisarmMutationPayload payload, CancellationToken ct = default) => Task.FromResult(false);
-        /// <summary>The files the editor was asked to open, in order.</summary>
-        public List<string> NavigatedPaths { get; } = new();
-        public Task<bool> NavigateAndSelectAsync(string filePath, string searchAnchor, string? targetSymbol = null, bool isFullSymbol = false, string? action = "ReplaceBlock", CancellationToken ct = default)
-        {
-            NavigatedPaths.Add(filePath);
-            return Task.FromResult(false);
-        }
-        public Task<bool> ReplaceSelectionAsync(string text, CancellationToken ct = default) => Task.FromResult(false);
-        public IpcHealthSnapshot GetHealthSnapshot() => new(false, "stub", 0, 0, 0, 0, 0, null);
-    }
-
-    private sealed class StubStagingCoordinator : IStagingAreaCoordinator
-    {
-        public event Action? OnMutationQueueStateChanged;
-        public event Action<string>? RevisionRequested;
-        public event Action<ScopedMutationId?>? QuickAskRequested;
-        public event Action<string>? StatusReported;
-        public event Action<IMutationVertexProjection>? MutationFocusRequested;
-        public event Action<MutationItemState>? ItemStateChanged;
-        public event Action<MutationItemState?>? ArmedItemChanged;
-        public event Action<IReadOnlyList<string>>? HydrationFilesRequested;
-        public event Action? ChangeSetSettled;
-        public event Action? FixErrorsRequested;
-        public event Action<IPlanTaskNode>? PlanTaskFocusRequested;
-        public event Action<IStagingRunTarget>? SessionStateChanged;
-        public event Action? SelectedSessionChanged;
-
-        public void RequestQuickAsk(ScopedMutationId? change) { }
-        public void ShowPlan(IPlanGraphSource? plan) { }
-        public IPlanGraphSource? ShownPlan => null;
-        public void SetLiveRunSelector(Func<Guid, Task> showRun) { }
-        public ChangeSet? CurrentChangeSet => null;
-        public bool HasArmedMutations => false;
-        public object? StagingGraph => null;
-        public object? ChangeSetGraph => null;
-        public IReadOnlyList<IMutationVertexProjection> OrderedMutationQueue => Array.Empty<IMutationVertexProjection>();
-        public MutationItemState? CurrentlyArmedItem => null;
-        public IMutationVertexProjection? GetNextPendingMutation() => null;
-        public bool CanFocusFirstMutation() => false;
-        public Task<IMutationVertexProjection?> PrepareFirstAvailableMutationAsync(CancellationToken ct = default) => Task.FromResult<IMutationVertexProjection?>(null);
-        public Guid? SelectedRunId => null;
-        public RunDisplayState SelectedDisplay => new();
-        public IStagingRunTarget BeginRun(Guid runId, Guid? planTaskId, bool inOwnSession) => throw new NotImplementedException();
-        public IStagingRunTarget? ForRun(Guid runId) => null;
-        public bool SelectRun(Guid runId) => false;
-        public void RemoveRun(Guid runId) { }
-        public void Clear() { }
-        public void ShowLoadingGraph() { }
-        public ChangeSet? AcceptPayload(object payload, IReadOnlyList<string>? hydratedFiles = null, IReadOnlyList<KeptChatHandle>? keptChats = null, Func<string, bool>? isOutsideScope = null) => null;
-        public void RequestHydrationFiles(IReadOnlyList<string> files) { }
-        public void FinalizeExecution() { }
-        public void ShowCorrection(CorrectionStatus status) { }
-        public Task RetryMutationAsync(ScopedMutationId targetId) => Task.CompletedTask;
-        public Task<bool> ArmMutationAsync(ScopedMutationId scopedId) => Task.FromResult(false);
-        public Task<bool> DirectApplyMutationAsync(ScopedMutationId scopedId) => Task.FromResult(false);
-        public Task DisarmMutationAsync(string? reason = null) => Task.CompletedTask;
-        public Task MarkDoneMutationAsync(ScopedMutationId scopedId) => Task.CompletedTask;
-        public Task DiscardMutationAsync(ScopedMutationId scopedId) => Task.CompletedTask;
-        public Task LocateAgainMutationAsync() => Task.CompletedTask;
-        public Task<bool> PeekInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default) => Task.FromResult(false);
-        public object? FindChangeSetGraphFor(IMutationVertexProjection mutation) => null;
-        public void RejectOpenMutations() { }
-        public void RestoreRejectedMutations() { }
-        public TaskGraphSnapshot? CaptureGraphSnapshot(string? rawAgentResponse = null) => null;
-        public void RestoreGraphSnapshot(TaskGraphSnapshot snapshot) { }
-        public void StreamAskResponse(string userPrompt, string partialResponse, string modelName = "", IReadOnlyList<string>? attachedFiles = null) { }
-        public void MountAskResponse(string userPrompt, IReadOnlyList<IResponseSegment> segments, string modelName = "", string latencyDisplay = "", string tokensDisplay = "", bool isError = false, IReadOnlyList<string>? attachedFiles = null, bool isTaskOutcome = false) { }
-    }
-#pragma warning restore CS0067
 }

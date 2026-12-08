@@ -35,13 +35,14 @@ public partial class StagingGraphViewNode
         int padX,
         int padY,
         bool isRead,
-        PanelContainer? into = null)
+        PanelContainer? into = null,
+        Color? glow = null)
     {
         // A subclass may be passed in (an Architecture card's ArchTipPanel, for its structured tooltip).
         var panel = into ?? new PanelContainer();
         panel.CustomMinimumSize = new Vector2(minWidth, 0);
         panel.MouseFilter = MouseFilterEnum.Pass;
-        panel.AddThemeStyleboxOverride("panel", StagingGraphStyleKit.CreatePlate(brushes, background, border, thickness, padX, padY, isRead));
+        panel.AddThemeStyleboxOverride("panel", StagingGraphStyleKit.CreatePlate(brushes, background, border, thickness, padX, padY, isRead, glow));
         panel.AddChild(new CelestialNodeCornerOverlay(palette.Theme, border, brushes.NodePlateInnerBorder, brushes.NodeInnerCornerRadius));
         return panel;
     }
@@ -165,6 +166,15 @@ public partial class StagingGraphViewNode
 
     private static void ApplyPrimaryAccentButton(Button button, StagingGraphBrushSet brushes)
     {
+        // A light theme takes its own primary button (blue fill, white text): the fixed colours below are a dark
+        // canvas's, with pale text that is faint on the blue there.
+        if (WpfColors.IsLightTheme)
+        {
+            StagingGraphStyleKit.ApplyPrimaryButton(button, brushes, 8, 1);
+            button.AddThemeFontOverride("font", GodotFonts.Bold);
+            return;
+        }
+
         StagingGraphStyleKit.ApplyButtonStates(
             button, brushes,
             GodotStyleFactory.ParseHex("#0E639C"), GodotStyleFactory.ParseHex("#1177BB"),
@@ -257,6 +267,14 @@ public partial class StagingGraphViewNode
             popup.SetItemTooltip(popup.GetItemIndex(4), "Bookmark this change; it moves the bookmark from any other change");
         }
 
+        bool canShowInEditor = mut.IsApplied && !mut.IsDeleteFile && mut.ShowInEditorCommand != null;
+        if (canShowInEditor)
+        {
+            popup.AddItem("◎ Show in editor", 8);
+            popup.SetItemMetadata(popup.GetItemIndex(8), "Graph.Change.ShowInEditor");
+            popup.SetItemTooltip(popup.GetItemIndex(8), "Bring the editor forward with this change's applied code selected (Ctrl+Shift+L: the last Apply)");
+        }
+
         if (mut.CanReArm)
         {
             popup.AddItem($"{SymbolGlyphs.Locate} Re-arm & Locate", 6);
@@ -306,6 +324,10 @@ public partial class StagingGraphViewNode
             else if (id == 7 && mut.CanReDirectApply && mut.DirectApplyCommand?.CanExecute(mut) == true)
             {
                 mut.DirectApplyCommand.Execute(mut);
+            }
+            else if (id == 8 && canShowInEditor && mut.ShowInEditorCommand?.CanExecute(mut) == true)
+            {
+                mut.ShowInEditorCommand.Execute(mut);
             }
             else if (id == 1 && mut.CanMarkDone && mut.MarkDoneCommand?.CanExecute(mut) == true)
             {

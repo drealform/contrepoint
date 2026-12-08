@@ -346,10 +346,11 @@ public sealed class HostAttachTests
         await using var server = created;
         listening.TrySetResult();
         await server.WaitForConnectionAsync();
-        using var reader = new StreamReader(server, new UTF8Encoding(false));
-        await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
         try
         {
+            // Inside the try: disposing the writer flushes the pipe, which throws once the client has left.
+            using var reader = new StreamReader(server, new UTF8Encoding(false));
+            await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
             while (true)
             {
                 var read = reader.ReadLineAsync();
@@ -369,7 +370,7 @@ public sealed class HostAttachTests
         }
         catch (IOException)
         {
-            // The client left while an answer was being written.
+            // The client left while an answer was being written, or before the writer's closing flush.
         }
     });
 

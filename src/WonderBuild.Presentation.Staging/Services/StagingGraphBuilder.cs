@@ -28,8 +28,12 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
             // A live change set can be revised; a saved one is shown for reference only.
             Revision = actionHandler.IsReadOnly ? null : new ChangeSetRevisionNote(actionHandler.RequestRevision),
             AskCommand = actionHandler.IsReadOnly ? null : new RelayCommand(() => actionHandler.RequestQuickAsk(null)),
+            RegenerateCommand = actionHandler.IsReadOnly ? null : new RelayCommand(() => actionHandler.RequestRegenerate(false)),
+            RegenerateWithoutEarlierChangesCommand = actionHandler.IsReadOnly ? null : new RelayCommand(() => actionHandler.RequestRegenerate(true)),
+            ArmNextCommand = actionHandler.IsReadOnly ? null : new AsyncRelayCommand(actionHandler.ArmNextAsync),
             GlobalChallengeLevel = plan.ChallengeLevel,
             ArchitecturalNotes = plan.ArchitecturalNotes,
+            CopyArchitecturalNotesCommand = new AsyncRelayCommand(() => actionHandler.CopyTextAsync(plan.ArchitecturalNotes ?? string.Empty)),
             HasIncompleteContext = plan.HasIncompleteContext,
             MissingFilesSummary = plan.MissingFilesSummary,
             HydratedFiles = plan.HydratedFiles ?? Array.Empty<string>()
@@ -90,6 +94,8 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         root.LoadUnloadedMutationsCommand = new AsyncRelayCommand(actionHandler.LoadUnloadedActiveMutationsAsync);
         int initialUnloaded = mutations.Count(m => !m.IsLoaded && !m.IsSynthesizing && m.State != MutationState.Error);
         root.UpdateUnloadedMutationsState(initialUnloaded);
+        root.RetryFailedMutationsCommand = new AsyncRelayCommand(actionHandler.RetryFailedMutationsAsync);
+        root.FailedMutationsCount = mutations.Count(Coordination.SynthesisResults.IsFailed);
 
         return (graph, mutations);
     }
@@ -473,6 +479,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         };
         vertex.ToggleBookmarkCommand = new RelayCommand(() => actionHandler.ToggleBookmark(vertex));
         vertex.InspectCommand = new RelayCommand(() => actionHandler.InspectMutation(vertex));
+        vertex.ShowInEditorCommand = isReadOnly ? null : new RelayCommand(() => actionHandler.ShowAppliedInEditor(vertex));
         return vertex;
     }
 

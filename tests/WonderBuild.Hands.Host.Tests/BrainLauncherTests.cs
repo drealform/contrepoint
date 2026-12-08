@@ -19,10 +19,26 @@ public sealed class BrainLauncherTests : IDisposable
         Assert.Empty(new BrainScope(PipeScope.Default, PipeNames.Default, null).Arguments);
         Assert.Equal(new[] { "--hands-pipe", "WonderBuildBridge-visualstudio-7" }, new BrainScope(PipeScope.Fallback, "WonderBuildBridge-visualstudio-7", null).Arguments);
         Assert.Equal(new[] { "--hands-pipe", "E2E", "--profile-root", @"C:\p" }, new BrainScope(PipeScope.Isolated, "E2E", @"C:\p").Arguments);
+    }
 
-        Assert.Contains("-not", new BrainScope(PipeScope.Default, PipeNames.Default, null).ProcessFilter());
-        Assert.Contains(@"WonderBuildBridge-visualstudio-7\x22?(\s|$)", new BrainScope(PipeScope.Fallback, "WonderBuildBridge-visualstudio-7", null).ProcessFilter());
-        Assert.Contains("Contains('C:\\o''brien')", new BrainScope(PipeScope.Isolated, "E2E", "C:\\o'brien").ProcessFilter());
+    private static Task AnswerAsync(HandsCommands hands, bool closing) =>
+        hands.CreateRouter().AnswerAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "a", method = "window/closeAnswer", @params = new { closing } }), CancellationToken.None);
+
+    [Fact]
+    public async Task Close_Brain_waits_for_the_brains_answer_and_leaves_a_silent_brain_as_it_is()
+    {
+        using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true));
+        var closing = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, true), () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var cancelled = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, false), () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var silent = await hands.CloseRequests.AskAsync(() => { }, () => true, TimeSpan.FromMilliseconds(120), CancellationToken.None);
+        bool connected = true;
+        var olderBrain = await hands.CloseRequests.AskAsync(() => connected = false, () => connected, TimeSpan.FromSeconds(2), CancellationToken.None);
+
+        Assert.Equal(CloseOutcome.Closing, closing);
+        Assert.Equal(CloseOutcome.Cancelled, cancelled);
+        Assert.Equal(CloseOutcome.NoAnswer, silent);
+        Assert.Equal(CloseOutcome.Closing, olderBrain); // a Brain from before the answer just drops its connection
+        await AnswerAsync(hands, false); // a late answer, nobody waiting: ignored
     }
 
     [Fact]

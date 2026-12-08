@@ -41,6 +41,11 @@ function realPathOf(p: string): string {
   }
 }
 
+// One path spelled twice: Windows compares without case.
+function samePath(a: string, b: string): boolean {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 export function configuredGitPath(setting: unknown): string {
   const first = Array.isArray(setting) ? setting.find((entry) => typeof entry === 'string' && entry.trim()) : setting;
   return typeof first === 'string' && first.trim() ? first.trim() : 'git';
@@ -60,9 +65,12 @@ export function findEnclosingRepoRoot(folder: string, gitPath = 'git', timeoutMs
       const realTop = realPathOf(top);
       const realFolder = realPathOf(folder);
       if (!isStrictAncestor(realTop, realFolder)) return resolve(undefined);
-      // The root in the folder's own spelling, so paths taken relative to the folder stay right.
+      // The root in the folder's own spelling, so paths taken relative to the folder stay right. That holds when a parent
+      // of the folder is the link or short name; when the folder itself is a link into the repository (/tmp/ws ->
+      // /repo/a/b/ws), walking up from it leaves the repository, and the root's real path is used instead.
       const levels = path.relative(realTop, realFolder).split(/[\\/]+/).filter(Boolean).length;
-      resolve(path.resolve(folder, ...Array<string>(levels).fill('..')));
+      const candidate = path.resolve(folder, ...Array<string>(levels).fill('..'));
+      resolve(samePath(realPathOf(candidate), realTop) ? candidate : realTop);
     });
   });
 }

@@ -160,7 +160,7 @@ public partial class StagingGraphViewNode
         row.AddThemeConstantOverride("separation", 8);
         row.AddChild(CreatePlanTaskNumber(vertex.Task.Number));
         row.AddChild(CreateExpandingTitle(vertex.Task.Title, brushes.TextBright, 12, GodotFonts.SemiBold));
-        if (task != null) row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel(task.StatusText, WpfColors.PlanTaskBackground, GodotStyleFactory.ParseHex(task.StatusColorHex), 9));
+        if (task != null) row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel(task.StatusText, WpfColors.PlanTaskBackground, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 9));
         vbox.AddChild(row);
         if (task == null) return card;
 
@@ -313,8 +313,46 @@ public partial class StagingGraphViewNode
         {
             Add(vertex.ToggleChangesText, vertex.ToggleChangesCommand).WithAutomationId("Graph.PlannedTask.ToggleChanges");
         }
-        foreach (var action in task.RunActions) Add(action.Label, action.Command, action.Hint);
+        // The action the task's state leads to as a button; the others behind "⋯".
+        if (task.PrimaryRunAction is { } primary) Add(primary.Label, primary.Command, primary.Hint);
+        if (task.HasMoreRunActions) row.AddChild(BuildPlanTaskMoreMenu(task.MoreRunActions, brushes));
         return row;
+    }
+
+    /// <summary>The card's "⋯" menu: the task's run actions after the first (Mark applied, Regenerate, Reject task…).</summary>
+    private MenuButton BuildPlanTaskMoreMenu(System.Collections.Generic.IReadOnlyList<PlanTaskAction> actions, StagingGraphBrushSet brushes)
+    {
+        var menu = new MenuButton { Text = "⋯", TooltipText = "More actions for this task" };
+        ApplyPlanButton(menu, brushes, primary: false);
+        menu.CustomMinimumSize = new Vector2(0, HeaderButtonHeight);
+        var popup = menu.GetPopup();
+        GodotStyleFactory.ApplyPopupMenuStyle(popup);
+
+        void Populate()
+        {
+            popup.Clear();
+            for (int i = 0; i < actions.Count; i++)
+            {
+                popup.AddItem(actions[i].Label, i);
+                popup.SetItemDisabled(i, !actions[i].Command.CanExecute(null));
+                if (actions[i].Hint is { } hint) popup.SetItemTooltip(i, hint);
+            }
+        }
+
+        void Execute(long id)
+        {
+            if (id < 0 || id >= actions.Count || !actions[(int)id].Command.CanExecute(null)) return;
+            actions[(int)id].Command.Execute(null);
+        }
+
+        menu.AboutToPopup += Populate;
+        popup.IdPressed += Execute;
+        _cardTeardowns.Add(() =>
+        {
+            if (IsInstanceValid(menu)) menu.AboutToPopup -= Populate;
+            if (IsInstanceValid(popup)) popup.IdPressed -= Execute;
+        });
+        return menu.WithAutomationId("Graph.PlannedTask.MoreActions", "More actions for this task");
     }
 
     private static void ApplyPlanButton(Button button, StagingGraphBrushSet brushes, bool primary)
@@ -327,6 +365,9 @@ public partial class StagingGraphViewNode
 
         var style = GodotStyleFactory.CreateBox(WpfColors.PlanAccentBackground, WpfColors.PlanAccent, 4, 8, 2);
         var disabled = GodotStyleFactory.CreateBox(WpfColors.PlanAccentBackground, brushes.BorderMuted, 4, 8, 2);
-        GodotStyleFactory.ApplyButtonStates(button, style, style, style, disabled, Colors.White, Colors.White, brushes.TextMuted);
+        // The plan's fill is dark on a dark theme (white text) and pale lilac on a light one, where white text vanishes:
+        // there the text takes the plan's accent.
+        var text = WpfColors.IsLightTheme ? WpfColors.PlanAccent : Colors.White;
+        GodotStyleFactory.ApplyButtonStates(button, style, style, style, disabled, text, text, brushes.TextMuted);
     }
 }

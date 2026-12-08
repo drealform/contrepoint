@@ -15,7 +15,6 @@ public static class GodotShaderLibrary
 {
     private static readonly StringName _conatusLatticeParameter = new("conatus_lattice");
     private static readonly StringName _ruledGridParameter = new("ruled_grid");
-    private static readonly StringName _showRingsParameter = new("show_rings");
 
     private static Shader? _celestialGridShader;
     private static Shader? _solarCoreShader;
@@ -70,10 +69,6 @@ uniform vec2 camera_offset = vec2(0.0, 0.0);
 uniform float zoom = 1.0;
 uniform bool conatus_lattice = false;
 uniform bool ruled_grid = false;
-// The two astrolabe rings round the viewport centre; off on Tabula Rasa (plain white tablet).
-uniform bool show_rings = true;
-
-const float ring_opacity = 0.5;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -105,13 +100,6 @@ void fragment() {
             vec3 major_rule_color = mix(grid_color.rgb, accent_color.rgb, 0.08);
             COLOR = vec4(mix(rules, major_rule_color, major_line), bg_color.a);
         } else {
-            // Subtle astrolabe meridian rings around viewport center
-            vec2 centered = (UV - vec2(0.5)) * vec2(1.6, 1.0);
-            float dist = length(centered);
-            float ring1 = smoothstep(0.004, 0.0, abs(dist - 0.32));
-            float ring2 = smoothstep(0.004, 0.0, abs(dist - 0.58));
-            float rings = show_rings ? (ring1 + ring2) * 0.35 * ring_opacity : 0.0;
-
             // Subtle starlight twinkle in celestial grid cells
             vec2 star_cell = floor(world_uv / 96.0);
             vec2 star_local = fract(world_uv / 96.0) - vec2(0.5);
@@ -124,7 +112,7 @@ void fragment() {
 
             vec3 col = bg_color.rgb;
             col = mix(col, grid_color.rgb, clamp(minor_line * 0.35 + major_line * 0.75, 0.0, 1.0));
-            col += accent_color.rgb * (rings + star);
+            col += accent_color.rgb * star;
 
             COLOR = vec4(col, bg_color.a);
         }
@@ -250,7 +238,6 @@ void fragment() {
         material.SetShaderParameter("accent_color", GodotStyleFactory.WithAlpha(palette.PrimaryAccentHex, 0.22f));
         material.SetShaderParameter(_conatusLatticeParameter, palette.Theme == CelestialGraphTheme.RenaissanceCodexDrafting);
         material.SetShaderParameter(_ruledGridParameter, palette.Theme == CelestialGraphTheme.AquinasNaturalLaw);
-        material.SetShaderParameter(_showRingsParameter, palette.Theme != CelestialGraphTheme.TabulaRasa);
         material.SetShaderParameter("camera_offset", cameraOffset);
         material.SetShaderParameter("zoom", zoom);
     }

@@ -161,14 +161,14 @@ public sealed class NamedPipeBridgeClientTests
         using var cts = new CancellationTokenSource();
 
         var big = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 200_000) }, timeoutMs: 10000, ct: cts.Token);
-        await Task.Delay(200);
+        await Task.Delay(80);
         cts.Cancel();
 
         var wait = TimeSpan.FromSeconds(5);
         var reader = new StreamReader(server);
         var firstLine = reader.ReadLineAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => big.WaitAsync(wait));
-        var small = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 2000);
+        var small = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 150);
         string[] lines = { (await firstLine.WaitAsync(wait))!, (await reader.ReadLineAsync().WaitAsync(wait))! };
 
         foreach (string line in lines) System.Text.Json.JsonDocument.Parse(line).Dispose();

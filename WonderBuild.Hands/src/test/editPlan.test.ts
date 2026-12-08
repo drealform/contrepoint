@@ -53,6 +53,33 @@ describe('planEdit: where Arm & Locate and direct apply differ', () => {
     assert.deepEqual(direct.editRange, new Range(2, 0, 3, 0));
   });
 
+  it('a replacement without the doc comment and attributes: direct apply refuses; Arm & Locate selects from the declaration and warns', () => {
+    const text = ['/// <summary>Tests.</summary>', '[Collection("x")]', 'public class T', '{', '    void Run() { }', '}'].join('\n');
+    const documented = () => new TextSnapshot({ text, fileName: '/T.cs', languageId: 'csharp' });
+    const change = payload({
+      action: 'ReplaceSymbol',
+      targetSymbol: 'T',
+      anchor: 'public class T',
+      expectedReplacement: 'public class T\n{\n    void Run2() { }\n}'
+    });
+    const whole = located(new Range(1, 0, 5, 1));
+
+    const direct = planEdit(documented(), change, whole, 'direct');
+    assert.ok(!direct.ok && direct.stage === 'Validation' && direct.reason.includes('omits its attributes/doc comment'));
+
+    const arm = planEdit(documented(), change, whole, 'arm');
+    assert.ok(arm.ok);
+    assert.deepEqual(arm.editRange, new Range(2, 0, 5, 1));
+    assert.ok(arm.text.startsWith('public class T'));
+    assert.equal(arm.warnings?.length, 1);
+    assert.match(arm.warnings![0], /stay unchanged/);
+    // With a baseline, the next baseline (the file after the paste) still holds the doc comment and attribute.
+    const withBaseline = planEdit(documented(), { ...change, baselineText: text }, whole, 'arm');
+    assert.ok(withBaseline.ok);
+    assert.equal(withBaseline.nextBaselineText,
+      ['/// <summary>Tests.</summary>', '[Collection("x")]', 'public class T', '{', '    void Run2() { }', '}'].join('\n'));
+  });
+
   it('Arm & Locate leaves a whole-file conflict check to the editor; direct apply checks the baseline', () => {
     const change = payload({ action: 'ReplaceFile', expectedReplacement: 'new', baselineText: 'something else' });
     const whole = located(new Range(0, 0, 3, 1));

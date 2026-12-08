@@ -138,6 +138,18 @@ internal sealed class ArchShellStateBuilder
         return new ArchGraphKindBadge(text, $"{explanation}\n\n{text} (hover to light them up):\n{string.Join("\n", lines)}{more}", true, loopNodes);
     }
 
+    /// <summary>
+    /// The caption's counts ("3 groups · 1 project" of "3 groups · 1 project · arrows = code dependencies"): its leading
+    /// parts that start with a number. A caption that starts with none ("Flow not mapped yet") keeps its first part.
+    /// </summary>
+    public static string ShortCaption(string caption)
+    {
+        if (string.IsNullOrWhiteSpace(caption)) return string.Empty;
+        var parts = caption.Split(" · ");
+        var counts = parts.TakeWhile(p => p.Length > 0 && char.IsDigit(p[0])).ToList();
+        return counts.Count > 0 ? string.Join(" · ", counts) : parts[0];
+    }
+
     public string BuildViewCaption()
     {
         if (_store.Current == null) return string.Empty;
