@@ -222,9 +222,10 @@ public static class UnifiedToolRegistry
     }
 
     /// <summary>
-    /// Resolves a local JSON pointer ("#", "#/a/b/0", with ~0/~1 escapes) against the root schema.
+    /// Resolves a local JSON pointer ("#", "#/a/b/0", with ~0/~1 escapes) against the root schema. Shared with
+    /// JsonSchemaRefInliner.
     /// </summary>
-    private static bool TryResolvePointer(JsonElement root, string reference, out JsonElement target)
+    internal static bool TryResolvePointer(JsonElement root, string reference, out JsonElement target)
     {
         target = root;
         if (reference == "#") return true;

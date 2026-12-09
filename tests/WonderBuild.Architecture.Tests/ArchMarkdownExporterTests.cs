@@ -83,7 +83,8 @@ public sealed class ArchMarkdownExporterTests
                 new ArchStepEdge("e2", "b", "c", "yes"),
                 new ArchStepEdge("e3", "b", "a", "retry", IsErrorBranch: true)
             },
-            Portals: new[] { new ArchExternalPortal("p", "sub:ui", "a", "from UI", IsIncoming: true) });
+            // The portal arrives at this flow's step "a" from the other project's step "ui-step".
+            Portals: new[] { new ArchExternalPortal("p", "sub:ui", "ui-step", "from UI", IsIncoming: true, FromStepId: "a") });
         var record = Record();
         record = record with { Subsystems = record.Subsystems.Select(s => s.Id == "sub:core" ? s with { Level1Graph = l1 } : s).ToList() };
 

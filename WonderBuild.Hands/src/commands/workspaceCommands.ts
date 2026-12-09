@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { findOpenFileDocument, readLiveText, resolveStrictWorkspacePath } from '../utils/pathUtils';
+import { findOpenFileDocument, isInsideFolder, readLiveText, resolveStrictWorkspacePath } from '../utils/pathUtils';
 import { recordSymbolsReturned } from '../locator/symbolProviderRegistry';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -142,7 +142,9 @@ function buildExcludeGlob(patterns: Iterable<string>): string {
         const p = raw.trim().replace(/\\/g, '/');
         if (!p) continue;
 
-        if (p.includes('*')) {
+        if (isNameGlob(p)) {
+            globs.add(`**/${p}`);
+        } else if (p.includes('*')) {
             globs.add(p);
         } else if (p.endsWith('/')) {
             const clean = p.replace(/\/+$/, '');
@@ -150,12 +152,23 @@ function buildExcludeGlob(patterns: Iterable<string>): string {
         } else {
             globs.add(`**/${p}`);
             globs.add(`**/${p}/**`);
+            if (p.startsWith('.')) globs.add(`**/*${p}`);
         }
     }
     return `{${Array.from(globs).join(',')}}`;
 }
 
-function isPathExcluded(normPath: string, patterns: Iterable<string>): boolean {
+/** A glob on the file name alone ("*.min.js", "*bundle*.js"): it matches in any folder, as "**\/" + it. */
+function isNameGlob(p: string): boolean {
+    return p.startsWith('*') && !p.startsWith('**') && !p.includes('/');
+}
+
+/**
+ * Whether an exclude pattern drops the path. INVARIANT (as the Brain's ExclusionPatternMatcher and the Rider host's
+ * PathPatterns): a plain pattern names the whole path or its end after a '/' ("app.js" never drops "MyApp.js"); one
+ * starting '.' is also a suffix (".g.cs"), and a file-name glob starting '*' matches in any folder.
+ */
+export function isPathExcluded(normPath: string, patterns: Iterable<string>): boolean {
     const posix = normPath.replace(/\\/g, '/');
     for (const raw of patterns) {
         if (!raw || typeof raw !== 'string') continue;
@@ -169,7 +182,12 @@ function isPathExcluded(normPath: string, patterns: Iterable<string>): boolean {
             if (posix.includes('/' + middle + '/') || posix.startsWith(middle + '/')) return true;
         }
 
-        if (p.startsWith('**/')) {
+        // A file-name glob ("*.min.js", "*bundle*.js", or with "**/" in front) is tested against the file name, each '*'
+        // within the name, as the Brain's matcher does.
+        const nameGlob = isNameGlob(p) ? p : p.startsWith('**/') && isNameGlob(p.substring(3)) ? p.substring(3) : undefined;
+        if (nameGlob !== undefined) {
+            if (nameGlobRegex(nameGlob).test(posix.substring(posix.lastIndexOf('/') + 1))) return true;
+        } else if (p.startsWith('**/')) {
             const suffix = p.substring(3);
             if (suffix.startsWith('*')) {
                 const ext = suffix.substring(1);
@@ -179,9 +197,22 @@ function isPathExcluded(normPath: string, patterns: Iterable<string>): boolean {
             }
         }
 
-        if (posix.endsWith(p)) return true;
+        if (p.startsWith('.') && !p.includes('*') && posix.endsWith(p)) return true;
     }
     return false;
+}
+
+const nameGlobRegexes = new Map<string, RegExp>();
+
+/** The file-name glob as a regex: '*' is any run of characters and '?' one character, never across a '/'. */
+function nameGlobRegex(glob: string): RegExp {
+    let regex = nameGlobRegexes.get(glob);
+    if (!regex) {
+        const body = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]');
+        regex = new RegExp(`^${body}$`, 'i');
+        nameGlobRegexes.set(glob, regex);
+    }
+    return regex;
 }
 const TEST_PATH = /(?:^|[\\/])tests?[\\/]|(?:test|spec|tests)\.cs$/i;
 
@@ -268,7 +299,7 @@ export function scopePatternMatcher(raw: string): (relativePath: string) => bool
 }
 
 /** The path relative to the workspace folder that holds it, POSIX; the absolute POSIX path when none does. */
-function workspaceRelativePath(fsPath: string): string {
+export function workspaceRelativePath(fsPath: string): string {
     const posix = fsPath.replace(/\\/g, '/');
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
         const root = folder.uri.fsPath.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -534,7 +565,7 @@ export async function handleGetWorkspaceSymbolMap(
 
     // Deterministic: files under the selected scopes first, then the rest, cut at maxFiles, in path order. Ordering
     // only, never filtering: an out-of-scope file the Brain keeps can still be resolved when a model asks for it.
-    const inScope = rawMatches.filter(uri => !isPathExcluded(uri.fsPath, patternSet));
+    const inScope = rawMatches.filter(uri => !isPathExcluded(workspaceRelativePath(uri.fsPath), patternSet));
     const sortedUris = selectOutlineFiles(inScope, maxFiles, scopePatterns);
     if (sortedUris.length < inScope.length) {
         logger.info('SymbolCache', `Outline cut at ${sortedUris.length} of ${inScope.length} files${scopePatterns?.length ? ' (selected scopes first)' : ''}.`);
@@ -638,8 +669,8 @@ export async function handleGetWorkspaceKnowledge(): Promise<{ files: Array<{ re
         try {
             const resolvedPath = path.resolve(rootPath, relPath);
 
-            // Guard against traversal
-            if (!resolvedPath.startsWith(rootPath)) {
+            // Guard against traversal: '..', a sibling folder whose name starts with the root's, or a symlink out of the root.
+            if (!isInsideFolder(resolvedPath, rootPath)) {
                 logger.warn('workspaceCommands', `[Knowledge] Traversal attempt blocked: '${relPath}'`);
                 continue;
             }

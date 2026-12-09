@@ -26,6 +26,10 @@ public static class HoldDirectApplyBehavior
 
         if (e.OldValue != null)
         {
+            // INVARIANT: a hold applies only the change it was started on. Every release (key up, mouse up, leave)
+            // cancels the element's current target, so a hold still running on the old one would never be cancelled
+            // and would apply a change the user is no longer looking at.
+            CancelForTarget(e.OldValue);
             element.PreviewMouseLeftButtonDown -= OnPreviewMouseLeftButtonDown;
             element.PreviewMouseLeftButtonUp -= OnPreviewMouseLeftButtonUp;
             element.MouseLeave -= OnMouseLeave;

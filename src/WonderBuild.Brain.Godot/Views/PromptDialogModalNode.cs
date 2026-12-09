@@ -40,7 +40,13 @@ public sealed partial class PromptDialogModalNode : Control
     private string _currentMessage = string.Empty;
     private Action? _onEscapeCancel;
     private Action? _onPendingAbort;
-    private CancellationTokenRegistration _ctRegistration;
+
+    // INVARIANT: a question is answered by the user or by its own cancellation, never by another question. One asked
+    // while another is shown waits its turn (WPF stacks its modal windows to the same effect); replacing the shown one
+    // answered it "no" for the user, who was never asked.
+    private sealed record WaitingDialog(Func<bool> Open, Action Abort);
+    private readonly Queue<WaitingDialog> _waiting = new();
+    private bool _isShowing;
 
     public override void _Ready()
     {
@@ -91,39 +97,49 @@ public sealed partial class PromptDialogModalNode : Control
             return Task.FromResult(false);
         }
 
-        AbortPending();
-
         bool destructive = isDestructive ?? IsDestructiveTitle(title);
         string resolvedConfirm = confirmText ?? InferConfirmVerb(title);
         string resolvedCancel = cancelText ?? "Cancel";
 
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool shown = false;
+        CancellationTokenRegistration registration = default;
 
         void Resolve(bool accepted)
         {
             if (tcs.Task.IsCompleted) return;
-            CloseModalState();
+            registration.Dispose();
             tcs.TrySetResult(accepted);
+            if (shown) CloseModalState();
         }
 
-        _onPendingAbort = () => Resolve(false);
-        _onEscapeCancel = () => Resolve(false);
-        _allowEscape = true;
-        _isWarningStyle = destructive;
-        _preferredWidth = 460f;
-
+        // Registered at once, so a question still waiting its turn is cancelled without ever being shown.
         if (ct.CanBeCanceled)
         {
-            _ctRegistration = ct.Register(() => Callable.From(() => Resolve(false)).CallDeferred());
+            registration = ct.Register(() => Callable.From(() => Resolve(false)).CallDeferred());
         }
 
-        var descriptors = new ButtonDescriptor[]
+        bool Open()
         {
-            new(resolvedCancel, WpfButtonKind.Secondary, IsDefault: false, () => Resolve(false)),
-            new(resolvedConfirm, destructive ? WpfButtonKind.Danger : WpfButtonKind.Primary, IsDefault: true, () => Resolve(true))
-        };
+            if (tcs.Task.IsCompleted) return false;
+            shown = true;
+            _onPendingAbort = () => Resolve(false);
+            _onEscapeCancel = () => Resolve(false);
+            _allowEscape = true;
+            _isWarningStyle = destructive;
+            _preferredWidth = 460f;
 
-        OpenInternal(title, message, automationId, descriptors);
+            var descriptors = new ButtonDescriptor[]
+            {
+                new(resolvedCancel, WpfButtonKind.Secondary, IsDefault: false, () => Resolve(false)),
+                new(resolvedConfirm, destructive ? WpfButtonKind.Danger : WpfButtonKind.Primary, IsDefault: true, () => Resolve(true))
+            };
+
+            OpenInternal(title, message, automationId, descriptors);
+            return true;
+        }
+
+        ShowOrQueue(new WaitingDialog(Open, () => Resolve(false)));
         return tcs.Task;
     }
 
@@ -147,59 +163,70 @@ public sealed partial class PromptDialogModalNode : Control
             return Task.FromCanceled<int>(ct);
         }
 
-        AbortPending();
-
         int cancelIndex = choices.Count - 1;
         var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool shown = false;
+        CancellationTokenRegistration registration = default;
 
         void Resolve(int index)
         {
             if (tcs.Task.IsCompleted) return;
-            CloseModalState();
+            registration.Dispose();
             tcs.TrySetResult(index);
+            if (shown) CloseModalState();
         }
 
         void Cancel()
         {
             if (tcs.Task.IsCompleted) return;
-            CloseModalState();
+            registration.Dispose();
             tcs.TrySetCanceled(ct);
+            if (shown) CloseModalState();
         }
 
-        _onPendingAbort = () => Resolve(cancelIndex);
-        _onEscapeCancel = () => Resolve(cancelIndex);
-        _allowEscape = allowEscape;
-        _isWarningStyle = isWarning;
-        _preferredWidth = preferredWidth;
-
+        // Registered at once, so a question still waiting its turn is cancelled without ever being shown.
         if (ct.CanBeCanceled)
         {
-            _ctRegistration = ct.Register(() => Callable.From(Cancel).CallDeferred());
+            registration = ct.Register(() => Callable.From(Cancel).CallDeferred());
         }
 
-        var descriptors = new ButtonDescriptor[choices.Count];
-        for (int i = 0; i < choices.Count; i++)
+        bool Open()
         {
-            int captured = i;
-            string text = choices[i];
-            WpfButtonKind kind;
-            if (i == 0)
+            if (tcs.Task.IsCompleted) return false;
+            shown = true;
+            _onPendingAbort = () => Resolve(cancelIndex);
+            _onEscapeCancel = () => Resolve(cancelIndex);
+            _allowEscape = allowEscape;
+            _isWarningStyle = isWarning;
+            _preferredWidth = preferredWidth;
+
+            var descriptors = new ButtonDescriptor[choices.Count];
+            for (int i = 0; i < choices.Count; i++)
             {
-                kind = WpfButtonKind.Primary;
-            }
-            else if (i == cancelIndex && IsDangerChoiceText(text))
-            {
-                kind = WpfButtonKind.Danger;
-            }
-            else
-            {
-                kind = WpfButtonKind.Secondary;
+                int captured = i;
+                string text = choices[i];
+                WpfButtonKind kind;
+                if (i == 0)
+                {
+                    kind = WpfButtonKind.Primary;
+                }
+                else if (i == cancelIndex && IsDangerChoiceText(text))
+                {
+                    kind = WpfButtonKind.Danger;
+                }
+                else
+                {
+                    kind = WpfButtonKind.Secondary;
+                }
+
+                descriptors[i] = new ButtonDescriptor(text, kind, IsDefault: i == 0, () => Resolve(captured));
             }
 
-            descriptors[i] = new ButtonDescriptor(text, kind, IsDefault: i == 0, () => Resolve(captured));
+            OpenInternal(title, message, automationId, descriptors);
+            return true;
         }
 
-        OpenInternal(title, message, automationId, descriptors);
+        ShowOrQueue(new WaitingDialog(Open, () => Resolve(cancelIndex)));
         return tcs.Task;
     }
 
@@ -208,21 +235,38 @@ public sealed partial class PromptDialogModalNode : Control
         AbortPending();
     }
 
+    /// <summary>Answers the shown question and every waiting one with its cancel answer (the node is leaving the tree).</summary>
     private void AbortPending()
     {
+        var waiting = _waiting.ToArray();
+        _waiting.Clear();
         var abort = _onPendingAbort;
         _onPendingAbort = null;
         abort?.Invoke();
+        foreach (var dialog in waiting) dialog.Abort();
+    }
+
+    /// <summary>Shows <paramref name="dialog"/> now, or after the questions asked before it.</summary>
+    private void ShowOrQueue(WaitingDialog dialog)
+    {
+        if (_isShowing)
+        {
+            _waiting.Enqueue(dialog);
+            return;
+        }
+
+        _isShowing = dialog.Open();
     }
 
     private void CloseModalState()
     {
-        _ctRegistration.Dispose();
-        _ctRegistration = default;
         _onPendingAbort = null;
         _onEscapeCancel = null;
         ClearFooterButtons();
         Visible = false;
+        _isShowing = false;
+        // The next question that was not cancelled while it waited.
+        while (!_isShowing && _waiting.TryDequeue(out var next)) _isShowing = next.Open();
     }
 
     private void OpenInternal(string title, string message, string automationId, ButtonDescriptor[] descriptors)

@@ -65,16 +65,40 @@ function driftFailure(err: unknown): WholeFileFailure {
   return { success: false, wasReverted: false, failureStage: 'Drift', reason: err instanceof Error ? err.message : String(err) };
 }
 
+/**
+ * Reads a file from disk decoding UTF-8, UTF-16LE (BOM), or UTF-16BE (BOM). Returns undefined when the bytes are
+ * neither UTF-16 with BOM nor valid UTF-8 (e.g. Windows-1252 or Shift-JIS), so callers do not compare or overwrite an
+ * editor buffer using mojibake.
+ */
+export function tryReadDiskText(filePath: string): string | undefined {
+  const buf: Buffer | string = fs.readFileSync(filePath);
+  if (typeof buf === 'string') return buf;
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return buf.subarray(2).toString('utf16le');
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.from(buf.subarray(2));
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Checks the file on disk and rejects unsaved editor changes before a whole-file operation. */
 export function checkWholeFileTarget(uri: vscode.Uri, payload: LocateMutationPayload): WholeFileFailure | { success: true; text: string | undefined } {
   const open = findOpenFileDocument(uri.fsPath);
   if (open?.isDirty) return unsavedChangesFailure(uri.fsPath);
   if (!fs.existsSync(uri.fsPath)) return { success: true, text: undefined };
 
-  const text = fs.readFileSync(uri.fsPath, 'utf8');
+  const decoded = tryReadDiskText(uri.fsPath);
+  const text = decoded ?? open?.getText() ?? fs.readFileSync(uri.fsPath, 'utf8');
   const name = path.basename(uri.fsPath);
   try {
-    if (!hasBaseline(payload) && open && normalizeBaselineText(open.getText()) !== normalizeBaselineText(text)) {
+    if (!hasBaseline(payload) && open && decoded !== undefined && normalizeBaselineText(open.getText()) !== normalizeBaselineText(decoded)) {
       throw new Error(`Conflict: '${name}' has changed on disk. Reopen the file and try again.`);
     }
     assertFileUnchanged(text, payload, name);

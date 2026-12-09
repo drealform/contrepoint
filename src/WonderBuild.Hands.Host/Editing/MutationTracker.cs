@@ -18,10 +18,7 @@ public sealed record ArmedChange(
     string? Anchor,
     string? ArmSessionToken,
     string? NextBaselineText,
-    int ArmedVersion)
-{
-    public string TargetFileName { get; } = Path.GetFileName(FilePath).ToLowerInvariant();
-}
+    int ArmedVersion);
 
 /// <summary>
 /// Follows the armed change until the user has made it (VS Code Hands: mutationStateMachine.ts and
@@ -294,15 +291,20 @@ public sealed class MutationTracker : IDisposable
     private void NotifyDisarmed(ArmedChange target, string reason)
     {
         _log($"Change [{target.MutationId}] disarmed: {reason}");
+        // INVARIANT: a change the editor releases on its own keeps no highlight: the Brain is only told about the
+        // release and sends no clear for it.
+        _ = EditorHighlights.ClearLoggedAsync(_editor, _log);
         _notify(Disarmed, new { mutationId = target.MutationId, armSessionToken = target.ArmSessionToken, reason });
     }
 
-    /// <summary>The target file itself, or (as VS Code Hands does) a file of the same name.</summary>
+    /// <summary>
+    /// The target file itself, by full path (case and separators aside). Never by bare file name: another
+    /// Program.cs, or a temp copy of the file, is not the target.
+    /// </summary>
     private bool IsTarget(string filePath)
     {
         var target = _target;
-        return target != null
-            && (WorkspaceFiles.SamePath(filePath, target.FilePath) || Path.GetFileName(filePath).ToLowerInvariant() == target.TargetFileName);
+        return target != null && WorkspaceFiles.SamePath(filePath, target.FilePath);
     }
 
     private void ClearLocked()

@@ -180,7 +180,7 @@ public sealed class TaskPlanningPhase
             ModelOutputRecording.PlanStage, outlineResult.Content, thinking.ToString()));
 
         // 2. Safely parse and log the raw content
-        if (!TryParseOutline(outlineResult.Content, out var outline, out var parseError))
+        if (!TryParseOutline(outlineResult.Content, out var outline, out var parseError, outlineResult.CutAtOutputLimit))
         {
             string failureReason = parseError ?? "Unknown deserialization failure";
 
@@ -284,7 +284,11 @@ public sealed class TaskPlanningPhase
             ? alternatives.FirstOrDefault(a => a.IsRecommended) ?? alternatives[0]
             : null;
 
-    private bool TryParseOutline(string rawContent, [NotNullWhen(true)] out TaskOutlineSchema? outline, out string? error)
+    /// <param name="cutAtOutputLimit">
+    /// The provider said the model stopped at its output limit (<see cref="TransportAttemptResult.CutAtOutputLimit"/>):
+    /// the answer is truncated whatever its JSON looks like. Providers that give no reason are judged by the JSON alone.
+    /// </param>
+    internal static bool TryParseOutline(string rawContent, [NotNullWhen(true)] out TaskOutlineSchema? outline, out string? error, bool cutAtOutputLimit = false)
     {
         static int ScoreOutline(TaskOutlineSchema o)
         {
@@ -299,6 +303,15 @@ public sealed class TaskPlanningPhase
         if (repaired > 0)
         {
             Serilog.Log.Warning("[PHASE 1] Repaired {Count} option-shaped wrapper(s) in the change list (changes nested in an entry).", repaired);
+        }
+
+        // An answer cut off at the output limit (mid-string or multiple unclosed delimiters) must not be silently
+        // repaired and accepted as a complete plan: Phase 2 would otherwise synthesize only a partial set of changes.
+        if (cutAtOutputLimit || JsonStabilizer.AppearsTruncated(rawContent))
+        {
+            outline = null;
+            error = "Phase 1 response was truncated before completing the JSON plan.";
+            return false;
         }
 
         if (JsonExtraction.TryDeserializeBalancedJson(

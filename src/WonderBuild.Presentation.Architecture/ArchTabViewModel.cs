@@ -305,10 +305,21 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         _inspectorBuilder = new ArchInspectorBuilder(this, _store, _navigation, _llm, _issuesBuilder, () => _projector.ShownUpdateEstimate, this, _connections);
         _projector.CardActionProvider = _inspectorBuilder.CardActionFor;
         _projector.StagedFilesProvider = _stagingLocator.StagedFilesOf;
-        _projector.PersistInitialPositions = positions => _ = dispatcher.InvokeAsync(() => _edit.SaveInitialPositions(positions));
-        _projector.PersistLevel1Layout = (subsystemId, positions) => _ = dispatcher.InvokeAsync(() => _edit.SaveLevel1Layout(subsystemId, positions));
-        _projector.PersistPlacedPositions = positions => _ = dispatcher.InvokeAsync(() => _edit.SaveNodePositions(positions, reproject: false));
-        _projector.PersistMovedPositions = positions => _ = dispatcher.InvokeAsync(() => _edit.SaveNodePositions(positions, reproject: true));
+        // INVARIANT: positions are saved to the workspace they were laid out for. The save runs later on the UI thread,
+        // and another workspace's record may be committed first; its projects can share ids with this one's.
+        void SaveForShownWorkspace(Action save)
+        {
+            string? laidOutFor = _store.Current?.WorkspaceKey;
+            _ = dispatcher.InvokeAsync(() =>
+            {
+                if (string.Equals(_store.Current?.WorkspaceKey, laidOutFor, StringComparison.OrdinalIgnoreCase)) save();
+            });
+        }
+
+        _projector.PersistInitialPositions = positions => SaveForShownWorkspace(() => _edit.SaveInitialPositions(positions));
+        _projector.PersistLevel1Layout = (subsystemId, positions) => SaveForShownWorkspace(() => _edit.SaveLevel1Layout(subsystemId, positions));
+        _projector.PersistPlacedPositions = positions => SaveForShownWorkspace(() => _edit.SaveNodePositions(positions, reproject: false));
+        _projector.PersistMovedPositions = positions => SaveForShownWorkspace(() => _edit.SaveNodePositions(positions, reproject: true));
         _shellBuilder = new ArchShellStateBuilder(this, _store, _navigation, _llm, () => _projector.ShownUpdateEstimate, this);
 
         _store.RecordChanged += OnRecordChanged;

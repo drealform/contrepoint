@@ -1,8 +1,11 @@
-export function alignIndentation(code: string, targetIndent: string, isNew: boolean): string {
+import { regexLiteralEndOnLine, rustRawStringTerminator, startsRustCharLiteral } from './locator/braceScanner';
+
+export function alignIndentation(code: string, targetIndent: string, isNew: boolean, languageId?: string): string {
   if (!code) return isNew ? '\n' : '';
 
   const normalized = code.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const rawLines = normalized.split('\n');
+  const verbatimLines = findMultilineStringLines(rawLines, languageId);
 
   interface LineInfo {
     index: number;
@@ -42,7 +45,10 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
 
   const first = nonBlankLines[0];
   const rest = nonBlankLines.slice(1);
-  const minRest = Math.min(...rest.map((l) => l.leadingSpaces));
+  const alignableRest = rest.filter((l) => !verbatimLines.has(l.index));
+  const minRest = alignableRest.length > 0
+    ? Math.min(...alignableRest.map((l) => l.leadingSpaces))
+    : first.leadingSpaces;
 
   let effectiveFirstIndent = first.leadingSpaces;
   const targetWidth = [...targetIndent].reduce((sum, ch) => sum + (ch === '\t' ? 4 : 1), 0);
@@ -53,7 +59,7 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
     effectiveFirstIndent = targetWidth;
   } else if (first.leadingSpaces < minRest) {
     const trimmedFirst = first.content.trim();
-    const trimmedSecond = rest[0].content.trim();
+    const trimmedSecond = alignableRest[0].content.trim();
     const isPythonBlockOpener = trimmedFirst.endsWith(':');
     const isBracedBlockOpener = trimmedFirst.endsWith('{');
     const isControlKeyword = /^(if|else|for|while|do|switch|case|default|foreach)\b/.test(trimmedFirst);
@@ -90,6 +96,8 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
   const useTabs = targetIndent.includes('\t');
 
   const resultLines = rawLines.map((raw, idx) => {
+    // Continuation lines of a multi-line string literal keep their exact characters and whitespace.
+    if (verbatimLines.has(idx)) return raw;
     if (raw.trim().length === 0) return '';
 
     let lineIndent: number;
@@ -139,4 +147,217 @@ function continuesOnNextLine(line: string): boolean {
 
   const count = (ch: string) => line.split(ch).length - 1;
   return count('(') > count(')') || count('[') > count(']');
+}
+
+/** Languages whose backtick opens a string that may span lines (template literals, Go raw strings). */
+const BACKTICK_STRING_LANGUAGES = new Set([
+  'javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'go', 'vue', 'svelte'
+]);
+
+type MultilineMode =
+  | 'none'
+  | 'blockComment'
+  | 'backtick'
+  | 'csharpVerbatim'
+  | 'tripleDouble'
+  | 'tripleSingle'
+  | 'pythonDocstring'
+  | 'rustRaw'
+  | 'csharpRaw';
+
+/**
+ * Indices of continuation lines inside multi-line string literals whose leading/trailing whitespace is part of the
+ * runtime string value (backtick template/raw strings, C# `@"..."`, Python/triple-quoted strings, Rust raw strings).
+ * C# raw string literals (`"""`) are tracked so inner quotes do not desync state, but are NOT marked verbatim because
+ * C# strips indentation based on the closing `"""` column (shifting code deeper without interior lines causes CS8997).
+ */
+function findMultilineStringLines(rawLines: string[], languageId?: string): Set<number> {
+  const verbatim = new Set<number>();
+  const lang = languageId?.toLowerCase();
+  const isPython = lang === 'python';
+  const isCsharp = lang === 'csharp';
+  const isGo = lang === 'go';
+  const isRust = lang === 'rust';
+  const isCpp = lang === 'cpp';
+  // Only where a backtick delimits a string that may span lines. Elsewhere it is an escape or a line continuation
+  // (PowerShell), a command or an identifier quote, and reading it as a string would freeze the lines after it.
+  const supportsBacktick = lang === undefined || BACKTICK_STRING_LANGUAGES.has(lang);
+
+  let mode: MultilineMode = 'none';
+  let terminator = '';
+
+  // Lines of a string that is still open: they become verbatim only once it closes. A string the snippet never
+  // closes is a misread (a backtick inside a regex literal or a comment), and keeping every line after it verbatim
+  // would leave the rest of the snippet at its old indentation.
+  const pending: number[] = [];
+  let settledMode: MultilineMode = 'none';
+  const settle = (): void => {
+    if (settledMode !== 'none' && mode === 'none') {
+      for (const idx of pending) verbatim.add(idx);
+      pending.length = 0;
+    }
+    settledMode = mode;
+  };
+
+  for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+    if (
+      lineIdx > 0 &&
+      (mode === 'backtick' ||
+        mode === 'csharpVerbatim' ||
+        mode === 'tripleDouble' ||
+        mode === 'tripleSingle' ||
+        mode === 'rustRaw')
+    ) {
+      pending.push(lineIdx);
+    }
+
+    const line = rawLines[lineIdx];
+    for (let i = 0; i < line.length; i++) {
+      settle();
+      const ch = line[i];
+      const next = line[i + 1];
+
+      if (mode === 'blockComment') {
+        if (ch === '*' && next === '/') {
+          mode = 'none';
+          i++;
+        }
+        continue;
+      }
+      if (mode === 'backtick') {
+        if (!isGo && ch === '\\') i++;
+        else if (ch === '`') mode = 'none';
+        continue;
+      }
+      if (mode === 'csharpVerbatim') {
+        if (ch === '"' && next === '"') i++;
+        else if (ch === '"') mode = 'none';
+        continue;
+      }
+      if (mode === 'tripleDouble') {
+        if (ch === '\\') i++;
+        else if (line.startsWith('"""', i)) {
+          mode = 'none';
+          i += 2;
+        }
+        continue;
+      }
+      if (mode === 'tripleSingle') {
+        if (ch === '\\') i++;
+        else if (line.startsWith("'''", i)) {
+          mode = 'none';
+          i += 2;
+        }
+        continue;
+      }
+      if (mode === 'pythonDocstring') {
+        if (ch === '\\') i++;
+        else if (line.startsWith(terminator, i)) {
+          i += terminator.length - 1;
+          mode = 'none';
+          terminator = '';
+        }
+        continue;
+      }
+      if (mode === 'rustRaw' || mode === 'csharpRaw') {
+        if (line.startsWith(terminator, i)) {
+          i += terminator.length - 1;
+          mode = 'none';
+          terminator = '';
+        }
+        continue;
+      }
+
+      if (isPython && ch === '#') break;
+      if (!isPython && ch === '/' && next === '/') break;
+      if (!isPython && ch === '/' && next === '*') {
+        mode = 'blockComment';
+        i++;
+        continue;
+      }
+
+      // Check C# verbatim `@"` BEFORE triple-quote raw strings so `@""""` opens a verbatim string, not a raw string.
+      if (
+        ch === '"' &&
+        (isCsharp || lang === undefined) &&
+        ((i >= 1 && line[i - 1] === '@') || (i >= 2 && line[i - 1] === '$' && line[i - 2] === '@'))
+      ) {
+        mode = 'csharpVerbatim';
+        continue;
+      }
+
+      if (line.startsWith('"""', i)) {
+        if (isCsharp) {
+          let end = i;
+          while (end < line.length && line[end] === '"') end++;
+          terminator = '"'.repeat(end - i);
+          mode = 'csharpRaw';
+          i = end - 1;
+        } else if (isPython && /^[ \t]*(?:[rRuUfFbB]{0,2})$/.test(line.slice(0, i))) {
+          // Statement-level Python docstring shifts uniformly with its enclosing function/class.
+          mode = 'pythonDocstring';
+          terminator = '"""';
+          i += 2;
+        } else {
+          mode = 'tripleDouble';
+          i += 2;
+        }
+        continue;
+      }
+      if (line.startsWith("'''", i)) {
+        if (isPython && /^[ \t]*(?:[rRuUfFbB]{0,2})$/.test(line.slice(0, i))) {
+          mode = 'pythonDocstring';
+          terminator = "'''";
+        } else {
+          mode = 'tripleSingle';
+        }
+        i += 2;
+        continue;
+      }
+
+      // A JS/TS regex literal is skipped whole: a backtick or a quote inside it (/`/g) opens no string.
+      if (ch === '/') {
+        const regexEnd = regexLiteralEndOnLine(line, i, lang);
+        if (regexEnd > i) {
+          i = regexEnd;
+          continue;
+        }
+      }
+
+      if (supportsBacktick && ch === '`') {
+        mode = 'backtick';
+        continue;
+      }
+
+      if (ch === '"') {
+        if (isRust) {
+          const rustTerm = rustRawStringTerminator(line, i);
+          if (rustTerm !== undefined) {
+            mode = 'rustRaw';
+            terminator = rustTerm;
+            continue;
+          }
+        }
+        i = skipSingleLineString(line, i, '"');
+        continue;
+      }
+
+      if (ch === "'") {
+        if (isRust && !startsRustCharLiteral(line, i)) continue;
+        if (isCpp && i > 0 && i + 1 < line.length && /[0-9A-Fa-f]/.test(line[i - 1]) && /[0-9A-Fa-f]/.test(line[i + 1])) continue;
+        i = skipSingleLineString(line, i, "'");
+      }
+    }
+    settle();
+  }
+
+  return verbatim;
+}
+
+function skipSingleLineString(line: string, start: number, quote: string): number {
+  for (let i = start + 1; i < line.length; i++) {
+    if (line[i] === '\\') i++;
+    else if (line[i] === quote) return i;
+  }
+  return line.length - 1;
 }

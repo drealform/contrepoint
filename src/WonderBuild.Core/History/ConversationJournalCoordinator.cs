@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Models;
+using WonderBuild.Core.Plans;
 
 namespace WonderBuild.Core.History;
 
@@ -310,15 +311,11 @@ public sealed class ConversationJournalCoordinator
     {
         if (snapshot?.Mutations == null || snapshot.Mutations.Count == 0) return new List<ChangeEntry>();
 
-        var targets = (snapshot.ChangeSet?.DirectTargets ?? Array.Empty<MutationTarget>())
-            .Concat((snapshot.ChangeSet?.Alternatives ?? Array.Empty<PlanAlternative>()).SelectMany(a => a.Targets ?? Array.Empty<MutationTarget>()))
-            .GroupBy(t => t.Id, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
         return snapshot.Mutations
             .Select(m =>
             {
-                targets.TryGetValue(m.MutationId, out var target);
+                // Ids repeat across alternatives, so the change's own scope picks its target.
+                var target = PredecessorDeltaPrompt.TargetOf(snapshot.ChangeSet, m);
                 string path = target?.FilePath.Replace('\\', '/') ?? $"mutation {m.MutationId}";
                 string label = string.IsNullOrWhiteSpace(target?.TargetSymbol) ? path : $"{path} :: {target!.TargetSymbol}";
                 string intent = target == null ? string.Empty : $" - {ExtractExecutiveSummary(target.Description, 120)}";

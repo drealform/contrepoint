@@ -17,6 +17,9 @@ import { AppHost, AppPlatform, ReleaseFile, findProgram, installFolder, isAllowe
 
 const MAX_REDIRECTS = 5;
 
+/** How often a token that cannot notify (no onCancellationRequested) is checked during a download. */
+const CANCEL_POLL_MS = 200;
+
 /** VS Code's CancellationToken, or anything shaped like it. */
 export interface Cancellation {
     readonly isCancellationRequested: boolean;
@@ -86,6 +89,12 @@ export async function downloadFile(
 ): Promise<string> {
     const controller = new AbortController();
     const subscription = token?.onCancellationRequested?.(() => controller.abort());
+    // A token without onCancellationRequested can only be polled: poll it, so Cancel also stops a download under way
+    // (including one stalled with no data arriving).
+    const poll = token && !token.onCancellationRequested
+        ? setInterval(() => { if (token.isCancellationRequested) controller.abort(); }, CANCEL_POLL_MS)
+        : undefined;
+    poll?.unref();
     if (token?.isCancellationRequested) controller.abort();
     const hash = crypto.createHash('sha256');
     let received = 0;
@@ -110,6 +119,7 @@ export async function downloadFile(
         throw err;
     } finally {
         subscription?.dispose();
+        if (poll) clearInterval(poll);
     }
 }
 

@@ -82,7 +82,7 @@ public sealed class PromptDraftTests
                 store.Save("a");
                 store.Save("ab");
                 store.Save("abc");
-                await Eventually.WaitAsync(() => new UserSettingsManager(folder).Current.PromptDraft == "abc");
+                await Eventually.WaitAsync(() => SavedSettings.Read(folder)?.PromptDraft == "abc");
             }
 
             using var reopened = new SettingsPromptDraftStore(new UserSettingsManager(folder));

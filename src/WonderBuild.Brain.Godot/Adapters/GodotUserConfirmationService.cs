@@ -7,8 +7,8 @@ using WonderBuild.Presentation.Abstractions;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Platform confirmation service for Godot 4.7. Delegates to the active root overlay modal when mounted,
-/// with a safe headless fallback for automated tests.
+/// Platform confirmation service for Godot 4.7. Delegates to the root overlay's dialogs. A question with no dialog
+/// registered to ask it throws: nobody was asked, so it has no answer.
 /// </summary>
 public sealed class GodotUserConfirmationService : IUserConfirmationService
 {
@@ -46,11 +46,9 @@ public sealed class GodotUserConfirmationService : IUserConfirmationService
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
 
-        var handler = _dialogHandler;
-        if (handler == null)
-        {
-            return true;
-        }
+        // Never a silent yes: the callers ask before deleting or discarding.
+        var handler = _dialogHandler
+            ?? throw new InvalidOperationException($"No confirmation dialog is registered; cannot ask '{title}':\n{message}");
 
         Task<bool>? dialogTask = null;
         await _dispatcher.InvokeAsync(() =>
@@ -61,7 +59,7 @@ public sealed class GodotUserConfirmationService : IUserConfirmationService
         return dialogTask != null && await dialogTask;
     }
 
-    /// <summary>Unlike <see cref="ConfirmAsync"/> there is no headless answer: a choice without a dialog host throws.</summary>
+    /// <summary>Like <see cref="ConfirmAsync"/> there is no headless answer: a choice without a dialog host throws.</summary>
     public async Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> choices, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(title);

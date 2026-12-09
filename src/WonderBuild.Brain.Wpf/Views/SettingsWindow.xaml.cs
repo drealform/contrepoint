@@ -17,8 +17,12 @@ public partial class SettingsWindow : Window
         PipelineSectionView.Footer = new Views.Settings.PromptsSettingsView { DataContext = viewModel.PromptsSection };
         SelectStartTab(viewModel.StartTab);
 
+        bool closed = false;
+        Closed += (_, _) => closed = true;
         viewModel.RequestClose += (dialogResult) =>
         {
+            // A save still running when the user closed the window ends here; DialogResult throws on a closed window.
+            if (closed) return;
             DialogResult = dialogResult;
             Close();
         };

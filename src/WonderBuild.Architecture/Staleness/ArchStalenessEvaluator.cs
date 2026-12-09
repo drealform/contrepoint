@@ -135,7 +135,8 @@ public sealed partial class ArchStalenessEvaluator
     {
         public required IReadOnlyList<string?> GitRoots { get; init; }
         public required HashSet<string> UnsavedFiles { get; init; }
-        public required Dictionary<string, HashSet<int>> OutlineRootsByRelPath { get; init; }
+        /// <summary>Multi-root only: each relative path's outlines by the index of the root they came from.</summary>
+        public required Dictionary<string, Dictionary<int, FileSymbolOutline>> OutlineRootsByRelPath { get; init; }
         public Dictionary<string, CachedGitDiff> GitChangedCache { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string?> FileTextCache { get; } = new(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, (int RootIndex, bool Collides)> RootByRelPath { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -157,7 +158,7 @@ public sealed partial class ArchStalenessEvaluator
             if (RootByRelPath.TryGetValue(relPath, out var cached)) return cached;
 
             var present = new SortedSet<int>();
-            if (OutlineRootsByRelPath.TryGetValue(relPath, out var fromOutlines)) present.UnionWith(fromOutlines);
+            if (OutlineRootsByRelPath.TryGetValue(relPath, out var fromOutlines)) present.UnionWith(fromOutlines.Keys);
             int firstOnDisk = -1;
             for (int i = 0; i < GitRoots.Count; i++)
             {
@@ -181,6 +182,20 @@ public sealed partial class ArchStalenessEvaluator
             if (collides) Collisions.Add(relPath);
             RootByRelPath[relPath] = (index, collides);
             return (index, collides);
+        }
+
+        /// <summary>
+        /// The outline describing the file an anchor's text is read from: in a multi-root workspace the outline listed
+        /// under <paramref name="rootIndex"/> (the root <see cref="Resolve"/> picked), else <paramref name="fallback"/>.
+        /// <paramref name="ofResolvedRoot"/> is false when a multi-root path has outlines, but none from that root.
+        /// </summary>
+        public FileSymbolOutline? OutlineAt(string relPath, int rootIndex, FileSymbolOutline? fallback, out bool ofResolvedRoot)
+        {
+            ofResolvedRoot = true;
+            if (!IsMultiRoot || !OutlineRootsByRelPath.TryGetValue(relPath, out var byRoot)) return fallback;
+            if (byRoot.TryGetValue(rootIndex, out var exact)) return exact;
+            ofResolvedRoot = false;
+            return fallback;
         }
     }
 
@@ -234,7 +249,7 @@ public sealed partial class ArchStalenessEvaluator
                 StringComparer.OrdinalIgnoreCase),
             OutlineRootsByRelPath = gitRoots.Count > 1
                 ? IndexOutlineRoots(symbolMap.Outlines, normalizedRoots)
-                : new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, Dictionary<int, FileSymbolOutline>>(StringComparer.OrdinalIgnoreCase)
         };
         var gitChangedCache = pass.GitChangedCache;
         var historyRewrittenIds = new List<string>();
@@ -435,7 +450,8 @@ public sealed partial class ArchStalenessEvaluator
             }
         }
 
-        if (targets.Count == 0) return ArchExactCallEdgesResult.None(isComplete: true);
+        // No anchor to ask about: a complete answer with no edges (empty, never null, so it is cached as final).
+        if (targets.Count == 0) return new ArchExactCallEdgesResult(Array.Empty<ArchSymbolCallEdge>(), IsComplete: true, Array.Empty<string>());
 
         try
         {
@@ -452,7 +468,12 @@ public sealed partial class ArchStalenessEvaluator
                     level1.SubsystemId, skipped.Count, targets.Count);
             }
 
-            if (payload.Edges is not { Count: > 0 }) return new ArchExactCallEdgesResult(null, isComplete, skipped);
+            // A complete answer with no edge is an answer (empty), cached as final. A partial one with no edge found
+            // nothing in time: null, as for no answer (L1-Lite fallback), so earlier call data is not dropped for it.
+            if (payload.Edges is not { Count: > 0 })
+            {
+                return new ArchExactCallEdgesResult(isComplete ? Array.Empty<ArchSymbolCallEdge>() : null, isComplete, skipped);
+            }
 
             var edges = payload.Edges
                 .Select(e => new ArchSymbolCallEdge(

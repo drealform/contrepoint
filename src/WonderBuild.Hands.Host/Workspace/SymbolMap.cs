@@ -206,8 +206,10 @@ public sealed class SymbolMap
             }
             foreach (string sub in folders.OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase))
             {
-                // A folder every file under it would be excluded from (bin, node_modules) is not walked at all.
-                string probe = Relative(rootFull, sub) + "/x.cs";
+                // A folder a pattern excludes as a folder (bin, node_modules) is not walked at all. The probe is the
+                // folder path with a trailing '/', as the Brain's scanner asks it: a file pattern such as "*.cs" must
+                // not match it, or every subfolder (and its other files) would be skipped.
+                string probe = Relative(rootFull, sub) + "/";
                 if (!excludes.Any(e => e(probe))) pending.Push(sub);
             }
         }

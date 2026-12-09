@@ -268,6 +268,36 @@ public sealed class ArchSubsystemGroupingTests
     }
 
     [Fact]
+    public void Group_badge_text_follows_the_worst_state_when_a_member_drifts_only_through_unmapped_files()
+    {
+        // sub:a has new unmapped files (Drifted with no drifted step); sub:b has one edited step.
+        var group = new ArchSubsystemGroup("grp:g", "G", null, new[] { "sub:a", "sub:b" });
+        var report = new ArchEvaluationReport(true,
+            new Dictionary<string, ArchSubsystemStalenessResult>
+            {
+                ["sub:a"] = new("sub:a", ArchNodeStaleness.Drifted, 0, 0, 0, new[] { "src/a/New1.cs", "src/a/New2.cs" },
+                    new Dictionary<string, ArchStepStalenessResult>(), Array.Empty<ArchDivergenceEdge>()),
+                ["sub:b"] = new("sub:b", ArchNodeStaleness.Edited, 0, 0, 1, Array.Empty<string>(),
+                    new Dictionary<string, ArchStepStalenessResult>(), Array.Empty<ArchDivergenceEdge>())
+            },
+            Array.Empty<ArchDivergenceEdge>());
+
+        var badges = ArchSubsystemGrouping.AggregateBadges(group, report, new Dictionary<string, ArchLiveContextOverlay>(), null, null);
+
+        Assert.Equal(ArchNodeStaleness.Drifted, badges.Staleness);
+        Assert.Equal("2 unmapped · 1 edited", badges.StalenessText);
+
+        // Only unmapped files: never "Clean" next to a Drifted colour.
+        var onlyUnmapped = report with
+        {
+            SubsystemResults = new Dictionary<string, ArchSubsystemStalenessResult> { ["sub:a"] = report.SubsystemResults["sub:a"] }
+        };
+        var only = ArchSubsystemGrouping.AggregateBadges(group, onlyUnmapped, new Dictionary<string, ArchLiveContextOverlay>(), null, null);
+        Assert.Equal(ArchNodeStaleness.Drifted, only.Staleness);
+        Assert.Equal("2 unmapped", only.StalenessText);
+    }
+
+    [Fact]
     public void Pin_ungroup_and_rename_edit_only_the_overlay()
     {
         var subs = new[] { Sub("src/A"), Sub("src/B"), Sub("src/C") };

@@ -12,7 +12,7 @@ import {
     ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime8, installFolder, isAllowedUrl,
     manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
 } from '../launcher/appRelease';
-import { fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
+import { downloadFile, fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -210,6 +210,23 @@ describe('installing a release file from a fake release', () => {
         const parent = path.join(storage, 'app', version);
         assert.deepEqual(fs.existsSync(parent) ? fs.readdirSync(parent) : [], []);
         fs.rmSync(parent, { recursive: true, force: true });
+    });
+
+    it('a token that can only be polled stops a stalled download (no onCancellationRequested)', async () => {
+        const stalled = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Length': '100000' }); res.write(Buffer.alloc(100)); });
+        await new Promise<void>((resolve) => stalled.listen(0, '127.0.0.1', () => resolve()));
+        const dest = path.join(work, 'polled.bin');
+        const token = { isCancellationRequested: false };
+        try {
+            const started = Date.now();
+            const download = downloadFile(`http://127.0.0.1:${(stalled.address() as AddressInfo).port}/x`, dest,
+                (received) => { if (received > 0) setTimeout(() => { token.isCancellationRequested = true; }, 50); }, token);
+            await assert.rejects(download, /the download was cancelled/);
+            assert.ok(Date.now() - started < 2500, 'cancelled within about two seconds');
+        } finally {
+            stalled.closeAllConnections();
+            stalled.close();
+        }
     });
 
     it('a missing file fails with the address and status', async () => {

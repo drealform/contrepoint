@@ -147,7 +147,11 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
         }
         catch (OperationCanceledException)
         {
-            ReportStatus("Playback stopped.");
+            // Not when a newer reading has started: its status is the one shown. A plain Stop has already cleared
+            // _speakCts, so that still reports the stop.
+            bool newerReading;
+            lock (_stateLock) newerReading = _speakCts != null && !ReferenceEquals(_speakCts, linkedCts);
+            if (!newerReading) ReportStatus("Playback stopped.");
         }
         catch (Exception ex)
         {
@@ -157,7 +161,9 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
         }
         finally
         {
-            Stop();
+            // A newer reading may already own the player and the temp files (the Narrator calls Stop and then
+            // SpeakAsync while this one is still unwinding): only the reading that is still current cleans up.
+            StopCore(onlyIfCurrent: linkedCts);
         }
     }
 
@@ -323,10 +329,15 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
 
     public void Resume() => _audioPlayer.Resume();
 
-    public void Stop()
+    public void Stop() => StopCore(onlyIfCurrent: null);
+
+    /// <summary>Stops the current reading; with <paramref name="onlyIfCurrent"/>, only when that reading is still the current one.</summary>
+    private void StopCore(CancellationTokenSource? onlyIfCurrent)
     {
         lock (_stateLock)
         {
+            if (onlyIfCurrent != null && !ReferenceEquals(_speakCts, onlyIfCurrent)) return;
+
             if (_speakCts != null)
             {
                 try

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,9 +10,9 @@ using WonderBuild.Core.Llm;
 namespace WonderBuild.Core.Orchestration.PromptCache;
 
 /// <summary>
-/// Per profile (in memory): the order the last Phase 0 sent the outline in, so the next one keeps unchanged entries in
-/// place (<see cref="DiscoveryOutlineChunker.Arrange"/>), and its chunks, to say how much of the next Phase 0 the
-/// provider's prompt cache should cover (Cache A). The estimate is
+/// Per profile and workspace (in memory, keyed by <see cref="KeyFor"/>): the order the last Phase 0 sent the outline in,
+/// so the next one keeps unchanged entries in place (<see cref="DiscoveryOutlineChunker.Arrange"/>), and its chunks, to
+/// say how much of the next Phase 0 the provider's prompt cache should cover (Cache A). The estimate is
 /// information only: the provider decides what it caches.
 /// </summary>
 public sealed class DiscoveryOutlineCacheTracker
@@ -20,6 +21,28 @@ public sealed class DiscoveryOutlineCacheTracker
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(1);
 
     public static DiscoveryOutlineCacheTracker Shared { get; } = new();
+
+    /// <summary>
+    /// The key of a profile's Phase 0 in a workspace. INVARIANT: another workspace starts afresh (its outline never
+    /// follows the last workspace's entries, nor is it padded to that one's size); the folder scope is not part of the
+    /// key, so narrowing or widening it within one workspace keeps the cached outline.
+    /// </summary>
+    public static string KeyFor(string profileName, string? workspaceRoot)
+    {
+        ArgumentNullException.ThrowIfNull(profileName);
+        if (string.IsNullOrWhiteSpace(workspaceRoot)) return profileName;
+
+        string root = workspaceRoot.Trim();
+        try
+        {
+            root = Path.GetFullPath(root);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // Not a path this machine reads: the editor's spelling, normalized below, still tells workspaces apart.
+        }
+        return profileName + "\n" + root.Replace('\\', '/').TrimEnd('/');
+    }
 
     private sealed record LastSend(IReadOnlyList<string> ChunkHashes, DateTimeOffset At);
 
@@ -40,11 +63,11 @@ public sealed class DiscoveryOutlineCacheTracker
     private readonly ConcurrentDictionary<string, OutlineOrder> _orders = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The outline's chunks for this profile's Phase 0, laid out against its last one, which this replaces.</summary>
-    public ArrangedOutline Arrange(string profileName, string? outline, DateTimeOffset now, int chunkTokens = DiscoveryOutlineChunker.ChunkTokens)
+    public ArrangedOutline Arrange(string key, string? outline, DateTimeOffset now, int chunkTokens = DiscoveryOutlineChunker.ChunkTokens)
     {
-        _orders.TryGetValue(profileName, out var previous);
+        _orders.TryGetValue(key, out var previous);
         var arranged = DiscoveryOutlineChunker.Arrange(outline, previous, now, chunkTokens);
-        _orders[profileName] = arranged.Order;
+        _orders[key] = arranged.Order;
         return arranged;
     }
 
@@ -52,7 +75,7 @@ public sealed class DiscoveryOutlineCacheTracker
     /// The chunks of this Phase 0 compared with the profile's last one, which this one then replaces.
     /// <paramref name="toolTokens"/>: the tool definitions sent before the messages, part of every cached prefix.
     /// </summary>
-    public DiscoveryOutlineCacheExpectation Track(string profileName, IReadOnlyList<LlmChatMessage> messages, DateTimeOffset now, int toolTokens = 0)
+    public DiscoveryOutlineCacheExpectation Track(string key, IReadOnlyList<LlmChatMessage> messages, DateTimeOffset now, int toolTokens = 0)
     {
         ArgumentNullException.ThrowIfNull(messages);
 
@@ -63,12 +86,12 @@ public sealed class DiscoveryOutlineCacheTracker
         var hashes = chunkMessages.Select(m => Hash(m.Content)).ToList();
         int prefixTokens = toolTokens + TokenEstimator.EstimateTokens(messages.Take(firstChunk));
 
-        _last.TryGetValue(profileName, out var last);
-        _last[profileName] = new LastSend(hashes, now);
+        _last.TryGetValue(key, out var last);
+        _last[key] = new LastSend(hashes, now);
 
         if (last == null)
         {
-            return new DiscoveryOutlineCacheExpectation(hashes.Count, 0, prefixTokens, Reason: "first Phase 0 of this profile");
+            return new DiscoveryOutlineCacheExpectation(hashes.Count, 0, prefixTokens, Reason: "first Phase 0 of this profile in this workspace");
         }
 
         if (now - last.At > CacheLifetime)
@@ -87,9 +110,9 @@ public sealed class DiscoveryOutlineCacheTracker
     }
 
     /// <summary>The size of a Phase 0 request as the provider counted it, next to Brain's estimate of the same request.</summary>
-    public void RecordPrompt(string profileName, int realTokens, int estimatedTokens, DateTimeOffset now)
+    public void RecordPrompt(string key, int realTokens, int estimatedTokens, DateTimeOffset now)
     {
-        if (realTokens > 0 && estimatedTokens > 0) _prompts[profileName] = new LastPrompt(realTokens, estimatedTokens, now);
+        if (realTokens > 0 && estimatedTokens > 0) _prompts[key] = new LastPrompt(realTokens, estimatedTokens, now);
     }
 
     /// <summary>
@@ -98,9 +121,9 @@ public sealed class DiscoveryOutlineCacheTracker
     /// scaled by the last request's real/estimated ratio, since the two share most of their text. 0 when it is long
     /// enough already, the last one is older than <see cref="PaddingWindow"/>, or the gap passes <see cref="MaxPadding"/>.
     /// </summary>
-    public int PaddingFor(string profileName, int estimatedTokens, DateTimeOffset now)
+    public int PaddingFor(string key, int estimatedTokens, DateTimeOffset now)
     {
-        if (!_prompts.TryGetValue(profileName, out var last) || now - last.At > PaddingWindow) return 0;
+        if (!_prompts.TryGetValue(key, out var last) || now - last.At > PaddingWindow) return 0;
         double ratio = last.RealTokens / (double)last.EstimatedTokens;
         int need = last.RealTokens + PaddingMargin - (int)Math.Round(estimatedTokens * ratio);
         return need is > 0 and <= MaxPadding ? need : 0;
@@ -118,9 +141,9 @@ public sealed class DiscoveryOutlineCacheTracker
         return filler.ToString();
     }
 
-    /// <summary>The last Phase 0's real/estimated ratio for <paramref name="profileName"/>; 1 when none.</summary>
-    public double Ratio(string profileName) =>
-        _prompts.TryGetValue(profileName, out var last) ? last.RealTokens / (double)last.EstimatedTokens : 1.0;
+    /// <summary>The last Phase 0's real/estimated ratio for <paramref name="key"/>; 1 when none.</summary>
+    public double Ratio(string key) =>
+        _prompts.TryGetValue(key, out var last) ? last.RealTokens / (double)last.EstimatedTokens : 1.0;
 
     private static string Hash(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 }

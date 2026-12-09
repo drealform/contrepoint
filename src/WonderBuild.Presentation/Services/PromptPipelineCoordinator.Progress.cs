@@ -26,6 +26,9 @@ namespace WonderBuild.Presentation.Services;
 /// <summary>Applying progress, usage metrics, and ending an execution.</summary>
 public sealed partial class PromptPipelineCoordinator
 {
+    /// <summary>The line that closes an Ask answer the model did not finish, as a stopped answer has its own.</summary>
+    internal const string AnswerCutOffNotice = "[The answer was cut off at the model's output limit.]";
+
     internal void ApplyProgress(PromptExecutionProgress progress, ExecutionRunContext context)
     {
         if (context.Cts.IsCancellationRequested) return;
@@ -56,6 +59,11 @@ public sealed partial class PromptPipelineCoordinator
         {
             _diagnostics.AppendLog(progress.LogMessage);
         }
+
+        // Only the call that wrote the answer counts: a composition announces the next call (an Ask's file search
+        // before its answer), and a call's own closing progress says whether it was cut.
+        if (progress.StructuredPayload is PromptCompositionRecord) context.AnswerCutAtOutputLimit = false;
+        if (progress.CutAtOutputLimit) context.AnswerCutAtOutputLimit = true;
 
         if (!string.IsNullOrEmpty(progress.StatusMessage))
         {
@@ -206,6 +214,15 @@ public sealed partial class PromptPipelineCoordinator
             SetResponse(context, PromptStatusTextSanitizer.FormatAskErrorMessage(context.ErrorMessage));
             StatusUpdated?.Invoke($"Error: {context.ErrorMessage}");
             _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] [ERROR] Execution timed out without response after {elapsedMs} ms.");
+        }
+
+        // A free-text answer the model did not finish says so under the answer; it is kept with the answer in history.
+        // A cut Task or Plan answer is rejected as truncated by its own phase instead.
+        if (context.Status == TaskRunStatus.Completed && context.AnswerCutAtOutputLimit
+            && !PromptTypes.IsTaskLike(context.PromptType) && context.PromptType != PromptType.Plan)
+        {
+            SetResponse(context, $"{context.Display.AgentResponse}\n\n{AnswerCutOffNotice}");
+            _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] [OUTPUT LIMIT] The answer was cut off at the model's output limit after {elapsedMs} ms.");
         }
 
         if (context.ConsumedStandaloneCraftStub && context.Status == TaskRunStatus.Completed)

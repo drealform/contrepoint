@@ -8,7 +8,7 @@ import { MutationDisarmedEventPayload } from '../ipc/types';
 import { stub } from './stubs';
 
 function target(id: string): ArmedTarget {
-  return { mutationId: id, filePath: '/workspace/src/A.ts', targetFileName: 'a.ts', action: 'ReplaceBlock', expectedPayload: `// ${id}` };
+  return { mutationId: id, filePath: '/workspace/src/A.ts', action: 'ReplaceBlock', expectedPayload: `// ${id}` };
 }
 
 /**

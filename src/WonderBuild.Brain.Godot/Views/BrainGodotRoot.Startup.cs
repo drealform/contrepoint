@@ -54,6 +54,13 @@ public partial class BrainGodotRoot
                 GetTree().Quit(SelfTestFailedExitCode);
                 return;
             }
+            if (options.IsUnattended)
+            {
+                // Nobody is there to close an alert (WB_UNATTENDED=1): report and exit like WPF does.
+                GD.PrintErr($"STARTUP FAILED: {ex.Message}");
+                GetTree().Quit(SelfTestFailedExitCode);
+                return;
+            }
             OS.Alert($"{ex.Message}\n\nLogs: {AppLogger.LogPath}", "Contrepoint – startup failed");
             GetTree().Quit(1);
         }
@@ -64,9 +71,9 @@ public partial class BrainGodotRoot
         var dbPath = BrainInstanceLockService.GetDefaultDatabasePath();
         while (!BrainInstanceLockService.TryAcquire(dbPath, out _instanceLock, out var conflictReason, options.InstanceMutexName))
         {
-            if (options.IsSelfTest)
+            if (options.IsUnattended)
             {
-                throw new InvalidOperationException($"Another instance holds this profile ({conflictReason}); run the self-test with --profile-root.");
+                throw new InvalidOperationException($"Another instance holds this profile ({conflictReason}); run the self-test or an unattended start with --profile-root.");
             }
             var choice = await ShowInstanceConflictDialogAsync(
                 conflictReason ?? "Another instance of Contrepoint is already running.").WaitAsync(cancellationToken);
@@ -92,7 +99,7 @@ public partial class BrainGodotRoot
         var historyWarmup = Task.Run(WarmUpHistoryDatabase, cancellationToken);
 
         // Prompts load before the main view model is bound, so nothing can be sent with unloaded prompts.
-        if (!await LoadPromptsAsync(cancellationToken))
+        if (!await LoadPromptsAsync(options, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
             GetTree().Quit();
@@ -112,8 +119,9 @@ public partial class BrainGodotRoot
     private const int SelfTestFailedExitCode = 2;
 
     /// <summary>
-    /// --self-test: the app got this far (services, prompts, history, main view model, a few frames drawn), then the key
-    /// store keeps, reads and deletes a probe key. Prints the result and quits: 0 passed, 2 failed.
+    /// --self-test: the app got this far (services, prompts, history, main view model, a few frames drawn), its main view
+    /// model's startup step finished cleanly, then the key store keeps, reads and deletes a probe key. Prints the result
+    /// and quits: 0 passed, 2 failed.
     /// </summary>
     private async Task RunSelfTestAsync(bool skipKeyStore, CancellationToken cancellationToken)
     {
@@ -121,6 +129,14 @@ public partial class BrainGodotRoot
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        if (await AppSelfTest.CheckInitializationAsync(_viewModelInitialization, AppSelfTest.InitializationTimeout, cancellationToken) is { } startupProblem)
+        {
+            Log.Error("[SelfTest] Failed: {Problem}", startupProblem);
+            GD.PrintErr($"SELF-TEST FAILED: {startupProblem}");
+            GetTree().Quit(SelfTestFailedExitCode);
+            return;
         }
 
         string? keyStoreProblem = skipKeyStore ? null : await Task.Run(() => AppSelfTest.CheckKeyStore(UserSettingsManager.Instance), cancellationToken);
@@ -156,13 +172,22 @@ public partial class BrainGodotRoot
         }
     }
 
-    /// <summary>Loads the user's prompt files; false when the user chose Quit or the load failed (reported).</summary>
-    private async Task<bool> LoadPromptsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Loads the user's prompt files; false when the user chose Quit or the load failed (reported). An unattended run
+    /// (the self-test, WB_UNATTENDED=1) has nobody to ask: a problem throws, so startup fails with a non-zero exit code.
+    /// </summary>
+    private async Task<bool> LoadPromptsAsync(BrainLaunchOptions options, CancellationToken cancellationToken)
     {
+        var loader = _serviceProvider?.GetRequiredService<PromptLoadCoordinator>()
+            ?? throw new InvalidOperationException("The services are not built.");
+        if (options.IsUnattended)
+        {
+            loader.LoadUnattended();
+            return true;
+        }
+
         try
         {
-            var loader = _serviceProvider?.GetRequiredService<PromptLoadCoordinator>()
-                ?? throw new InvalidOperationException("The services are not built.");
             return await loader.LoadAsync(cancellationToken);
         }
         catch (OperationCanceledException)

@@ -104,6 +104,10 @@ public sealed partial class QuickAskTurn : ViewModelBase
     [GenProp]
     private bool _wasStopped;
 
+    /// <summary>The model stopped at its output limit: the answer is cut off.</summary>
+    [GenProp]
+    private bool _wasCutOff;
+
     [GenProp]
     private string? _error;
 
@@ -207,7 +211,17 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     [GenProp(isPrivateSet: true)]
     private string? _errorMessage;
 
-    public bool CanSend => !IsAsking && !string.IsNullOrWhiteSpace(Question);
+    /// <summary>
+    /// The ticked context is being read. INVARIANT: no question is sent meanwhile: it would go with only the blocks read
+    /// so far, and nothing would say that the rest was left out.
+    /// </summary>
+    [GenProp(isPrivateSet: true)]
+    private bool _isLoadingContext;
+
+    // Reads running now: Refresh can be asked for again while one runs.
+    private int _contextLoads;
+
+    public bool CanSend => !IsAsking && !IsLoadingContext && !string.IsNullOrWhiteSpace(Question);
 
     /// <summary>The size of the ticked context, sent with the thread's first question.</summary>
     public int ChosenTokens => Sources.Where(s => s.IsChosen).Sum(s => s.Tokens);
@@ -228,6 +242,8 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     partial void OnQuestionChanged(string value) => RefreshCommands();
 
     partial void OnIsAskingChanged(bool value) => RefreshCommands();
+
+    partial void OnIsLoadingContextChanged(bool value) => RefreshCommands();
 
     private void RefreshCommands()
     {
@@ -266,6 +282,20 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     /// <summary>Reads every available source again (the files and the journal may have changed); ticks are kept.</summary>
     [GenCommand(Name = "RefreshContextCommand")]
     public async Task RefreshContextAsync()
+    {
+        _contextLoads++;
+        IsLoadingContext = true;
+        try
+        {
+            await ReadContextAsync();
+        }
+        finally
+        {
+            if (--_contextLoads == 0) IsLoadingContext = false;
+        }
+    }
+
+    private async Task ReadContextAsync()
     {
         var ticked = Sources.ToDictionary(s => s.Source, s => s.IsChosen);
         foreach (var source in Sources) source.PropertyChanged -= OnSourceChanged;
@@ -550,7 +580,8 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
             var messages = QuickAskPrompt.Compose(_prompts, blocks, earlier, question);
             await foreach (var chunk in _transport.StreamAsync(profile, effort, messages, asking.Token).WithCancellation(asking.Token))
             {
-                _dispatcher.Invoke(() => turn.Answer = chunk.ReplacesAnswer ? chunk.Text : turn.Answer + chunk.Text);
+                if (chunk.CutAtOutputLimit) _dispatcher.Invoke(() => turn.WasCutOff = true);
+                else _dispatcher.Invoke(() => turn.Answer = chunk.ReplacesAnswer ? chunk.Text : turn.Answer + chunk.Text);
             }
         }
         catch (OperationCanceledException) when (asking.IsCancellationRequested)
@@ -601,6 +632,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
                            .WithCancellation(asking.Token))
         {
             last = progress;
+            if (progress.CutAtOutputLimit) _dispatcher.Invoke(() => turn.WasCutOff = true);
             if (progress.ReplacesContent) _dispatcher.Invoke(() => turn.Answer = progress.ContentSnapshot);
             else if (!progress.IsReasoningChunk && !string.IsNullOrEmpty(progress.Chunk)) _dispatcher.Invoke(() => turn.Answer += progress.Chunk);
         }

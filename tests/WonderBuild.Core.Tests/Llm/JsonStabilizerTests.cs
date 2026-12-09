@@ -110,4 +110,43 @@ public sealed class JsonStabilizerTests
         using var doc = System.Text.Json.JsonDocument.Parse(result);
         Assert.Equal("C:\\dir\"", doc.RootElement.GetProperty("path").GetString());
     }
+
+    [Theory]
+    [InlineData("{\"a\":\"x\\", "x")]
+    [InlineData("{\"a\":\"x\\u12", "x")]
+    [InlineData("{\"a\":\"x\\u", "x")]
+    [InlineData("{\"a\":\"menu", "menu")]
+    [InlineData("{\"a\":\"a\\\\u12", "a\\u12")]
+    public void Repair_CutInsideString_ClosesIntoValidJson(string raw, string expected)
+    {
+        string result = JsonStabilizer.Repair(raw, out _);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(result);
+        Assert.Equal(expected, doc.RootElement.GetProperty("a").GetString());
+    }
+
+    [Theory]
+    [InlineData("{\"target_changes\":[{\"id\":\"m1\",\"rationale\":\"cut mid-str", true)]
+    [InlineData("{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"},", true)]
+    [InlineData("{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"}]", false)]
+    [InlineData("{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"}]}", false)]
+    public void AppearsTruncated_DetectsOutputLimitCutWithoutFlaggingSingleMissingOuterBrace(string raw, bool expected)
+    {
+        Assert.Equal(expected, JsonStabilizer.AppearsTruncated(raw));
+    }
+
+    [Theory]
+    // Prose around complete JSON: an odd quote or an open bracket in it says nothing about the JSON.
+    [InlineData("Here is the \"plan:\n{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"}]}", false)]
+    [InlineData("{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"}]}\nNote: the 5\" screen case is not covered.", false)]
+    [InlineData("The plan (see [1 below):\n{\"target_changes\":[{\"id\":\"m1\"}]}\nIt covers the \"happy path only.", false)]
+    // Prose first, then JSON that really is cut off.
+    [InlineData("Here is the \"plan\":\n{\"target_changes\":[{\"id\":\"m1\",\"rationale\":\"cut mid-str", true)]
+    [InlineData("Here is the plan:\n{\"target_changes\":[{\"id\":\"m1\",\"file_path\":\"A.cs\"},", true)]
+    // No JSON at all.
+    [InlineData("I could not produce a \"plan for this request.", false)]
+    public void AppearsTruncated_JudgesOnlyTheJsonNotTheProseAroundIt(string raw, bool expected)
+    {
+        Assert.Equal(expected, JsonStabilizer.AppearsTruncated(raw));
+    }
 }

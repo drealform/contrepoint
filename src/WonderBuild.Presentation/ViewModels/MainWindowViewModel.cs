@@ -335,7 +335,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _license = license;
         LicenseReminder = licenseReminder;
         // Get a key on the reminder: the checkout opens in the browser and Settings › Licence here, ready for the key.
-        if (licenseReminder != null) licenseReminder.LicenceTabRequested += () => OpenSettingsOn(SettingsTabNames.Licence);
+        if (licenseReminder != null) licenseReminder.LicenceTabRequested += () => _ = OpenSettingsOnAsync(SettingsTabNames.Licence);
         _hostAttach = hostAttach;
         ReadingPill = readingPill ?? throw new ArgumentNullException(nameof(readingPill));
         ProblemsPill = problemsPill ?? throw new ArgumentNullException(nameof(problemsPill));
@@ -414,15 +414,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private Task OpenQuickAskAsync() => _quickAsk.OpenAsync(QuickAskSubject.Nothing);
 
     [GenCommand(Name = "OpenSettingsCommand")]
-    private void OpenSettings() => OpenSettingsOn(null);
+    private Task OpenSettingsAsync() => OpenSettingsOnAsync(null);
 
-    private void OpenSettingsOn(string? startTab)
+    /// <summary>Opens Settings and, once it closed after a Save, takes up the saved settings.</summary>
+    private async Task OpenSettingsOnAsync(string? startTab)
     {
-        if (_settingsDialogService.ShowDialog(startTab) == true)
+        try
         {
+            if (await _settingsDialogService.ShowDialogAsync(startTab) != true) return;
             AgentConfig.RefreshFromSettings();
             UpdateStatusFromCurrentClient();
             _ = History.RefreshTaskTabsAsync();
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[MainWindowViewModel] Settings could not be opened or its changes taken up.");
         }
     }
 

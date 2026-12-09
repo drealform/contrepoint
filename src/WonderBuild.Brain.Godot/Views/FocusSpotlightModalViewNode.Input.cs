@@ -119,6 +119,7 @@ public partial class FocusSpotlightModalViewNode : Control
     {
         if (_subscribedMutation != null)
         {
+            if (!ReferenceEquals(_subscribedMutation, _viewModel?.InspectionFocusMutation)) CancelHeldApply();
             _subscribedMutation.PropertyChanged -= OnInspectionMutationPropertyChanged;
             _subscribedMutation = null;
         }
@@ -137,6 +138,13 @@ public partial class FocusSpotlightModalViewNode : Control
             mut.IsContextExpanded = _contextToggleBtn.ButtonPressed;
         }
     }
+
+    /// <summary>
+    /// Ends a hold on Direct Apply that the button can no longer end. INVARIANT: a hold applies only while its button is
+    /// shown for its change. Leaving the view or moving to another change by keyboard raises no button-up, and the
+    /// hold's timer runs in the change's view model, so it would apply the change after the user left it.
+    /// </summary>
+    private void CancelHeldApply() => _subscribedMutation?.CancelDirectApply();
 
     private void OnDirectApplyButtonDown()
     {

@@ -116,7 +116,8 @@ public sealed class QuestionContextDiscovery
                 request.Settings.AgentProfiles,
                 ct,
                 PromptIds.AskDiscoveryScope,
-                request.DispatchPhaseName);
+                request.DispatchPhaseName,
+                workspaceRoot: symbolMap.WorkspaceRoot);
         }
         catch (InvalidOperationException ex) when (!ct.IsCancellationRequested)
         {

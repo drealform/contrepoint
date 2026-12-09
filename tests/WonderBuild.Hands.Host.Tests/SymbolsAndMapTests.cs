@@ -144,6 +144,31 @@ public sealed class SymbolsAndMapTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_pattern_exclude_skips_those_files_but_still_walks_every_subfolder()
+    {
+        _editor.Write("src/A.cs", "class A { }");
+        _editor.Write("src/deep/B.cs", "class B { }");
+        string ts = _editor.Write("src/deep/app.ts", "export const x = 1;\n");
+
+        var map = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50, customExcludes = new[] { "*.cs" } });
+
+        Assert.Equal(new[] { ts }, map.GetProperty("outlines").EnumerateArray().Select(o => o.GetProperty("filePath").GetString()));
+    }
+
+    [Theory]
+    [InlineData("app.js", "src/app.js", true)]
+    [InlineData("app.js", "src/MyApp.js", false)]
+    [InlineData("App.cs", "src/WebApp.cs", false)]
+    [InlineData(".g.cs", "src/Model.g.cs", true)]          // a leading '.' is a suffix, as in the Brain
+    [InlineData(".g.cs", "src/Model.cs", false)]
+    [InlineData(".vscode", "a/.vscode/settings.cs", true)]  // and still a folder name
+    [InlineData("*.min.js", "web/site.min.js", true)]
+    public void An_exclude_pattern_matches_a_bare_name_whole_unless_it_is_a_suffix(string pattern, string relative, bool expected)
+    {
+        Assert.Equal(expected, PathPatterns.Exclude(pattern)(relative));
+    }
+
+    [Fact]
     public async Task A_whole_method_is_replaced_by_its_roslyn_range()
     {
         string text = Box.Replace("\r\n", "\n");

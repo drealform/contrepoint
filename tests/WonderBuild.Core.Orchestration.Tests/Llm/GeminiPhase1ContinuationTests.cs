@@ -150,6 +150,45 @@ public sealed class GeminiPhase1ContinuationTests
         Assert.Single(handler.Requests);
     }
 
+    private static string TextReply(string text) =>
+        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"" + text + "\"}]},\"finishReason\":\"STOP\"}]," +
+        "\"usageMetadata\":{\"promptTokenCount\":100,\"candidatesTokenCount\":10,\"totalTokenCount\":110}}";
+
+    [Fact]
+    public async Task A_streamed_reply_without_the_forced_tool_fails_like_the_unstreamed_one()
+    {
+        OrchestrationToolInitializer.Register(TestPrompts.Catalog);
+        var handler = new ScriptedHandler("data: " + TextReply("Here is the code in prose.") + "\n\n");
+        var client = new GeminiClient(Gemini, new HttpClient(handler));
+
+        var chunks = new List<LlmStreamChunk>();
+        var error = await Assert.ThrowsAsync<System.InvalidOperationException>(async () =>
+        {
+            await foreach (var chunk in client.GenerateStreamWithUsageAsync(Request(anyTool: false))) chunks.Add(chunk);
+        });
+
+        Assert.Contains("stage_synthesized_code", error.Message);
+        Assert.Single(handler.Requests);                                    // a forced tool is not asked again
+        // The prose is progress only, as without streaming: it is never part of the answer.
+        Assert.DoesNotContain(chunks, c => !c.IsReasoning && !string.IsNullOrEmpty(c.Text));
+        Assert.Contains(chunks, c => c.IsReasoning && c.Text == "Here is the code in prose.");
+    }
+
+    [Fact]
+    public async Task A_streamed_reply_with_the_forced_tool_answers_with_its_arguments_only()
+    {
+        OrchestrationToolInitializer.Register(TestPrompts.Catalog);
+        string body =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Calling it now.\"},{\"functionCall\":{\"name\":\"stage_synthesized_code\",\"args\":{\"code\":\"x\"}}}]},\"finishReason\":\"STOP\"}]}";
+        var handler = new ScriptedHandler("data: " + body + "\n\n");
+        var client = new GeminiClient(Gemini, new HttpClient(handler));
+
+        var chunks = new List<LlmStreamChunk>();
+        await foreach (var chunk in client.GenerateStreamWithUsageAsync(Request(anyTool: false))) chunks.Add(chunk);
+
+        Assert.Equal("{\"code\":\"x\"}", string.Concat(chunks.Where(c => !c.IsReasoning).Select(c => c.Text)));
+    }
+
     [Fact]
     public void Phase_2_over_the_api_resends_phase_1s_request_and_answer_before_its_follow_up()
     {
@@ -175,5 +214,152 @@ public sealed class GeminiPhase1ContinuationTests
         Assert.Contains(TestPrompts.Catalog.Get(WonderBuild.Core.Prompts.PromptIds.TaskSynthesisContinueChat).Trim(), messages[^1].Content);
         Assert.Empty(newFiles);
         Assert.Null(chat.Handle);
+    }
+
+    [Fact]
+    public async Task A_streamed_reply_cut_off_by_max_tokens_is_handed_on_with_its_stop_reason()
+    {
+        string truncated =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"MAX_TOKENS\"}]}";
+        var handler = new ScriptedHandler("data: " + truncated + "\n\n");
+        var client = new GeminiClient(Gemini, new HttpClient(handler));
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var chunks = new List<LlmStreamChunk>();
+        await foreach (var chunk in client.GenerateStreamWithUsageAsync(plainRequest)) chunks.Add(chunk);
+
+        Assert.Equal("partial", string.Concat(chunks.Where(c => !c.IsReasoning).Select(c => c.Text)));
+        var notice = chunks[^1];
+        Assert.Equal("MAX_TOKENS", notice.StopReason);
+        Assert.Null(notice.Text);
+        Assert.Contains("[OUTPUT LIMIT]", notice.LogMessage);
+    }
+
+    [Fact]
+    public async Task An_unstreamed_reply_cut_off_by_max_tokens_is_handed_on_with_its_stop_reason()
+    {
+        string truncated =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"MAX_TOKENS\"}]}";
+        var client = new GeminiClient(Gemini, new HttpClient(new ScriptedHandler(truncated)));
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var response = await client.GenerateAsync(plainRequest);
+
+        Assert.Equal("partial", response.Content);
+        Assert.Equal("MAX_TOKENS", response.StopReason);
+    }
+
+    [Fact]
+    public async Task A_streamed_reply_with_another_non_stop_finish_reason_still_throws()
+    {
+        string blocked =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"SAFETY\"}]}";
+        var client = new GeminiClient(Gemini, new HttpClient(new ScriptedHandler("data: " + blocked + "\n\n")));
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var error = await Assert.ThrowsAsync<System.InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in client.GenerateStreamWithUsageAsync(plainRequest)) { }
+        });
+
+        Assert.Contains("SAFETY", error.Message);
+    }
+
+    [Fact]
+    public async Task An_unstreamed_reply_with_non_stop_finish_reason_throws()
+    {
+        string blocked =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"SAFETY\"}]}";
+        var handler = new ScriptedHandler(blocked);
+        var client = new GeminiClient(Gemini, new HttpClient(handler));
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var error = await Assert.ThrowsAsync<System.InvalidOperationException>(() => client.GenerateAsync(plainRequest));
+
+        Assert.Contains("SAFETY", error.Message);
+    }
+
+    [Fact]
+    public async Task A_stream_that_ends_after_content_without_a_finish_reason_throws()
+    {
+        string noFinish =
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}";
+        var handler = new ScriptedHandler("data: " + noFinish + "\n\n");
+        var client = new GeminiClient(Gemini, new HttpClient(handler));
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var error = await Assert.ThrowsAsync<System.InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in client.GenerateStreamWithUsageAsync(plainRequest)) { }
+        });
+
+        Assert.Contains("finish reason", error.Message);
+    }
+
+    private sealed class StallingStream : System.IO.Stream
+    {
+        private readonly byte[] _firstChunk;
+        private int _offset;
+
+        public StallingStream(string firstChunk) => _firstChunk = Encoding.UTF8.GetBytes(firstChunk);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new System.NotSupportedException();
+        public override long Position { get => throw new System.NotSupportedException(); set => throw new System.NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new System.NotSupportedException();
+        public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new System.NotSupportedException();
+        public override void SetLength(long value) => throw new System.NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new System.NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(System.Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < _firstChunk.Length)
+            {
+                int count = System.Math.Min(buffer.Length, _firstChunk.Length - _offset);
+                _firstChunk.AsMemory(_offset, count).CopyTo(buffer);
+                _offset += count;
+                return count;
+            }
+
+            await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+    }
+
+    private sealed class StallingHandler : HttpMessageHandler
+    {
+        private readonly string _firstChunk;
+        public StallingHandler(string firstChunk) => _firstChunk = firstChunk;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new StallingStream(_firstChunk))
+            });
+    }
+
+    [Fact]
+    public async Task A_stream_that_stalls_after_initial_content_times_out()
+    {
+        string firstChunk = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}]}}]}\n\n";
+        var client = new GeminiClient(Gemini, new HttpClient(new StallingHandler(firstChunk)))
+        {
+            StreamReadTimeout = System.TimeSpan.FromMilliseconds(80)
+        };
+        var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
+
+        var received = new List<string>();
+        await Assert.ThrowsAsync<System.TimeoutException>(async () =>
+        {
+            await foreach (var chunk in client.GenerateStreamWithUsageAsync(plainRequest))
+            {
+                if (!string.IsNullOrEmpty(chunk.Text)) received.Add(chunk.Text);
+            }
+        });
+
+        Assert.Equal(new[] { "hello" }, received);
     }
 }

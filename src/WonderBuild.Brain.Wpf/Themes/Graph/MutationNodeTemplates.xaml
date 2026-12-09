@@ -667,7 +667,7 @@
                                                AllowsTransparency="True"
                                                PopupAnimation="Fade">
                                             <Border Background="{DynamicResource SurfaceBackgroundBrush}"
-                                                    BorderBrush="{DynamicResource BorderLightBrush}"
+                                                    BorderBrush="{DynamicResource BorderMutedBrush}"
                                                     BorderThickness="1"
                                                     CornerRadius="6"
                                                     Padding="4"

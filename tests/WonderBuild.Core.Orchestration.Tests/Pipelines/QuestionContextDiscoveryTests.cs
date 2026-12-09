@@ -283,6 +283,77 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
             Assert.True(prompt.IndexOf(hintMarker, StringComparison.Ordinal) < prompt.IndexOf(bugMarker, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task DiscoveryStage_InAnotherWorkspace_StartsAFreshOutline_WhileAScopeChangeKeepsTheCachedOne()
+    {
+        var profile = new ModelProviderConfig
+        {
+            ProfileName = $"OutlineCache-{Guid.NewGuid():N}",
+            ProviderId = "scripted",
+            ModelName = "scripted-model",
+            MaxErrorRetriesBeforeFallback = 1,
+            SupportsForcedToolChoice = false,
+            CacheDiscoveryOutline = true,
+        };
+        var client = new ScriptedClient("""{"intent":"explain","required_files":["Src/F0.cs"]}""");
+
+        async Task<(string Prompt, IReadOnlyList<string> Chunks, List<string> Logs)> Phase0(string root, int files)
+        {
+            var outlines = Enumerable.Range(0, files)
+                .Select(i => new FileSymbolOutline($"{root}/Src/F{i}.cs", new List<OutlineSymbol> { new($"F{i}", "class", 1, 3) }))
+                .ToList();
+            var map = new WorkspaceSymbolMapPayload(outlines, root);
+            var peripheral = new FakeEditorPeripheral
+            {
+                IsConnected = true,
+                GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(map),
+                ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+                    paths.Select(p => (p, "class F0 {}")).ToList()),
+            };
+            // Large entries: the other workspace's removal notes stay under the share that would sort the outline again.
+            string outline = "=== WORKSPACE SYMBOL OUTLINE (PHASE 0 LEAN) ===\nLegend: [path] then the file's symbols.\n"
+                + string.Join("\n", outlines.Select(o => $"[{o.FilePath}]\n  class {o.Symbols[0].Name}\n"
+                    + string.Join("\n", Enumerable.Range(0, 80).Select(m => $"    Method{m}(int value, string name)"))))
+                + "\n================================================";
+            var ledger = new PromptCacheLedger();
+            var astSource = new WorkspaceSymbolContextSource(peripheral);
+            var hydration = new WorkspaceHydrationPhase(peripheral);
+            var stage = new DiscoveryStage(peripheral, astSource, new WorkspaceDiscoveryPhase(FactoryWith(profile, client), TestPrompts.Catalog),
+                hydration, new ReferenceExcerptPhase(peripheral), new RunContextExpander(peripheral, hydration, astSource, ledger), profile);
+            var run = new PipelineRun(
+                new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
+                new RunSegment(R0_BaseContext: "editor context"),
+                "Change F0",
+                attachments: null,
+                AttachmentPhases.Default,
+                reasoningEffort: null,
+                scopePatterns: null,
+                isQuickMode: false,
+                precomputedPhase0Ast: outline,
+                new RunSettings(new[] { profile }, profile.ProfileName, false, MutationSynthesisMode.Parallel, false))
+            {
+                PrecomputedSymbolMap = map,
+            };
+
+            var logs = new List<string>();
+            await foreach (var p in stage.RunAsync(run, CancellationToken.None))
+            {
+                if (p.LogMessage != null) logs.Add(p.LogMessage);
+            }
+            var request = client.Requests.Last();
+            return (string.Join("\n", request.Messages.Select(m => m.Content)), request.Messages.Select(m => m.Content).ToList(), logs);
+        }
+
+        var large = await Phase0("C:/WorkspaceLarge", files: 10);
+        var narrowed = await Phase0("C:/WorkspaceLarge", files: 9);   // a narrower folder scope in the same workspace
+        var small = await Phase0("C:/WorkspaceSmall", files: 1);
+
+        Assert.Contains(large.Chunks.First(c => c.Contains("[C:/WorkspaceLarge/Src/F0.cs]")), narrowed.Chunks);
+        Assert.DoesNotContain(narrowed.Logs, l => l.Contains("first Phase 0"));
+        Assert.DoesNotContain("C:/WorkspaceLarge", small.Prompt);
+        Assert.Contains(small.Logs, l => l.Contains("first Phase 0 of this profile in this workspace"));
+    }
+
     private DiscoveryStage Stage(FakeEditorPeripheral peripheral, PromptCacheLedger ledger)
     {
         var astSource = new WorkspaceSymbolContextSource(peripheral);

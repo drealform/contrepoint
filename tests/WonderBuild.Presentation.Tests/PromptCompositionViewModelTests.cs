@@ -406,3 +406,29 @@ public sealed class VialFluidLayoutCalculatorTests
         Assert.Equal(92.0, height);
     }
 }
+
+public sealed class PromptCompositionSizeDisplayTests
+{
+    [Theory]
+    [InlineData(1536, "1.5 KB")]
+    [InlineData(1024 * 1024, "1.00 MB")]
+    [InlineData(1024 * 1024 + 512 * 1024, "1.50 MB")]
+    [InlineData(500, "500 B")]
+    public void TotalContextSizeDisplay_ShowsKilobytesWithOneDecimalAndMegabytesWithTwo(int bytes, string expectedSize)
+    {
+        var original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            var vm = new PromptCompositionViewModel(new DummyClipboardService());
+            var segment = new PromptSegmentItem("R", "Workspace", "x", bytes, 10, 100.0, "Cached", "#CE9178");
+            vm.UpdateComposition(new PromptCompositionRecord(Segments: new List<PromptSegmentItem> { segment }, PhaseId: "P", PhaseName: "P"));
+
+            Assert.Equal($"10 tokens ({expectedSize})", vm.TotalContextSizeDisplay);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+}

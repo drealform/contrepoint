@@ -54,6 +54,7 @@ public partial class CommitDialogModalViewNode : Control
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         Visible = true;
+        MoveToFront(); // above a floating Quick Ask panel opened earlier (it moves itself to the front)
         _palette = CelestialThemePalette.Get(UserSettingsManager.Instance.Current.GraphTheme);
         ApplyPalette();
 

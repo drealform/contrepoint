@@ -155,6 +155,60 @@ describe('change baseline: direct apply', () => {
     assert.equal(mutationTracker.currentTarget, null);
   });
 
+  /** The change the next queued command armed: an expired apply must leave it armed. */
+  const armNext = () => mutationTracker.armFromPayload(
+    { mutationId: 'mut-next', filePath: FILE, action: 'ReplaceBlock', anchor: 'return 1;' }, FILE, 'return 10;');
+
+  it('an apply that starts past its time limit leaves the armed change and the editor alone', async () => {
+    stub(fs, 'existsSync', () => false);
+    const { state } = editableDocument(BASELINE);
+    let shows = 0;
+    stub(vscode.window, 'showTextDocument', async () => { shows++; return undefined; });
+    armNext();
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE), new EditTicket(1000, () => 5000));
+
+    assert.equal(result.failureStage, 'TimeLimit');
+    assert.equal(mutationTracker.currentTarget?.mutationId, 'mut-next');
+    assert.deepEqual([shows, state.edits, state.saves], [0, 0, 0]);
+  });
+
+  it('an apply whose time limit passes while the file opens neither shows nor reloads it', async () => {
+    stub(fs, 'existsSync', () => true);
+    stub(fs, 'readFileSync', () => BASELINE + '\n// changed on disk'); // a stale buffer the apply would reload
+    const { doc, state } = editableDocument(BASELINE);
+    let clock = 0;
+    let shows = 0;
+    const commands: string[] = [];
+    stubCommands((command) => { commands.push(command); return undefined; });
+    stub(vscode.workspace, 'openTextDocument', async () => { clock = 5000; armNext(); return doc; });
+    stub(vscode.window, 'showTextDocument', async () => { shows++; return undefined; });
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE), new EditTicket(1000, () => clock));
+
+    assert.equal(result.failureStage, 'TimeLimit');
+    assert.equal(mutationTracker.currentTarget?.mutationId, 'mut-next');
+    assert.deepEqual([shows, state.edits, state.saves], [0, 0, 0]);
+    assert.deepEqual(commands, []);
+  });
+
+  it('an apply whose time limit passes while it reloads a stale buffer does not go on to revert it', async () => {
+    stub(fs, 'existsSync', () => true);
+    stub(fs, 'readFileSync', () => BASELINE + '\n// changed on disk');
+    editableDocument(BASELINE);
+    const editor = await (vscode.window.showTextDocument as any)();
+    const edit = editor.edit;
+    let clock = 0;
+    editor.edit = async (build: any) => { const done = await edit(build); clock = 5000; return done; };
+    const commands: string[] = [];
+    stubCommands((command) => { commands.push(command); return undefined; });
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE), new EditTicket(1000, () => clock));
+
+    assert.equal(result.failureStage, 'TimeLimit');
+    assert.deepEqual(commands, []);
+  });
+
   it('arms nothing when locating outlasts the time limit', async () => {
     stub(fs, 'existsSync', () => true);
     let clipboardWrites = 0;
@@ -166,6 +220,45 @@ describe('change baseline: direct apply', () => {
     await assert.rejects(locateAndPrepareMutation(replaceReturn2(BASELINE), new EditTicket(1000, () => clock)), /took longer than/);
 
     assert.equal(clipboardWrites, 0);
+    assert.equal(mutationTracker.currentTarget, null);
+  });
+
+  it('a locate that runs out of time while arming shows no warning', async () => {
+    stub(fs, 'existsSync', () => true);
+    const warnings: string[] = [];
+    stub(vscode.window, 'showWarningMessage', async (message: string) => { warnings.push(message); return undefined; });
+    editableDocument(BASELINE);
+    let clock = 0;
+    stubCommands(() => { clock = 5000; return undefined; });
+
+    // No baseline: the "cannot check for edits" warning would fire once the time limit allowed it.
+    await assert.rejects(locateAndPrepareMutation(replaceReturn2(null), new EditTicket(1000, () => clock)), /took longer than/);
+
+    assert.deepEqual(warnings, []);
+  });
+
+  it('a locate without a baseline shows the warning once it has committed', async () => {
+    stub(fs, 'existsSync', () => true);
+    const warnings: string[] = [];
+    stub(vscode.window, 'showWarningMessage', async (message: string) => { warnings.push(message); return undefined; });
+    editableDocument(BASELINE);
+    stubCommands(() => undefined);
+
+    await locateAndPrepareMutation(replaceReturn2(null), new EditTicket(1000, () => 0));
+
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /cannot check/);
+  });
+
+  it('a locate that starts past its time limit neither shows the file nor arms anything', async () => {
+    stub(fs, 'existsSync', () => true);
+    editableDocument(BASELINE);
+    let shows = 0;
+    stub(vscode.window, 'showTextDocument', async () => { shows++; return undefined; });
+
+    await assert.rejects(locateAndPrepareMutation(replaceReturn2(BASELINE), new EditTicket(1000, () => 5000)), /took longer than/);
+
+    assert.equal(shows, 0);
     assert.equal(mutationTracker.currentTarget, null);
   });
 

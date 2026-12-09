@@ -49,7 +49,8 @@ public sealed class WorkspaceDiscoveryPhase
     /// The discovery call. <paramref name="scopePromptId"/> is its role (a task's by default, a question's for an Ask);
     /// <paramref name="dispatchPhaseName"/> names the call in telemetry, null for Phase 0's (derived from the schema);
     /// <paramref name="scopeExtraPromptIds"/> are prompts added after the role, in order (the errors-pill hint, a Bug
-    /// run's), null for none.
+    /// run's), null for none. <paramref name="workspaceRoot"/> keys the outline cache (Cache A) with the profile, so
+    /// another workspace starts afresh.
     /// </summary>
     public async Task<DiscoveryResult> RequestFilesAsync(
         LedgerSnapshot ledger,
@@ -64,7 +65,8 @@ public sealed class WorkspaceDiscoveryPhase
         string scopePromptId = PromptIds.TaskDiscoveryScope,
         string? dispatchPhaseName = null,
         IReadOnlyList<string>? scopeExtraPromptIds = null,
-        string? architecturalScope = null)
+        string? architecturalScope = null,
+        string? workspaceRoot = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         var sw = Stopwatch.StartNew();
@@ -95,8 +97,9 @@ public sealed class WorkspaceDiscoveryPhase
         // chunk that changed. Local proxies have no prompt cache.
         // Entries unchanged since this profile's last Phase 0 keep their place; new and changed ones go last.
         bool cacheOutline = effectiveProfile.CacheDiscoveryOutline && !effectiveProfile.KeepProxyChats;
+        string cacheKey = DiscoveryOutlineCacheTracker.KeyFor(effectiveProfile.ProfileName, workspaceRoot);
         var arranged = cacheOutline
-            ? DiscoveryOutlineCacheTracker.Shared.Arrange(effectiveProfile.ProfileName, phase0Ast, DateTimeOffset.UtcNow)
+            ? DiscoveryOutlineCacheTracker.Shared.Arrange(cacheKey, phase0Ast, DateTimeOffset.UtcNow)
             : null;
         var outlineChunks = arranged?.Chunks;
 
@@ -112,7 +115,7 @@ public sealed class WorkspaceDiscoveryPhase
 
         string effectiveCacheKey = composed.Proof.SessionPrefixHash;
         var cacheExpectation = outlineChunks is { Chunks.Count: > 0 }
-            ? DiscoveryOutlineCacheTracker.Shared.Track(effectiveProfile.ProfileName, composed.Messages, DateTimeOffset.UtcNow,
+            ? DiscoveryOutlineCacheTracker.Shared.Track(cacheKey, composed.Messages, DateTimeOffset.UtcNow,
                 toolTokens: composed.Composition.Segments.FirstOrDefault(s => s.Id == "T0")?.EstimatedTokens ?? 0)
             : null;
         string? outlineLayout = arranged == null ? null
@@ -128,12 +131,12 @@ public sealed class WorkspaceDiscoveryPhase
         if (padsToLast && messages.Count > 0)
         {
             var tracker = DiscoveryOutlineCacheTracker.Shared;
-            int padding = tracker.PaddingFor(effectiveProfile.ProfileName, TokenEstimator.EstimateTokens(messages) + toolTokens, DateTimeOffset.UtcNow);
+            int padding = tracker.PaddingFor(cacheKey, TokenEstimator.EstimateTokens(messages) + toolTokens, DateTimeOffset.UtcNow);
             if (padding > 0)
             {
                 var last = messages[^1];
                 messages = messages.Take(messages.Count - 1)
-                    .Append(last with { Content = DiscoveryOutlineCacheTracker.Filler(padding, tracker.Ratio(effectiveProfile.ProfileName)) + last.Content })
+                    .Append(last with { Content = DiscoveryOutlineCacheTracker.Filler(padding, tracker.Ratio(cacheKey)) + last.Content })
                     .ToList();
                 outlineLayout = $"{outlineLayout ?? "outline"}; padded ~{padding:N0} tokens to the last Phase 0's size";
             }
@@ -177,7 +180,7 @@ public sealed class WorkspaceDiscoveryPhase
             usage = SumUsage(usage, lastUsage);
             if (padsToLast && lastUsage is { InputTokens: > 0 })
             {
-                DiscoveryOutlineCacheTracker.Shared.RecordPrompt(effectiveProfile.ProfileName, lastUsage.InputTokens,
+                DiscoveryOutlineCacheTracker.Shared.RecordPrompt(cacheKey, lastUsage.InputTokens,
                     TokenEstimator.EstimateTokens(messages) + toolTokens, DateTimeOffset.UtcNow);
             }
             string? cacheLog = cacheExpectation?.Describe(lastUsage?.CachedTokens, outlineLayout);

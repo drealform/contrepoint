@@ -109,12 +109,13 @@ public sealed partial class PromptPipelineCoordinator
         return true;
     }
 
-    async Task ICorrectionPipeline.ExecuteAsync(string promptText, PromptType promptType)
+    async Task<bool> ICorrectionPipeline.ExecuteAsync(string promptText, PromptType promptType)
     {
-        if (RefusedWhileConnectionLost(promptType)) return;
-        if (!await WaitForSessionSwitchAsync() || IsGenerating) return;
+        if (RefusedWhileConnectionLost(promptType)) return false;
+        if (!await WaitForSessionSwitchAsync() || IsGenerating) return false;
         // Never a Craft run; explicit false so it does not take the prompt bar's one-shot Craft stub tick.
         await RunContextAsync(BeginExecution(promptText, null, AttachmentPhases.Default, promptType: promptType, explicitUseCraftStub: false));
+        return true;
     }
 
     /// <summary>

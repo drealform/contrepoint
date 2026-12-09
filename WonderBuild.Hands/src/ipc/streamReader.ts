@@ -1,8 +1,12 @@
+import { StringDecoder } from 'string_decoder';
+
 export class JsonRpcStreamReader {
   private buffer = '';
+  // A multi-byte UTF-8 character can be split across two pipe chunks; the decoder holds the partial bytes until the rest arrives.
+  private decoder = new StringDecoder('utf8');
 
   public append(chunk: Buffer | string): string[] {
-    this.buffer += chunk.toString();
+    this.buffer += typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
     const messages: string[] = [];
     let boundary = this.buffer.indexOf('\n');
 
@@ -21,5 +25,6 @@ export class JsonRpcStreamReader {
 
   public clear(): void {
     this.buffer = '';
+    this.decoder = new StringDecoder('utf8');
   }
 }

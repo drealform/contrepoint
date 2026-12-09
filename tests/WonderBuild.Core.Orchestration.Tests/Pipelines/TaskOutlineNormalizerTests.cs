@@ -103,6 +103,15 @@ public sealed class TaskOutlineNormalizerTests
     }
 
     [Fact]
+    public void NormalizeTarget_NullOrBlankEntryInDependsOn_IsDropped()
+    {
+        var target = new MutationTarget("t2", "src/Foo.cs", "d", "Run", MutationAction.ReplaceBlock, "void Run()",
+            DependsOn: new string[] { null!, " ", "t1" });
+
+        Assert.Equal(new[] { "t1" }, TaskOutlineNormalizer.NormalizeTarget(target).DependsOn);
+    }
+
+    [Fact]
     public void NormalizeTarget_BlockEditWithoutSymbol_NamesTheFile()
     {
         var target = new MutationTarget("t1", "src/Foo.cs", "d", "", MutationAction.DeleteBlock, "using System;");

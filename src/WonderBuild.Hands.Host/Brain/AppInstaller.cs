@@ -244,7 +244,14 @@ public sealed class AppInstaller : IDisposable
         if (AppRelease.FindProgram(offer.TargetFolder, program) is { } existing) return existing;
 
         bool createdVersionFolder = !Directory.Exists(VersionFolder);
-        Directory.CreateDirectory(VersionFolder);
+        try
+        {
+            Directory.CreateDirectory(VersionFolder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new AppInstallException($"The app folder {VersionFolder} could not be created: {ex.Message}", ex);
+        }
         string token = Guid.NewGuid().ToString("N").Substring(0, 8);
         string download = Path.Combine(VersionFolder, $".download-{token}.zip");
         string partial = Path.Combine(VersionFolder, $".partial-{token}");
@@ -255,20 +262,27 @@ public sealed class AppInstaller : IDisposable
             Unpack(offer.File, download, partial);
             if (AppRelease.FindProgram(partial, program) == null) throw new AppInstallException($"The downloaded file {offer.File.Name} has no {program}.");
 
-            // A folder left without its program (removed by antivirus or by hand) would block every install: replace it.
-            if (Directory.Exists(offer.TargetFolder) && AppRelease.FindProgram(offer.TargetFolder, program) == null)
-            {
-                _log($"The app folder {offer.TargetFolder} has no {program}; replacing it.");
-                Directory.Delete(offer.TargetFolder, recursive: true);
-            }
-
             try
             {
+                // A folder left without its program (removed by antivirus or by hand) would block every install: replace it.
+                if (Directory.Exists(offer.TargetFolder) && AppRelease.FindProgram(offer.TargetFolder, program) == null)
+                {
+                    _log($"The app folder {offer.TargetFolder} has no {program}; replacing it.");
+                    Directory.Delete(offer.TargetFolder, recursive: true);
+                }
+
                 Directory.Move(partial, offer.TargetFolder);
             }
-            catch (IOException) when (Directory.Exists(offer.TargetFolder))
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _log($"Another window installed {offer.TargetFolder} first; using it.");
+                // Another window may have installed it first; otherwise the folder could not be replaced (a file in use,
+                // e.g. scanned by antivirus, or no access), which the user is told instead of the install failing silently.
+                if (AppRelease.FindProgram(offer.TargetFolder, program) is { } installed)
+                {
+                    _log($"Another window installed {offer.TargetFolder} first; using it.");
+                    return installed;
+                }
+                throw new AppInstallException($"The app could not be put in {offer.TargetFolder}: {ex.Message}", ex);
             }
 
             return AppRelease.FindProgram(offer.TargetFolder, program)

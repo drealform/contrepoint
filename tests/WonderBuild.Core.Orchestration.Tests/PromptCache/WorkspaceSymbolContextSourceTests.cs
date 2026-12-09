@@ -273,6 +273,65 @@ public sealed class WorkspaceSymbolContextSourceTests
     }
 
     [Fact]
+    public void FormatPhase1TargetedExtendedAst_OverTheHardLimit_PrunesFilesUnderIt()
+    {
+        var outlines = Enumerable.Range(1, 30)
+            .Select(i => ClassFile($"{Ws}/src/Wpf/ViewModels/Sibling{i:00}ViewModel.cs", $"Sibling{i:00}ViewModel", $"Load{i}(int id) : void"))
+            .ToList();
+        var symbolMap = new WorkspaceSymbolMapPayload(outlines, Ws);
+        var source = new WorkspaceSymbolContextSource(null);
+        const int hardLimit = 150;
+
+        string full = source.FormatPhase1TargetedExtendedAst(symbolMap, new[] { outlines[0].FilePath }, maxAstTokens: 5);
+        string pruned = source.FormatPhase1TargetedExtendedAst(
+            symbolMap, new[] { outlines[0].FilePath }, maxAstTokens: 5, maxAstTokenLimit: hardLimit);
+
+        // The outline lists a file as "[path]"; the inventory after it lists the pruned ones by file name only.
+        static string OutlinePart(string ast)
+        {
+            int inventory = ast.IndexOf(WonderBuild.Core.Llm.PromptCache.RunContextSections.FileInventoryHeader, StringComparison.Ordinal);
+            return (inventory < 0 ? ast : ast[..inventory]).TrimEnd();
+        }
+        static int Shown(string ast) => OutlinePart(ast).Split("ViewModel.cs]").Length - 1;
+
+        Assert.Equal(30, Shown(full));
+        Assert.InRange(Shown(pruned), 1, 29);
+        Assert.True(WonderBuild.Core.Llm.TokenEstimator.EstimateTokens(OutlinePart(pruned)) <= hardLimit);
+    }
+
+    [Fact]
+    public async Task GetPhase0LeanAstAsync_WorkspaceUnderExcludedParentFolder_MatchesExclusionsOnRelativePath()
+    {
+        string rootUnderBuild = OperatingSystem.IsWindows() ? "C:/projects/build/myrepo" : "/projects/build/myrepo";
+        var outlines = new List<FileSymbolOutline>
+        {
+            ClassFile($"{rootUnderBuild}/src/App.cs", "App", "Run() : void"),
+            ClassFile($"{rootUnderBuild}/build/Gen.cs", "Gen", "Make() : void")
+        };
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(new(outlines, rootUnderBuild))
+        };
+        var repo = new FakeExclusionRepo(new[] { "**/build/**", "**/out/**" });
+        var source = new WorkspaceSymbolContextSource(peripheral, repo, () => "ws-build");
+
+        var (ast, _, fileCount) = await source.GetPhase0LeanAstAsync();
+
+        Assert.Equal(1, fileCount);
+        Assert.Contains("src/App.cs", ast);
+        Assert.DoesNotContain("build/Gen.cs", ast);
+    }
+
+    private sealed class FakeExclusionRepo(string[] excludes) : WonderBuild.Core.History.IWorkspaceExclusionRepository
+    {
+        public Task<WonderBuild.Core.Models.WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default) =>
+            Task.FromResult(new WonderBuild.Core.Models.WorkspaceExclusionRecord { Id = workspaceKey, Exclusions = excludes.ToList() });
+        public Task SaveExclusionsAsync(WonderBuild.Core.Models.WorkspaceExclusionRecord record, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<WonderBuild.Core.Models.WorkspaceExclusionRecord>> ListWorkspaceExclusionsAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<WonderBuild.Core.Models.WorkspaceExclusionRecord>>(Array.Empty<WonderBuild.Core.Models.WorkspaceExclusionRecord>());
+    }
+
+    [Fact]
     public void ResolveSingleProjectRoot_SupportsLanguageAgnosticMarkers_AndMemoizes()
     {
         var tempBase = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wb_proj_test_" + System.Guid.NewGuid().ToString("N"));

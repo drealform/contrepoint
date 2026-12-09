@@ -51,6 +51,68 @@ public static class JsonStabilizer
         return false;
     }
 
+    /// <summary>
+    /// True when repairing <paramref name="rawJson"/> required closing an unterminated string literal at EOF or
+    /// appending more than one missing closing delimiter (e.g. truncated mid-array or mid-nested-object at an output
+    /// token limit). A single missing outer brace on an otherwise complete object is not treated as truncation.
+    /// Only the last JSON value in the text is judged: prose around it (a model's lead-in or closing remark) is not
+    /// JSON, so a quote or a bracket there says nothing about where the answer stopped.
+    /// </summary>
+    public static bool AppearsTruncated(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson)) return false;
+
+        string text = StripMarkdownFences(rawJson, out _);
+        text = StripComments(text, out _);
+        text = SanitizeQuotesAndTokens(text, out _, out _, out _, out _, out _);
+        return LastJsonValueIsCutOff(text);
+    }
+
+    /// <summary>
+    /// Whether the text ends inside a JSON value: in an open string, or with more than one delimiter still open.
+    /// Outside any value (before the first one, and after a value closed) every character is skipped until a value
+    /// starts, so text around the JSON is never read as part of it. A value starts at '{', or at a '[' followed by
+    /// '{', '[', '"' or ']': a bracket in prose ("see [1 below") is followed by something else.
+    /// </summary>
+    private static bool LastJsonValueIsCutOff(string text)
+    {
+        var open = new Stack<char>();
+        bool inString = false;
+        bool isEscaped = false;
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (open.Count == 0)
+            {
+                if (c == '{' || (c == '[' && StartsJsonArray(text, i))) open.Push(c);
+                continue;
+            }
+
+            if (inString)
+            {
+                if (isEscaped) isEscaped = false;
+                else if (c == '\\') isEscaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+
+            if (c == '"') inString = true;
+            else if (c == '{' || c == '[') open.Push(c);
+            else if ((c == '}' && open.Peek() == '{') || (c == ']' && open.Peek() == '[')) open.Pop();
+        }
+
+        return inString || open.Count > 1;
+    }
+
+    private static bool StartsJsonArray(string text, int bracket)
+    {
+        int next = bracket + 1;
+        while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
+        // A '[' that ends the text is an array the answer stopped in.
+        return next >= text.Length || text[next] is '{' or '[' or '"' or ']';
+    }
+
     private static string RepairCore(string? rawJson, out IReadOnlyList<string> issuesFixed)
     {
         if (string.IsNullOrWhiteSpace(rawJson))
@@ -654,6 +716,15 @@ public static class JsonStabilizer
         var sb = new StringBuilder(text);
         if (inString)
         {
+            // A cut inside an escape would escape the closing quote: drop the unfinished escape first.
+            if (isEscaped)
+            {
+                sb.Length--;
+            }
+            else
+            {
+                TrimUnfinishedUnicodeEscape(sb);
+            }
             sb.Append('"');
         }
 
@@ -673,5 +744,30 @@ public static class JsonStabilizer
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>Drops a trailing <c>\u</c> escape cut before its four hex digits (an odd run of backslashes before the u).</summary>
+    private static void TrimUnfinishedUnicodeEscape(StringBuilder sb)
+    {
+        int end = sb.Length;
+        int hexDigits = 0;
+        while (hexDigits < 4 && end - hexDigits - 1 >= 0 && Uri.IsHexDigit(sb[end - hexDigits - 1]))
+        {
+            hexDigits++;
+        }
+
+        for (int digits = Math.Min(hexDigits, 3); digits >= 0; digits--)
+        {
+            int u = end - digits - 1;
+            if (u < 1 || sb[u] != 'u') continue;
+
+            int backslashes = 0;
+            while (u - backslashes - 1 >= 0 && sb[u - backslashes - 1] == '\\') backslashes++;
+            if (backslashes % 2 == 1)
+            {
+                sb.Length = u - 1;
+                return;
+            }
+        }
     }
 }

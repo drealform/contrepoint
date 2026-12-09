@@ -109,7 +109,7 @@ export function planEdit(
     const anchorLine = locatedRange.start.line;
     const targetLineText = document.lineCount > 0 ? document.lineAt(anchorLine).text : '';
     const targetIndent = (targetLineText.match(/^[ \t]*/) ?? [''])[0];
-    text = mode === 'direct' && traits.isDelete ? '' : alignIndentation(rawCode, targetIndent, false);
+    text = mode === 'direct' && traits.isDelete ? '' : alignIndentation(rawCode, targetIndent, false, document.languageId);
   }
 
   return {
@@ -370,7 +370,7 @@ export function buildAdditionLineReplacement(
     const targetLineText = document.lineCount > 0 ? document.lineAt(Math.min(indentLine, document.lineCount - 1)).text : '';
     const match = targetLineText.match(/^[ \t]*/);
     const targetIndent = match ? match[0] : '';
-    let aligned = alignIndentation(rawCode, targetIndent, false);
+    let aligned = alignIndentation(rawCode, targetIndent, false, document.languageId);
     if (!aligned.startsWith('\n')) {
       aligned = `\n${aligned}`;
     }
@@ -394,7 +394,7 @@ export function buildAdditionLineReplacement(
     targetIndent = `${targetIndent}    `;
   }
 
-  const alignedNewCode = alignIndentation(rawCode, targetIndent, false);
+  const alignedNewCode = alignIndentation(rawCode, targetIndent, false, document.languageId);
   const isMarkupLine = trimmedExisting.startsWith('<');
   const separator = alignedNewCode.includes('\n') && !isMarkupLine ? '\n\n' : '\n';
   const payload = `${alignedNewCode}${separator}${existingLine}`;

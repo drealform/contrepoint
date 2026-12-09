@@ -112,31 +112,39 @@ public sealed class ArchScopeCoverageEvaluator
                 cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Full, total, total, $"☌ {sub.Title}", null, FullOpacity, true);
                 inScopeIds.Add(sub.Id);
             }
-            else if (scopeMatcher != null)
+            else
             {
-                int matched = subFiles.Count(scopeMatcher);
-
-                if (total > 0 && matched == total)
+                // A pinned step (or a pinned room, expanded above) puts its project partly in scope, as the run scope
+                // and the live overlays count it: the step's own files are the matched part.
+                var pinnedStepFiles = PinnedStepFiles(sub, pinnedSet);
+                int matched = 0, inFolders = 0;
+                if (scopeMatcher != null || pinnedStepFiles != null)
                 {
-                    cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Full, matched, total, $"☌ {scopeLabel}", null, FullOpacity, false);
+                    foreach (var f in subFiles)
+                    {
+                        bool inFolder = scopeMatcher != null && scopeMatcher(f);
+                        if (inFolder) inFolders++;
+                        if (inFolder || pinnedStepFiles?.Contains(f) == true) matched++;
+                    }
+                }
+                bool folderCoversAll = total > 0 && inFolders == total;
+
+                if (folderCoversAll)
+                {
+                    cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Full, total, total, $"☌ {scopeLabel}", null, FullOpacity, false);
                     inScopeIds.Add(sub.Id);
                 }
-                else if (matched > 0)
+                else if (matched > 0 || pinnedStepFiles != null)
                 {
                     cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Partial, matched, total, $"Partial {matched}/{total} files", null, FullOpacity, false);
                     inScopeIds.Add(sub.Id);
                 }
                 else
                 {
+                    // Out of every folder scope, or only Arch Nodes pinned and none of them is this node or one of its steps.
                     double opacity = alert.RequiresVisibilityGuardrail ? FullOpacity : DimmedOutOfScopeOpacity;
                     cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.OutOfScope, 0, total, null, null, opacity, false);
                 }
-            }
-            else
-            {
-                // Only Arch Nodes pinned, and this node is not pinned
-                double opacity = alert.RequiresVisibilityGuardrail ? FullOpacity : DimmedOutOfScopeOpacity;
-                cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.OutOfScope, 0, total, null, null, opacity, false);
             }
 
             coverage[sub.Id] = cov;
@@ -356,6 +364,27 @@ public sealed class ArchScopeCoverageEvaluator
         }
 
         return new ArchCanvasFilterResult(mode, taskVisible, coverage, portals);
+    }
+
+    /// <summary>
+    /// The anchor files of <paramref name="sub"/>'s pinned steps (<paramref name="pinnedSet"/> has room pins expanded);
+    /// null when none of its steps is pinned.
+    /// </summary>
+    private static HashSet<string>? PinnedStepFiles(ArchSubsystemNode sub, HashSet<string> pinnedSet)
+    {
+        if (pinnedSet.Count == 0 || sub.Level1Graph is not { } graph) return null;
+        HashSet<string>? files = null;
+        foreach (var step in graph.Steps)
+        {
+            if (!pinnedSet.Contains(step.Id)) continue;
+            files ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var anchor in step.SafeAnchors)
+            {
+                string rel = ArchSymbolUtilities.NormalizeRelativePath(anchor.RelativeFilePath);
+                if (rel.Length > 0) files.Add(rel);
+            }
+        }
+        return files;
     }
 
     private static List<string> CollectScopePatterns(IReadOnlyList<WorkspaceScopeDefinition>? scopes)

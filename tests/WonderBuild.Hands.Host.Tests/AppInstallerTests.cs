@@ -238,6 +238,32 @@ public sealed class AppInstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stale_folder_that_cannot_be_replaced_fails_with_a_message_naming_it()
+    {
+        if (!OperatingSystem.IsWindows()) return; // only Windows refuses to delete a folder holding a file in use
+
+        byte[] zip = Zip(("Contrepoint.Wpf.exe", "exe"));
+        const string name = "contrepoint-wpf-win-x64-0.9.0.zip";
+        using var server = new FakeRelease();
+        server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip))));
+        server.Add($"/v{Version}/{name}", zip);
+        string stale = Path.Combine(_root, "app", Version, "app-wpf-win-x64");
+        Directory.CreateDirectory(stale);
+        string locked = Path.Combine(stale, "readme.txt"); // no program, and a file another process holds open
+        using var hold = new FileStream(locked, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+
+        var result = await installer.ProvideAsync("wpf", (_, _) => Task.FromResult(AppChoice.Download), (_, _) => Task.FromResult(false), CancellationToken.None);
+
+        Assert.Equal(AppProvision.Failed, result.Outcome);
+        Assert.Contains(stale, result.Message);
+
+        var offer = await installer.PrepareAsync("wpf", CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<AppInstallException>(() => installer.InstallAsync(offer, CancellationToken.None));
+        Assert.Contains(stale, ex.Message);
+    }
+
+    [Fact]
     public async Task A_manifest_over_the_limit_is_refused()
     {
         using var server = new FakeRelease();

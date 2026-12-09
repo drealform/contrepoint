@@ -41,9 +41,11 @@ Positions and ranges are 0-based, as in LSP: `{ "line": 0, "character": 4 }` and
 Without a language-server range, a whole method in a C-family file is found by balancing its braces from the declaration line. `direct` refuses that range. `arm` selects it, and when the closing brace is missing (the range then ends where the next declaration starts) adds a warning to check it. A `fallbackMode` parameter from older clients is ignored. With `languageId` `rust`, the
 scan reads lifetimes and loop labels (`'a`, `'outer:`) as code and skips raw strings (`r#"…"#`), as Rust does.
 
-Returns `{ plan }`, which is one of:
-- **An edit:** `{ ok: true, traits, resolution, locatedRange, editRange, text, nextBaselineText }`. Replace `editRange` with `text`. `resolution` says how the target was found: `source`, `warnings` to show the user, `isDegradedSignatureOnly`, `resolvedTargetSymbol` and `preserveMembers`.
+Returns `{ plan, resolution }`. `plan` is one of:
+- **An edit:** `{ ok: true, traits, resolution, locatedRange, editRange, text, nextBaselineText, warnings }`. Replace `editRange` with `text`. `resolution` says how the target was found: `source`, `warnings` to show the user, `isDegradedSignatureOnly`, `resolvedTargetSymbol` and `preserveMembers`. The plan's own `warnings` say how the edit was adjusted (an `arm` plan that keeps the attributes or doc comment the replacement leaves out); show them after the resolution's.
 - **A refusal:** `{ ok: false, stage, reason, revealRange? }`. `stage` is `Locator`, `Drift` or `Validation`. `reason` is shown to the user, and a reason starting with `Conflict:` is a conflict. When there is a `revealRange`, select it so the user sees where the change was aimed.
+
+The top-level `resolution` is the same summary as an edit's, and is also there when the plan was refused after the target was found (`null` when locating itself refused), so its `warnings` can be shown either way.
 
 **`locator/verifyEdit`**
 

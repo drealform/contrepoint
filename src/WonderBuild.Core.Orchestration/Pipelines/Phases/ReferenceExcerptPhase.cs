@@ -71,7 +71,17 @@ public sealed class ReferenceExcerptPhase
             .ToList();
 
         string unresolved = payload.UnresolvedSymbols.Count > 0 ? $"; unresolved: {string.Join(", ", payload.UnresolvedSymbols)}" : string.Empty;
-        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s) for {string.Join(", ", symbols)}{unresolved}";
+        // Files the editor's index named for a usage that no longer exist anywhere: deleted, so they hold nothing to
+        // update and stay out of the prompt, but the skip is reported rather than silent.
+        var skippedFiles = payload.SkippedFiles ?? Array.Empty<string>();
+        string skipped = string.Empty;
+        if (skippedFiles.Count > 0)
+        {
+            Serilog.Log.Warning("[USAGE EXCERPTS] The editor's index named files that no longer exist; their usages were skipped: {Files}", skippedFiles);
+            skipped = $"; skipped (no longer exist): {string.Join(", ", skippedFiles.Select(f => WorkspaceSymbolFormatter.ToDisplayPath(f, workspaceRoots)))}";
+        }
+
+        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s) for {string.Join(", ", symbols)}{unresolved}{skipped}";
         return new Result(Format(kept, workspaceRoots), log);
     }
 

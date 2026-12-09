@@ -13,7 +13,9 @@ public static class PathPatterns
 {
     /// <summary>
     /// An exclude pattern as a test: a glob matches the path (one starting <c>**/</c> anywhere in it); a bare name
-    /// matches that file or folder anywhere; a name ending in '/' matches that folder.
+    /// matches that file or folder anywhere, whole ("app.js" never excludes "MyApp.js"); a name ending in '/' matches
+    /// that folder; a bare name starting '.' is also a suffix (".g.cs" excludes "Model.g.cs"), as in the Brain's
+    /// ExclusionPatternMatcher.
     /// </summary>
     public static Func<string, bool> Exclude(string raw)
     {
@@ -26,10 +28,13 @@ public static class PathPatterns
         }
         string name = p.TrimEnd('/').ToLowerInvariant();
         bool folderOnly = p.EndsWith("/", StringComparison.Ordinal);
+        bool suffix = !folderOnly && name.StartsWith(".", StringComparison.Ordinal);
         return relative =>
         {
             string path = "/" + relative.ToLowerInvariant();
-            return path.Contains("/" + name + "/") || (!folderOnly && path.EndsWith("/" + name, StringComparison.Ordinal));
+            return path.Contains("/" + name + "/")
+                || (!folderOnly && path.EndsWith("/" + name, StringComparison.Ordinal))
+                || (suffix && path.EndsWith(name, StringComparison.Ordinal));
         };
     }
 

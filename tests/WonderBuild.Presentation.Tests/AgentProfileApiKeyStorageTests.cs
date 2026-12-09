@@ -254,4 +254,77 @@ public sealed class AgentProfileApiKeyStorageTests : IDisposable
 
         Assert.Null(_manager.GetStoredProfileApiKey(second, [second]));
     }
+
+    [Fact]
+    public void Renaming_a_profile_updates_active_fallback_discovery_and_synthesis_references()
+    {
+        var settings = new UserSettings
+        {
+            ActiveProfileName = "Fast",
+            AgentProfiles =
+            [
+                new() { ProfileName = "Fast", ProviderId = "openai", ModelName = "m1" },
+                new()
+                {
+                    ProfileName = "Main",
+                    ProviderId = "openai",
+                    ModelName = "m2",
+                    FallbackProfileName = "Fast",
+                    DiscoveryProfileName = "Fast",
+                    SynthesisProfileName = "Fast"
+                }
+            ]
+        };
+        var section = new AgentProfilesSettingsSectionViewModel(_manager);
+        section.LoadFrom(settings);
+
+        // Simulate clearing the textbox before typing the new name
+        section.Profiles[0].ProfileName = "";
+        section.Profiles[0].ProfileName = "Fast v2";
+
+        Assert.Equal("Fast v2", section.ActiveProfileName);
+        Assert.Equal("Fast v2", section.Profiles[1].FallbackProfileName);
+        Assert.Equal("Fast v2", section.Profiles[1].DiscoveryProfileName);
+        Assert.Equal("Fast v2", section.Profiles[1].SynthesisProfileName);
+        Assert.Contains("Fast v2", section.AvailableFallbackProfiles);
+
+        var saved = new UserSettings();
+        section.SaveTo(saved);
+        Assert.Equal("Fast v2", saved.ActiveProfileName);
+        Assert.Equal("Fast v2", saved.AgentProfiles[1].FallbackProfileName);
+        Assert.Equal("Fast v2", saved.AgentProfiles[1].DiscoveryProfileName);
+        Assert.Equal("Fast v2", saved.AgentProfiles[1].SynthesisProfileName);
+    }
+
+    [Fact]
+    public void Deleting_a_profile_clears_dangling_fallback_and_phase_references()
+    {
+        var settings = new UserSettings
+        {
+            ActiveProfileName = "Main",
+            AgentProfiles =
+            [
+                new() { ProfileName = "Helper", ProviderId = "openai", ModelName = "m1" },
+                new()
+                {
+                    ProfileName = "Main",
+                    ProviderId = "openai",
+                    ModelName = "m2",
+                    FallbackProfileName = "Helper",
+                    DiscoveryProfileName = "Helper",
+                    SynthesisProfileName = "Helper"
+                }
+            ]
+        };
+        var section = new AgentProfilesSettingsSectionViewModel(_manager);
+        section.LoadFrom(settings);
+
+        section.SelectedProfile = section.Profiles[0];
+        section.DeleteProfileCommand.Execute(null);
+
+        var remaining = Assert.Single(section.Profiles);
+        Assert.Equal(AgentProfilesSettingsSectionViewModel.NoneOption, remaining.FallbackProfileName);
+        Assert.Equal(AgentProfilesSettingsSectionViewModel.NoneOption, remaining.DiscoveryProfileName);
+        Assert.Equal(AgentProfilesSettingsSectionViewModel.NoneOption, remaining.SynthesisProfileName);
+    }
 }

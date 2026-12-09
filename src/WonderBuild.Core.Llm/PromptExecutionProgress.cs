@@ -23,5 +23,8 @@ public record PromptExecutionProgress(
     bool ReplacesContent = false,
 
     // The change baselines of the run's target files, sent once with the finished change set.
-    IReadOnlyList<FileBaseline>? FileBaselines = null
+    IReadOnlyList<FileBaseline>? FileBaselines = null,
+    // The model stopped at its output limit, so the answer of the call that just finished is cut off. Set on the
+    // call's final progress (TransportAttemptResult.StopReason holds the provider's own word).
+    bool CutAtOutputLimit = false
 );

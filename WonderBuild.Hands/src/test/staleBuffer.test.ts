@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { reloadIfStaleOnDisk } from '../commands/editorCommands';
+import { tryReadDiskText } from '../commands/editorShared';
 import { stubCommands } from './stubs';
 
 /** Minimal editor whose buffer tracks dirty state like VS Code: edits dirty it, revert reloads disk text and cleans it. */
@@ -80,5 +81,41 @@ describe('reloadIfStaleOnDisk', () => {
     stubCommands(() => undefined);
 
     assert.equal(await reloadIfStaleOnDisk(editor), false);
+  });
+
+  it('decodes UTF-16LE and UTF-16BE BOM files without corrupting or rewriting matching buffers', async () => {
+    const content = 'class Café {}\n';
+    const utf16le = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(content, 'utf16le')]);
+    fs.writeFileSync(tempFile, utf16le);
+    assert.equal(tryReadDiskText(tempFile), content);
+
+    const leEditor = editorFor(tempFile, content, false);
+    assert.equal(await reloadIfStaleOnDisk(leEditor.editor), true);
+    assert.equal(leEditor.state.edits, 0);
+    assert.equal(leEditor.state.reverts, 0);
+
+    const swapped = Buffer.from(content, 'utf16le');
+    swapped.swap16();
+    const utf16be = Buffer.concat([Buffer.from([0xFE, 0xFF]), swapped]);
+    fs.writeFileSync(tempFile, utf16be);
+    assert.equal(tryReadDiskText(tempFile), content);
+
+    const beEditor = editorFor(tempFile, content, false);
+    assert.equal(await reloadIfStaleOnDisk(beEditor.editor), true);
+    assert.equal(beEditor.state.edits, 0);
+    assert.equal(beEditor.state.reverts, 0);
+  });
+
+  it('treats non-UTF-8 files without a BOM as undecodable rather than overwriting the buffer with mojibake', async () => {
+    // Windows-1252 "class Caf\xE9 {}\n" (invalid UTF-8 sequence)
+    const win1252 = Buffer.from([0x63, 0x6C, 0x61, 0x73, 0x73, 0x20, 0x43, 0x61, 0x66, 0xE9, 0x20, 0x7B, 0x7D, 0x0A]);
+    fs.writeFileSync(tempFile, win1252);
+
+    assert.equal(tryReadDiskText(tempFile), undefined);
+    const { editor, state } = editorFor(tempFile, 'class Café {}\n', false);
+    assert.equal(await reloadIfStaleOnDisk(editor), true);
+    assert.equal(state.text, 'class Café {}\n');
+    assert.equal(state.edits, 0);
+    assert.equal(state.reverts, 0);
   });
 });

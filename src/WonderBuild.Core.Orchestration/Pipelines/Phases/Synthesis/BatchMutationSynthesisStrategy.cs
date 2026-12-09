@@ -385,6 +385,9 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
                 .ToList());
 
             int done = 0;
+            // Track what THIS chunk synthesized: on a Phase 2 rebound, snippetLookup already holds pass-1 entries,
+            // so checking snippetLookup.ContainsKey would hide targets omitted or rejected during the rebound.
+            var synthesizedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (mut, fallbackTarget) in matched)
             {
                 done++;
@@ -429,6 +432,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
 
                 // Shared with the other chunks when batches run at once (and with the single-target fallback).
                 lock (snippetLookup) snippetLookup[fallbackTarget.Id] = finalCode;
+                synthesizedIds.Add(fallbackTarget.Id);
 
                 string batchAnchor = TaskOutlineNormalizer.HealDoubledQuotes(mut.SearchAnchor ?? fallbackTarget.SearchAnchor, fallbackTarget.FilePath);
                 var formatChanges = ModelOutputRecording.Present(
@@ -455,8 +459,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
                     LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [MUTATION BATCH DONE] Target '{mut.TargetId}' completed in batch. Staged to Visual Graph.");
             }
 
-            List<TargetChangeItem> missing;
-            lock (snippetLookup) missing = chunk.Where(t => !snippetLookup.ContainsKey(t.Id)).ToList();
+            var missing = chunk.Where(t => !synthesizedIds.Contains(t.Id)).ToList();
             if (missing.Count > 0)
             {
                 yield return new PromptExecutionProgress(

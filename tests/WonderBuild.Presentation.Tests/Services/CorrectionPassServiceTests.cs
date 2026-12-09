@@ -186,6 +186,33 @@ public sealed class CorrectionPassServiceTests : IDisposable
         Assert.Equal(PromptType.Task, Assert.Single(_pipeline.Types));
     }
 
+    [Fact]
+    public async Task Refused_fix_submission_restores_ErrorsFound_so_later_checks_still_run()
+    {
+        var run = Guid.NewGuid();
+        var changeSet = Materialize(run, "src/A.cs", typed: true);
+        _diagnostics.Errors["src/A.cs"] = new[] { Error("src/A.cs") };
+        _selectedRun = run;
+        _shownChangeSet = changeSet;
+
+        var firstCheck = NextResult();
+        _staging.Raise("ChangeSetSettled");
+        Assert.Equal(CorrectionState.ErrorsFound, (await firstCheck).State);
+
+        _pipeline.AcceptExecution = false;
+        bool submitted = await _service.SubmitFixAsync();
+
+        Assert.False(submitted);
+        Assert.Equal(CorrectionState.ErrorsFound, _service.Status.State);
+        Assert.Empty(_pipeline.Prompts);
+
+        // Subsequent settle still runs the error check instead of skipping on a stale Submitted status.
+        _diagnostics.Errors.Clear();
+        var recheck = NextResult();
+        _staging.Raise("ChangeSetSettled");
+        Assert.Equal(CorrectionState.Clean, (await recheck).State);
+    }
+
     // --- Harness ---
 
     private ChangeSet Materialize(Guid run, string file, bool typed = false)
@@ -242,17 +269,19 @@ public sealed class CorrectionPassServiceTests : IDisposable
         public event Action<ChangeSet, string>? ChangeSetMaterialized;
 
         public bool IsGenerating { get; set; }
+        public bool AcceptExecution { get; set; } = true;
         public List<string> Prompts { get; } = new();
         public List<PromptType> Types { get; } = new();
 
         public void RaiseTaskStarting(TaskStartInfo info) => TaskStarting?.Invoke(info);
         public void RaiseChangeSetMaterialized(ChangeSet changeSet, string notes) => ChangeSetMaterialized?.Invoke(changeSet, notes);
 
-        public Task ExecuteAsync(string promptText, PromptType promptType)
+        public Task<bool> ExecuteAsync(string promptText, PromptType promptType)
         {
+            if (!AcceptExecution) return Task.FromResult(false);
             Prompts.Add(promptText);
             Types.Add(promptType);
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 

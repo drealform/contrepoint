@@ -260,6 +260,12 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
 
     private async Task Guard(Func<Task> step)
     {
+        // Counted before the first await, so a step started by another step's event keeps the coordinator busy.
+        lock (_idleLock)
+        {
+            if (_inFlight++ == 0) _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
         try
         {
             await step();
@@ -269,6 +275,35 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
             Serilog.Log.Error(ex, "[Plan] A plan step failed.");
             Faulted?.Invoke(ex);
         }
+        finally
+        {
+            TaskCompletionSource? done = null;
+            lock (_idleLock)
+            {
+                if (--_inFlight == 0) done = _idle;
+            }
+            done?.TrySetResult();
+        }
+    }
+
+    private readonly object _idleLock = new();
+    private int _inFlight;
+    private TaskCompletionSource _idle = CompletedIdle();
+
+    private static TaskCompletionSource CompletedIdle()
+    {
+        var idle = new TaskCompletionSource();
+        idle.SetResult();
+        return idle;
+    }
+
+    /// <summary>
+    /// Completes when no background step (started by a run or staged-run event) is in flight, including the steps those
+    /// steps started. For tests: work begun by the caller's own awaited calls is not counted.
+    /// </summary>
+    internal Task WhenIdleAsync()
+    {
+        lock (_idleLock) return _idle.Task;
     }
 
     public void Dispose()

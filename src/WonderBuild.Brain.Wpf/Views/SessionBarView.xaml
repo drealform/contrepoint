@@ -80,7 +80,7 @@
                      Background="{DynamicResource SurfaceBackgroundBrush}"
                      Foreground="{DynamicResource TextPrimaryBrush}"
                      CaretBrush="{DynamicResource TextPrimaryBrush}"
-                     BorderBrush="{DynamicResource AccentHighlightBrush}"
+                     BorderBrush="{DynamicResource AccentPrimaryBrush}"
                      BorderThickness="1"
                      VerticalContentAlignment="Center"
                      Height="24"

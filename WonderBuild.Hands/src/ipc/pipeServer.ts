@@ -29,9 +29,22 @@ export function removeStaleUnixSocket(pipePath: string, platform: NodeJS.Platfor
   });
 }
 
+/** A JSON-RPC 2.0 message (request, notification or response), as the Brain sends. */
+function isJsonRpcFrame(message: unknown): boolean {
+  return typeof message === 'object' && message !== null && (message as { jsonrpc?: unknown }).jsonrpc === '2.0';
+}
+
+/** A JSON-RPC notification: no id (or a null one, which the Brain never sends for a request), so it gets no answer. */
+function isNotification(req: JsonRpcRequest): boolean {
+  const id: unknown = req.id;
+  return id === undefined || id === null;
+}
+
 export class NamedPipeServer {
   private server: net.Server | null = null;
   private activeSocket: net.Socket | null = null;
+  /** Connections that have not sent their first JSON-RPC frame yet: not the Brain's (see createServer). */
+  private readonly pendingSockets = new Set<net.Socket>();
 
   constructor(
     private readonly pipeName: string,
@@ -69,22 +82,34 @@ export class NamedPipeServer {
     });
   }
 
+  /**
+   * Makes the socket the Brain's connection. The newest Brain wins: an older connection would otherwise keep running
+   * commands while no longer getting notifications. Its own close handler leaves the new socket alone (it only clears
+   * itself).
+   */
+  private promote(socket: net.Socket): void {
+    this.pendingSockets.delete(socket);
+    const previous = this.activeSocket;
+    if (previous && previous !== socket && !previous.destroyed) {
+      this.log('Closing the previous Brain connection: a new one replaced it.');
+      previous.destroy();
+    }
+    this.activeSocket = socket;
+    this.log('Brain connected via Named Pipe!');
+    this.onConnected?.();
+  }
+
   private createServer(): void {
     this.server = net.createServer((socket: net.Socket) => {
-      this.log('Brain connected via Named Pipe!');
-      // The newest Brain wins: an older connection would otherwise keep running commands while no longer getting
-      // notifications. Its own close handler leaves the new socket alone (it only clears itself).
-      const previous = this.activeSocket;
-      if (previous && previous !== socket && !previous.destroyed) {
-        this.log('Closing the previous Brain connection: a new one replaced it.');
-        previous.destroy();
-      }
-      this.activeSocket = socket;
-      this.onConnected?.();
-
+      // INVARIANT: a connection becomes the Brain's only with its first JSON-RPC frame (the Brain speaks first: its
+      // handshake starts with host/getInfo). A connection that sends nothing, such as another window's stale-socket
+      // probe (removeStaleUnixSocket), must not cut the live Brain off.
+      let promoted = false;
+      this.pendingSockets.add(socket);
       const streamReader = new JsonRpcStreamReader();
 
       const cleanup = () => {
+        this.pendingSockets.delete(socket);
         if (this.activeSocket === socket) {
           this.activeSocket = null;
           streamReader.clear();
@@ -99,17 +124,27 @@ export class NamedPipeServer {
 
       socket.on('close', cleanup);
 
-      socket.on('data', async (chunk: Buffer | string) => {
+      // INVARIANT: the messages of one chunk are dispatched in order but not awaited in turn: a slow request (a symbol
+      // map) must not hold back a quick one that came with it (a close answer the Brain waits 2 s for). Edit commands
+      // keep their order because each handler enters the edit queue synchronously when it is dispatched.
+      socket.on('data', (chunk: Buffer | string) => {
         const rawMessages = streamReader.append(chunk);
 
         for (const message of rawMessages) {
           try {
             const req: JsonRpcRequest = JSON.parse(message);
+            if (!promoted) {
+              if (!isJsonRpcFrame(req) || socket.destroyed) {
+                this.sendResponse(socket, { jsonrpc: '2.0', id: 'unknown', error: { code: -32600, message: 'Invalid Request: not a JSON-RPC 2.0 message.' } });
+                continue;
+              }
+              promoted = true;
+              this.promote(socket);
+            }
             const method = req.method || 'unknown';
             this.log(`Received command: ${method} (id: ${req.id})`);
 
-            const res = await this.router.dispatch(req);
-            this.sendResponse(socket, res);
+            void this.answer(socket, req, method);
           } catch (err: unknown) {
             const errMsg = err instanceof Error ? err.message : String(err);
             this.log(`Parse error: ${errMsg}`);
@@ -126,6 +161,23 @@ export class NamedPipeServer {
     this.server.on('error', (err: Error & { code?: string }) => {
       this.log(`Server error: ${err.message} (code: ${err.code})`);
     });
+  }
+
+  /**
+   * Runs one message and sends its response. A notification (no id) is run but never answered, as JSON-RPC 2.0
+   * requires; its failure is only logged. Never rejects.
+   */
+  private async answer(socket: net.Socket, req: JsonRpcRequest, method: string): Promise<void> {
+    const notification = isNotification(req);
+    try {
+      const res = await this.router.dispatch(req);
+      if (!notification) this.sendResponse(socket, res);
+      else if (res.error) this.log(`Notification ${method} failed: ${res.error.message}`);
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.log(`Command ${method} failed: ${errMsg}`);
+      if (!notification) this.sendResponse(socket, { jsonrpc: '2.0', id: req.id, error: { code: -32603, message: errMsg } });
+    }
   }
 
   public notify(method: string, params: any): void {
@@ -152,6 +204,7 @@ export class NamedPipeServer {
   public detach(timeoutMs = 500): Promise<void> {
     const socket = this.activeSocket;
     this.activeSocket = null;
+    this.closePendingSockets();
     if (this.server) {
       this.server.close();
       this.server = null;
@@ -178,11 +231,17 @@ export class NamedPipeServer {
       this.activeSocket.destroy();
     }
     this.activeSocket = null;
+    this.closePendingSockets();
     if (this.server) {
       this.server.close();
       this.server = null;
     }
     this.log('Pipe server closed.');
+  }
+
+  private closePendingSockets(): void {
+    for (const pending of this.pendingSockets) pending.destroy();
+    this.pendingSockets.clear();
   }
 
   private sendResponse(socket: net.Socket, response: JsonRpcResponse): void {

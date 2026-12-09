@@ -281,6 +281,31 @@ public sealed class QuickAskTests
     }
 
     [Fact]
+    public async Task A_question_is_not_sent_while_the_ticked_context_is_still_being_read()
+    {
+        var host = new Host();
+        host.Sources.OutlineGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = host.QuickAsk;
+        var opening = vm.OpenAsync(QuickAskSubject.Nothing);
+        vm.Question = "What does the cache do?";
+
+        Assert.True(vm.IsLoadingContext);
+        Assert.False(vm.CanSend);
+        Assert.False(vm.SendCommand.CanExecute(null));
+        await vm.SendAsync();
+        Assert.Empty(vm.Thread);
+        Assert.Empty(host.Transport.Sent);
+
+        host.Sources.OutlineGate.SetResult();
+        await opening.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.False(vm.IsLoadingContext);
+        Assert.True(vm.CanSend);
+        await vm.SendAsync();
+        Assert.Contains(Assert.Single(host.Transport.Sent), m => m.Content?.Contains(FakeSources.Outline) == true);
+    }
+
+    [Fact]
     public async Task An_answer_streams_into_the_thread_and_a_follow_up_carries_it()
     {
         var host = new Host();
@@ -990,6 +1015,108 @@ public sealed class QuickAskTests
     }
 
     [Fact]
+    public async Task An_answer_cut_at_the_output_limit_is_marked_cut_off_and_keeps_its_text()
+    {
+        var host = new Host();
+        var vm = host.QuickAsk;
+        await vm.OpenAsync(QuickAskSubject.Nothing);
+        host.Transport.Answer = new[] { "It ", "cach" };
+        host.Transport.CutAtOutputLimit = true;
+
+        vm.Question = "What does m1 do?";
+        await vm.SendAsync();
+
+        var cut = Assert.Single(vm.Thread);
+        Assert.Equal("It cach", cut.Answer);
+        Assert.True(cut.WasCutOff);
+        Assert.False(cut.WasStopped);
+        Assert.Null(cut.Error);
+
+        host.Transport.Answer = new[] { "It caches." };
+        host.Transport.CutAtOutputLimit = false;
+        vm.Question = "Again?";
+        await vm.SendAsync();
+
+        Assert.False(vm.Thread[^1].WasCutOff);
+        Assert.Equal("It caches.", vm.Thread[^1].Answer);
+    }
+
+    [Fact]
+    public async Task A_continued_chat_answer_cut_at_the_output_limit_is_marked_cut_off()
+    {
+        var (host, vm) = await OpenOnChatsAsync(QuickAskSubject.About(ScopedMutationId.Direct("m1")));
+        ChatRow(vm).IsChosen = true;
+        host.Transport.Answer = new[] { "It ", "cach" };
+        host.Transport.CutAtOutputLimit = true;
+
+        vm.Question = "Why a cache?";
+        await vm.SendAsync();
+
+        Assert.Single(host.Transport.Continued);
+        var cut = Assert.Single(vm.Thread);
+        Assert.Equal("It cach", cut.Answer);
+        Assert.True(cut.WasCutOff);
+        Assert.Null(cut.Error);
+    }
+
+    [Fact]
+    public async Task The_real_transport_says_when_the_model_stopped_at_its_output_limit()
+    {
+        var profile = new ModelProviderConfig
+        {
+            ProfileName = $"QuickAskCut-{Guid.NewGuid():N}",
+            ProviderId = "scripted",
+            ModelName = "scripted-model",
+            KeepProxyChats = true,
+        };
+        var transport = new LlmQuickAskTransport(FactoryWith(profile, new CutClient("Half an ", "ans", stopReason: "max_tokens")));
+        var question = new[] { new LlmChatMessage(LlmRole.User, "Q") };
+
+        var chunks = new List<QuickAskChunk>();
+        await foreach (var chunk in transport.StreamAsync(profile, null, question, CancellationToken.None)) chunks.Add(chunk);
+
+        var items = new List<PromptExecutionProgress>();
+        await foreach (var item in transport.ContinueChatAsync(
+            new KeptChatHandle("wbchat-planning01", profile.ProfileName, "Phase 1", null), profile, null, question,
+            WonderBuild.Core.Telemetry.LlmDispatchPhases.QuickAsk, CancellationToken.None))
+        {
+            items.Add(item);
+        }
+
+        Assert.Equal("Half an ans", string.Concat(chunks.Where(c => !c.CutAtOutputLimit).Select(c => c.Text)));
+        Assert.Same(chunks[^1], Assert.Single(chunks, c => c.CutAtOutputLimit));
+        Assert.Equal(string.Empty, chunks[^1].Text);
+        Assert.Contains(items, i => i.CutAtOutputLimit);
+
+        // A complete answer carries no such chunk.
+        var whole = new LlmQuickAskTransport(FactoryWith(profile, new CutClient("The whole ", "answer.", stopReason: null)));
+        var wholeChunks = new List<QuickAskChunk>();
+        await foreach (var chunk in whole.StreamAsync(profile, null, question, CancellationToken.None)) wholeChunks.Add(chunk);
+        Assert.DoesNotContain(wholeChunks, c => c.CutAtOutputLimit);
+    }
+
+    /// <summary>Streams two chunks; with a stop reason, ends as a provider client does when the model was cut off.</summary>
+    private sealed class CutClient(string first, string second, string? stopReason) : ILlmClient
+    {
+        public string ProviderId => "scripted";
+        public string DefaultModel => "scripted";
+
+        public Task<LlmResponse> GenerateAsync(LlmRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException("Quick Ask streams.");
+
+        public IAsyncEnumerable<string> GenerateStreamAsync(LlmRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException("The transport reads the usage stream.");
+
+        public async IAsyncEnumerable<LlmStreamChunk> GenerateStreamWithUsageAsync(LlmRequest request, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await Task.Yield();
+            yield return new LlmStreamChunk(first);
+            yield return new LlmStreamChunk(second, ChatHandle: request.ContinueChat);
+            if (stopReason != null) yield return new LlmStreamChunk(null, LogMessage: "[OUTPUT LIMIT] cut", StopReason: stopReason);
+        }
+    }
+
+    [Fact]
     public async Task The_real_transport_hands_on_a_corrected_answer_on_both_paths()
     {
         var profile = new ModelProviderConfig
@@ -1103,10 +1230,14 @@ public sealed class QuickAskTests
         public Task<string> GetJournalAsync(CancellationToken ct) => Task.FromResult("Turn 1: added the store.");
         public List<IReadOnlyList<string>?> OutlineRequests { get; } = new();
 
-        public Task<string> GetOutlineAsync(IReadOnlyList<string>? scopePatterns, CancellationToken ct)
+        /// <summary>When set, the outline is not returned until it completes.</summary>
+        public TaskCompletionSource? OutlineGate { get; set; }
+
+        public async Task<string> GetOutlineAsync(IReadOnlyList<string>? scopePatterns, CancellationToken ct)
         {
             OutlineRequests.Add(scopePatterns);
-            return Task.FromResult(Outline);
+            if (OutlineGate is { } gate) await gate.Task;
+            return Outline;
         }
 
         public Task<string> ReadFilesAsync(IReadOnlyList<string> files, CancellationToken ct) =>
@@ -1165,6 +1296,9 @@ public sealed class QuickAskTests
 
         /// <summary>When set, the answer ends with this whole answer replacing the streamed chunks.</summary>
         public string? Replacement { get; set; }
+
+        /// <summary>When set, the model stopped at its output limit after the last chunk.</summary>
+        public bool CutAtOutputLimit { get; set; }
         public bool BlockAfterFirst { get; set; }
         public List<IReadOnlyList<LlmChatMessage>> Sent { get; } = new();
         public Task FirstChunkSent => _firstChunk.Task;
@@ -1181,6 +1315,7 @@ public sealed class QuickAskTests
             }
 
             if (Replacement != null) yield return new QuickAskChunk(Replacement, ReplacesAnswer: true);
+            if (CutAtOutputLimit) yield return new QuickAskChunk(string.Empty, CutAtOutputLimit: true);
         }
 
         public List<(KeptChatHandle Chat, string ProfileName, IReadOnlyList<LlmChatMessage> Messages, string PhaseName)> Continued { get; } = new();
@@ -1209,6 +1344,8 @@ public sealed class QuickAskTests
                 answer.Append(chunk);
                 yield return new PromptExecutionProgress(answer.ToString(), Chunk: chunk);
             }
+
+            if (CutAtOutputLimit) yield return new PromptExecutionProgress(answer.ToString(), CutAtOutputLimit: true);
 
             yield return new PromptExecutionProgress(answer.ToString(),
                 KeptChat: NextHandle == null ? null : new KeptChatHandle(NextHandle, profile.ProfileName, phaseName, null));

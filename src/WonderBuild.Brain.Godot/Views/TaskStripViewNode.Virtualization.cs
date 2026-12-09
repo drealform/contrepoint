@@ -40,7 +40,6 @@ public partial class TaskStripViewNode
 
     private void RebuildTaskItems()
     {
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("task strip rebuild"); // TEMP [SaveTiming]
         _rebuildQueued = false;
         if (!IsInstanceValid(this) || !IsInsideTree() || _viewModel is not { } vm) return;
 

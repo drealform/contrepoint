@@ -104,7 +104,8 @@ internal static class TaskOutlineNormalizer
             TargetSymbol = symbol,
             SearchAnchor = domain.Action.IsFileOperation() ? string.Empty : HealDoubledQuotes(domain.SearchAnchor, domain.FilePath),
             ExecutionOrder = domain.ExecutionOrder > 0 ? domain.ExecutionOrder : 1,
-            DependsOn = domain.DependsOn ?? Array.Empty<string>()
+            // A null or blank entry the model wrote in "needs" names no change; dropping it here keeps it out of staging.
+            DependsOn = domain.DependsOn?.Where(id => !string.IsNullOrWhiteSpace(id)).ToList() ?? (IReadOnlyList<string>)Array.Empty<string>()
         };
     }
 

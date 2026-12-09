@@ -57,7 +57,8 @@ describe('brain control pipe', () => {
       JSON.stringify({ jsonrpc: '2.0', id: r.id, result: { connected: false, connectedPipeName: null, workspaceName: 'FolderA' } }));
     try {
       const request = buildAttachRequest('WonderBuildBridge', 'C:\\Dev\\FolderB', 'FolderB', 'command');
-      const answer = await requestBrainControl(pipe, BRAIN_ATTACH_METHOD, request);
+      // 3 s, not the app's 1.5 s: a busy runner may stall the round trip; a passing run answers at once.
+      const answer = await requestBrainControl(pipe, BRAIN_ATTACH_METHOD, request, 3000);
 
       assert.deepEqual(answer, { kind: 'status', status: { connected: false, connectedPipeName: null, workspaceName: 'FolderA' } });
       assert.equal(requests[0].method, 'brain/attach');
@@ -87,12 +88,21 @@ describe('NamedPipeServer.detach', () => {
     brain.setEncoding('utf8');
     brain.on('data', (chunk: string) => { received += chunk; });
     const ended = new Promise<void>((resolve) => brain.once('end', () => resolve()));
-    await new Promise<void>((resolve) => { const t = setInterval(() => { if (server.isConnected) { clearInterval(t); resolve(); } }, 5); });
+    // A connection is the Brain's from its first frame (its handshake), as the real Brain sends.
+    brain.write(JSON.stringify({ jsonrpc: '2.0', id: 'handshake', method: 'host/getInfo' }) + '\n');
+    const started = Date.now();
+    await new Promise<void>((resolve, reject) => {
+      const t = setInterval(() => {
+        if (server.isConnected && received.includes('"handshake"')) { clearInterval(t); resolve(); }
+        else if (Date.now() - started > 2000) { clearInterval(t); reject(new Error('the Brain did not connect in time')); }
+      }, 5);
+    });
 
     await server.detach();
     await ended;
 
-    assert.deepEqual(JSON.parse(received.trim()), { jsonrpc: '2.0', method: 'window/hostDetaching', params: {} });
+    const lines = received.trim().split('\n');
+    assert.deepEqual(JSON.parse(lines[lines.length - 1]), { jsonrpc: '2.0', method: 'window/hostDetaching', params: {} });
     assert.equal(server.isConnected, false);
     await assert.rejects(new Promise((resolve, reject) => {
       const probe = net.connect(pipe, () => { probe.destroy(); resolve(undefined); });

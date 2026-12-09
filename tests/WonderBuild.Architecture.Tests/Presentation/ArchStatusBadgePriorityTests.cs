@@ -1,4 +1,8 @@
 using WonderBuild.Architecture;
+using WonderBuild.Architecture.Anchors;
+using WonderBuild.Architecture.Level0;
+using WonderBuild.Architecture.Runs;
+using WonderBuild.Architecture.Staleness;
 using WonderBuild.Presentation.Architecture;
 using WonderBuild.Presentation.Architecture.Graph;
 
@@ -11,6 +15,39 @@ public sealed class ArchStatusBadgePriorityTests
         bool blast = false, bool isStep = false, int unsaved = 0, int uncommitted = 0) =>
         ArchGraphProjector.PickStatusBadge(broken, drifted, edited, unmappedFiles: 0, staged, planned, blast, splitScope: false,
             isStep, unsaved, uncommitted);
+
+    [Fact]
+    public void GroupCard_ShowsItsMembersUnmappedFiles_AsTheDriftedBadge()
+    {
+        var a = new ArchSubsystemNode("sub:a", "A", "a", new[] { "src/A/**" }, "src/A");
+        var b = new ArchSubsystemNode("sub:b", "B", "b", new[] { "src/B/**" }, "src/B");
+        var record = WorkspaceArchitectureRecord.Empty("ws") with
+        {
+            Subsystems = new[] { a, b },
+            SubsystemGroups = new[] { new ArchSubsystemGroup("grp:ab", "AB", null, new[] { "sub:a", "sub:b" }) }
+        };
+        ArchSubsystemStalenessResult Unmapped(string id, params string[] files) =>
+            new(id, ArchNodeStaleness.Drifted, 0, 0, 0, files, new Dictionary<string, ArchStepStalenessResult>(), Array.Empty<ArchDivergenceEdge>());
+        var report = new ArchEvaluationReport(true,
+            new Dictionary<string, ArchSubsystemStalenessResult>
+            {
+                ["sub:a"] = Unmapped("sub:a", "src/A/New.cs"),
+                ["sub:b"] = Unmapped("sub:b", "src/B/New1.cs", "src/B/New2.cs")
+            },
+            Array.Empty<ArchDivergenceEdge>());
+        var filter = new ArchScopeCoverageEvaluator().EvaluateLevel0(record, null, null, ArchCanvasFilterMode.All);
+        var actions = new ArchCardActionCallbacks(
+            _ => { }, _ => { }, _ => Task.CompletedTask, _ => { }, _ => { }, (_, _) => { }, _ => { }, (_, _, _) => { },
+            _ => { }, _ => { }, (_, _) => Task.CompletedTask, _ => Task.CompletedTask);
+
+        var view = ArchGraphProjector.ProjectLevel0(record, null, report, filter, new Dictionary<string, ArchLiveContextOverlay>(), null, actions);
+
+        var group = Assert.Single(view.Graph.Vertices.OfType<ArchGroupVertex>());
+        Assert.Equal(ArchNodeStaleness.Drifted, group.Staleness);
+        Assert.Equal("3 unmapped", group.StalenessPillText);
+        Assert.Equal("3 new files", group.StatusBadgeText);
+        Assert.Equal(ArchStatusBadgeKind.Drifted, group.StatusBadgeKind);
+    }
 
     [Fact]
     public void Step_ShowsWhereTheChangeIs()

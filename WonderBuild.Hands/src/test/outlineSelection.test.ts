@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { scopePatternMatcher, selectOutlineFiles, zeroSymbolSummary } from '../commands/workspaceCommands';
+import { isPathExcluded, scopePatternMatcher, selectOutlineFiles, workspaceRelativePath, zeroSymbolSummary } from '../commands/workspaceCommands';
 import { stub } from './stubs';
 
 const root = process.platform === 'win32' ? 'C:\\ws' : '/ws';
@@ -66,5 +66,46 @@ describe('files without symbols: one log line per request', () => {
       zeroSymbolSummary(['scripts/b.py', 'gateway/a.py']),
       'Language server returned 0 symbols for 2 file(s): gateway/a.py, scripts/b.py');
     assert.equal(zeroSymbolSummary([]), null);
+  });
+});
+
+describe('exclude patterns: matched like the Brain\'s ExclusionPatternMatcher', () => {
+  it('a plain name drops that file only, never a file whose name merely ends the same', () => {
+    assert.equal(isPathExcluded('C:/ws/src/app.js', ['app.js']), true);
+    assert.equal(isPathExcluded('C:/ws/src/MyApp.js', ['app.js']), false);
+    assert.equal(isPathExcluded('C:\\ws\\src\\WebApp.cs', ['App.cs']), false);
+    assert.equal(isPathExcluded('C:/ws/src/app.js', ['src/app.js']), true);
+    assert.equal(isPathExcluded('C:/ws/mysrc/app.js', ['src/app.js']), false);
+  });
+
+  it('a pattern starting with a dot or a star is a suffix', () => {
+    assert.equal(isPathExcluded('C:/ws/src/Model.g.cs', ['.g.cs']), true);
+    assert.equal(isPathExcluded('C:/ws/src/Model.cs', ['.g.cs']), false);
+    assert.equal(isPathExcluded('C:/ws/web/site.min.js', ['*.min.js']), true);
+    assert.equal(isPathExcluded('C:/ws/web/site.js', ['*.min.js']), false);
+  });
+
+  it('a file-name glob with several wildcards matches the file name in any folder, ignoring case', () => {
+    for (const pattern of ['*bundle*.js', '**/*bundle*.js']) {
+      assert.equal(isPathExcluded('C:/ws/src/app.bundle.v2.js', [pattern]), true, pattern);
+      assert.equal(isPathExcluded('C:/ws/APP.BUNDLE.JS', [pattern]), true, pattern);
+      assert.equal(isPathExcluded('C:/ws/src/bundle/app.js', [pattern]), false, pattern);
+    }
+    assert.equal(isPathExcluded('C:/ws/src/app1.js', ['*app?.js']), true);
+    assert.equal(isPathExcluded('C:/ws/src/app12.js', ['*app?.js']), false);
+    assert.equal(isPathExcluded('C:/ws/web/SITE.MIN.JS', ['*.min.js']), true);
+  });
+
+  it('excludes test workspace-relative paths so a workspace under build/ or out/ is not emptied', () => {
+    const original = vscode.workspace.workspaceFolders;
+    try {
+      (vscode.workspace as any).workspaceFolders = [{ uri: vscode.Uri.file('C:/projects/build/myrepo') }];
+      const rel = workspaceRelativePath('C:\\projects\\build\\myrepo\\src\\App.cs');
+      assert.equal(rel, 'src/App.cs');
+      assert.equal(isPathExcluded(rel, ['**/build/**', '**/out/**']), false);
+      assert.equal(isPathExcluded(workspaceRelativePath('C:\\projects\\build\\myrepo\\build\\gen.cs'), ['**/build/**']), true);
+    } finally {
+      (vscode.workspace as any).workspaceFolders = original;
+    }
   });
 });

@@ -18,13 +18,17 @@ public sealed class EditCommandsTests : IDisposable
     private readonly HandsCommands _hands;
     private readonly CommandRouter _router;
     private readonly List<(string Method, JsonElement Params)> _notes = new();
+    /// <summary>Called with each note as it is sent, after it is recorded.</summary>
+    private Action<string, JsonElement>? _onNote;
 
     public EditCommandsTests()
     {
         _hands = new HandsCommands(_editor, Locator, new HostCapabilities(true, false, true, false, false, false, true));
         _hands.Notify = (method, payload) =>
         {
-            lock (_notes) _notes.Add((method, JsonSerializer.SerializeToElement(payload)));
+            var note = JsonSerializer.SerializeToElement(payload);
+            lock (_notes) _notes.Add((method, note));
+            _onNote?.Invoke(method, note);
         };
         _router = _hands.CreateRouter();
     }
@@ -232,6 +236,23 @@ public sealed class EditCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_highlight_clear_the_editor_refuses_is_logged_and_the_Brain_still_hears_of_the_disarm()
+    {
+        string path = _editor.Write("src/totals.ts", Totals);
+        await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
+        var range = _editor.Highlight!.Value.Range;
+        _editor.ClearHighlightsFailure = new InvalidOperationException("the editor is closing");
+
+        _editor.UserEdit(path, range, "return total;");
+
+        Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.Disarmed);
+
+        var log = new List<string>();
+        await EditorHighlights.ClearLoggedAsync(_editor, log.Add);
+        Assert.Equal("Clearing the highlights failed: the editor is closing", Assert.Single(log));
+    }
+
+    [Fact]
     public async Task The_arm_ends_when_its_anchor_disappears_or_its_file_closes()
     {
         string path = _editor.Write("src/totals.ts", Totals);
@@ -242,11 +263,52 @@ public sealed class EditCommandsTests : IDisposable
         var lost = Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.Disarmed);
         Assert.Equal("AnchorLost", lost.Params.GetProperty("reason").GetString());
         Assert.Null(_hands.Tracker.Current);
+        Assert.Null(_editor.Highlight); // the released change keeps no highlight
 
         string other = _editor.Write("src/other.ts", Totals);
         await ResultAsync("editor/locateMutation", Change("a2", other, "ReplaceBlock", "other.ts", "return sum;", "return sum * 2;", Totals));
+        Assert.NotNull(_editor.Highlight);
         _editor.UserClose(other);
         Assert.Contains(await NotesAsync(), n => n.Method == MutationTracker.Disarmed && n.Params.GetProperty("reason").GetString() == "DocumentClosed");
+        Assert.Null(_editor.Highlight);
+    }
+
+    [Fact]
+    public async Task A_file_of_the_same_name_in_another_folder_neither_completes_nor_disarms_the_change()
+    {
+        string path = _editor.Write("src/totals.ts", Totals);
+        string sameName = _editor.Write("tests/totals.ts", Totals);
+        await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
+        var range = _editor.Highlight!.Value.Range;
+
+        // The user pastes the change into the other totals.ts, saves it and closes it.
+        _editor.Open(sameName, Totals, dirty: false);
+        _editor.UserEdit(sameName, range, _editor.Clipboard!);
+        _editor.UserSave(sameName);
+        _editor.UserClose(sameName);
+
+        var notes = await NotesAsync();
+        Assert.DoesNotContain(notes, n => n.Method is MutationTracker.StatusChanged or MutationTracker.Disarmed);
+        Assert.Equal("a1", _hands.Tracker.Current?.MutationId);
+        Assert.NotNull(_editor.Highlight);
+    }
+
+    [Fact]
+    public async Task The_armed_file_matches_under_another_drive_letter_case_and_separators()
+    {
+        string path = _editor.Write("src/totals.ts", Totals);
+        string variant = char.ToLowerInvariant(path[0]) + path.Substring(1).Replace('\\', '/');
+        await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
+
+        _editor.Open(variant, Totals, dirty: false);
+        _editor.UserEdit(variant, _editor.Highlight!.Value.Range, _editor.Clipboard!);
+        _editor.UserSave(variant);
+        Applied(await NotesAsync(), "a1");
+
+        string other = _editor.Write("src/other.ts", Totals);
+        await ResultAsync("editor/locateMutation", Change("a2", other, "ReplaceBlock", "other.ts", "return sum;", "return sum * 2;", Totals));
+        _editor.UserClose(char.ToLowerInvariant(other[0]) + other.Substring(1).Replace('\\', '/'));
+        Assert.Contains(await NotesAsync(), n => n.Method == MutationTracker.Disarmed && n.Params.GetProperty("mutationId").GetString() == "a2");
     }
 
     [Fact]
@@ -285,14 +347,18 @@ public sealed class EditCommandsTests : IDisposable
     public async Task Arming_a_file_delete_asks_and_moves_the_file_to_the_recycle_bin()
     {
         string path = _editor.Write("src/old.ts", "export const old = 1;\n");
+        // The delete runs in the background; the tracker sends f1's status note after the file went to the recycle bin.
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _onNote = (method, note) =>
+        {
+            if (method == MutationTracker.StatusChanged && note.GetProperty("mutationId").GetString() == "f1") completed.TrySetResult();
+        };
 
         await ResultAsync("editor/locateMutation", Change("f1", path, "DeleteFile", "old.ts", null, null, File.ReadAllText(path)));
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (File.Exists(path) && DateTime.UtcNow < deadline) await Task.Delay(50);
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(File.Exists(path));
-        deadline = DateTime.UtcNow.AddSeconds(10);
-        while (_hands.Tracker.Current != null && DateTime.UtcNow < deadline) await Task.Delay(50);
+        Assert.Null(_hands.Tracker.Current);
         Applied(await NotesAsync(), "f1");
     }
 
@@ -348,5 +414,240 @@ public sealed class EditCommandsTests : IDisposable
         Assert.False(await first);
         Assert.False(await second); // queued at the same moment, so past its limit too
         Assert.Equal(new[] { "first started", "second started" }, order);
+    }
+
+    /// <summary>Hands on its own fake editor whose edit queue reads a clock the test moves.</summary>
+    private sealed class ClockedHands : IDisposable
+    {
+        public readonly FakeEditorHost Editor = new();
+        public readonly EditQueue Queue;
+        public readonly HandsCommands Hands;
+        public DateTime Now = DateTime.UtcNow;
+        private readonly CommandRouter _router;
+
+        public ClockedHands()
+        {
+            Queue = new EditQueue(TimeSpan.FromSeconds(5), () => Now);
+            Hands = new HandsCommands(Editor, Locator, new HostCapabilities(true, false, true, false, false, false, true), editQueue: Queue);
+            _router = Hands.CreateRouter();
+        }
+
+        public async Task<JsonElement> CallAsync(string method, object @params)
+        {
+            string line = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "1", method, @params });
+            return JsonDocument.Parse((await _router.AnswerAsync(line, CancellationToken.None))!).RootElement;
+        }
+
+        public async Task<JsonElement> ResultAsync(string method, object @params)
+        {
+            var response = await CallAsync(method, @params);
+            Assert.False(response.TryGetProperty("error", out var error), error.ToString());
+            return response.GetProperty("result");
+        }
+
+        public void Dispose()
+        {
+            Hands.Dispose();
+            Editor.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task An_apply_that_starts_past_its_time_limit_leaves_the_armed_change_and_the_editor_alone()
+    {
+        using var h = new ClockedHands();
+        string armedPath = h.Editor.Write("src/totals.ts", Totals);
+        string applyPath = h.Editor.Write("src/other.ts", Totals);
+        await h.ResultAsync("editor/locateMutation", Change("a1", armedPath, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
+
+        // A command ahead in the queue keeps the apply waiting past its time limit.
+        var ahead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
+        var apply = h.ResultAsync("editor/applyMutation", Change("m1", applyPath, "ReplaceBlock", "other.ts", "return sum;", "return 0;", Totals));
+        await Task.Delay(100);
+        h.Now = h.Now.AddSeconds(10);
+        ahead.SetResult(true);
+        await blocker;
+
+        var result = await apply;
+        Assert.Equal("TimeLimit", result.GetProperty("failureStage").GetString());
+        Assert.Equal("a1", h.Hands.Tracker.Current?.MutationId);
+        Assert.NotNull(h.Editor.Highlight);
+        Assert.Equal(armedPath, h.Editor.ActivePath);
+        Assert.Equal(Totals, File.ReadAllText(applyPath));
+    }
+
+    [Fact]
+    public async Task An_apply_whose_time_limit_passes_while_the_file_opens_does_not_reload_or_select_it()
+    {
+        using var h = new ClockedHands();
+        string onDisk = Totals + "// saved by git\n";
+        string path = h.Editor.Write("src/totals.ts", onDisk);
+        h.Editor.Open(path, Totals, dirty: false); // a clean buffer behind the file on disk, which the apply would reload
+        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+
+        var result = await h.ResultAsync("editor/applyMutation", Change("m1", path, "ReplaceBlock", "totals.ts", "return sum;", "return 0;", onDisk));
+
+        Assert.Equal("TimeLimit", result.GetProperty("failureStage").GetString());
+        Assert.Equal(Totals, h.Editor.TextOf(path));
+        Assert.Empty(h.Editor.Selections);
+        Assert.Equal(onDisk, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task A_locate_that_starts_past_its_time_limit_arms_nothing_and_does_not_show_the_file()
+    {
+        using var h = new ClockedHands();
+        string path = h.Editor.Write("src/totals.ts", Totals);
+        int shows = 0;
+        h.Editor.OnShowDocument = _ => shows++;
+
+        // A command ahead in the queue keeps the locate waiting past its time limit.
+        var ahead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
+        var locate = h.CallAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
+        await Task.Delay(100);
+        h.Now = h.Now.AddSeconds(10);
+        ahead.SetResult(true);
+        await blocker;
+
+        var response = await locate;
+        Assert.True(response.TryGetProperty("error", out var error), response.ToString());
+        Assert.Contains("armed", error.ToString());
+        Assert.Equal(0, shows);
+        Assert.Null(h.Editor.ActivePath);
+        Assert.Null(h.Hands.Tracker.Current);
+        Assert.Null(h.Editor.Highlight);
+    }
+
+    [Fact]
+    public async Task A_locate_whose_time_limit_passes_while_it_runs_shows_no_warning()
+    {
+        using var h = new ClockedHands();
+        string path = h.Editor.Write("src/totals.ts", Totals);
+        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+
+        // No baseline: the "cannot check for edits" warning would show if it came before the commit.
+        var response = await h.CallAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", null));
+
+        Assert.True(response.TryGetProperty("error", out var error), response.ToString());
+        Assert.Contains("armed", error.ToString());
+        lock (h.Editor.Messages) Assert.Empty(h.Editor.Messages);
+        Assert.Null(h.Hands.Tracker.Current);
+    }
+
+    [Fact]
+    public async Task A_locate_without_a_baseline_shows_the_warning_once_it_has_committed()
+    {
+        using var h = new ClockedHands();
+        string path = h.Editor.Write("src/totals.ts", Totals);
+
+        await h.ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", null));
+
+        lock (h.Editor.Messages) Assert.Contains(h.Editor.Messages, m => m.Contains("cannot check", StringComparison.Ordinal));
+    }
+
+    // --- The core's warnings ---
+
+    /// <summary>A method whose closing brace is missing: the locator guesses where it ends and warns (no symbols).</summary>
+    private const string UnbalancedWorker = "public class Worker\n{\n    public void Run()\n    {\n        Step();\n\n    public void Last() { }\n}\n";
+
+    private static object RunChange(string id, string path, string text) =>
+        Change(id, path, "ReplaceSymbol", "Run", "public void Run()", "public void Run()\n{\n    Step();\n    Step();\n}", text);
+
+    private static TextRange Lines(string text, int from, int to) =>
+        new(new TextPosition(from, 0), new TextPosition(to, text.Split('\n')[to].Length));
+
+    [Fact]
+    public async Task Locate_shows_the_plans_warning_once_it_has_committed()
+    {
+        // Roslyn's range starts at the attribute; the replacement leaves it and the doc comment out, so the plan selects
+        // from the declaration down and says so.
+        const string text = "public class Worker\n{\n    /// <summary>Runs.</summary>\n    [Obsolete]\n    public void Run()\n    {\n        Step();\n    }\n}\n";
+        string path = _editor.Write("src/Worker.cs", text);
+
+        await ResultAsync("editor/locateMutation", RunChange("a1", path, text));
+
+        Assert.Equal(4, _editor.Highlight!.Value.Range.Start.Line);
+        lock (_editor.Messages) Assert.Contains(_editor.Warnings, m => m.Contains("leaves out its attributes/doc comment", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Locate_shows_the_locators_warning_once_it_has_committed()
+    {
+        string path = _editor.Write("src/Worker.cs", UnbalancedWorker);
+
+        await ResultAsync("editor/locateMutation", RunChange("a1", path, UnbalancedWorker));
+
+        Assert.Equal("a1", _hands.Tracker.Current?.MutationId);
+        lock (_editor.Messages) Assert.Contains(_editor.Warnings, m => m.Contains("unbalanced braces", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_locate_whose_time_limit_passes_shows_none_of_the_locators_warnings()
+    {
+        using var h = new ClockedHands();
+        string path = h.Editor.Write("src/Worker.cs", UnbalancedWorker);
+        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+
+        var response = await h.CallAsync("editor/locateMutation", RunChange("a1", path, UnbalancedWorker));
+
+        Assert.True(response.TryGetProperty("error", out _), response.ToString());
+        lock (h.Editor.Messages) Assert.Empty(h.Editor.Messages);
+        Assert.Null(h.Hands.Tracker.Current);
+    }
+
+    [Fact]
+    public async Task Apply_shows_the_locators_warning_as_vs_code_does()
+    {
+        // The anchor is in StormEffect's Apply but the change names SafetyEffect's: located by name, with a warning.
+        const string text = "class StormEffect\n{\n    public int Apply(int state)\n    {\n        state += 1;\n        return state;\n    }\n}\n" +
+                            "class SafetyEffect\n{\n    public int Apply(int state)\n    {\n        state += 2;\n        return state;\n    }\n}\n";
+        string path = _editor.Write("src/Effects.cs", text);
+        DocumentSymbol Method(int from, int to) => new("Apply(int)", "", 5, Lines(text, from, to), Lines(text, from, from), Array.Empty<DocumentSymbol>());
+        _editor.Symbols[path] = new[]
+        {
+            new DocumentSymbol("StormEffect", "", 4, Lines(text, 0, 7), Lines(text, 0, 0), new[] { Method(2, 6) }),
+            new DocumentSymbol("SafetyEffect", "", 4, Lines(text, 8, 15), Lines(text, 8, 8), new[] { Method(10, 14) }),
+        };
+
+        var result = await ResultAsync("editor/applyMutation", Change("m1", path, "ReplaceSymbol", "SafetyEffect.Apply", "state += 1;",
+            "public int Apply(int state)\n{\n    state += 3;\n    return state;\n}", text));
+
+        Assert.True(result.GetProperty("success").GetBoolean(), result.ToString());
+        Assert.Contains("state += 3;", File.ReadAllText(path));
+        lock (_editor.Messages) Assert.Contains(_editor.Warnings, m => m.Contains("but it names 'SafetyEffect.Apply'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TryReadDiskText_decodes_utf16_bom_and_returns_null_for_non_utf8_bytes()
+    {
+        const string text = "class Café {}\n";
+        string lePath = Path.Combine(_editor.Root, "le.cs");
+        File.WriteAllBytes(lePath, System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes(text)).ToArray());
+        Assert.Equal(text, EditCommands.TryReadDiskText(lePath));
+
+        string bePath = Path.Combine(_editor.Root, "be.cs");
+        File.WriteAllBytes(bePath, System.Text.Encoding.BigEndianUnicode.GetPreamble().Concat(System.Text.Encoding.BigEndianUnicode.GetBytes(text)).ToArray());
+        Assert.Equal(text, EditCommands.TryReadDiskText(bePath));
+
+        string win1252Path = Path.Combine(_editor.Root, "win1252.cs");
+        File.WriteAllBytes(win1252Path, new byte[] { 0x63, 0x6C, 0x61, 0x73, 0x73, 0x20, 0x43, 0x61, 0x66, 0xE9, 0x20, 0x7B, 0x7D, 0x0A });
+        Assert.Null(EditCommands.TryReadDiskText(win1252Path));
+    }
+
+    [Fact]
+    public async Task Apply_succeeds_when_disk_file_uses_non_utf8_encoding_matching_open_buffer()
+    {
+        const string bufferText = "export const label = 'café';\nexport const value = 1;\n";
+        string path = _editor.Write("src/win1252.ts", bufferText);
+        // Simulate Windows-1252 bytes on disk while the editor buffer holds the decoded Unicode text.
+        File.WriteAllBytes(path, System.Text.Encoding.Latin1.GetBytes(bufferText));
+
+        var result = await ResultAsync("editor/applyMutation",
+            Change("m1", path, "ReplaceBlock", "win1252.ts", "export const value = 1;", "export const value = 2;", bufferText));
+
+        Assert.True(result.GetProperty("success").GetBoolean(), result.ToString());
+        Assert.Contains("export const value = 2;", result.GetProperty("nextBaselineText").GetString());
     }
 }

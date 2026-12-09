@@ -7,7 +7,9 @@ export const EDIT_TIME_LIMIT_MS = 30_000;
 
 /**
  * One edit command's permission to change the editor or the file. A command calls tryCommit once, right before its
- * first change; false means the time limit has passed, and the command must end without changing anything.
+ * edit; false means the time limit has passed, and the command must end without changing anything.
+ * Anything the command changes before it commits (disarming, showing the file, reloading a stale buffer) is checked
+ * with isLive right before, and again after every wait: past the limit the next command may be running.
  */
 export class EditTicket {
   private committed: boolean;
@@ -23,6 +25,11 @@ export class EditTicket {
 
   public get isCommitted(): boolean {
     return this.committed;
+  }
+
+  /** True while the command may still change the editor: it has committed, or its time limit has not passed. */
+  public get isLive(): boolean {
+    return this.committed || this.now() <= this.deadline;
   }
 
   public tryCommit(): boolean {

@@ -20,7 +20,7 @@ public interface ICorrectionPipeline
 
     /// <summary>
     /// Runs <paramref name="promptText"/> as a new <paramref name="promptType"/> prompt, whatever mode the prompt toggle
-    /// shows; does nothing while a run is active.
+    /// shows. Returns false when refused (connection lost, another run active, or session switch cancelled).
     /// </summary>
-    Task ExecuteAsync(string promptText, PromptType promptType);
+    Task<bool> ExecuteAsync(string promptText, PromptType promptType);
 }

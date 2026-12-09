@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
 import { LocateMutationPayload, MutationStatusEventPayload, MutationDisarmedEventPayload } from '../ipc/types';
 import { ArmedTarget, MutationStateMachine } from './mutationStateMachine';
 import { EditorDocumentBridge } from './editorDocumentBridge';
@@ -31,9 +30,12 @@ export class MutationTracker {
     this.bridge = new EditorDocumentBridge(this.stateMachine);
     this.disarmEmitter = disarmEmitter ?? null;
     this.clearDecorations = clearDecorations ?? null;
-    if (disarmEmitter) {
-      this.bridge.setDisarmEmitter(disarmEmitter);
-    }
+    // INVARIANT: a change Hands releases on its own (its file closed, its anchor edited away) keeps no highlight: the
+    // Brain is only told about the release and sends no clear for it.
+    this.bridge.setDisarmEmitter(payload => {
+      this.clearDecorations?.();
+      disarmEmitter?.(payload);
+    });
     this.bridge.register(context);
     if (this.deferClipboard) {
       context.subscriptions.push(vscode.window.onDidChangeWindowState(state => {
@@ -99,7 +101,6 @@ export class MutationTracker {
     this.arm({
       mutationId: payload.mutationId,
       filePath: fsPath,
-      targetFileName: path.basename(fsPath).toLowerCase(),
       action: payload.action,
       expectedPayload,
       anchor: payload.anchor,

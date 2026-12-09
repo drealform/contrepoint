@@ -61,13 +61,17 @@ public sealed class WpfHostDockingService : IHostDockingService
     {
         var targetWindow = Window;
         if (targetWindow is not MainWindow main) return Task.FromResult(true);
-        return Task.FromResult(main.Dispatcher.CheckAccess() ? main.ConfirmExit() : main.Dispatcher.Invoke(main.ConfirmExit));
+        if (main.Dispatcher.HasShutdownStarted || main.Dispatcher.HasShutdownFinished) return Task.FromResult(true);
+        return main.Dispatcher.CheckAccess()
+            ? main.ConfirmExitAsync()
+            : main.Dispatcher.InvokeAsync(main.ConfirmExitAsync).Task.Unwrap();
     }
 
     public void RequestClose()
     {
         var targetWindow = Window;
         if (targetWindow == null) return;
+        if (targetWindow.Dispatcher.HasShutdownStarted || targetWindow.Dispatcher.HasShutdownFinished) return;
 
         void DoClose()
         {

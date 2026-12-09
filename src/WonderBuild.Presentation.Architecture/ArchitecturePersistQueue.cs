@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using WonderBuild.Architecture;
 
 namespace WonderBuild.Presentation.Architecture;
 
 /// <summary>
-/// Saves the Architecture tab's record through one latest-wins slot drained by a single background loop: saves never
-/// overlap, a burst of edits is coalesced (after a short debounce) into one save, and the record written last is always
-/// the newest one enqueued. Failed saves are logged and the loop goes on with the next record.
+/// Saves the Architecture tab's record through one latest-wins slot per workspace, drained by a single background loop:
+/// saves never overlap, a burst of edits is coalesced (after a short debounce) into one save, and the record written
+/// last for a workspace is always the newest one enqueued for it. Failed saves are logged and the loop goes on with the
+/// next record.
 /// </summary>
 internal sealed class ArchitecturePersistQueue : IDisposable
 {
@@ -17,7 +19,11 @@ internal sealed class ArchitecturePersistQueue : IDisposable
     private readonly IWorkspaceArchitectureRepository _repository;
     private readonly TimeSpan _debounce;
     private readonly object _gate = new();
-    private WorkspaceArchitectureRecord? _pending;
+    // INVARIANT: a record waiting to be saved is replaced only by a newer record of the same workspace. After a switch
+    // the new workspace's first save comes within the debounce of the previous workspace's last edit, and one shared
+    // slot would drop that edit.
+    private readonly Dictionary<string, WorkspaceArchitectureRecord> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _pendingOrder = new();
     private Task _drainTask = Task.CompletedTask;
     private TaskCompletionSource _flushRequested = NewSignal();
     private bool _draining;
@@ -36,7 +42,9 @@ internal sealed class ArchitecturePersistQueue : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            _pending = record;
+            string key = record.WorkspaceKey ?? string.Empty;
+            if (!_pending.ContainsKey(key)) _pendingOrder.Enqueue(key);
+            _pending[key] = record;
             if (_draining) return;
 
             _draining = true;
@@ -67,16 +75,16 @@ internal sealed class ArchitecturePersistQueue : IDisposable
                 await Task.WhenAny(Task.Delay(_debounce), flushRequested).ConfigureAwait(false);
             }
 
-            WorkspaceArchitectureRecord? next;
+            WorkspaceArchitectureRecord next;
             lock (_gate)
             {
-                next = _pending;
-                _pending = null;
-                if (next == null)
+                if (!_pendingOrder.TryDequeue(out var key))
                 {
                     _draining = false;
                     return;
                 }
+
+                _pending.Remove(key, out next!);
             }
 
             try

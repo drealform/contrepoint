@@ -65,11 +65,16 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
   try {
     const uri = await resolveWorkspaceUri(payload.filePath);
     const document = await vscode.workspace.openTextDocument(uri);
+    // Past the time limit the next command may be running: an expired locate does not bring its file to the front.
+    if (!ticket.isLive) throw new Error(timeLimitReason('armed'));
     const editor = await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
 
     // 1. Locate (manual flow uses non-strict fallbacks with warnings) and plan the edit in the core
     const { snapshot, resolution } = await locateInDocument(document, payload, { strict: false });
     const isFullSymbol = traits.isWholeSymbol;
+
+    // Popups wait for the commit below: a locate that ran out of time arms nothing, so it shows no warnings either.
+    const warnings: string[] = [];
 
     // Warning when LSP fails on uncompilable code and degrades to signature selection
     if (resolution.range && resolution.isDegradedSignatureOnly && isFullSymbol) {
@@ -77,7 +82,7 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
         'editorCommands',
         `[MANUAL ACTION REQUIRED] [${payload.mutationId}] Code is uncompilable and LSP could not determine the end of '${payload.targetSymbol}'. Selected signature at L${resolution.range.start.line + 1}. User must manually select the method body before pasting.`
       );
-      vscode.window.showWarningMessage(
+      warnings.push(
         `Contrepoint: Code is uncompilable—LSP could not find the end of '${payload.targetSymbol}'. Placed cursor on signature (Line ${resolution.range.start.line + 1}). Please select the full targeted class/method manually before pasting.`
       );
     }
@@ -93,10 +98,11 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
 
     const plan = planEdit(snapshot, payload, resolution, 'arm');
     if (!plan.ok) throw new Error(plan.reason);
-    warnWhenUncheckable(payload, traits);
+    const uncheckable = uncheckableWarning(payload, traits);
+    if (uncheckable) warnings.push(uncheckable);
     for (const warning of plan.warnings ?? []) {
       logger.warn('editorCommands', `[${payload.mutationId}] ${warning}`);
-      void vscode.window.showWarningMessage(warning);
+      warnings.push(warning);
     }
 
     // 3. The text to paste, and what the user selects: the replaced code, or the line an insertion goes before
@@ -104,8 +110,10 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
     const finalPayload = plan.text;
     const replacedText = traits.isInsert ? undefined : snapshot.getText(plan.editRange);
 
-    // Nothing is selected, copied or armed once the time limit has passed: the Brain has been told it was not armed.
+    // Nothing is selected, copied, armed or warned about once the time limit has passed: the Brain has been told it was
+    // not armed.
     if (!ticket.tryCommit()) throw new Error(timeLimitReason('armed'));
+    for (const warning of warnings) void vscode.window.showWarningMessage(warning);
 
     // 4. Highlight & Focus (a delete is shown in the removed-code colour)
     const decoration = traits.isDelete ? getDeleteDecoration() : getMutationDecoration();
@@ -168,12 +176,14 @@ async function copyArmedTextOrRelease(payload: LocateMutationPayload): Promise<v
   }
 }
 
-/** Without a baseline, edits made since the change was generated cannot be detected; the user is told before pasting. */
-function warnWhenUncheckable(payload: LocateMutationPayload, traits: ReturnType<typeof traitsOf>): void {
-  if (hasBaseline(payload) || traits.isInsert) return;
+/**
+ * Without a baseline, edits made since the change was generated cannot be detected; the user is told before pasting.
+ * Returns the warning to show (logged here), or undefined when there is nothing to say.
+ */
+function uncheckableWarning(payload: LocateMutationPayload, traits: ReturnType<typeof traitsOf>): string | undefined {
+  if (hasBaseline(payload) || traits.isInsert) return undefined;
   logger.warn('editorCommands', `[${payload.mutationId}] No change baseline: edits made since the change was generated cannot be detected.`);
-  void vscode.window.showWarningMessage(
-    `Contrepoint: cannot check '${payload.targetSymbol || 'the target'}' for edits made after this change was generated. Check the highlighted code before pasting.`);
+  return `Contrepoint: cannot check '${payload.targetSymbol || 'the target'}' for edits made after this change was generated. Check the highlighted code before pasting.`;
 }
 async function handleCreateFileMutation(payload: LocateMutationPayload): Promise<void> {
   const uri = resolveStrictWorkspacePath(payload.filePath);

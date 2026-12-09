@@ -17,7 +17,7 @@ namespace WonderBuild.Brain.Godot.Views;
 /// <summary>
 /// Quick Ask in Godot (docs/quick-ask.md, QA-3): a floating panel over the shell, without a backdrop. Its title bar
 /// drags it, the grip in its corner resizes it, ✕ closes it (and forgets the thread). Ctrl+Enter sends; Esc stops a
-/// streaming answer, else closes. The thread follows a streaming answer down unless the user scrolled up.
+/// streaming answer, else closes; Ctrl+T cycles Quick Ask's own effort and Ctrl+M is swallowed (no prompt mode here). The thread follows a streaming answer down unless the user scrolled up.
 /// INVARIANT: view-model events only set flags; controls change in <see cref="_Process"/>, on the main thread (Quick
 /// Ask's awaits resume on worker threads in Godot).
 /// </summary>
@@ -240,6 +240,17 @@ public partial class QuickAskPanelNode : Control
             if (_quickAsk.SendCommand.CanExecute(null)) _quickAsk.SendCommand.Execute(null);
             GetViewport().SetInputAsHandled();
         }
+        else if (key.Keycode == Key.T && key.CtrlPressed)
+        {
+            // Quick Ask's own effort (its picker shows Ctrl+T); unhandled, it would reach the prompt bar's effort.
+            _picker.CycleReasoningLevel();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (key.Keycode == Key.M && key.CtrlPressed)
+        {
+            // Quick Ask has no prompt mode: consumed, so the prompt bar's mode does not change while typing here.
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     /// <summary>The focus is in the panel: the shell's own shortcuts stay out of the way.</summary>
@@ -452,6 +463,7 @@ public partial class QuickAskPanelNode : Control
         }
 
         if (turn.WasStopped) box.AddChild(BoundControls.Label("Stopped.", WpfColors.TextMuted, 11, GodotFonts.Italic));
+        if (turn.WasCutOff) box.AddChild(BoundControls.Label("The answer was cut off at the model's output limit.", WpfColors.TextMuted, 11, GodotFonts.Italic));
         if (turn.Error is { } error) box.AddChild(BoundControls.Label(error, WpfColors.AccentDanger, 11).EnableTextContextMenu());
         return box;
     }

@@ -235,7 +235,7 @@ export function matchSymbolInTree(document: TextSnapshot, symbols: SymbolNode[],
   if (!found) return { kind: 'absent' };
 
   const symbolRange = STATEMENT_SYMBOL_KINDS.has(found.kind) ? extendToStatementEnd(document, found.range) : found.range;
-  const health = isAstRangeHealthy(document, symbolRange);
+  const health = isAstRangeHealthy(document, symbolRange, found.kind);
   if (!health.healthy) {
     return {
       kind: 'unhealthy',

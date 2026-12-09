@@ -172,6 +172,26 @@ public sealed class MutationWorkflowEngineTests
     }
 
     [Fact]
+    public async Task ArmAsync_BlockedByUnappliedFileCreation_KeepsTheCurrentArm()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher);
+        var armed = CreateItem("m1");
+        var fileItem = CreateItem("f1", action: MutationAction.CreateFile, filePath: "NewFile.cs");
+        var blocked = CreateItem("m2", filePath: "NewFile.cs", dependsOn: new[] { "f1" });
+        engine.InitializeChangeSet(new[] { armed, fileItem, blocked });
+        Assert.True(await engine.ArmAsync(armed.Id));
+        var token = engine.CurrentlyArmedItem!.CurrentArmSessionToken;
+
+        bool result = await engine.ArmAsync(blocked.Id);
+
+        Assert.False(result);
+        Assert.Equal(0, dispatcher.DisarmCallCount);
+        Assert.Equal(armed.Id, engine.CurrentlyArmedItem?.Id);
+        Assert.Equal(token, engine.CurrentlyArmedItem!.CurrentArmSessionToken);
+    }
+
+    [Fact]
     public async Task DisarmAsync_DispatchesPeripheralDisarm_AndRevertsToReady()
     {
         var (dispatcher, engine, _) = await ArmedEngine();
@@ -232,6 +252,68 @@ public sealed class MutationWorkflowEngineTests
 
         Assert.Equal(MutationLifecycleState.Discarded, engine.Items[0].State);
         Assert.True(engine.Items[1].IsBlockedByDiscardedPrerequisite);
+    }
+
+    /// <summary>
+    /// Records each ItemStateChanged and whether another thread could read Items and CurrentlyArmedItem while it was
+    /// raised, as the UI thread does when a listener marshals to it and waits. An event raised under the engine's lock
+    /// would block that read (a deadlock in the app).
+    /// </summary>
+    private static List<(string Id, bool OtherThreadCouldRead)> RecordEventsWithCrossThreadReads(MutationWorkflowEngine engine)
+    {
+        var events = new List<(string, bool)>();
+        engine.ItemStateChanged += item =>
+        {
+            var reader = new Thread(() => { _ = engine.Items.Count; _ = engine.CurrentlyArmedItem; }) { IsBackground = true };
+            reader.Start();
+            events.Add((item.Id.MutationId, reader.Join(TimeSpan.FromSeconds(5))));
+        };
+        return events;
+    }
+
+    [Fact]
+    public async Task Discard_cascade_raises_its_events_without_the_lock_and_in_order()
+    {
+        var engine = new MutationWorkflowEngine(new FakeMutationStagingDispatcher());
+        engine.InitializeChangeSet(new[]
+        {
+            CreateItem("m1"), CreateItem("m2", dependsOn: new[] { "m1" }), CreateItem("m3", dependsOn: new[] { "m2" })
+        });
+        var events = RecordEventsWithCrossThreadReads(engine);
+
+        await engine.DiscardAsync(ScopedMutationId.Direct("m1"));
+
+        Assert.Equal(new[] { ("m1", true), ("m2", true), ("m3", true) }, events);
+    }
+
+    [Fact]
+    public async Task Unblocking_dependents_raises_its_events_without_the_lock_and_in_order()
+    {
+        var engine = new MutationWorkflowEngine(new FakeMutationStagingDispatcher());
+        engine.InitializeChangeSet(new[]
+        {
+            CreateItem("m1"), CreateItem("m2", dependsOn: new[] { "m1" }), CreateItem("m3", dependsOn: new[] { "m1" })
+        });
+        await engine.DiscardAsync(ScopedMutationId.Direct("m1"));
+        var events = RecordEventsWithCrossThreadReads(engine);
+
+        await engine.ArmAsync(ScopedMutationId.Direct("m1"));
+
+        Assert.Equal(new[] { ("m1", true), ("m2", true), ("m3", true) }, events);
+        Assert.All(engine.Items.Skip(1), i => Assert.False(i.IsBlockedByDiscardedPrerequisite));
+    }
+
+    [Fact]
+    public async Task Healing_an_orphan_arm_raises_its_event_without_the_lock()
+    {
+        var engine = new MutationWorkflowEngine(new FakeMutationStagingDispatcher());
+        engine.InitializeChangeSet(new[] { CreateItem("m1") with { State = MutationLifecycleState.Armed } });
+        var events = RecordEventsWithCrossThreadReads(engine);
+
+        await engine.DisarmAsync();
+
+        Assert.Equal(new[] { ("m1", true) }, events);
+        Assert.Equal(MutationLifecycleState.Ready, engine.Items[0].State);
     }
 
     [Fact]
@@ -611,5 +693,63 @@ public sealed class MutationWorkflowEngineTests
 
         Assert.Equal(MutationLifecycleState.Conflict, session.Engine.Items[0].State);
         Assert.Equal("Anchor not found. This file also has task 1's change Foo: check it was applied as generated.", session.Engine.Items[0].StateReason);
+    }
+
+    [Fact]
+    public async Task Switching_or_loading_another_alternative_branch_disarms_the_editor()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var session = new WonderBuild.Presentation.Staging.Coordination.TaskStagingSessionFactory(dispatcher).Create();
+        var branches = new WonderBuild.Presentation.Staging.Coordination.AlternativeBranches(
+            session,
+            new ImmediateUiDispatcher(),
+            () => { });
+
+        var v1 = new WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex
+        {
+            ScopeId = "alt1", Id = "m1", FilePath = "src/A.cs", TargetSymbol = "Foo",
+            Action = MutationAction.ReplaceBlock, ReplacementCode = "void Foo() { }"
+        };
+        var v2 = new WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex
+        {
+            ScopeId = "alt2", Id = "m2", FilePath = "src/B.cs", TargetSymbol = "Bar",
+            Action = MutationAction.ReplaceBlock, ReplacementCode = "void Bar() { }"
+        };
+        var alt1 = new WonderBuild.Presentation.Staging.ViewModels.Graph.AlternativeVertex
+        {
+            Id = "alt1", Title = "Option 1", IsSelected = true
+        };
+        alt1.MutationVertices.Add(v1);
+        var alt2 = new WonderBuild.Presentation.Staging.ViewModels.Graph.AlternativeVertex
+        {
+            Id = "alt2", Title = "Option 2"
+        };
+        alt2.MutationVertices.Add(v2);
+
+        session.Queue.SetActiveQueue(alt1.MutationVertices);
+        session.SyncEngine();
+        Assert.True(await session.Engine.ArmAsync(v1.ScopedId));
+        Assert.NotNull(session.Engine.CurrentlyArmedItem);
+
+        // LoadAsync to alt2 must disarm the peripheral before switching.
+        await branches.LoadAsync(alt2, () => Task.CompletedTask);
+        Assert.Equal(1, dispatcher.DisarmCallCount);
+        Assert.Null(session.Engine.CurrentlyArmedItem);
+
+        // Arm v2 on alt2, then synchronous Switch back to alt1 must also disarm the peripheral.
+        Assert.True(await session.Engine.ArmAsync(v2.ScopedId));
+        branches.Switch(alt1);
+        Assert.Equal(2, dispatcher.DisarmCallCount);
+        Assert.Null(session.Engine.CurrentlyArmedItem);
+    }
+
+    [Fact]
+    public async Task InitializeChangeSet_dropping_an_armed_item_disarms_the_peripheral()
+    {
+        var (dispatcher, engine, _) = await ArmedEngine();
+        engine.InitializeChangeSet(new[] { CreateItem("m2") });
+
+        Assert.Null(engine.CurrentlyArmedItem);
+        Assert.Equal(1, dispatcher.DisarmCallCount);
     }
 }

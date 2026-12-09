@@ -83,6 +83,26 @@ public sealed class GeminiApiKeyTransportTests
     }
 }
 
+public sealed class GeminiHttpClientSharingTests
+{
+    [Fact]
+    public void ClientsMadeWithoutAnHttpClient_ShareOne()
+    {
+        var config = new ModelProviderConfig { ProviderId = "gemini", ModelName = "gemini-3.8-flash" };
+
+        Assert.Same(new GeminiClient(config).Http, new GeminiClient(config).Http);
+    }
+
+    [Fact]
+    public void AGivenHttpClient_IsUsedAndGetsTheTimeout()
+    {
+        var given = new HttpClient();
+
+        Assert.Same(given, new GeminiClient(new ModelProviderConfig { ProviderId = "gemini" }, given).Http);
+        Assert.Equal(TimeSpan.FromMinutes(3), given.Timeout);
+    }
+}
+
 public sealed class GeminiCachedContentPayloadTests
 {
     private const string PromptCacheHash = "87E94848B4F0453B560DFA7C697907C0F3A691753A33DEC4355D39D3";

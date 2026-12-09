@@ -8,7 +8,7 @@ import { showHarnessKnowledgeNotice } from './harnessKnowledgeNotice';
 import { NamedPipeServer, removeStaleUnixSocket } from './ipc/pipeServer';
 import { BrainScope, fallbackBrainScope, resolveBrainScope } from './ipc/brainScope';
 import { hostKindOf } from './commands/hostInfo';
-import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, GRACEFUL_CLOSE_TIMEOUT_MS } from './launcher/brainlauncher';
+import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, GRACEFUL_CLOSE_TIMEOUT_MS, markBrainConnected, hasBrainEverConnected } from './launcher/brainlauncher';
 import { askBrainToClose, CLOSE_ANSWER_TIMEOUT_MS } from './launcher/closeRequest';
 import { initRepositoryContext, resetRepositoryChoice } from './repoContext';
 import { BRAIN_ATTACH_METHOD, BRAIN_STATUS_METHOD, BrainAttachReason, buildAttachRequest, controlPipePathFor, requestBrainControl } from './ipc/brainControl';
@@ -27,7 +27,7 @@ let pipeServerReady: Promise<NamedPipeServer> | null = null;
 let logChannel: vscode.OutputChannel;
 let extensionContext: vscode.ExtensionContext | undefined;
 let problemsWatch: ReturnType<typeof watchProblemsSummary> | undefined;
-let repositoryContext: { onBridgeConnected: () => void } | undefined;
+let repositoryContext: { onBridgeConnected: () => Promise<void> } | undefined;
 
 /** Before falling back, the default pipe is retried briefly: a window just reloaded may still hold it for a moment. */
 const DEFAULT_PIPE_RETRY_DELAYS_MS = [300, 700];
@@ -86,11 +86,12 @@ async function startPipeServer(context?: vscode.ExtensionContext): Promise<Named
 async function listenOn(scope: BrainScope): Promise<NamedPipeServer> {
   log(`IPC scope: pipe '${scope.pipeName}' (${scope.kind})${scope.isIsolated ? `, isolated profile '${scope.profileRoot}'` : ''}`);
   const server = new NamedPipeServer(scope.pipePath, createConfiguredRouter(), log, () => {
+    markBrainConnected();
     // Remembered per workspace: the next VS Code start warms this workspace's outline right away.
     void extensionContext?.workspaceState.update(BRAIN_USED_KEY, true);
     void warmWorkspaceSymbolCache();
     problemsWatch?.pushNow();
-    repositoryContext?.onBridgeConnected();
+    void repositoryContext?.onBridgeConnected();
   });
   await server.listen();
   pipeServer = server;
@@ -221,6 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const handleStopAndClose = async () => {
     log('Requested stop IPC listener and close Brain...');
     const server = pipeServer;
+    let leftAppRunning = false;
     if (server?.isConnected) {
       // The Brain asks its user first when there is work to lose and answers (see closeRequest.ts).
       const outcome = await askBrainToClose(() => {
@@ -249,15 +251,25 @@ export function activate(context: vscode.ExtensionContext): void {
         killBrainProcess();
       }
     } else {
-      // Not connected: a Brain this window started that never connected is ended; nothing else is touched.
-      killBrainProcess();
+      // Not connected: only end a Brain this window started that never connected. A Brain that already connected once
+      // may now be in use by another editor window, so it is left running.
+      if (!hasBrainEverConnected()) {
+        killBrainProcess();
+      } else {
+        leftAppRunning = true;
+        log('Not connected to the Brain (it may be in use by another window); leaving the app running.');
+      }
     }
 
     if (pipeServer) {
       await stopPipeServer();
       log('IPC listener stopped.');
     }
-    vscode.window.showInformationMessage('The Contrepoint app was closed and the extension stopped listening.');
+    vscode.window.showInformationMessage(
+      leftAppRunning
+        ? 'The extension stopped listening. The Contrepoint app is not connected to this window and was left running.'
+        : 'The Contrepoint app was closed and the extension stopped listening.'
+    );
   };
 
   context.subscriptions.push(

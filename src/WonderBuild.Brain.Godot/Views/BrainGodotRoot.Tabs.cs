@@ -268,7 +268,6 @@ public partial class BrainGodotRoot
         // Startup applies the saved theme before the services exist and the theme service applies it again: skip the
         // repeat (~50 ms). Views created in between style themselves from WpfColors when they are ready.
         if (_shellTheme == theme) return;
-        using var probeAll = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("shell theme (all)"); // TEMP [SaveTiming]
         _shellTheme = theme;
         WpfColors.ApplyTheme(theme);
         // Only the checkboxes restyle; the window theme is left alone (see GodotCheckBoxTheme).

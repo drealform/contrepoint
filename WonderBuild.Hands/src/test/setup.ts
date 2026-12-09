@@ -178,7 +178,8 @@ export const mockVscode = {
       createDirectory: async (_uri: any) => {},
       writeFile: async (_uri: any, _content: Uint8Array) => {},
       delete: async (_uri: any, _options?: any) => {},
-      readFile: async (_uri: any) => new Uint8Array(0)
+      readFile: async (_uri: any) => new Uint8Array(0),
+      stat: async (_uri: any) => ({ type: 1, ctime: 0, mtime: 0, size: 0 })
     },
     getConfiguration: () => ({
       get: (_key: string, defaultVal: any) => defaultVal,

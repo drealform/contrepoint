@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One wait helper for both Presentation test projects: poll a condition with a clear timeout. -->
+    <Compile Include="..\WonderBuild.Presentation.Tests\Eventually.cs" Link="Eventually.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\WonderBuild.Core\WonderBuild.Core.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Presentation.Common\WonderBuild.Presentation.Common.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Presentation.Staging\WonderBuild.Presentation.Staging.csproj" />

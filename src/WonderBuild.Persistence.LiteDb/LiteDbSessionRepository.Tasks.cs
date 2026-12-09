@@ -135,9 +135,7 @@ public sealed partial class LiteDbSessionRepository
                 _db.BeginTrans();
                 try
                 {
-                    if (task.LogId.HasValue) _logs.Delete(task.LogId.Value);
-                    if (task.ContextId.HasValue) DeleteTaskContextInternal(task.ContextId.Value);
-                    _tasks.Delete(taskId);
+                    DeleteTaskInternal(task);
                     _db.Commit();
                 }
                 catch
@@ -158,17 +156,15 @@ public sealed partial class LiteDbSessionRepository
         await _dbLock.WaitAsync(ct);
         try
         {
+            // An empty session still has its plans removed and its counters and journal summary reset.
             var tasks = _tasks.Find(t => t.SessionId == sessionId).ToList();
-            if (tasks.Count == 0) return;
 
             _db.BeginTrans();
             try
             {
                 foreach (var task in tasks)
                 {
-                    if (task.LogId.HasValue) _logs.Delete(task.LogId.Value);
-                    if (task.ContextId.HasValue) DeleteTaskContextInternal(task.ContextId.Value);
-                    _tasks.Delete(task.Id);
+                    DeleteTaskInternal(task);
                 }
 
                 _plans.DeleteMany(p => p.SessionId == sessionId);
@@ -181,6 +177,8 @@ public sealed partial class LiteDbSessionRepository
                         TaskCount = 0,
                         LatestTaskId = null,
                         NextSequence = 1,
+                        // The summary describes runs that are gone now.
+                        JournalCompaction = null,
                         UpdatedAtUtc = DateTime.UtcNow
                     });
                 }
@@ -197,6 +195,25 @@ public sealed partial class LiteDbSessionRepository
         {
             _dbLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Deletes <paramref name="task"/> with its log, its context and its attachment blobs (the caller holds _dbLock and
+    /// a transaction). Each attachment was saved with its own PutBlob, so each is released once, even when two share a hash.
+    /// </summary>
+    private void DeleteTaskInternal(TaskRecord task)
+    {
+        if (task.LogId.HasValue) _logs.Delete(task.LogId.Value);
+        if (task.ContextId.HasValue) DeleteTaskContextInternal(task.ContextId.Value);
+        if (task.Attachments is { Count: > 0 } attachments)
+        {
+            foreach (var att in attachments)
+            {
+                if (!string.IsNullOrEmpty(att.BlobHash)) _blobStore.ReleaseBlob(att.BlobHash);
+            }
+        }
+
+        _tasks.Delete(task.Id);
     }
 
     public async Task<int> MarkRunningTasksInterruptedAsync(CancellationToken ct = default)

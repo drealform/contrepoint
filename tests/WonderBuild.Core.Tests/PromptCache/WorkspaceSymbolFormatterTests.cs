@@ -34,6 +34,20 @@ public sealed class WorkspaceSymbolFormatterTests
         Assert.DoesNotContain("method Bar", textExtended);
     }
 
+    [Fact]
+    public void FormatOutlines_WithAnEmptyHeader_RendersOnlyTheFileEntries()
+    {
+        var outlines = new List<FileSymbolOutline> { new("C:/Ws/A.cs", new List<OutlineSymbol> { new("Foo", "class", 1, 9) }) };
+
+        string framed = WorkspaceSymbolFormatter.FormatOutlines(outlines, Header, "C:/Ws");
+        string entries = WorkspaceSymbolFormatter.FormatOutlines(outlines, string.Empty, "C:/Ws");
+
+        Assert.StartsWith("[A.cs]", entries);
+        Assert.DoesNotContain("=", entries);
+        Assert.Contains(entries.TrimEnd(), framed);
+        Assert.True(framed.Length > entries.Length);
+    }
+
     [Theory]
     [InlineData(@"c:\Dev\WonderBuild\src\Core\A.cs", "[src/Core/A.cs]")]  // under the root: relative POSIX path
     [InlineData(@"d:\Other\B.cs", "[d:/Other/B.cs]")]             // outside the root: full path kept

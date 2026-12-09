@@ -20,7 +20,7 @@ internal sealed record ArchCardActionCallbacks(
     Action<string> OpenStructuralView,
     Func<string, System.Threading.Tasks.Task> MapLevel1Async,
     Action<string> TogglePinScope,
-    Action<string> AddPortalToScope,
+    Action<IReadOnlyList<string>> AddPortalToScope,
     Action<string, string?> NavigateToNode,
     Action<string> QuickAskNode,
     Action<string, string?, string?> UpdateNodeMetadata,
@@ -112,18 +112,46 @@ internal static partial class ArchGraphProjector
         var primaryIds = new HashSet<string>(
             architecture.Subsystems.Where(s => s.Tier == ArchSubsystemTier.Primary).Select(s => s.Id),
             StringComparer.OrdinalIgnoreCase);
-        // A hidden grouped neighbour is one portal for its group (Add to Scope pins the member the edge reaches).
+        // A hidden grouped neighbour is one portal for its group, whatever the direction, as a hidden ungrouped node is one
+        // portal. The portal stays keyed by the member the first edge reaches (its node id), and the group id resolves to
+        // it too, so the edges aggregated onto the group reach it. Add to Scope pins every member it stands for: each
+        // hidden member of the group a stub reaches.
         var primaryPortals = new List<ArchScopePortalStub>();
+        var groupPortals = new List<(string MemberId, string GroupId)>();
         var seenPortalNodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var scopeIdsByPortal = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var portalOfGroup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var stub in filter.ExternalPortals.Where(p => primaryIds.Contains(p.TargetNodeId)))
         {
             string node = ArchSubsystemGrouping.NodeOf(stub.TargetNodeId, groupOfMember);
-            if (vertexById.ContainsKey(node) || !seenPortalNodes.Add($"{(stub.IsIncoming ? "in" : "out")}:{node}")) continue;
-            primaryPortals.Add(string.Equals(node, stub.TargetNodeId, StringComparison.OrdinalIgnoreCase)
-                ? stub
-                : stub with { TargetTitle = titleByNode[node], Label = stub.Label.Replace(stub.TargetTitle, titleByNode[node], StringComparison.Ordinal) });
+            if (vertexById.ContainsKey(node)) continue;
+            if (!seenPortalNodes.Add(node))
+            {
+                // Another member of a group that already has its portal: folded into it.
+                if (stub.CanAddToScope && portalOfGroup.TryGetValue(node, out var first) &&
+                    !scopeIdsByPortal[first].Contains(stub.TargetNodeId, StringComparer.OrdinalIgnoreCase))
+                {
+                    scopeIdsByPortal[first].Add(stub.TargetNodeId);
+                }
+                continue;
+            }
+            if (string.Equals(node, stub.TargetNodeId, StringComparison.OrdinalIgnoreCase))
+            {
+                primaryPortals.Add(stub);
+                continue;
+            }
+
+            primaryPortals.Add(stub with { TargetTitle = titleByNode[node], Label = stub.Label.Replace(stub.TargetTitle, titleByNode[node], StringComparison.Ordinal) });
+            groupPortals.Add((stub.TargetNodeId, node));
+            portalOfGroup[node] = stub.TargetNodeId;
+            scopeIdsByPortal[stub.TargetNodeId] = new List<string> { stub.TargetNodeId };
         }
-        AddExternalPortals(graph, vertexById, primaryPortals, actions);
+        AddExternalPortals(graph, vertexById, primaryPortals, actions,
+            scopeIdsByNode: scopeIdsByPortal.ToDictionary(p => p.Key, p => (IReadOnlyList<string>)p.Value, StringComparer.OrdinalIgnoreCase));
+        foreach (var (memberId, groupId) in groupPortals)
+        {
+            if (vertexById.TryGetValue(memberId, out var portal)) vertexById.TryAdd(groupId, portal);
+        }
 
         var aggregatedEdges = ArchSubsystemGrouping.AggregateEdges(architecture.SubsystemEdges, groupOfMember);
         AddLevel0Edges(graph, vertexById, aggregatedEdges);
@@ -134,7 +162,8 @@ internal static partial class ArchGraphProjector
         {
             if (groupOfMember.TryGetValue(sub.Id, out var groupId))
             {
-                if (!emittedGroups.Add(groupId) || !vertexById.ContainsKey(groupId)) continue;
+                // Only a shown group card has a spec item; a hidden group's id resolves to its portal.
+                if (!emittedGroups.Add(groupId) || vertexById.GetValueOrDefault(groupId) is not ArchGroupVertex) continue;
                 var group = groupById[groupId];
                 var badges = ArchSubsystemGrouping.AggregateBadges(group, report, overlays, filter, ArchRoomPins.Expand(architecture, architecture.SelectedNodeIds).ToList());
                 specItems.Add(new ArchLinearSpecItem(
@@ -390,7 +419,7 @@ internal static partial class ArchGraphProjector
             uncommitted += memberSt.UncommittedStepCount;
         }
         var groupBadge = PickStatusBadge(
-            broken, drifted, edited, unmappedFiles: 0, badges.StagedChangeCount, badges.PlannedTaskNumbers, badges.IsBlastRadius, splitScope: false,
+            broken, drifted, edited, badges.UnmappedFileCount, badges.StagedChangeCount, badges.PlannedTaskNumbers, badges.IsBlastRadius, splitScope: false,
             unsaved: unsaved, uncommitted: uncommitted);
 
         var card = new ArchGroupVertex

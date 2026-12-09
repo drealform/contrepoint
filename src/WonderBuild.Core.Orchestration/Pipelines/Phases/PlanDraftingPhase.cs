@@ -159,8 +159,10 @@ public static class PlanDraftingPhase
             yield return new PromptExecutionProgress(string.Empty, StructuredPayload: composed.Composition);
 
             string? answer = null;
+            bool cutAtOutputLimit = false;
             await foreach (var progress in send(composed, content => answer = content, ct).WithCancellation(ct))
             {
+                cutAtOutputLimit |= progress.CutAtOutputLimit;
                 yield return progress;
             }
 
@@ -170,7 +172,7 @@ public static class PlanDraftingPhase
                 yield break;
             }
 
-            var outcome = Parse(answer, request.KnownFiles);
+            var outcome = Parse(answer, request.KnownFiles, cutAtOutputLimit);
             if (outcome.Succeeded || attempt == MaxAttempts)
             {
                 yield return Result(outcome);
@@ -201,8 +203,17 @@ public static class PlanDraftingPhase
     }
 
     /// <summary>Parses and validates the model's answer. Unknown levels or categories fail the parse (no silent defaults).</summary>
-    public static PlanDraftOutcome Parse(string? content, IReadOnlyCollection<string>? knownFiles)
+    /// <param name="cutAtOutputLimit">
+    /// The call's progress said the model stopped at its output limit (<see cref="PromptExecutionProgress.CutAtOutputLimit"/>):
+    /// the answer is truncated whatever its JSON looks like.
+    /// </param>
+    public static PlanDraftOutcome Parse(string? content, IReadOnlyCollection<string>? knownFiles, bool cutAtOutputLimit = false)
     {
+        if (cutAtOutputLimit || JsonStabilizer.AppearsTruncated(content))
+        {
+            return new PlanDraftOutcome(null, [], "The plan could not be read: response was truncated before completing the JSON plan.");
+        }
+
         if (!JsonExtraction.TryDeserializeBalancedJson(
                 content ?? string.Empty,
                 OrchestrationJsonContext.Default.PlanDraftSchema,

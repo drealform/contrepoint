@@ -7,7 +7,6 @@ describe('MutationStateMachine', () => {
   const dummyTarget: ArmedTarget = {
     mutationId: 'mut-123',
     filePath: 'C:/Dev/Test.cs',
-    targetFileName: 'test.cs',
     action: 'ReplaceBlock',
     expectedPayload: 'console.log("applied");'
   };

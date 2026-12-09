@@ -120,7 +120,11 @@ public record LlmResponse(
     int? CachedTokens = null,
 
     // The kept proxy chat's handle (wbchat-...) when the request kept or continued one.
-    string? ChatHandle = null
+    string? ChatHandle = null,
+
+    // Why the model stopped, in the provider's own word (end_turn, stop, STOP, max_tokens, length, MAX_TOKENS...); null
+    // when the provider gave none. Only OutputLimitNotice.IsOutputLimit interprets it.
+    string? StopReason = null
 );
 
 public sealed record LlmStreamChunk(
@@ -133,5 +137,9 @@ public sealed record LlmStreamChunk(
     string? ChatHandle = null,
 
     // The provider's whole final answer, which replaces every text chunk streamed so far (LlmRequest.ReplaceOk).
-    string? ReplacementContent = null
+    string? ReplacementContent = null,
+
+    // Why the model stopped, in the provider's own word, on the chunk that reports the stop: today a stream says so only
+    // when it was cut at the output limit (OutputLimitNotice.Chunk). Read the last one that is not null.
+    string? StopReason = null
 );

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Hands.Host.Brain;
+using WonderBuild.Hands.Host.Editor;
 using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Rpc;
 
@@ -46,14 +47,17 @@ public sealed class BrainLauncherTests : IDisposable
     {
         using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true));
         int sent = 0;
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Send()
         {
             Interlocked.Increment(ref sent);
-            _ = Task.Delay(50).ContinueWith(_ => AnswerAsync(hands, false));
+            asked.TrySetResult();
         }
 
         var first = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
         var second = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        await asked.Task; // the Brain answers once the request is out, with both Closes waiting
+        await AnswerAsync(hands, false);
 
         Assert.Equal(new[] { CloseOutcome.Cancelled, CloseOutcome.Cancelled }, await Task.WhenAll(first, second));
         Assert.Equal(1, sent);
@@ -153,5 +157,53 @@ public sealed class BrainLauncherTests : IDisposable
         };
         string reload = (await automation.CreateRouter().AnswerAsync("""{"jsonrpc":"2.0","id":"3","method":"window/reload","params":{"discardUnsaved":true}}""", CancellationToken.None))!;
         Assert.True(JsonDocument.Parse(reload).RootElement.GetProperty("result").GetProperty("scheduled").GetBoolean());
+    }
+
+    [Fact]
+    public void MarkConnected_tracks_whether_the_started_brain_connected_and_resets_on_end()
+    {
+        var launcher = new BrainLauncher(() => new BrainSettings(), null, null, _ => { });
+        Assert.False(launcher.EverConnected);
+
+        launcher.MarkConnected();
+        Assert.True(launcher.EverConnected);
+
+        launcher.EndStartedBrain();
+        Assert.False(launcher.EverConnected);
+    }
+
+    [Fact]
+    public void StartedBrainHasExited_is_false_when_this_window_started_no_brain()
+    {
+        // A Brain started by hand or by another window connected here: its exit is not ours to report.
+        var launcher = new BrainLauncher(() => new BrainSettings(), null, null, _ => { });
+        launcher.MarkConnected();
+
+        Assert.False(launcher.StartedBrainHasExited);
+        Assert.False(launcher.IsRunning);
+    }
+
+    [Fact]
+    public async Task StartedBrainHasExited_is_true_once_the_brain_this_window_started_is_gone()
+    {
+        // A short-lived system program stands in for a Brain that connected and was then closed there.
+        string program = Path.Combine(Environment.SystemDirectory, "where.exe");
+        if (!File.Exists(program)) return;
+
+        var launcher = new BrainLauncher(() => new BrainSettings(BrainExecutablePath: program), null, null, _ => { });
+        Assert.Null(launcher.Launch(
+            new BrainScope(PipeScope.Default, PipeNames.Default, null),
+            new EditorIdentity("visualstudio", "Test", "1", "1", Environment.ProcessId),
+            EditorWorkspace.None));
+        launcher.MarkConnected();
+
+        for (int i = 0; i < 200 && launcher.IsRunning; i++) await Task.Delay(50);
+
+        Assert.False(launcher.IsRunning);
+        Assert.True(launcher.StartedBrainHasExited);
+        Assert.True(launcher.EverConnected);
+
+        launcher.EndStartedBrain();
+        Assert.False(launcher.StartedBrainHasExited);
     }
 }

@@ -75,7 +75,8 @@ public static class MutationDagOrderResolver
             {
                 foreach (var depId in item.DependsOn)
                 {
-                    if (itemsById.ContainsKey(depId))
+                    // A null entry the model wrote in "needs" is ignored, like an unknown id.
+                    if (depId != null && itemsById.ContainsKey(depId))
                     {
                         dependents[depId].Add(item.Id);
                         inDegree[item.Id]++;

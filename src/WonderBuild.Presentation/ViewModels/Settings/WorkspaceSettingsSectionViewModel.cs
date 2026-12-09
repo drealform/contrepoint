@@ -64,10 +64,19 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
     private readonly IFileFolderPickerService? _fileFolderPicker;
     private readonly WorkspaceSymbolContextSource? _astSource;
     private List<string> _selectedScopeNames = new();
+    private bool _exclusionsLoaded;
+    private int _loadVersion;
 
     public event Action? ScopesChanged;
 
     public string SectionTitle => "Workspace";
+
+    private string? _loadError;
+    public string? LoadError
+    {
+        get => _loadError;
+        private set => SetProperty(ref _loadError, value);
+    }
 
     private string? _currentWorkspaceKey;
     public string? CurrentWorkspaceKey
@@ -213,6 +222,8 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
 
     public async Task InitializeAsync()
     {
+        _exclusionsLoaded = false;
+        LoadError = null;
         CurrentWorkspaceKey = _peripheralSync?.WorkspaceKey ?? "default";
         CurrentWorkspacePath = _peripheralSync?.WorkspaceRootPath ?? "Default Workspace";
 
@@ -249,14 +260,23 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
         }
 
         KnownWorkspaces = workspaceList;
-        SelectedWorkspace = workspaceList.FirstOrDefault(w => string.Equals(w.Key, CurrentWorkspaceKey, StringComparison.OrdinalIgnoreCase))
+        var initialSelection = workspaceList.FirstOrDefault(w => string.Equals(w.Key, CurrentWorkspaceKey, StringComparison.OrdinalIgnoreCase))
             ?? workspaceList.FirstOrDefault();
+        _selectedWorkspace = initialSelection;
+        OnPropertyChanged(nameof(SelectedWorkspace));
+        if (initialSelection != null)
+        {
+            CurrentWorkspaceKey = initialSelection.Key;
+            CurrentWorkspacePath = initialSelection.Path;
+        }
 
         await LoadCurrentExclusionsAsync();
     }
 
     private async Task SwitchWorkspaceAsync(WorkspaceOptionItem option)
     {
+        _exclusionsLoaded = false;
+        LoadError = null;
         CurrentWorkspaceKey = option.Key;
         CurrentWorkspacePath = option.Path;
         await LoadCurrentExclusionsAsync();
@@ -264,8 +284,11 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
 
     private async Task LoadCurrentExclusionsAsync()
     {
+        int version = ++_loadVersion;
         if (string.IsNullOrWhiteSpace(CurrentWorkspaceKey) || _exclusionRepo == null)
         {
+            _exclusionsLoaded = false;
+            LoadError = null;
             Exclusions = new ObservableCollection<string>(WorkspaceExclusionDefaults.DefaultPatterns);
             Scopes = new ObservableCollection<ScopeItemViewModel>();
             _selectedScopeNames = new List<string>();
@@ -276,6 +299,8 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
         try
         {
             var record = await _exclusionRepo.GetExclusionsAsync(CurrentWorkspaceKey, CurrentWorkspacePath);
+            if (version != _loadVersion) return;
+
             Exclusions = new ObservableCollection<string>(record.Exclusions);
             LargeAstTokenThreshold = record.LargeAstTokenThreshold > 0 ? record.LargeAstTokenThreshold : WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
             _selectedScopeNames = record.SelectedScopeNames != null ? new List<string>(record.SelectedScopeNames) : new List<string>();
@@ -289,10 +314,17 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
                     Scopes.Add(new ScopeItemViewModel(s.Name, patternsText));
                 }
             }
+
+            _exclusionsLoaded = true;
+            LoadError = null;
         }
         catch (Exception ex)
         {
+            if (version != _loadVersion) return;
+
             Serilog.Log.Error(ex, "[WorkspaceSettings] Failed to load exclusions for '{Key}'.", CurrentWorkspaceKey);
+            _exclusionsLoaded = false;
+            LoadError = $"Failed to load workspace exclusions: {ex.Message}";
             Exclusions = new ObservableCollection<string>(WorkspaceExclusionDefaults.DefaultPatterns);
             Scopes = new ObservableCollection<ScopeItemViewModel>();
             _selectedScopeNames = new List<string>();
@@ -309,6 +341,14 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
     public async Task SaveSecretsOrSideEffectsAsync()
     {
         if (_exclusionRepo == null || string.IsNullOrWhiteSpace(CurrentWorkspaceKey)) return;
+        if (!_exclusionsLoaded)
+        {
+            Serilog.Log.Warning(
+                "[WorkspaceSettings] Skipping save for '{Key}': exclusions were not loaded successfully ({Reason}).",
+                CurrentWorkspaceKey,
+                LoadError ?? "load incomplete");
+            return;
+        }
 
         try
         {

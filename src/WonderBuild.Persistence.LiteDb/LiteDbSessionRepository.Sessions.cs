@@ -77,17 +77,7 @@ public sealed partial class LiteDbSessionRepository
             {
                 foreach (var task in tasks)
                 {
-                    if (task.LogId.HasValue)
-                    {
-                        _logs.Delete(task.LogId.Value);
-                    }
-
-                    if (task.ContextId.HasValue)
-                    {
-                        DeleteTaskContextInternal(task.ContextId.Value);
-                    }
-
-                    _tasks.Delete(task.Id);
+                    DeleteTaskInternal(task);
                 }
 
                 _plans.DeleteMany(p => p.SessionId == sessionId);

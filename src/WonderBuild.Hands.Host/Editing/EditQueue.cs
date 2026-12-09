@@ -6,7 +6,9 @@ namespace WonderBuild.Hands.Host.Editing;
 
 /// <summary>
 /// One edit command's permission to change the editor or a file. A command calls <see cref="TryCommit"/> once, right
-/// before its first change; false means its time limit has passed and it must end without changing anything.
+/// before its edit; false means its time limit has passed and it must end without changing anything. Anything the
+/// command changes before it commits (disarming, showing the file, reloading a stale buffer) is checked with
+/// <see cref="IsLive"/> right before, and again after every wait: past the limit the next command may be running.
 /// </summary>
 public sealed class EditTicket
 {
@@ -24,6 +26,9 @@ public sealed class EditTicket
     public static EditTicket Unlimited() => new(DateTime.MaxValue, () => DateTime.UtcNow);
 
     public bool IsCommitted => Volatile.Read(ref _committed) == 1;
+
+    /// <summary>True while the command may still change the editor: it has committed, or its time limit has not passed.</summary>
+    public bool IsLive => IsCommitted || _now() <= _deadline;
 
     public bool TryCommit()
     {

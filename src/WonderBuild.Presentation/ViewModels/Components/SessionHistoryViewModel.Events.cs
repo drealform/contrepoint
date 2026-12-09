@@ -106,7 +106,12 @@ public sealed partial class SessionHistoryViewModel
             {
                 OnPropertyChanged(nameof(WorkspaceName));
                 OnPropertyChanged(nameof(HasWorkspace));
-                if (_filterByWorkspace) SafeFireAndForget(FollowWorkspaceAsync());
+                // Only the key change follows: a switch also renames the workspace, and a second follow would end
+                // the switch gate's hold while the first is still restoring.
+                if (e.PropertyName == nameof(IPeripheralSyncCoordinator.WorkspaceKey) && _filterByWorkspace)
+                {
+                    SafeFireAndForget(FollowWorkspaceAsync());
+                }
             });
         }
         else if (e.PropertyName is nameof(IPeripheralSyncCoordinator.IsConnectionLost))

@@ -138,7 +138,10 @@ public sealed partial class ArchTabViewModel
     /// </summary>
     public void FocusNextRunOn(string nodeId, bool asTask) => _edit.FocusNextRunOn(nodeId, asTask);
 
-    public void AddPortalToScope(string nodeId) => _edit.AddPortalToScope(nodeId);
+    public void AddPortalToScope(string nodeId) => _edit.AddPortalToScope(new[] { nodeId });
+
+    /// <summary>Add to Scope on a portal that stands for several nodes (a hidden group's members): one commit.</summary>
+    public void AddPortalToScope(IReadOnlyList<string> nodeIds) => _edit.AddPortalToScope(nodeIds);
 
     public void AllowDivergenceEdge(ArchDivergenceEdge divergence) => _edit.AllowDivergenceEdge(divergence);
 

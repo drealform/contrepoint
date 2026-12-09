@@ -191,7 +191,9 @@ public partial class PlanTaskEditorModalNode : Control
         var task = _editor?.Task;
         bool taskChanged = !ReferenceEquals(task, _watchedTask);
         WatchTask(task);
+        bool wasVisible = Visible;
         Visible = task != null;
+        if (Visible && !wasVisible) MoveToFront(); // above a floating Quick Ask panel opened earlier
         if (_editor == null || task == null) return;
 
         BuildHeader(_editor);

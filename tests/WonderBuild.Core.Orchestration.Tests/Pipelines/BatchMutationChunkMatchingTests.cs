@@ -82,4 +82,108 @@ public sealed class BatchMutationChunkMatchingTests
         });
         Assert.Equal("batch failed", error.Message);
     }
+
+    private sealed class CapturingFallbackStrategy : IMutationSynthesisStrategy
+    {
+        public List<string> RequestedIds { get; } = new();
+
+        public async IAsyncEnumerable<PromptExecutionProgress> SynthesizeAsync(
+            ILlmClient client,
+            ModelProviderConfig profile,
+            WonderBuild.Core.Llm.PromptCache.LedgerSnapshot ledger,
+            WonderBuild.Core.Llm.PromptCache.RunSegment runSegment,
+            TaskOutlineSchema outline,
+            IReadOnlyList<TargetChangeItem> targets,
+            string userPrompt,
+            IReadOnlyList<WonderBuild.Core.Models.PromptAttachment>? attachments,
+            bool isFallback,
+            string? cachedContentName,
+            Dictionary<string, string> snippetLookup,
+            string? reasoningEffort,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+            RunChat? runChat = null,
+            string? architecturalScope = null)
+        {
+            foreach (var target in targets)
+            {
+                RequestedIds.Add(target.Id);
+                snippetLookup[target.Id] = "rebound-fallback-code";
+                yield return new PromptExecutionProgress(string.Empty, StatusMessage: "Fallback");
+            }
+            await Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubBatchLlmClient : ILlmClient
+    {
+        private readonly string _json;
+        public StubBatchLlmClient(string json) => _json = json;
+
+        public string ProviderId => "stub";
+        public string DefaultModel => "m";
+
+        public Task<LlmResponse> GenerateAsync(LlmRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new LlmResponse(_json, "stub"));
+
+        public async IAsyncEnumerable<string> GenerateStreamAsync(LlmRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return _json;
+            await Task.CompletedTask;
+        }
+
+        public async IAsyncEnumerable<LlmStreamChunk> GenerateStreamWithUsageAsync(LlmRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return new LlmStreamChunk(_json);
+            await Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task Rebound_batch_falls_back_for_omitted_target_even_when_snippet_lookup_has_pass1_code()
+    {
+        var fallback = new CapturingFallbackStrategy();
+        var batchJson = """{"mutations":[{"target_id":"m1","code":"updated-m1"}]}""";
+        var strategy = new BatchMutationSynthesisStrategy(
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true },
+            WonderBuild.Tests.Shared.TestPrompts.Catalog,
+            fallback);
+
+        // Pass 1 already populated snippetLookup for both m1 and m2.
+        var snippetLookup = new Dictionary<string, string>
+        {
+            ["m1"] = "stale-pass1-m1",
+            ["m2"] = "stale-pass1-m2"
+        };
+
+        var targets = new[] { Target("m1"), Target("m2") };
+        var outline = new TaskOutlineSchema
+        {
+            ChallengeLevel = ChallengeLevel.Moderate,
+            ArchitecturalNotes = "notes",
+            TargetChanges = targets.ToList()
+        };
+        var profile = new ModelProviderConfig { ProfileName = "test", ProviderId = "openai", ModelName = "m" };
+        var ledger = new WonderBuild.Core.Llm.PromptCache.LedgerSnapshot("sys", "knowledge");
+        var segment = new WonderBuild.Core.Llm.PromptCache.RunSegment("ctx");
+
+        await foreach (var _ in strategy.SynthesizeAsync(
+            new StubBatchLlmClient(batchJson),
+            profile,
+            ledger,
+            segment,
+            outline,
+            targets,
+            "Fix both",
+            attachments: null,
+            isFallback: false,
+            cachedContentName: null,
+            snippetLookup,
+            reasoningEffort: null,
+            CancellationToken.None))
+        { }
+
+        Assert.Equal(new[] { "m2" }, fallback.RequestedIds);
+        Assert.Equal("updated-m1", snippetLookup["m1"]);
+        Assert.Equal("rebound-fallback-code", snippetLookup["m2"]);
+    }
 }

@@ -118,7 +118,9 @@ public static class ArchMarkdownExporter
             string node = $"p{++p}";
             string target = titles.TryGetValue(portal.TargetSubsystemId, out var t) ? t : portal.TargetSubsystemId;
             sb.AppendLine($"  {node}([\"{Label(target)}\"])");
-            if (portal.TargetStepId != null && ids.TryGetValue(portal.TargetStepId, out var local))
+            // FromStepId is this flow's step; TargetStepId is a step of the other project. A portal mapped before
+            // FromStepId existed stays unconnected.
+            if (portal.FromStepId != null && ids.TryGetValue(portal.FromStepId, out var local))
             {
                 sb.AppendLine(portal.IsIncoming ? $"  {node} -.-> {local}" : $"  {local} -.-> {node}");
             }

@@ -91,6 +91,12 @@ internal sealed class ExecutionRunContext
     public System.Collections.Concurrent.ConcurrentQueue<TaskLlmCallRecord> LlmCalls { get; } = new();
     public bool HasLoadedChangeSet { get; set; }
 
+    /// <summary>
+    /// The run's latest model call stopped at the model's output limit (<see cref="PromptExecutionProgress.CutAtOutputLimit"/>),
+    /// so the answer it left is cut off. Cleared when the next call of the run starts.
+    /// </summary>
+    public bool AnswerCutAtOutputLimit { get; set; }
+
     public void MarkCompleted() => Status = TaskRunStatus.Completed;
 
     /// <summary>Takes the end state the task runner decided.</summary>

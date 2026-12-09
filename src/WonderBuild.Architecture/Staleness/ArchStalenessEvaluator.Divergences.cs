@@ -422,49 +422,64 @@ public sealed partial class ArchStalenessEvaluator
         return null;
     }
 
+    /// <summary>
+    /// The outline of each relative path. A path listed under several roots of a multi-root workspace keeps the outline
+    /// of the first root (in root order) listing it (the last outline listed within that root), the root <see cref="PassContext.Resolve"/> falls back to; a step's
+    /// anchors read the outline of the exact root they resolve to (<see cref="PassContext.OutlineAt"/>).
+    /// </summary>
     private static Dictionary<string, FileSymbolOutline> IndexOutlines(
         IReadOnlyList<FileSymbolOutline> outlines,
         IReadOnlyList<string> normalizedRoots)
     {
         var map = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
+        var rootOfKept = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var outline in outlines)
         {
             string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, normalizedRoots);
-            if (rel.Length > 0)
-            {
-                map[rel] = outline;
-            }
+            if (rel.Length == 0) continue;
+            int root = normalizedRoots.Count > 1 ? RootIndexOf(outline.FilePath, normalizedRoots) : 0;
+            if (root < 0) root = int.MaxValue;
+            if (rootOfKept.TryGetValue(rel, out int kept) && kept < root) continue;
+            map[rel] = outline;
+            rootOfKept[rel] = root;
         }
         return map;
     }
 
     /// <summary>
-    /// For a multi-root workspace: the indices of the roots each outline's relative path came from (an outline whose
-    /// path is under no root counts for none). A path listed under two roots collides.
+    /// For a multi-root workspace: each relative path's outlines by the index of the root they came from (an outline
+    /// whose path is under no root counts for none). A path listed under two roots collides.
     /// </summary>
-    private static Dictionary<string, HashSet<int>> IndexOutlineRoots(
+    private static Dictionary<string, Dictionary<int, FileSymbolOutline>> IndexOutlineRoots(
         IReadOnlyList<FileSymbolOutline> outlines,
         IReadOnlyList<string> normalizedRoots)
     {
-        var map = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, Dictionary<int, FileSymbolOutline>>(StringComparer.OrdinalIgnoreCase);
         foreach (var outline in outlines)
         {
-            string posix = outline.FilePath.Replace('\\', '/');
-            for (int i = 0; i < normalizedRoots.Count; i++)
+            int i = RootIndexOf(outline.FilePath, normalizedRoots);
+            if (i < 0) continue;
+            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath.Replace('\\', '/')[normalizedRoots[i].Length..]);
+            if (rel.Length == 0) continue;
+            if (!map.TryGetValue(rel, out var byRoot))
             {
-                if (!posix.StartsWith(normalizedRoots[i], StringComparison.OrdinalIgnoreCase)) continue;
-                string rel = ArchSymbolUtilities.NormalizeRelativePath(posix[normalizedRoots[i].Length..]);
-                if (rel.Length == 0) break;
-                if (!map.TryGetValue(rel, out var set))
-                {
-                    set = new HashSet<int>();
-                    map[rel] = set;
-                }
-                set.Add(i);
-                break;
+                byRoot = new Dictionary<int, FileSymbolOutline>();
+                map[rel] = byRoot;
             }
+            byRoot[i] = outline;
         }
         return map;
+    }
+
+    /// <summary>The index of the first root <paramref name="filePath"/> lies under; -1 when it is under none.</summary>
+    private static int RootIndexOf(string filePath, IReadOnlyList<string> normalizedRoots)
+    {
+        string posix = filePath.Replace('\\', '/');
+        for (int i = 0; i < normalizedRoots.Count; i++)
+        {
+            if (posix.StartsWith(normalizedRoots[i], StringComparison.OrdinalIgnoreCase)) return i;
+        }
+        return -1;
     }
 
     private static ArchNodeStaleness MaxStaleness(ArchNodeStaleness a, ArchNodeStaleness b) =>

@@ -124,7 +124,7 @@ public static partial class ArchSubsystemGrouping
     {
         ArgumentNullException.ThrowIfNull(group);
         var worst = ArchNodeStaleness.Clean;
-        int broken = 0, drifted = 0, edited = 0, staged = 0, stagedFiles = 0, inScope = 0;
+        int broken = 0, drifted = 0, edited = 0, unmapped = 0, staged = 0, stagedFiles = 0, inScope = 0;
         var planned = new SortedSet<int>();
         bool blast = false, active = false;
         double opacity = 0;
@@ -138,6 +138,7 @@ public static partial class ArchSubsystemGrouping
                 broken += st.BrokenStepCount;
                 drifted += st.DriftedStepCount;
                 edited += st.EditedStepCount;
+                unmapped += st.UnmappedFiles.Count;
             }
 
             if (overlays.TryGetValue(id, out var ov))
@@ -166,6 +167,8 @@ public static partial class ArchSubsystemGrouping
         var parts = new List<string>();
         if (broken > 0) parts.Add($"{broken} stale");
         if (drifted > 0) parts.Add($"{drifted} drifted");
+        // New unmapped files are drift too (a member is Drifted by them alone): the text says so, as a project card's does.
+        if (unmapped > 0) parts.Add($"{unmapped} unmapped");
         if (edited > 0) parts.Add($"{edited} edited");
         return new ArchGroupBadges(
             worst,
@@ -177,7 +180,8 @@ public static partial class ArchSubsystemGrouping
             active,
             inScope,
             group.MemberIds.Count > 0 && group.MemberIds.All(pins.Contains),
-            group.MemberIds.Count == 0 ? 1.0 : opacity);
+            group.MemberIds.Count == 0 ? 1.0 : opacity,
+            unmapped);
     }
 
     private static int Rank(ArchNodeStaleness s) => s switch

@@ -65,16 +65,20 @@ public sealed class WindowsOfflineNarratorProvider : IVolumeConfigurableNarrator
         Stop();
 
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var prompt = new Prompt(text);
         EventHandler<SpeakCompletedEventArgs>? handler = null;
-        handler = (_, _) =>
+        handler = (_, e) =>
         {
+            // The Stop above cancelled the previous reading, and its completion arrives after this one started: only
+            // this reading's own completion ends it.
+            if (!ReferenceEquals(e.Prompt, prompt)) return;
             Synthesizer.SpeakCompleted -= handler;
             tcs.TrySetResult();
         };
 
         Synthesizer.Volume = VolumePercent;
         Synthesizer.SpeakCompleted += handler;
-        Synthesizer.SpeakAsync(text);
+        Synthesizer.SpeakAsync(prompt);
 
         ct.Register(() =>
         {

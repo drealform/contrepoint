@@ -110,9 +110,10 @@ export function readRepositoryKnowledge(repoRoot: string, folder: string): Array
 
 /**
  * Wires the warning and the opt-in for this window. `onBridgeConnected` runs when the app connects: the first time,
- * git is asked once, and the warning is shown when the folder is part of a larger repository.
+ * git is asked once, and the warning is shown when the folder is part of a larger repository. It resolves once the
+ * warning (if any) is answered; the connection does not wait for it.
  */
-export function initRepositoryContext(state: vscode.Memento, log: (msg: string) => void): { onBridgeConnected: () => void } {
+export function initRepositoryContext(state: vscode.Memento, log: (msg: string) => void): { onBridgeConnected: () => Promise<void> } {
   let repoRoot: string | undefined;
   let detection: Promise<void> | undefined;
   let warnedThisSession = false;
@@ -153,7 +154,9 @@ export function initRepositoryContext(state: vscode.Memento, log: (msg: string) 
     }
   };
 
-  return { onBridgeConnected: () => void warn() };
+  return {
+    onBridgeConnected: () => warn().catch((err) => log(`Repository check failed: ${err?.message ?? err}`))
+  };
 }
 
 /** WonderBuild: Reset Repository Choice — the warning shows again and repository knowledge files are no longer sent. */

@@ -168,7 +168,8 @@ public partial class PromptBarView : UserControl
         {
             if (DataContext is MainWindowViewModel vm)
             {
-                vm.AgentConfig.CyclePromptType();
+                // Not while a prompt runs: the mode buttons are disabled then (CanConfigurePrompt), as in Godot.
+                if (vm.CanConfigurePrompt) vm.AgentConfig.CyclePromptType();
                 e.Handled = true;
                 return;
             }
@@ -179,7 +180,8 @@ public partial class PromptBarView : UserControl
         {
             if (DataContext is MainWindowViewModel vm)
             {
-                vm.AgentConfig.CycleReasoningLevel();
+                // Not while a prompt runs: the effort picker is disabled then (CanConfigurePrompt), as in Godot.
+                if (vm.CanConfigurePrompt) vm.AgentConfig.CycleReasoningLevel();
                 e.Handled = true;
                 return;
             }

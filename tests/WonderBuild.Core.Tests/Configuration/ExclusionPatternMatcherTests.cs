@@ -20,6 +20,33 @@ public sealed class ExclusionPatternMatcherTests
         Assert.Equal(expected, result);
     }
 
+    [Theory]
+    [InlineData("c:/dev/app/MyApp.js", false)]                     // **/app.js names the whole file
+    [InlineData("c:/dev/app/myvendor.js", false)]                  // **/vendor*.js starts the file name
+    [InlineData("c:/dev/app/AssemblyInfo.cs.txt", false)]
+    [InlineData("vendor-bundle.js", true)]                         // a leading **/ also matches no folder
+    [InlineData("app.js", true)]
+    public void IsExcluded_WithDefaultPatterns_MatchesWholeFileNamesOnly(string path, bool expected)
+    {
+        Assert.Equal(expected, ExclusionPatternMatcher.IsExcluded(path, WorkspaceExclusionDefaults.DefaultPatterns));
+    }
+
+    [Theory]
+    [InlineData("app.js", "c:/dev/src/app.js", true)]
+    [InlineData("app.js", "app.js", true)]
+    [InlineData("app.js", "c:/dev/src/MyApp.js", false)]
+    [InlineData("app.js", "c:/dev/src/webapp.js", false)]
+    [InlineData("src/app.js", "c:/dev/src/app.js", true)]
+    [InlineData("src/app.js", "c:/dev/mysrc/app.js", false)]
+    [InlineData(".g.cs", "c:/dev/src/Model.g.cs", true)]           // a leading '.' is a suffix
+    [InlineData("*.min.js", "c:/dev/wwwroot/site.min.js", true)]   // a leading '*' matches the file name in any folder
+    [InlineData("*.min.js", "c:/dev/wwwroot/site.js", false)]
+    [InlineData("*bundle*.js", "c:/dev/wwwroot/vendor-bundle.js", true)]
+    public void IsExcluded_WithABareUserPattern_MatchesOnlyAtAPathBoundaryUnlessItIsASuffix(string pattern, string path, bool expected)
+    {
+        Assert.Equal(expected, ExclusionPatternMatcher.IsExcluded(path, new[] { pattern }));
+    }
+
     [Fact]
     public void IsExcluded_WithCustomFilePattern_MatchesSpecificFile()
     {

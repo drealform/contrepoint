@@ -50,6 +50,8 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     private bool _isLoading;
     private bool _isCraftModeEnabled;
     private Task _takingDraft = Task.CompletedTask;
+    private readonly object _inFlightGate = new();
+    private readonly HashSet<Task> _inFlight = new();
 
     public PlanViewModel(
         PlanCoordinator plans,
@@ -140,7 +142,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     }
 
     private void SaveGraphLayoutOrientation(Guid planId, string? orientation) =>
-        _ = GuardAsync(() => _plans.SetGraphLayoutOrientationAsync(planId, orientation), "Could not save the graph direction");
+        Track(GuardAsync(() => _plans.SetGraphLayoutOrientationAsync(planId, orientation), "Could not save the graph direction"));
 
     PlanChangeBookmark? IPlanGraphSource.BookmarkedChange => _plan?.BookmarkedChange;
 
@@ -154,7 +156,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     }
 
     private void SaveBookmarkedChange(Guid planId, PlanChangeBookmark? bookmark) =>
-        _ = GuardAsync(() => _plans.SetBookmarkedChangeAsync(planId, bookmark), "Could not save the bookmark");
+        Track(GuardAsync(() => _plans.SetBookmarkedChangeAsync(planId, bookmark), "Could not save the bookmark"));
 
     private PlanChallengeItemViewModel? FindChallenge(WonderBuild.Core.Models.PlanChallenge challenge) =>
         Challenges.FirstOrDefault(c =>
@@ -350,6 +352,8 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
 
         await _dispatcher.InvokeAsync(() =>
         {
+            // Another switch happened during the look-up: the load for the session now active decides what is shown.
+            if (_history.ActiveSessionId != sessionId) return;
             if (_plan != null && _plan.SessionId == sessionId) return;
             if (plan != null)
             {
@@ -475,7 +479,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     }
 
     private void SaveTaskUseCraftStub(Guid planId, Guid taskId, bool useCraftStub) =>
-        _ = GuardAsync(() => _plans.SetTaskUseCraftStubAsync(planId, taskId, useCraftStub), "Could not save Craft stub choice");
+        Track(GuardAsync(() => _plans.SetTaskUseCraftStubAsync(planId, taskId, useCraftStub), "Could not save Craft stub choice"));
 
     /// <summary>Updates Craft Mode visibility when General settings change.</summary>
     public void RefreshFromSettings()
@@ -566,8 +570,15 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
 
     Task IPlanTaskItemHost.RetryAsync(PlanTaskItemViewModel item) => OnActivePlanAsync(() => _plans.RetryTaskAsync(item.Id));
 
-    /// <summary>Continue on the task that holds the plan does what Continue on the plan does.</summary>
-    Task IPlanTaskItemHost.ContinuePastErrorsAsync(PlanTaskItemViewModel item) => ResumeAsync();
+    /// <summary>
+    /// Continue on the task that holds the plan does what Continue on the plan does. When the plan itself has nothing
+    /// to continue now (another task is staged, or every pending task waits for the user), only the hold is released:
+    /// the button is offered for as long as the task holds the plan, so it must always act.
+    /// </summary>
+    Task IPlanTaskItemHost.ContinuePastErrorsAsync(PlanTaskItemViewModel item) =>
+        CanResume || _plan is not { } plan || item.TaskRecordId is not { } run
+            ? ResumeAsync()
+            : OnActivePlanAsync(() => _plans.ReleaseErrorHoldAsync(plan.Id, run));
 
     Task IPlanTaskItemHost.SettleAsync(PlanTaskItemViewModel item, bool applied) => OnActivePlanAsync(() => _plans.SettleTaskAsync(item.Id, applied));
 
@@ -701,8 +712,11 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
 
     // --- Events ---
 
-    private void OnPlanDrafted(PlanDraftReceived received) =>
+    private void OnPlanDrafted(PlanDraftReceived received)
+    {
         _takingDraft = GuardAsync(() => TakeDraftAsync(received), "Could not open the plan");
+        Track(_takingDraft);
+    }
 
     /// <summary>An accepted answer is saved (a re-plan's as the revision of its plan) and shown; a rejected one says why.</summary>
     private async Task TakeDraftAsync(PlanDraftReceived received)
@@ -722,17 +736,17 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
 
     private void OnPlanChanged(PlanRecord plan)
     {
-        _ = _dispatcher.InvokeAsync(() =>
+        Track(_dispatcher.InvokeAsync(() =>
         {
             if (plan.Id == _plan?.Id) ApplyRun(plan);
             else OnStructureChanged(); // another plan's progress decides whether this draft may start
-        });
+        }));
     }
 
     private void OnPlanFaulted(Exception ex) => Report("The plan stopped on an error", ex);
 
     /// <summary>The shown plan was deleted with its Plan tab: its pending edits are dropped and the view closes.</summary>
-    private void OnPlanDeleted(Guid planId) => _ = GuardAsync(async () =>
+    private void OnPlanDeleted(Guid planId) => Track(GuardAsync(async () =>
     {
         if (await _dispatcher.InvokeAsync(() => _plan?.Id != planId)) return;
         await _saver.DiscardPendingAsync();
@@ -740,11 +754,47 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         {
             if (_plan?.Id == planId) Close();
         });
-    }, "Could not close the deleted plan");
+    }, "Could not close the deleted plan"));
 
-    private void OnActiveSessionChanged() => _ = GuardAsync(() => LoadResumableAsync(), "Could not look for a plan to resume");
+    private void OnActiveSessionChanged() => Track(GuardAsync(() => LoadResumableAsync(), "Could not look for a plan to resume"));
 
-    private void OnPlanOpenRequested(Guid planId) => _ = GuardAsync(() => OpenPlanAsync(planId), "Could not open the plan");
+    private void OnPlanOpenRequested(Guid planId) => Track(GuardAsync(() => OpenPlanAsync(planId), "Could not open the plan"));
+
+    /// <summary>
+    /// Work an event handler started and nobody awaits (a session switch, an open request, a deletion, a drafted plan,
+    /// a run update, a lone field save) is kept until it ends, so <see cref="WhenSettledAsync"/> can wait for it.
+    /// </summary>
+    private void Track(Task work)
+    {
+        if (work.IsCompleted) return;
+        lock (_inFlightGate) _inFlight.Add(work);
+        _ = work.ContinueWith(done =>
+        {
+            lock (_inFlightGate) _inFlight.Remove(done);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Completes once no handler-started work is in flight, including work started by the work it waited for (a run
+    /// update that saves a pick). Tests await it instead of polling for the handler's effect.
+    /// </summary>
+    internal async Task WhenSettledAsync()
+    {
+        while (true)
+        {
+            Task[] pending;
+            lock (_inFlightGate) pending = _inFlight.Where(t => !t.IsCompleted).ToArray();
+            if (pending.Length == 0) return;
+            try
+            {
+                await Task.WhenAll(pending);
+            }
+            catch
+            {
+                // a dispatcher call that failed: its fault is the handler's to report, settling only waits
+            }
+        }
+    }
 
     // --- Helpers ---
 

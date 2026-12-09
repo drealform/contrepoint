@@ -36,6 +36,11 @@ public delegate Task<(string Content, TokenUsageInfo? Usage)> ArchExtractionTran
     StructuredOutputSpec output,
     CancellationToken ct);
 
+/// <summary>
+/// A Map/Remap or Update answer, validated but not yet merged: <see cref="Graph"/> is the model's flow alone. The caller
+/// merges it once, into the flow as it is when it commits (<see cref="ArchPatchReconciler.ApplyToRecord"/>), so edits
+/// made while the model ran (a deleted step or edge, a pin, a title) are kept and nothing deleted comes back.
+/// </summary>
 public sealed record ArchLevel1ExtractionResult(
     ArchLevel1Graph Graph,
     IReadOnlyList<ArchRejectedAnchor> RejectedAnchors,
@@ -169,7 +174,8 @@ public sealed partial class ArchLevel1ExtractionService
     /// Extracts a full Level 1 behavioral DAG for <paramref name="subsystem"/> on explicit user confirmation.
     /// <paramref name="syncedCommitSha"/>/<paramref name="syncedBranch"/> become the graph's own baseline stamp (pass
     /// HEAD and the current branch at extraction time). <paramref name="membership"/> limits the prompt and the
-    /// allowed anchor files to the files the subsystem owns.
+    /// allowed anchor files to the files the subsystem owns. Returns the validated answer, not merged
+    /// (<see cref="ArchLevel1ExtractionResult"/>).
     /// </summary>
     public async Task<ArchLevel1ExtractionResult> ExtractAsync(
         ArchSubsystemNode subsystem,
@@ -194,13 +200,13 @@ public sealed partial class ArchLevel1ExtractionService
         var validated = ArchAnchorValidator.ValidateAndBuild(
             subsystem.Id, draft, symbolMap, matchedFiles, syncedCommitSha, syncedBranch, fileTextProvider);
 
-        var merged = ArchPatchReconciler.MergeLevel1(subsystem.Level1Graph, validated.Graph);
-        return new ArchLevel1ExtractionResult(merged, validated.RejectedAnchors, usage);
+        return new ArchLevel1ExtractionResult(validated.Graph, validated.RejectedAnchors, usage);
     }
 
     /// <summary>
-    /// Updates an existing Level 1 graph by sending only its compact JSON + Extended outlines of changed files, then
-    /// merging in place via <see cref="ArchPatchReconciler"/>.
+    /// Updates an existing Level 1 graph by sending only its compact JSON + Extended outlines of changed files. Returns
+    /// the validated answer, not merged: the caller merges it in place via <see cref="ArchPatchReconciler.ApplyToRecord"/>
+    /// when it commits (<see cref="ArchLevel1ExtractionResult"/>).
     /// </summary>
     public async Task<ArchLevel1ExtractionResult> PatchAsync(
         ArchSubsystemNode subsystem,
@@ -234,8 +240,7 @@ public sealed partial class ArchLevel1ExtractionService
         var validated = ArchAnchorValidator.ValidateAndBuild(
             subsystem.Id, draft, symbolMap, allSubsystemFiles, syncedCommitSha, syncedBranch, fileTextProvider);
 
-        var merged = ArchPatchReconciler.MergeLevel1(subsystem.Level1Graph, validated.Graph);
-        return new ArchLevel1ExtractionResult(merged, validated.RejectedAnchors, usage);
+        return new ArchLevel1ExtractionResult(validated.Graph, validated.RejectedAnchors, usage);
     }
 
     /// <summary>

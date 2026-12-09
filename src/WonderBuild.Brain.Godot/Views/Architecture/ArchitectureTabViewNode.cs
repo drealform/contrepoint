@@ -335,7 +335,6 @@ public partial class ArchitectureTabViewNode : VBoxContainer
 
     private void Flush()
     {
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("architecture tab flush"); // TEMP [SaveTiming]
         Interlocked.Exchange(ref _flushQueued, 0);
         var flags = (Dirty)Interlocked.Exchange(ref _dirty, 0);
         if (_viewModel == null || !IsInsideTree()) return;

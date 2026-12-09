@@ -147,6 +147,112 @@ public sealed class ArmNextTests : System.IDisposable
         Assert.False(Root.CanArmNext);
     }
 
+    /// <summary>
+    /// The chain's arm runs after a yield; a session switch (which ends the chain) in between must not let it arm the
+    /// change that is next by then.
+    /// </summary>
+    [Fact]
+    public async Task AChainEndedBeforeItsDeferredArmRuns_ArmsNothing()
+    {
+        await _coord.ArmNextAsync();
+        var queue = new QueuedSynchronizationContext();
+
+        queue.Run(() =>
+        {
+            var armed = _coord.CurrentlyArmedItem!;
+            _coord.HandleMutationStatusEvent(new MutationStatusEventPayload(
+                armed.Id.MutationId, MutationState.Applied, armed.FilePath, ArmSessionToken: armed.CurrentArmSessionToken));
+        });
+        _chain.Stop(); // what SelectedSessionChanged does, before the deferred arm gets to run
+        await queue.DrainUntilAsync(_chain.Continuation);
+
+        Assert.False(Change("m2").IsArmed);
+        Assert.Null(_coord.CurrentlyArmedItem);
+        Assert.False(_chain.IsActive);
+    }
+
+    /// <summary>
+    /// A deferred arm dropped because the user armed another change meanwhile must not clear the pending flag of the
+    /// chain's newer arm: Arm next would show as needed while the chain is about to arm the next change itself.
+    /// </summary>
+    [Fact]
+    public async Task AStaleDeferredArm_LeavesTheNewerArmPending()
+    {
+        LoadCode("m3");
+        await _coord.ArmNextAsync();
+        var queue = new QueuedSynchronizationContext();
+
+        queue.Run(() => ApplyArmed()); // m1 applied: arm #1 is deferred
+        await _coord.ArmNextAsync();    // the user arms m2 before it runs
+        queue.Run(() => ApplyArmed()); // m2 applied: arm #2 is deferred
+
+        queue.RunNext(); // arm #1 runs and is dropped (a newer arm came)
+        Assert.False(_chain.AwaitsArm);
+
+        await queue.DrainUntilAsync(_chain.Continuation);
+        Assert.True(Change("m3").IsArmed);
+    }
+
+    /// <summary>The chain disposed while its arm of the next change is in the editor: that arm raises nothing after.</summary>
+    [Fact]
+    public async Task AChainDisposedWhileItsArmRuns_RaisesNoChanged()
+    {
+        await _coord.ArmNextAsync();
+        var locate = new TaskCompletionSource();
+        _editor.StageAndLocateGate = () => locate.Task;
+        var queue = new QueuedSynchronizationContext();
+        queue.Run(() => ApplyArmed());
+        queue.RunNext(); // the arm of m2 is now in the editor
+        int raised = 0;
+        _chain.Changed += () => raised++;
+
+        _chain.Dispose();
+        locate.SetResult();
+        await queue.DrainUntilAsync(_chain.Continuation);
+
+        Assert.Equal(0, raised);
+    }
+
+    private void ApplyArmed()
+    {
+        var armed = _coord.CurrentlyArmedItem!;
+        _coord.HandleMutationStatusEvent(new MutationStatusEventPayload(
+            armed.Id.MutationId, MutationState.Applied, armed.FilePath, ArmSessionToken: armed.CurrentArmSessionToken));
+    }
+
+    /// <summary>Holds posted continuations until drained, so a test can act between a post and its run.</summary>
+    private sealed class QueuedSynchronizationContext : System.Threading.SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(System.Threading.SendOrPostCallback, object?)> _posted = new();
+
+        public override void Post(System.Threading.SendOrPostCallback d, object? state) => _posted.Enqueue((d, state));
+
+        public void Run(System.Action action)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try { action(); }
+            finally { SetSynchronizationContext(previous); }
+        }
+
+        public void RunNext()
+        {
+            Assert.True(_posted.TryDequeue(out var item), "Nothing was posted.");
+            Run(() => item.Item1(item.Item2));
+        }
+
+        public async Task DrainUntilAsync(Task task)
+        {
+            var deadline = System.DateTime.UtcNow.AddSeconds(10);
+            while (!task.IsCompleted && System.DateTime.UtcNow < deadline)
+            {
+                while (_posted.TryDequeue(out var item)) Run(() => item.Item1(item.Item2));
+                await Task.Delay(10);
+            }
+            await task.WaitAsync(System.TimeSpan.FromSeconds(1));
+        }
+    }
+
     /// <summary>After reading the armed change in the app, Arm next takes the user to it in the editor.</summary>
     [Fact]
     public async Task ArmNext_WhileAChangeIsArmed_GoesToIt()
@@ -474,8 +580,13 @@ public sealed class ArmNextTests : System.IDisposable
         change.ReplacementCode = "void Run1() { Run(2); }";
         _editor.ReadReplacedText = "void Run1() { Run(1); }";
 
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        change.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MutationVertex.ReplacedText) && change.ReplacedText != null) read.TrySetResult();
+        };
         _modal.EnterFocusModeFor(change);
-        for (int i = 0; i < 50 && change.ReplacedText == null; i++) await Task.Delay(10);
+        await read.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal("void Run1() { Run(1); }", change.ReplacedText);
         Assert.True(_modal.InspectionFocusMutation!.OffersBeforeAfter);
@@ -485,8 +596,7 @@ public sealed class ArmNextTests : System.IDisposable
         applied.Action = MutationAction.ReplaceSymbol;
         applied.State = MutationState.Applied;
         _modal.EnterFocusModeFor(applied);
-        await Task.Delay(50);
-        Assert.Single(_editor.ReadReplacedTextItems); // not asked
+        Assert.Single(_editor.ReadReplacedTextItems); // not asked: an applied change returns before the editor is asked
         Assert.Null(applied.ReplacedText);
     }
 

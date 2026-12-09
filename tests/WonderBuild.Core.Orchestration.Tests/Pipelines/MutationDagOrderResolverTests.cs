@@ -27,6 +27,20 @@ public sealed class MutationDagOrderResolverTests
     }
 
     [Fact]
+    public void ResolveExecutionOrder_NullEntryInDependsOn_IsIgnored()
+    {
+        var items = new[]
+        {
+            new TargetChangeItem("t2", "FileB.cs", "Desc2", "SymB", MutationAction.ReplaceBlock, "a2", ChallengeLevel.Moderate, 1, new string[] { null!, "t1" }),
+            new TargetChangeItem("t1", "FileA.cs", "Desc1", "SymA", MutationAction.ReplaceBlock, "a1", ChallengeLevel.Moderate, 2)
+        };
+
+        var ordered = MutationDagOrderResolver.ResolveExecutionOrder(items);
+
+        Assert.Equal(new[] { "t1", "t2" }, ordered.Select(t => t.Id));
+    }
+
+    [Fact]
     public void ResolveExecutionOrder_LinearDependencies_OrdersTopologically()
     {
         // t3 depends on t2; t2 depends on t1

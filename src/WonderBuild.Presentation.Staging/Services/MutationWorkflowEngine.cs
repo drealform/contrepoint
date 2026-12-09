@@ -29,6 +29,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     // editor completes an empty new file, or a delete whose file is gone, before it answers the locate.
     private Guid? _armInFlightToken;
     private bool _armInFlightSettled;
+    private Guid? _disarmInFlightToken;
 
     private readonly List<MutationItemState> _items = new();
 
@@ -102,6 +103,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         ArgumentNullException.ThrowIfNull(items);
 
         MutationItemState? armedToNotify;
+        (string MutationId, Guid Token)? droppedPeripheralArm = null;
         lock (_gate)
         {
             var previousArmedId = _currentlyArmedId;
@@ -129,6 +131,10 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
                 else
                 {
                     _currentlyArmedId = null;
+                    if (previousToken.HasValue && _disarmInFlightToken != previousToken)
+                    {
+                        droppedPeripheralArm = (previousArmedId.Value.MutationId, previousToken.Value);
+                    }
                 }
             }
 
@@ -136,6 +142,11 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         }
 
         ArmedItemChanged?.Invoke(armedToNotify);
+
+        if (droppedPeripheralArm is { } dropped)
+        {
+            _ = DisarmPeripheralBackgroundAsync(dropped.MutationId, dropped.Token);
+        }
     }
 
     /// <summary>Runs <paramref name="transition"/> once no other transition of this engine is running.</summary>
@@ -155,6 +166,11 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     private Task OneTransitionAsync(Func<Task> transition, CancellationToken ct) =>
         OneTransitionAsync(async () => { await transition(); return true; }, ct);
 
+    public bool IsArming
+    {
+        get { lock (_gate) return _armInFlightToken != null; }
+    }
+
     public Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default) => ArmAsync(id, bringEditorForward: true, ct);
 
     public Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct = default) =>
@@ -171,14 +187,15 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
 
         if (IsApplyBlocked(target)) return false;
 
-        if (CurrentlyArmedItem != null && !CurrentlyArmedItem.Id.Equals(id))
-        {
-            await DisarmCoreAsync(reason: null, ct);
-        }
-
+        // Checked before the current arm is let go: a refused arm leaves the armed change armed.
         if (HasUnappliedFileCreationPrerequisite(target))
         {
             return false;
+        }
+
+        if (CurrentlyArmedItem != null && !CurrentlyArmedItem.Id.Equals(id))
+        {
+            await DisarmCoreAsync(reason: null, ct);
         }
 
         if (target.IsBlockedByDiscardedPrerequisite)
@@ -386,25 +403,95 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     public Task<bool> DisarmAsync(string? reason, CancellationToken ct = default) =>
         OneTransitionAsync(() => DisarmCoreAsync(reason, ct), ct);
 
+    /// <summary>
+    /// Immediately clears the currently armed change and dispatches the peripheral disarm in the background.
+    /// Use on synchronous queue switches where awaiting <see cref="DisarmAsync(string?, CancellationToken)"/> is not possible.
+    /// </summary>
+    public void DisarmImmediately(string? reason = null)
+    {
+        MutationItemState? reverted;
+        (string MutationId, Guid Token)? peripheral = null;
+        string effectiveReason = reason ?? "Disarmed";
+
+        lock (_gate)
+        {
+            var armed = ArmedItemLocked();
+            if (armed == null) return;
+
+            if (armed.CurrentArmSessionToken is { } token && _disarmInFlightToken != token)
+            {
+                peripheral = (armed.Id.MutationId, token);
+            }
+
+            reverted = armed with
+            {
+                State = MutationLifecycleState.Ready,
+                CurrentArmSessionToken = null,
+                StateReason = effectiveReason
+            };
+            ReplaceItemLocked(reverted);
+            _currentlyArmedId = null;
+        }
+
+        RaiseItemStateChanged([reverted]);
+        ArmedItemChanged?.Invoke(null);
+        _logSink?.AppendLog($"[Workflow] Disarmed '{reverted.TargetSymbol}' ({effectiveReason}).");
+
+        if (peripheral is { } p)
+        {
+            _ = DisarmPeripheralBackgroundAsync(p.MutationId, p.Token);
+        }
+    }
+
+    private async Task DispatchPeripheralDisarmAsync(string mutationId, Guid armToken, CancellationToken ct)
+    {
+        lock (_gate) _disarmInFlightToken = armToken;
+        try
+        {
+            await _stagingDispatcher.DisarmPeripheralAsync(mutationId, armToken, ct);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_disarmInFlightToken == armToken) _disarmInFlightToken = null;
+            }
+        }
+    }
+
+    private async Task DisarmPeripheralBackgroundAsync(string mutationId, Guid token)
+    {
+        try
+        {
+            await DispatchPeripheralDisarmAsync(mutationId, token, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "[Workflow] Peripheral disarm dispatch ignored: peripheral may already be disconnected.");
+        }
+    }
+
     private async Task<bool> DisarmCoreAsync(string? reason, CancellationToken ct)
     {
         var armed = CurrentlyArmedItem;
         if (armed == null)
         {
+            MutationItemState? clean = null;
             lock (_gate)
             {
                 var orphan = _items.FirstOrDefault(i => i.State == MutationLifecycleState.Armed);
                 if (orphan != null)
                 {
-                    var clean = orphan with
+                    clean = orphan with
                     {
                         State = MutationLifecycleState.Ready,
                         CurrentArmSessionToken = null,
                         StateReason = reason ?? "Disarmed"
                     };
-                    UpdateItemInternal(clean);
+                    ReplaceItemLocked(clean);
                 }
             }
+            if (clean != null) RaiseItemStateChanged([clean]);
             return true;
         }
 
@@ -412,7 +499,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         {
             try
             {
-                await _stagingDispatcher.DisarmPeripheralAsync(armed.Id.MutationId, armed.CurrentArmSessionToken.Value, ct);
+                await DispatchPeripheralDisarmAsync(armed.Id.MutationId, armed.CurrentArmSessionToken.Value, ct);
             }
             catch (Exception ex)
             {
@@ -450,7 +537,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         {
             if (armed.CurrentArmSessionToken is { } armToken)
             {
-                await _stagingDispatcher.DisarmPeripheralAsync(target.Id.MutationId, armToken, ct);
+                await DispatchPeripheralDisarmAsync(target.Id.MutationId, armToken, ct);
             }
             CurrentlyArmedItem = null;
         }
@@ -480,7 +567,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         {
             if (armed.CurrentArmSessionToken is { } armToken)
             {
-                await _stagingDispatcher.DisarmPeripheralAsync(target.Id.MutationId, armToken, ct);
+                await DispatchPeripheralDisarmAsync(target.Id.MutationId, armToken, ct);
             }
             CurrentlyArmedItem = null;
         }
@@ -697,6 +784,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
 
     private void CascadeDiscardPrerequisites(MutationItemState discardedTarget)
     {
+        var changed = new List<MutationItemState>();
         lock (_gate)
         {
             var visited = new HashSet<ScopedMutationId>();
@@ -724,15 +812,19 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
                         StateReason = $"Prerequisite '{current.TargetSymbol}' was discarded."
                     };
 
-                    UpdateItemInternal(flagged);
+                    ReplaceItemLocked(flagged);
+                    changed.Add(flagged);
                     queue.Enqueue(flagged);
                 }
             }
         }
+
+        RaiseItemStateChanged(changed);
     }
 
     private void ReevaluateDiscardedPrerequisites(ScopedMutationId restoredId)
     {
+        var changed = new List<MutationItemState>();
         lock (_gate)
         {
             var downstream = _items
@@ -753,21 +845,37 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
                         IsBlockedByDiscardedPrerequisite = false,
                         StateReason = null
                     };
-                    UpdateItemInternal(unblocked);
+                    ReplaceItemLocked(unblocked);
+                    changed.Add(unblocked);
                 }
             }
         }
-    }    
 
+        RaiseItemStateChanged(changed);
+    }
+
+    // INVARIANT: ItemStateChanged is never raised while _gate is held. Its listeners marshal to the UI thread and wait
+    // (Dispatcher.Invoke), and the UI thread reads Items and CurrentlyArmedItem under _gate: an event raised under the
+    // lock from any other thread would deadlock. A path that updates items under the lock collects them and raises the
+    // events, in the same order, once it has released the lock (RaiseItemStateChanged).
     private void UpdateItemInternal(MutationItemState item)
     {
-        lock (_gate)
-        {
-            int index = _items.FindIndex(i => i.Id.Equals(item.Id));
-            if (index >= 0) _items[index] = item;
-            else _items.Add(item);
-        }
+        lock (_gate) ReplaceItemLocked(item);
+        RaiseItemStateChanged([item]);
+    }
 
-        ItemStateChanged?.Invoke(item);
+    /// <summary>Puts <paramref name="item"/> in place of its current state (the caller holds _gate and raises the event after).</summary>
+    private void ReplaceItemLocked(MutationItemState item)
+    {
+        int index = _items.FindIndex(i => i.Id.Equals(item.Id));
+        if (index >= 0) _items[index] = item;
+        else _items.Add(item);
+    }
+
+    /// <summary>Tells the listeners about <paramref name="changed"/>, in order; never called with _gate held.</summary>
+    private void RaiseItemStateChanged(IReadOnlyList<MutationItemState> changed)
+    {
+        System.Diagnostics.Debug.Assert(!Monitor.IsEntered(_gate), "ItemStateChanged must not be raised while _gate is held.");
+        foreach (var item in changed) ItemStateChanged?.Invoke(item);
     }
 }

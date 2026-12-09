@@ -68,8 +68,8 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         Identity = identity;
 
         // Every text document's edits, saves and closing, including those already open.
-        _textDocuments.TextDocumentCreated += (_, e) => Watch(e.TextDocument);
-        _textDocuments.TextDocumentDisposed += (_, e) => DocumentClosed?.Invoke(e.TextDocument.FilePath);
+        _textDocuments.TextDocumentCreated += OnTextDocumentCreated;
+        _textDocuments.TextDocumentDisposed += OnTextDocumentDisposed;
         foreach (var info in _documents)
         {
             if (info.DocData is IVsTextBuffer vsBuffer && _adapters.GetDocumentBuffer(vsBuffer) is { } buffer
@@ -574,24 +574,33 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
 
     /// <summary>
     /// A C# or VB file of the loaded solution gets Roslyn's compiler diagnostics (whether or not it is open); any
-    /// other file gets its Error List entries.
+    /// other file gets its Error List entries. A file of a multi-target or shared project is one document per target
+    /// framework, and an error may exist in only one of them (an API another target lacks, an #if branch), so every
+    /// document of the path is checked and the diagnostics they share are listed once.
     /// </summary>
     public async System.Threading.Tasks.Task<IReadOnlyList<EditorDiagnostic>> GetFileDiagnosticsAsync(string filePath, CancellationToken cancellationToken)
     {
         var solution = await LoadedSolutionAsync(cancellationToken);
-        var id = solution?.GetDocumentIdsWithFilePath(filePath).FirstOrDefault();
-        if (solution != null && id != null && solution.GetDocument(id) is { } document
-            && await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is { } model)
+        if (solution != null)
         {
-            return model.GetDiagnostics(cancellationToken: cancellationToken)
-                .Where(d => d.Severity is Microsoft.CodeAnalysis.DiagnosticSeverity.Error or Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .Select(d =>
-                {
-                    var at = d.Location.GetLineSpan().StartLinePosition;
-                    var severity = d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
-                    return new EditorDiagnostic(filePath, at.Line, at.Character, severity, d.Id, d.GetMessage());
-                })
-                .ToList();
+            List<EditorDiagnostic>? found = null;
+            foreach (var id in solution.GetDocumentIdsWithFilePath(filePath))
+            {
+                if (solution.GetDocument(id) is not { } document
+                    || await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not { } model) continue;
+
+                found ??= new List<EditorDiagnostic>();
+                found.AddRange(model.GetDiagnostics(cancellationToken: cancellationToken)
+                    .Where(d => d.Severity is Microsoft.CodeAnalysis.DiagnosticSeverity.Error or Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                    .Select(d =>
+                    {
+                        var at = d.Location.GetLineSpan().StartLinePosition;
+                        var severity = d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
+                        return new EditorDiagnostic(filePath, at.Line, at.Character, severity, d.Id, d.GetMessage());
+                    }));
+            }
+
+            if (found != null) return found.Distinct().ToList();
         }
 
         return (await GetProblemsAsync(cancellationToken)).Where(d => WorkspaceFiles.SamePath(d.FilePath, filePath)).ToList();
@@ -656,9 +665,16 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         if (_errorTable != null) return _errorTable;
         if (await _package.GetServiceAsync(typeof(SVsErrorList)) is not IErrorList errorList) return null;
         _errorTable = errorList.TableControl;
-        _errorTable.EntriesChanged += (_, _) => ProblemsChanged?.Invoke();
+        _errorTable.EntriesChanged += OnErrorListChanged;
         return _errorTable;
     }
+
+    // Named, so Dispose can unsubscribe them from the editor's services, which outlive this host.
+    private void OnTextDocumentCreated(object? sender, Microsoft.VisualStudio.Text.TextDocumentEventArgs e) => Watch(e.TextDocument);
+
+    private void OnTextDocumentDisposed(object? sender, Microsoft.VisualStudio.Text.TextDocumentEventArgs e) => DocumentClosed?.Invoke(e.TextDocument.FilePath);
+
+    private void OnErrorListChanged(object? sender, EntriesChangedEventArgs e) => ProblemsChanged?.Invoke();
 
     /// <summary>Starts listening to the Error List, so problem counts are pushed before anything asks for them.</summary>
     public System.Threading.Tasks.Task WatchProblemsAsync(CancellationToken cancellationToken) => ErrorListAsync(cancellationToken);
@@ -671,6 +687,9 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
             _selection.UnadviseSelectionEvents(_selectionCookie);
             _selectionCookie = 0;
         }
+        _textDocuments.TextDocumentCreated -= OnTextDocumentCreated;
+        _textDocuments.TextDocumentDisposed -= OnTextDocumentDisposed;
+        if (_errorTable != null) _errorTable.EntriesChanged -= OnErrorListChanged;
     }
 
     // IVsSelectionEvents: the active document frame changed.

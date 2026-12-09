@@ -84,7 +84,8 @@ public sealed class ClaudeClient : ILlmClient
             calls.Sum(m => m.Usage.CacheReadInputTokens ?? 0),
             calls.Sum(m => m.Usage.CacheCreationInputTokens ?? 0),
             calls.Sum(m => m.Usage.OutputTokens));
-        return new LlmResponse(content, message.Model.ToString() ?? DefaultModel, usage.InputTokens, usage.OutputTokens, usage.CachedTokens);
+        return new LlmResponse(content, message.Model.ToString() ?? DefaultModel, usage.InputTokens, usage.OutputTokens, usage.CachedTokens,
+            StopReason: message.StopReason?.ToString());
     }
 
     private async Task<Message> CreateAsync(MessageCreateParams parameters, CancellationToken ct)
@@ -99,6 +100,10 @@ public sealed class ClaudeClient : ILlmClient
             throw ToRequestException(ex);
         }
         ThrowOnRefusal(message.StopReason?.ToString());
+        if (OutputLimitNotice.IsOutputLimit(message.StopReason?.ToString()))
+        {
+            _logger.Warning("[anthropic] The reply stopped at the output limit (stop reason {StopReason}); the answer is cut off.", message.StopReason?.ToString());
+        }
         return message;
     }
 
@@ -223,6 +228,11 @@ public sealed class ClaudeClient : ILlmClient
         }
 
         ThrowOnRefusal(stopReason);
+        if (OutputLimitNotice.IsOutputLimit(stopReason))
+        {
+            _logger.Warning("[anthropic] The reply stopped at the output limit (stop reason {StopReason}); the answer is cut off.", stopReason);
+            yield return OutputLimitNotice.Chunk(Provider, stopReason);
+        }
         outcome.Input = input;
         outcome.CacheRead = cacheRead;
         outcome.CacheWrite = cacheWrite;

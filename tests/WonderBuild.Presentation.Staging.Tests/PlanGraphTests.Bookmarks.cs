@@ -31,7 +31,7 @@ public sealed partial class PlanGraphTests
         Run(coordinator, running);
         coordinator.BuildInitialGraph(new PlanBuilder().WithDirectTargets(PlanBuilder.Target("m1", "src/Use.cs", "Use")).Build());
         Shown(coordinator).Vertices.OfType<PlanTaskVertex>().Single(v => v.Task == settled).ToggleChangesCommand!.Execute(null);
-        for (int i = 0; i < 100 && !Shown(coordinator).Vertices.OfType<MutationVertex>().Any(m => m.Id == "s1"); i++) await Task.Delay(10);
+        await Eventually.WaitAsync(() => Shown(coordinator).Vertices.OfType<MutationVertex>().Any(m => m.Id == "s1"));
         return (coordinator, plan, settled, running);
     }
 

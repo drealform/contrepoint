@@ -48,6 +48,7 @@ public interface IStagingSessions
 public sealed class StagingSessions : IStagingSessions
 {
     public const string ArmedLockReason = "A change is armed: disarm it before switching to another task.";
+    public const string ArmingLockReason = "A change is being armed: wait for the editor before switching to another task.";
 
     private readonly ITaskStagingSessionFactory _factory;
     private readonly object _lock = new();
@@ -126,8 +127,13 @@ public sealed class StagingSessions : IStagingSessions
         return true;
     }
 
+    // INVARIANT: the session holding the editor's armed change is the selected one. A locate still in the editor
+    // counts: its change becomes the armed one when the editor answers, and a switch meanwhile would leave it armed
+    // in a session that is no longer selected.
     private static string? LockReason(TaskStagingSession selected) =>
-        selected.Engine.CurrentlyArmedItem != null ? ArmedLockReason : null;
+        selected.Engine.CurrentlyArmedItem != null ? ArmedLockReason
+        : selected.Engine.IsArming ? ArmingLockReason
+        : null;
 
     private void EnsureKnown(TaskStagingSession session)
     {

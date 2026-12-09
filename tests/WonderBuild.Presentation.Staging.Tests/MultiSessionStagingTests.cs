@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration.Schemas;
 using WonderBuild.Presentation.Staging.Coordination;
@@ -36,10 +37,11 @@ public sealed class MultiSessionStagingTests
     [Fact]
     public async Task Each_sessions_direct_apply_limit_lifts_on_its_own_timer()
     {
-        var skew = -DirectApplyGate.Window + TimeSpan.FromMilliseconds(500);
-        var gate = new DirectApplyGate(() => DateTime.UtcNow + skew);
+        // The gate's clock is the test's: the limit lifts only when the test moves it, however slow the setup runs.
+        long now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc).Ticks;
+        var gate = new DirectApplyGate(() => new DateTime(Interlocked.Read(ref now), DateTimeKind.Utc));
         for (int i = 0; i < DirectApplyGate.ModerateTaskLimit; i++) gate.RecordApplied(new object(), "Moderate");
-        skew = TimeSpan.Zero; // the five applies now lift about half a second from now
+        Interlocked.Add(ref now, (DirectApplyGate.Window - TimeSpan.FromMilliseconds(500)).Ticks); // the five applies lift half a second from now
         var delays = new List<TaskCompletionSource>();
         Task Delay(TimeSpan _, CancellationToken ct)
         {
@@ -48,7 +50,9 @@ public sealed class MultiSessionStagingTests
             lock (delays) delays.Add(tcs);
             return tcs.Task;
         }
-        using var decorator = new DirectApplyLimitDecorator(gate, new ImmediateUiDispatcher(), () => true, Delay);
+        // Only a timer's continuation calls the dispatcher: its second Invoke is the second redecorate, done.
+        var dispatcher = new CountingUiDispatcher(invokes: 2);
+        using var decorator = new DirectApplyLimitDecorator(gate, dispatcher, () => true, Delay);
         var factory = new TaskStagingSessionFactory(new FakeMutationStagingDispatcher());
         var first = factory.Create();
         var second = factory.Create();
@@ -67,12 +71,9 @@ public sealed class MultiSessionStagingTests
         Assert.Equal(2, delays.Count);
         Assert.All(delays, d => Assert.False(d.Task.IsCanceled)); // decorating the second session left the first's timer running
 
-        skew = TimeSpan.FromSeconds(10); // the limit window has now passed on the gate's clock
+        Interlocked.Add(ref now, TimeSpan.FromSeconds(10).Ticks); // the limit window has now passed on the gate's clock
         foreach (var d in delays) d.TrySetResult(); // fire both timers; each redecorates on a pool thread
-        for (int i = 0; i < 200 && (firstChange.DirectApplyBlockedReason != null || secondChange.DirectApplyBlockedReason != null); i++)
-        {
-            await Task.Delay(5);
-        }
+        await dispatcher.Reached.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Null(secondChange.DirectApplyBlockedReason);
         Assert.Null(firstChange.DirectApplyBlockedReason);
@@ -220,5 +221,26 @@ public sealed class MultiSessionStagingTests
         Assert.NotNull(staging.ForRun(next));
 
         staging.RemoveRun(Guid.NewGuid()); // no live session: nothing happens
+    }
+
+    /// <summary>Runs work at once, like <see cref="ImmediateUiDispatcher"/>, and completes <see cref="Reached"/> after
+    /// the given number of <see cref="Invoke(Action)"/> calls have run.</summary>
+    private sealed class CountingUiDispatcher(int invokes) : IUiDispatcher
+    {
+        private readonly ImmediateUiDispatcher _inner = new();
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _count;
+
+        public Task Reached => _reached.Task;
+
+        public void Invoke(Action action)
+        {
+            _inner.Invoke(action);
+            if (Interlocked.Increment(ref _count) == invokes) _reached.TrySetResult();
+        }
+
+        public T Invoke<T>(Func<T> callback) => _inner.Invoke(callback);
+        public Task InvokeAsync(Action action) => _inner.InvokeAsync(action);
+        public Task<T> InvokeAsync<T>(Func<T> callback) => _inner.InvokeAsync(callback);
     }
 }

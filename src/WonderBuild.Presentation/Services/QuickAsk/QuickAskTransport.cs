@@ -10,9 +10,10 @@ namespace WonderBuild.Presentation.Services;
 
 /// <summary>
 /// A piece of a streamed Quick Ask answer: text to append, or with <paramref name="ReplacesAnswer"/> the whole answer,
-/// which replaces what was streamed (the provider corrected its streamed text).
+/// which replaces what was streamed (the provider corrected its streamed text). With <paramref name="CutAtOutputLimit"/>
+/// it carries no text: the model stopped at its output limit, so the answer streamed so far is cut off.
 /// </summary>
-public sealed record QuickAskChunk(string Text, bool ReplacesAnswer = false);
+public sealed record QuickAskChunk(string Text, bool ReplacesAnswer = false, bool CutAtOutputLimit = false);
 
 /// <summary>One streamed, free-text model call for a Quick Ask; yields the answer's text as it arrives.</summary>
 public interface IQuickAskTransport
@@ -59,6 +60,7 @@ public sealed class LlmQuickAskTransport : IQuickAskTransport
 
         if (ct.IsCancellationRequested) yield break;
         if (!attempt.Succeeded) throw attempt.LastError ?? new InvalidOperationException("The model returned no answer.");
+        if (attempt.CutAtOutputLimit) yield return new QuickAskChunk(string.Empty, CutAtOutputLimit: true);
     }
 
     public IAsyncEnumerable<PromptExecutionProgress> ContinueChatAsync(

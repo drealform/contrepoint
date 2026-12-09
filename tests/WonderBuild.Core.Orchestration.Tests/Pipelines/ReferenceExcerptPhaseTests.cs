@@ -44,6 +44,25 @@ public sealed class ReferenceExcerptPhaseTests
     }
 
     [Fact]
+    public async Task FetchAsync_ReportsFilesTheEditorSkipped_InTheLogOnly()
+    {
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                new[] { Excerpt("c:/ws/src/Staging/Coordinator.cs", "Coordinator.Stage") },
+                Array.Empty<string>(),
+                new[] { "c:/ws/src/Old/Deleted.cs" }))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { "SourceCodeFormatter.Format" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.Contains("skipped (no longer exist): src/Old/Deleted.cs", result.LogMessage);
+        Assert.DoesNotContain("Deleted.cs", result.Context); // a deleted file holds nothing to update: not in the prompt
+        Assert.Contains("Coordinator.cs", result.Context);
+    }
+
+    [Fact]
     public async Task FetchAsync_SkipsTheLookup_WhenNoUsageSymbolsWereRequested()
     {
         bool called = false;

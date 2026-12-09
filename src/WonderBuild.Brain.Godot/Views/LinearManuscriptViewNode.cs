@@ -269,8 +269,6 @@ public partial class LinearManuscriptViewNode : VBoxContainer
     private void OnSettingsChangedDeferred(double zoom, CelestialGraphTheme theme)
     {
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree()) return;
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("reading view settings"); // TEMP [SaveTiming]
-
         bool themeChanged = theme != _appliedTheme;
         if (themeChanged)
         {

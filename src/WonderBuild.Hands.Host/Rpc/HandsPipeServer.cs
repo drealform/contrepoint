@@ -16,6 +16,9 @@ public sealed class HandsPipeServer : IDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>The notification that tells the Brain this window is leaving (docs/hands-protocol.md).</summary>
+    public const string HostDetaching = "window/hostDetaching";
+
     private readonly string _pipeName;
     private readonly CommandRouter _router;
     private readonly Action<string> _log;
@@ -24,6 +27,7 @@ public sealed class HandsPipeServer : IDisposable
     private Connection? _active;
     private NamedPipeServerStream? _listening;
     private Task? _acceptLoop;
+    private bool _stopped;
 
     public HandsPipeServer(string pipeName, CommandRouter router, Action<string> log)
     {
@@ -69,17 +73,55 @@ public sealed class HandsPipeServer : IDisposable
         _ = active.WriteLineAsync(CommandRouter.Notification(method, parameters));
     }
 
+    /// <summary>
+    /// Stops serving without closing the Brain, as VS Code Hands does when its window closes: a connected Brain is told
+    /// this window is leaving (window/hostDetaching), so it stays open and waits for a window to ask for it. Waits at
+    /// most <paramref name="timeout"/> for the Brain to take the notification (a Brain that does not read gets none),
+    /// then closes the connection. Returns at once when no Brain is connected.
+    /// </summary>
+    public async Task DetachAsync(TimeSpan timeout)
+    {
+        if (!TryStopServing(out var active)) return;
+        if (active is not { IsOpen: true })
+        {
+            active?.Dispose();
+            _log("Pipe server closed.");
+            return;
+        }
+
+        var written = active.WriteLineAsync(CommandRouter.Notification(HostDetaching, new { }));
+        bool told = await Task.WhenAny(written, Task.Delay(timeout)).ConfigureAwait(false) == written;
+        // Closed, not disconnected: disconnecting a pipe discards whatever the Brain has not read yet.
+        active.Close();
+        _log(told
+            ? "Pipe server closed; the app was told this window is leaving and stays open."
+            : $"Pipe server closed; the app could not be told this window is leaving within {timeout.TotalMilliseconds:0} ms.");
+    }
+
     public void Dispose()
+    {
+        if (!TryStopServing(out var active)) return;
+        active?.Dispose();
+        _log("Pipe server closed.");
+    }
+
+    /// <summary>
+    /// Stops accepting Brains and takes the active connection (null when none), left open for the caller to close.
+    /// False when the server was already stopped.
+    /// </summary>
+    private bool TryStopServing(out Connection? active)
     {
         _stop.Cancel();
         lock (_gate)
         {
-            _active?.Dispose();
+            active = _active;
             _active = null;
+            if (_stopped) return false;
+            _stopped = true;
             _listening?.Dispose();
             _listening = null;
+            return true;
         }
-        _log("Pipe server closed.");
     }
 
     // No PipeOptions.CurrentUserOnly: this host is netstandard2.0 (it runs in Visual Studio on .NET Framework), which
@@ -122,6 +164,12 @@ public sealed class HandsPipeServer : IDisposable
             Connection? previous;
             lock (_gate)
             {
+                // Stopped (closed or detached) while this Brain connected: it is not served.
+                if (_stopped)
+                {
+                    connection.Dispose();
+                    return;
+                }
                 previous = _active;
                 _active = connection;
             }
@@ -176,8 +224,9 @@ public sealed class HandsPipeServer : IDisposable
                 });
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
+            // A read pending when the server closes its end ends with one of these.
             _log($"Brain connection error: {ex.Message}");
         }
         finally
@@ -221,8 +270,9 @@ public sealed class HandsPipeServer : IDisposable
                 await _pipe.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
                 await _pipe.FlushAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
+                // A write still pending when the connection closes (a detach that timed out) ends with one of these.
                 _log($"Could not write to the Brain: {ex.Message}");
             }
             finally
@@ -231,6 +281,7 @@ public sealed class HandsPipeServer : IDisposable
             }
         }
 
+        /// <summary>Ends the connection at once: the Brain's end is forced closed and what it has not read is dropped.</summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -242,6 +293,14 @@ public sealed class HandsPipeServer : IDisposable
             {
                 // Already gone.
             }
+            _reader.Dispose();
+            _pipe.Dispose();
+        }
+
+        /// <summary>Closes this end only: the Brain still reads what was written, then sees the pipe end.</summary>
+        public void Close()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             _reader.Dispose();
             _pipe.Dispose();
         }

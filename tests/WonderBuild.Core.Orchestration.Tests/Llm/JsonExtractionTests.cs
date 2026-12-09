@@ -239,4 +239,52 @@ public sealed class JsonExtractionScanTests(ITestOutputHelper output)
         Assert.True(ok, error);
         Assert.Equal("fix", parsed!.Intent);
     }
+
+    [Fact]
+    public void TryParseOutline_TruncatedAtOutputLimit_IsRejectedInsteadOfAcceptingPartialPlan()
+    {
+        // Cut off cleanly after the first target inside target_changes (multiple unclosed delimiters).
+        var truncated = """
+        {
+          "challenge_level": "Moderate",
+          "architectural_notes": "Partial plan",
+          "target_changes": [
+            {
+              "id": "m1",
+              "file_path": "src/App.cs",
+              "action": "Modify",
+              "target_symbol": "Run",
+              "rationale": "First edit"
+            },
+        """;
+
+        bool ok = TaskPlanningPhase.TryParseOutline(truncated, out var outline, out var error);
+
+        Assert.False(ok);
+        Assert.Null(outline);
+        Assert.Contains("truncated", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TryParseOutline_StoppedAtTheOutputLimit_IsRejectedEvenWhenTheJsonLooksWhole()
+    {
+        // The provider said max_tokens: the list may have lost its last entries at a point where the JSON still closes
+        // (a tool call whose arguments the provider completed, or a cut between two entries that a repair closes).
+        const string looksWhole = """
+        {
+          "changes": [
+            { "id": "m1", "path": "src/App.cs", "desc": "First edit", "symbol": "Run", "action": "ReplaceSymbol", "anchor": "void Run(" }
+          ]
+        }
+        """;
+
+        Assert.True(TaskPlanningPhase.TryParseOutline(looksWhole, out var whole, out var wholeError), wholeError);
+        Assert.NotNull(whole);
+
+        bool ok = TaskPlanningPhase.TryParseOutline(looksWhole, out var outline, out var error, cutAtOutputLimit: true);
+
+        Assert.False(ok);
+        Assert.Null(outline);
+        Assert.Equal("Phase 1 response was truncated before completing the JSON plan.", error);
+    }
 }

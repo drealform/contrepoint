@@ -2,6 +2,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Components;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 using Microsoft.Extensions.DependencyInjection;
 using WonderBuild.Core.History;
+using WonderBuild.Core.Ipc;
 using WonderBuild.Presentation.Services;
 using WonderBuild.Presentation.ViewModels;
 using WonderBuild.Presentation.ViewModels.Components;
@@ -50,7 +51,7 @@ public sealed class SessionHistoryPresentationTests
         public EphemeralInMemorySessionRepository Repository { get; } = new();
         public IServiceProvider Services { get; }
 
-        public SessionHistoryHarness(IUserConfirmationService? confirmation = null)
+        public SessionHistoryHarness(IUserConfirmationService? confirmation = null, IPeripheralSyncCoordinator? peripheral = null)
         {
             Services = PresentationHost.Create(services =>
             {
@@ -59,6 +60,10 @@ public sealed class SessionHistoryPresentationTests
                 {
                     services.AddSingleton(confirmation);
                 }
+            }, replace: services =>
+            {
+                // After the app's own registrations, so it replaces the real editor link.
+                if (peripheral != null) services.AddSingleton(peripheral);
             });
         }
 
@@ -223,6 +228,53 @@ public sealed class SessionHistoryPresentationTests
         // The user declined, so the session stays.
         Assert.Equal(1, fakeDialog.CallCount);
         Assert.Contains(session, vm.AvailableSessions);
+    }
+
+    /// <summary>An editor link whose workspace key and name the test sets, raising each change on its own.</summary>
+    private sealed class WorkspacePeripheral(string key) : IPeripheralSyncCoordinator
+    {
+        public IEditorPeripheral Peripheral => throw new NotImplementedException();
+        public bool IsConnected => true;
+        public string ConnectionStatus => "Connected";
+        public string ActiveFilePath => string.Empty;
+        public int ActiveFileVersion => 0;
+        public string? WorkspaceName { get; set; } = key;
+        public string? WorkspaceRootPath => null;
+        public string? WorkspaceKey { get; set; } = key;
+
+        public void Raise(string property) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
+
+        public event Action<MutationStatusEventPayload>? MutationStatusReceived { add { } remove { } }
+        public event Action<MutationDisarmedEventPayload>? MutationDisarmed { add { } remove { } }
+        public event Action? HostDisconnected { add { } remove { } }
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public Task StartAsync(int timeoutMs = 2500, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RefreshWorkspaceInfoAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // A workspace switch raises the key and then the name; following on both ran a second switch that could reopen the
+    // switch gate while the first was still restoring.
+    [Fact]
+    public async Task Only_a_workspace_key_change_makes_the_session_follow_the_workspace()
+    {
+        var peripheral = new WorkspacePeripheral("ws-a");
+        var harness = new SessionHistoryHarness(peripheral: peripheral);
+        var vm = await harness.InitializeAsync();
+        var service = harness.Services.GetRequiredService<SessionHistoryService>();
+        Assert.Equal("ws-a", service.ActiveSession?.WorkspaceKey);
+
+        // A name change alone, with a key the active session does not belong to, must not switch.
+        peripheral.WorkspaceKey = "ws-b";
+        peripheral.WorkspaceName = "Renamed";
+        peripheral.Raise(nameof(IPeripheralSyncCoordinator.WorkspaceName));
+        await Task.Delay(200);
+        Assert.Equal("ws-a", service.ActiveSession?.WorkspaceKey);
+        Assert.Equal("Renamed", vm.WorkspaceName);
+
+        peripheral.Raise(nameof(IPeripheralSyncCoordinator.WorkspaceKey));
+        await Eventually.WaitAsync(() => service.ActiveSession?.WorkspaceKey == "ws-b");
     }
 
     [Fact]
@@ -442,6 +494,86 @@ public sealed class SessionHistoryPresentationTests
         var task = plan!.Tasks.OrderBy(t => t.Order).First();
         Assert.Null(task.TaskRecordId);
         Assert.Equal(PlanTaskStatus.Applied, task.Status);
+    }
+
+    [Fact]
+    public async Task Deleting_the_current_session_forgets_its_plans_so_none_is_saved_back()
+    {
+        var (harness, planTab, _) = await SeedPlanAsync(PlanTaskStatus.Applied);
+        var vm = await harness.InitializeAsync();
+        var coordinator = harness.Services.GetRequiredService<PlanCoordinator>();
+        var plans = harness.Services.GetRequiredService<IPlanRepository>();
+        var planId = planTab.PlanId!.Value;
+        var sessionId = vm.SelectedSession!.Id;
+        await coordinator.ActivateAsync(planId);
+        Assert.Equal(planId, coordinator.ActivePlan?.Id);
+
+        await ((AsyncRelayCommand)vm.DeleteCurrentSessionCommand).ExecuteAsync();
+
+        Assert.Null(await harness.Repository.GetSessionAsync(sessionId));
+        Assert.Null(coordinator.ActivePlan);
+        // A later write to the plan (an open view keeping its graph direction) finds nothing to write back.
+        await coordinator.SetGraphLayoutOrientationAsync(planId, "LR");
+        Assert.Null(await plans.GetPlanAsync(planId));
+    }
+
+    [Fact]
+    public async Task Deleting_the_current_session_is_refused_while_its_plan_has_live_work()
+    {
+        var (harness, planTab, taskRun) = await SeedPlanAsync(PlanTaskStatus.Staged);
+        var vm = await harness.InitializeAsync();
+        var plans = harness.Services.GetRequiredService<IPlanRepository>();
+        var sessionId = vm.SelectedSession!.Id;
+
+        await ((AsyncRelayCommand)vm.DeleteCurrentSessionCommand).ExecuteAsync();
+
+        Assert.NotNull(await harness.Repository.GetSessionAsync(sessionId));
+        Assert.NotNull(await harness.Repository.GetTaskAsync(taskRun.Id));
+        Assert.NotNull(await plans.GetPlanAsync(planTab.PlanId!.Value));
+        Assert.Contains(vm.AvailableSessions, s => s.Id == sessionId);
+    }
+
+    [Fact]
+    public async Task Deleting_inactive_sessions_when_locked_or_containing_active_leaves_plans_untouched()
+    {
+        var (harness, planTab, _) = await SeedPlanAsync(PlanTaskStatus.Applied);
+        var planId = planTab.PlanId!.Value;
+        var activeSessionId = (await harness.Repository.ListSessionsAsync()).Single().Id;
+
+        var otherPlanId = Guid.NewGuid();
+        var (inactiveSession, _) = await harness.SeedSessionAsync("Inactive With Plan",
+            SessionHistoryHarness.Task("Other plan") with { PromptType = "Plan", PlanId = otherPlanId });
+        var plans = harness.Services.GetRequiredService<IPlanRepository>();
+        await plans.SavePlanAsync(PlanTestData.Plan(new[]
+        {
+            PlanTestData.Task(0, "Other step", PlanTaskStatus.Applied)
+        }, "Other", inactiveSession.Id, PlanState.Approved) with { Id = otherPlanId });
+
+        var vm = await harness.InitializeAsync();
+        await harness.Services.GetRequiredService<SessionHistoryService>().SwitchSessionAsync(activeSessionId);
+        await vm.RefreshSessionListAsync();
+
+        // Passing the active session in the batch refuses the batch before deleting any session's plans.
+        var activeBatch = await vm.DeleteInactiveSessionsAsync(new[] { inactiveSession.Id, activeSessionId });
+        Assert.NotNull(activeBatch.Problem);
+        Assert.Empty(activeBatch.Deleted);
+        Assert.NotNull(await plans.GetPlanAsync(otherPlanId));
+        Assert.NotNull(await plans.GetPlanAsync(planId));
+
+        // Locking the interaction gate also refuses before deleting any session's plans.
+        var gate = (SessionInteractionGate)harness.Services.GetRequiredService<ISessionInteractionGate>();
+        gate.SetExecutingSwitch(true);
+        try
+        {
+            var lockedBatch = await vm.DeleteInactiveSessionsAsync(new[] { inactiveSession.Id });
+            Assert.NotNull(lockedBatch.Problem);
+            Assert.Empty(lockedBatch.Deleted);
+            Assert.NotNull(await plans.GetPlanAsync(otherPlanId));
+        }
+        finally
+        {
+            gate.SetExecutingSwitch(false);
+        }
     }
 
     /// <summary>A session with a plan: its planning call (the Plan tab), then its first task's run, the latest.</summary>

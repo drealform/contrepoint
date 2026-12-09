@@ -43,6 +43,7 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
     // Each finished run's history write while it runs, by run id (see IRunHistorySaves): the pipeline reports the run
     // ended before its record is written, so whoever reads the record next (shutdown, automation) waits on this.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, Task> _runSaves = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, Task> _runStarts = new();
 
     [GenProp(isPrivateSet: true)]
     private bool _isViewingHistoricalTask;
@@ -112,7 +113,7 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
 
     // --- Lifecycle Event Handlers ---
 
-    private async void OnTaskStarting(TaskStartInfo startInfo)
+    private void OnTaskStarting(TaskStartInfo startInfo)
     {
         _runPromptTypes[startInfo.TaskId] = startInfo.PromptType;
 
@@ -125,6 +126,21 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
             ShowRun(startInfo.TaskId, startInfo.TaskId);
         }
 
+        // Registered before this handler returns, like the run's save (OnTaskFinished).
+        var start = BeginRunRecordAsync(startInfo, inOwnSession);
+        _runStarts[startInfo.TaskId] = start;
+        _ = start.ContinueWith(
+            done => _runStarts.TryRemove(new KeyValuePair<Guid, Task>(startInfo.TaskId, done)),
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <inheritdoc/>
+    public Task WhenRunStartedAsync(Guid runId) =>
+        _runStarts.TryGetValue(runId, out var start) ? start : Task.CompletedTask;
+
+    /// <summary>Creates started run <paramref name="startInfo"/>'s history record. Never throws: a failure is logged.</summary>
+    private async Task BeginRunRecordAsync(TaskStartInfo startInfo, bool inOwnSession)
+    {
         await _lifecycleLock.WaitAsync();
         try
         {
@@ -783,7 +799,9 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
         await _historyService.DeleteAllTasksAsync(sessionId, ct);
         var previousRun = _stagedRunId;
         ShowRun(null, null);
-        _staging.Clear();
+        // On the UI thread, like every other clear here: the caller runs this on a worker (Delete All Tasks), and the
+        // staging area's change events reach views bound to it.
+        _dispatcher.Invoke(_staging.Clear);
         AnnounceIfChanged(previousRun);
         _dispatcher.Invoke(() =>
         {

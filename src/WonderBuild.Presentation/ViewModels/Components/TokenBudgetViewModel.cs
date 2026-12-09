@@ -157,7 +157,7 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
 
         if (_lastUsage != null)
         {
-            UpdateDisplays(_lastUsage, _currentContextLimit, _currentProfileName);
+            Display(_lastUsage, _currentContextLimit, _currentProfileName);
             return;
         }
 
@@ -275,7 +275,7 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
 
         if (_lastUsage != null)
         {
-            UpdateDisplays(_lastUsage, _currentContextLimit, _currentProfileName);
+            Display(_lastUsage, _currentContextLimit, _currentProfileName);
         }
         else
         {

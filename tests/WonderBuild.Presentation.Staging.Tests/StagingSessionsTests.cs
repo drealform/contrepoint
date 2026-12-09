@@ -54,6 +54,30 @@ public sealed class StagingSessionsTests
     private static StagingSessions Sessions() => new(new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()));
 
     [Fact]
+    public void A_sync_keeps_what_the_engine_decided_about_the_shown_changes()
+    {
+        var blocked = new WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex
+        {
+            Id = "m2", FilePath = "src/A.cs",
+            IsBlockedByDiscardedPrerequisite = true, DiscardedPrerequisiteWarning = "Prerequisite 'Get' was discarded."
+        };
+        var markedDone = new WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex
+        {
+            Id = "m3", FilePath = "src/B.cs", State = MutationState.Applied, IsMarkedDone = true
+        };
+        var plain = new WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex { Id = "m4", FilePath = "src/C.cs" };
+
+        var items = WonderBuild.Presentation.Staging.Services.StagingGraphEvaluator.ProjectToDomain(new[] { blocked, markedDone, plain });
+
+        Assert.True(items[0].IsBlockedByDiscardedPrerequisite);
+        Assert.Equal("Prerequisite 'Get' was discarded.", items[0].StateReason);
+        Assert.True(items[1].IsManuallyOverridden);
+        Assert.False(items[2].IsBlockedByDiscardedPrerequisite);
+        Assert.Null(items[2].StateReason);
+        Assert.False(items[2].IsManuallyOverridden);
+    }
+
+    [Fact]
     public void Selecting_another_session_shows_it()
     {
         var sessions = Sessions();
@@ -120,6 +144,30 @@ public sealed class StagingSessionsTests
         sessions.Select(sessions.Create());
         _ = tracker.Services;
         Assert.Equal(3, created); // the removed session's collaborators were dropped, the new one gets its own
+    }
+
+    [Fact]
+    public async Task The_selection_is_locked_while_a_change_is_being_armed()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var editorAnswers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dispatcher.StageAndLocateGate = () => editorAnswers.Task;
+        var sessions = new StagingSessions(new TaskStagingSessionFactory(dispatcher));
+        var first = sessions.Selected;
+        var second = sessions.Create();
+        first.Engine.InitializeChangeSet(new[] { Item("m1") });
+
+        var arming = first.Engine.ArmAsync(ScopedMutationId.Direct("m1"));
+
+        Assert.Null(first.Engine.CurrentlyArmedItem); // the locate is still in the editor
+        Assert.Equal(StagingSessions.ArmingLockReason, sessions.SelectionLockReason);
+        Assert.False(sessions.Select(second));
+        Assert.Same(first, sessions.Selected);
+
+        editorAnswers.SetResult();
+        Assert.True(await arming.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal(StagingSessions.ArmedLockReason, sessions.SelectionLockReason);
     }
 
     [Fact]

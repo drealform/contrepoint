@@ -125,6 +125,8 @@ public sealed class EditCommands
         }
 
         string path = await _files.RequireAllowedAsync(change.FilePath, ct).ConfigureAwait(false);
+        // Past the time limit the next command may be running: an expired locate does not bring its file to the front.
+        if (!ticket.IsLive) throw TimeLimit("armed");
         var document = await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
         var symbols = await SymbolMap.DocumentSymbolsAsync(_editor, path, document.Text, ct).ConfigureAwait(false);
         var plan = await PlanAsync(document, symbols, change, "arm", ct).ConfigureAwait(false);
@@ -142,6 +144,10 @@ public sealed class EditCommands
 
         if (!plan.Ok) throw new ChangeRefusedException(plan.Reason);
 
+        // Nothing is selected, copied, armed or warned about once the time limit has passed: the Brain has been told it
+        // was not armed. (Warnings come after the commit: a locate that ran out of time shows none.)
+        if (!ticket.TryCommit()) throw TimeLimit("armed");
+
         if (change.Traits.IsWholeSymbol && plan.IsDegradedSignatureOnly)
         {
             await _editor.ShowMessageAsync(
@@ -154,9 +160,7 @@ public sealed class EditCommands
                 $"Contrepoint: cannot check '{(string.IsNullOrEmpty(change.TargetSymbol) ? "the target" : change.TargetSymbol)}' for edits made after " +
                 "this change was generated. Check the highlighted code before pasting.", isWarning: true, ct).ConfigureAwait(false);
         }
-
-        // Nothing is selected, copied or armed once the time limit has passed: the Brain has been told it was not armed.
-        if (!ticket.TryCommit()) throw TimeLimit("armed");
+        await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
 
         var kind = change.Traits.IsDelete ? HighlightKind.Delete : HighlightKind.Change;
         await _editor.SetHighlightAsync(path, plan.EditRange, kind, ct).ConfigureAwait(false);
@@ -261,6 +265,9 @@ public sealed class EditCommands
     private async Task<object?> ApplyAsync(Change change, EditTicket ticket, CancellationToken ct)
     {
         _log($"=== Apply [{change.MutationId}] {change.Traits.Action} ===");
+        // INVARIANT: past the time limit the apply changes nothing, not even the armed change: the next command (which
+        // may have armed it) runs by then. Every change before the commit below checks the ticket right before it.
+        if (!ticket.IsLive) return TimeLimitFailure();
         await DisarmAsync(null, null, ct).ConfigureAwait(false);
 
         if (change.Traits.Action is "CreateFile" or "DeleteFile" && !ticket.TryCommit()) return TimeLimitFailure();
@@ -269,9 +276,12 @@ public sealed class EditCommands
 
         string path = await _files.RequireAllowedAsync(change.FilePath, ct).ConfigureAwait(false);
         string name = Path.GetFileName(path);
+        if (!ticket.IsLive) return TimeLimitFailure();
         var document = await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
 
-        if (!await ReloadIfStaleOnDiskAsync(path, document, ct).ConfigureAwait(false))
+        bool reloaded = await ReloadIfStaleOnDiskAsync(path, document, ticket, ct).ConfigureAwait(false);
+        if (!ticket.IsLive) return TimeLimitFailure();
+        if (!reloaded)
         {
             return Failure("Persist", $"Editor buffer for '{name}' is out of sync with the file on disk and could not be reloaded.");
         }
@@ -283,6 +293,8 @@ public sealed class EditCommands
         string originalText = document.Text;
         var symbolsBefore = await SymbolMap.DocumentSymbolsAsync(_editor, path, originalText, ct).ConfigureAwait(false);
         var plan = await PlanAsync(document, symbolsBefore, change, "direct", ct).ConfigureAwait(false);
+        // The locator's warnings are shown whatever the outcome, as VS Code does (an expired apply shows nothing).
+        if (ticket.IsLive) await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
         if (!plan.Ok)
         {
             // Show where the change was aimed: the core's reveal range, or for a locator refusal the lenient (arm) location.
@@ -291,8 +303,10 @@ public sealed class EditCommands
             {
                 var lenient = await PlanAsync(document, symbolsBefore, change, "arm", ct).ConfigureAwait(false);
                 if (lenient.Ok) reveal = lenient.LocatedRange;
+                // VS Code shows the lenient locate's warnings with its reveal (its plan's are about arming, not shown).
+                if (ticket.IsLive) await ShowWarningsAsync(change, lenient.LocatorWarnings, ct).ConfigureAwait(false);
             }
-            if (reveal != null) await _editor.SelectAsync(path, reveal.Value, ct).ConfigureAwait(false);
+            if (reveal != null && ticket.IsLive) await _editor.SelectAsync(path, reveal.Value, ct).ConfigureAwait(false);
             return Failure(plan.Stage, plan.Reason);
         }
 
@@ -429,18 +443,53 @@ public sealed class EditCommands
     /// <summary>
     /// Brings a buffer in line with the file on disk before an edit: a clean buffer with old text (the file was
     /// rewritten, by git say), or a dirty one whose text equals disk, holds no unsaved work and is reloaded. A dirty
-    /// buffer that differs from disk is the user's work and is left alone. False when it is still out of step.
+    /// buffer that differs from disk is the user's work and is left alone. False when it is still out of step, or when
+    /// the ticket expired before the reload (nothing is reloaded then).
     /// </summary>
-    private async Task<bool> ReloadIfStaleOnDiskAsync(string path, OpenDocument document, CancellationToken ct)
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Reads a file from disk decoding UTF-8, UTF-16 (LE/BE BOM), or UTF-32 (BOM). Returns null when the bytes are
+    /// neither BOM-marked Unicode nor valid UTF-8 (e.g. Windows-1252 or Shift-JIS), so stale-disk checks do not compare
+    /// against mojibake and refuse every apply.
+    /// </summary>
+    internal static string? TryReadDiskText(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
+            return Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return StrictUtf8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> ReloadIfStaleOnDiskAsync(string path, OpenDocument document, EditTicket ticket, CancellationToken ct)
     {
         if (!File.Exists(path)) return true;
-        bool InSync(string text) => ChangeText.Normalize(File.ReadAllText(path, Utf8)) == ChangeText.Normalize(text);
-        if (document.IsDirty ? !InSync(document.Text) : InSync(document.Text)) return true;
+        string? initialDisk = TryReadDiskText(path);
+        if (initialDisk == null) return true;
+        bool InSync(string disk, string text) => ChangeText.Normalize(disk) == ChangeText.Normalize(text);
+        if (document.IsDirty ? !InSync(initialDisk, document.Text) : InSync(initialDisk, document.Text)) return true;
 
         _log($"Buffer for {path} is out of step with disk; reloading before the apply.");
+        if (!ticket.IsLive) return false;
         await _editor.ReloadFromDiskAsync(path, document.Version, ct).ConfigureAwait(false);
-        var reloaded =await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
-        return reloaded != null && !reloaded.IsDirty && InSync(reloaded.Text);
+        var reloaded = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
+        string? afterDisk = TryReadDiskText(path);
+        return reloaded != null && !reloaded.IsDirty && (afterDisk == null || InSync(afterDisk, reloaded.Text));
     }
 
     /// <summary>The file on disk before a whole-file change, or why the change must not touch it.</summary>
@@ -451,10 +500,11 @@ public sealed class EditCommands
         if (open?.IsDirty == true) return new WholeFile(null, UnsavedChanges(path));
         if (!File.Exists(path)) return new WholeFile(null, null);
 
-        string text = File.ReadAllText(path, Utf8);
+        string? decoded = TryReadDiskText(path);
+        string text = decoded ?? open?.Text ?? File.ReadAllText(path, Utf8);
         try
         {
-            if (baselineText == null && open != null && ChangeText.Normalize(open.Text) != ChangeText.Normalize(text))
+            if (baselineText == null && open != null && decoded != null && ChangeText.Normalize(open.Text) != ChangeText.Normalize(decoded))
             {
                 throw new ChangeRefusedException($"Conflict: '{name}' has changed on disk. Reopen the file and try again.");
             }
@@ -510,10 +560,20 @@ public sealed class EditCommands
             mode,
             symbolProviderKnown = symbols != null,
         }), ct).ConfigureAwait(false);
-        return Plan.Read(result.GetProperty("plan"));
+        return Plan.Read(result);
     }
 
-    private void ClearHighlights() => _ = _editor.ClearHighlightsAsync(CancellationToken.None);
+    /// <summary>Shows the core's warnings for a change (how it was located or adjusted) and logs them.</summary>
+    private async Task ShowWarningsAsync(Change change, IEnumerable<string> warnings, CancellationToken ct)
+    {
+        foreach (string warning in warnings)
+        {
+            _log($"[{change.MutationId}] {warning}");
+            await _editor.ShowMessageAsync(warning, isWarning: true, ct).ConfigureAwait(false);
+        }
+    }
+
+    private void ClearHighlights() => _ = EditorHighlights.ClearLoggedAsync(_editor, _log);
 
     private static ArmedChange Armed(Change change, string path, string expected, string? nextBaseline, int version) =>
         new(change.MutationId, path, change.Traits, expected, change.Anchor, change.ArmSessionToken, nextBaseline, version);
@@ -573,15 +633,25 @@ public sealed class EditCommands
         string Text,
         string? NextBaselineText,
         bool IsDegradedSignatureOnly,
-        string Source)
+        string Source,
+        IReadOnlyList<string> LocatorWarnings,
+        IReadOnlyList<string> PlanWarnings)
     {
-        public static Plan Read(JsonElement plan)
+        /// <summary>The warnings for the user: the locator's (how the target was found), then the plan's (how the edit was adjusted).</summary>
+        public IEnumerable<string> Warnings => LocatorWarnings.Concat(PlanWarnings);
+
+        /// <summary>Reads locateAndPlan's result: its plan, and the resolution's warnings (also there when the plan refused).</summary>
+        public static Plan Read(JsonElement result)
         {
+            var plan = result.GetProperty("plan");
             bool ok = plan.GetProperty("ok").GetBoolean();
+            var located = result.TryGetProperty("resolution", out var r) && r.ValueKind == JsonValueKind.Object ? r
+                : ok ? plan.GetProperty("resolution") : default;
+            var locatorWarnings = Strings(located, "warnings");
             if (!ok)
             {
                 return new Plan(plan.Clone(), false, Str(plan, "stage") ?? "Locator", Str(plan, "reason") ?? "The change could not be placed.",
-                    default, default, RangeOrNull(plan, "revealRange"), "", null, false, "");
+                    default, default, RangeOrNull(plan, "revealRange"), "", null, false, "", locatorWarnings, Array.Empty<string>());
             }
             var resolution = plan.GetProperty("resolution");
             return new Plan(
@@ -592,11 +662,18 @@ public sealed class EditCommands
                 Str(plan, "text") ?? "",
                 Str(plan, "nextBaselineText"),
                 resolution.TryGetProperty("isDegradedSignatureOnly", out var d) && d.ValueKind == JsonValueKind.True,
-                Str(resolution, "source") ?? "");
+                Str(resolution, "source") ?? "",
+                locatorWarnings,
+                Strings(plan, "warnings"));
         }
 
         private static string? Str(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        private static IReadOnlyList<string> Strings(JsonElement e, string name) =>
+            e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+                ? v.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.String).Select(w => w.GetString()!).ToList()
+                : Array.Empty<string>();
 
         private static TextRange? RangeOrNull(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? CoreLocator.ReadRange(v) : null;

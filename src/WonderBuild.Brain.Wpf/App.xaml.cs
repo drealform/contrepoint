@@ -117,7 +117,9 @@ public partial class App : Application
 
         TaskScheduler.UnobservedTaskException += (s, args) =>
         {
-            LogFatalCrash(args.Exception, "UnobservedTaskException");
+            // The app goes on (the exception is observed here): an error in the log, not a crash. LogFatalCrash would
+            // shut the logger down and show a crash dialog, leaving the rest of the session unlogged.
+            Log.Error(args.Exception, "Unobserved task exception (the app goes on)");
             args.SetObserved();
         };
 
@@ -182,14 +184,60 @@ public partial class App : Application
                 Log.Information("[Automation] Agent attached on pipe '{Pipe}'.", launchOptions.AutomationPipeName);
                 StartupTimeline.Mark("automation attached");
             }
+
+            if (launchOptions.IsSelfTest)
+            {
+                _ = RunSelfTestAsync(mainWindow.Initialization, launchOptions.SelfTestSkipsKeyStore);
+            }
         }
         catch (Exception ex)
         {
             LogFatalCrash(ex, "App.OnStartup Initialization");
-            if (launchOptions.IsAutomationEnabled)
+            // No main window is left to close (a failure after Show can only come from the automation attach), so
+            // without this the process would stay up, windowless, holding the instance lock. A self-test reports its
+            // documented failure code.
+            Shutdown(launchOptions.IsSelfTest ? SelfTestFailedExitCode : 3);
+        }
+    }
+
+    private const int SelfTestFailedExitCode = 2;
+
+    /// <summary>
+    /// --self-test (as in the Godot app): the main window got shown and rendered, its view model's startup step finished
+    /// cleanly, then the key store keeps, reads and deletes a probe key. Logs the result and exits: 0 passed, 2 failed.
+    /// </summary>
+    private async Task RunSelfTestAsync(Task<Exception?> initialization, bool skipKeyStore)
+    {
+        try
+        {
+            // Let the first layout and render pass run.
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+
+            if (await AppSelfTest.CheckInitializationAsync(initialization, AppSelfTest.InitializationTimeout) is { } startupProblem)
             {
-                Shutdown(3);
+                Log.Error("[SelfTest] Failed: {Problem}", startupProblem);
+                Shutdown(SelfTestFailedExitCode);
+                return;
             }
+
+            string? keyStoreProblem = skipKeyStore ? null : await Task.Run(() => AppSelfTest.CheckKeyStore(UserSettingsManager.Instance));
+            if (keyStoreProblem == null)
+            {
+                Log.Information(skipKeyStore
+                    ? "[SelfTest] Passed: started (key store not checked)."
+                    : "[SelfTest] Passed: started, and the key store kept, read and deleted a probe key.");
+                Shutdown(0);
+            }
+            else
+            {
+                Log.Error("[SelfTest] Failed: the key store: {Problem}", keyStoreProblem);
+                Shutdown(SelfTestFailedExitCode);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[SelfTest] Failed.");
+            Shutdown(SelfTestFailedExitCode);
         }
     }
 

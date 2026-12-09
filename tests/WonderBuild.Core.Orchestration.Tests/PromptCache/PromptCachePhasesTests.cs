@@ -178,6 +178,21 @@ public class PromptCachePhasesTests
     }
 
     [Fact]
+    public void The_tracker_keeps_one_outline_per_profile_and_workspace()
+    {
+        string here = DiscoveryOutlineCacheTracker.KeyFor("Hydrogen", "C:/Work/Big");
+        Assert.Equal(here, DiscoveryOutlineCacheTracker.KeyFor("Hydrogen", "C:/Work/Big/"));
+        Assert.NotEqual(here, DiscoveryOutlineCacheTracker.KeyFor("Hydrogen", "C:/Work/Small"));
+        Assert.NotEqual(here, DiscoveryOutlineCacheTracker.KeyFor("Helium", "C:/Work/Big"));
+
+        var tracker = new DiscoveryOutlineCacheTracker();
+        var now = DateTimeOffset.UtcNow;
+        tracker.RecordPrompt(here, realTokens: 10000, estimatedTokens: 8000, now);
+        Assert.True(tracker.PaddingFor(here, 7900, now.AddMinutes(2)) > 0);
+        Assert.Equal(0, tracker.PaddingFor(DiscoveryOutlineCacheTracker.KeyFor("Hydrogen", "C:/Work/Small"), 7900, now.AddMinutes(2)));
+    }
+
+    [Fact]
     public void The_filler_is_marked_and_worth_at_least_the_padding()
     {
         string filler = DiscoveryOutlineCacheTracker.Filler(200, ratio: 1.25);

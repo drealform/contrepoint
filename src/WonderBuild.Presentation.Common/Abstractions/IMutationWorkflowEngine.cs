@@ -15,6 +15,9 @@ public interface IMutationWorkflowEngine
     /// </summary>
     MutationItemState? CurrentlyArmedItem { get; }
 
+    /// <summary>A locate is in the editor: its change is about to be the armed one, but is not yet.</summary>
+    bool IsArming => false;
+
     /// <summary>
     /// Ordered list of all staged mutations in the active task/plan.
     /// </summary>
@@ -53,6 +56,11 @@ public interface IMutationWorkflowEngine
     /// Disarms the currently armed mutation with an explicit state transition reason (e.g. host disconnect).
     /// </summary>
     Task<bool> DisarmAsync(string? reason, CancellationToken ct = default);
+
+    /// <summary>
+    /// Immediately clears the currently armed mutation and dispatches peripheral disarm without awaiting it.
+    /// </summary>
+    void DisarmImmediately(string? reason = null) => _ = DisarmAsync(reason);
 
     /// <summary>
     /// Manually marks a mutation as Applied (Done), releasing any active editor locks

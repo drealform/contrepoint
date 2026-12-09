@@ -612,6 +612,26 @@ public sealed class StagingAreaCoordinatorViewModelTests
         Assert.False(alt2Mut.CanArm);
     }
 
+    /// <summary>
+    /// With alternatives the changes are shown under each alternative and the by-file section is hidden, so the
+    /// Mutations nav button (which goes to that section) must not stay on from the plan shown before.
+    /// </summary>
+    [Fact]
+    public void LinearManuscriptCoordinator_PlanWithAlternativesAfterADirectPlan_ClearsHasMutations()
+    {
+        var coordinator = CreateCoordinator();
+        var linear = new LinearManuscriptCoordinator(coordinator, new ImmediateUiDispatcher());
+        coordinator.BuildInitialGraph(new PlanBuilder().WithDirectTargets(PlanBuilder.Target("d1", "FileD.cs", "D")).Build());
+        Assert.True(linear.HasMutations);
+        Assert.False(linear.HasAlternatives);
+
+        coordinator.BuildInitialGraph(PlanBuilder.TwoAlternatives().Build());
+
+        Assert.True(linear.HasAlternatives);
+        Assert.Empty(linear.FileGroups);
+        Assert.False(linear.HasMutations);
+    }
+
     [Fact]
     public void LinearManuscriptCoordinator_WithAlternatives_RendersMainAlternativeWithFilesThenSecondAlternativeWithFiles()
     {

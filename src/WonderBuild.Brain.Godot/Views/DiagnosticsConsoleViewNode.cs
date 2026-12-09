@@ -176,8 +176,6 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
 
         var theme = UserSettingsManager.Instance.Current.GraphTheme;
         if (_isThemeApplied && theme == _appliedTheme) return;
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("diagnostics console theme"); // TEMP [SaveTiming]
-
         _appliedTheme = theme;
         _isThemeApplied = true;
         var palette = CelestialThemePalette.Get(theme);

@@ -38,13 +38,19 @@ public sealed class AskContextModeTests
         {
             AgentConfig.SelectedPromptType = type;
             var context = Pipeline.BeginExecution(prompt, null, AttachmentPhases.Default);
-            await Eventually.WaitAsync(() => History.TaskTabs.Any(t => t.Id == context.TaskId));
+            // The run's record and tab are created when its start reaches history: awaited, not polled.
+            await Services.GetRequiredService<IRunHistorySaves>().WhenRunStartedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Contains(History.TaskTabs, t => t.Id == context.TaskId);
             stream?.Invoke(context);
             Pipeline.ApplyProgress(new PromptExecutionProgress("The answer."), context);
             context.MarkCompleted();
             Pipeline.EndExecution(context);
-            await Eventually.WaitAsync(async () => (await Repository.GetTaskAsync(context.TaskId))?.Status == TaskRunStatus.Completed);
-            return (await Repository.GetTaskAsync(context.TaskId))!;
+            // The run's history write, awaited directly: it ends when the record is saved, however slow the machine.
+            // The limit only stops a broken run from hanging the test run.
+            await Services.GetRequiredService<IRunHistorySaves>().WhenRunSavedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+            var saved = (await Repository.GetTaskAsync(context.TaskId))!;
+            Assert.Equal(TaskRunStatus.Completed, saved.Status);
+            return saved;
         }
     }
 
@@ -115,7 +121,7 @@ public sealed class AskContextModeTests
             Assert.Equal(AskContextMode.Outline, vm.SelectedAskContextMode);
 
             vm.SelectedAskContextMode = AskContextMode.SelectedTaskContext;
-            await Eventually.WaitAsync(() => new UserSettingsManager(folder).Current.LastAskContextMode == "SelectedTaskContext");
+            await Eventually.WaitAsync(() => SavedSettings.Read(folder)?.LastAskContextMode == "SelectedTaskContext");
 
             var restoredSettings = new UserSettingsManager(folder);
             using var restored = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(), restoredSettings), settingsManager: restoredSettings);
@@ -137,7 +143,7 @@ public sealed class AskContextModeTests
             var settings = new UserSettingsManager(folder);
             using var vm = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(), settings), settingsManager: settings);
             vm.SelectedAskContextMode = AskContextMode.ContinueChat;
-            await Eventually.WaitAsync(() => new UserSettingsManager(folder).Current.LastAskContextMode == "ContinueChat");
+            await Eventually.WaitAsync(() => SavedSettings.Read(folder)?.LastAskContextMode == "ContinueChat");
 
             vm.SetContinueChatUnavailableReason("The selected task has no kept chat.");
             Assert.Equal(AskContextMode.Outline, vm.SelectedAskContextMode);

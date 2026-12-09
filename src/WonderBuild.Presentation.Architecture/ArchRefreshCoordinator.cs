@@ -91,7 +91,20 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     /// </summary>
     public Task OnWorkspaceChangedAsync()
     {
-        if (!_view.IsLive || !_hasLoadedOnce || !ShowsAnotherWorkspace()) return Task.CompletedTask;
+        if (!_view.IsLive) return Task.CompletedTask;
+        if (!_hasLoadedOnce)
+        {
+            // INVARIANT: a switch is never dropped because the first load is still running. That load may already have
+            // read the previous workspace's key and files and will show them, so one more refresh follows it.
+            lock (_refreshGate)
+            {
+                if (_activeRefresh == null) return Task.CompletedTask;
+            }
+
+            return RequestRefresh(joinInFlight: false, CancellationToken.None);
+        }
+
+        if (!ShowsAnotherWorkspace()) return Task.CompletedTask;
         _services.LogSink?.AppendLog("[Architecture] The editor linked another workspace; loading its map.");
         return RequestRefresh(joinInFlight: false, CancellationToken.None);
     }
@@ -469,7 +482,8 @@ internal sealed class ArchRefreshCoordinator : IDisposable
 
     /// <summary>
     /// Evaluates staleness for the current record off the UI thread and applies the report on it, unless a newer
-    /// evaluation has already been applied. Returns the report (null when there is no record).
+    /// evaluation has already been applied or the shown record is of another workspace by then. Returns the report (null
+    /// when there is no record).
     /// </summary>
     public async Task<ArchEvaluationReport?> EvaluateAndApplyReportAsync(string? workspaceRoot, CancellationToken ct)
     {
@@ -504,6 +518,9 @@ internal sealed class ArchRefreshCoordinator : IDisposable
 
         await _dispatcher.InvokeAsync(() =>
         {
+            // A pass of the workspace shown before (the editor switched while it ran) is of another record: its report
+            // and anchor rebaseline never land on this one, whatever their order.
+            if (!string.Equals(_store.Current?.WorkspaceKey, record.WorkspaceKey, StringComparison.OrdinalIgnoreCase)) return;
             if (sequence < _appliedReportSequence) return;
             _appliedReportSequence = sequence;
             _store.Report = report;

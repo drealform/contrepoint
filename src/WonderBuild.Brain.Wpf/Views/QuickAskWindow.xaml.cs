@@ -6,7 +6,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Wpf.Views;
 
 /// <summary>
-/// The Quick Ask window (docs/quick-ask.md): Ctrl+Enter sends, Esc stops a streaming answer or closes the window, and
+/// The Quick Ask window (docs/quick-ask.md): Ctrl+Enter sends, Ctrl+T cycles its effort, Esc stops a streaming answer or closes the window, and
 /// the thread follows the answer down while it grows (unless the user scrolled up).
 /// </summary>
 public partial class QuickAskWindow : Window
@@ -38,6 +38,12 @@ public partial class QuickAskWindow : Window
         {
             e.Handled = true;
             QuickAsk.SendCommand.Execute(null);
+        }
+        else if (e.Key == Key.T && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            // Quick Ask's own effort, as its picker shows (Ctrl+T), like the prompt bar's.
+            e.Handled = true;
+            QuickAsk.Model.CycleReasoningLevel();
         }
     }
 

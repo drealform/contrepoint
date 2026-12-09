@@ -130,25 +130,17 @@ public sealed class UserSettingsManager
     private async Task WriteSettingsFileAsync(string json, CancellationToken ct)
     {
         string pending = _configFilePath + ".tmp";
-        var t = System.Diagnostics.Stopwatch.StartNew(); // TEMP [SaveTiming]
         await using (var stream = new FileStream(pending, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
         {
-            Serilog.Log.Information("[SaveTiming] file: create {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
             await stream.WriteAsync(Utf8NoBom.GetBytes(json), ct);
-            Serilog.Log.Information("[SaveTiming] file: write {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
             // On disk before the replace: a power loss after the move must not leave an empty settings.json.
             stream.Flush(flushToDisk: true);
-            Serilog.Log.Information("[SaveTiming] file: flush to disk {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
         }
-        Serilog.Log.Information("[SaveTiming] file: close {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
 
-        int attempts = 1;
         for (int attempt = 1; !TryReplaceSettingsFile(pending, lastAttempt: attempt == ReplaceAttempts); attempt++)
         {
-            attempts = attempt + 1;
             await Task.Delay(ReplaceRetryDelay * attempt, CancellationToken.None);
         }
-        Serilog.Log.Information("[SaveTiming] file: replace {Ms:F1} ms ({Attempts} attempts)", t.Elapsed.TotalMilliseconds, attempts);
     }
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -187,9 +179,7 @@ public sealed class UserSettingsManager
     {
         ArgumentNullException.ThrowIfNull(mutate);
         UserSettings settings;
-        var t = System.Diagnostics.Stopwatch.StartNew(); // TEMP [SaveTiming]
         await _fileLock.WaitAsync(ct);
-        Serilog.Log.Information("[SaveTiming] write: lock wait {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
         try
         {
             settings = _cachedSettings ??= LoadOrCreateDefaults();
@@ -199,11 +189,8 @@ public sealed class UserSettingsManager
             }
 
             if (!mutate(settings)) return false;
-            Serilog.Log.Information("[SaveTiming] write: mutate {Ms:F1} ms", t.Elapsed.TotalMilliseconds); t.Restart();
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
-            Serilog.Log.Information("[SaveTiming] write: serialize {Ms:F1} ms ({Chars} chars)", t.Elapsed.TotalMilliseconds, json.Length); t.Restart();
             await WriteOffCallerThreadAsync(json, ct);
-            Serilog.Log.Information("[SaveTiming] write: file total {Ms:F1} ms", t.Elapsed.TotalMilliseconds);
         }
         finally
         {
@@ -214,23 +201,7 @@ public sealed class UserSettingsManager
         return true;
     }
 
-    // TEMP [SaveTiming]: times each SettingsChanged listener to find what makes Save & Apply slow. Remove afterwards.
-    private void RaiseSettingsChanged(UserSettings settings)
-    {
-        var handlers = SettingsChanged;
-        if (handlers == null) return;
-
-        var total = System.Diagnostics.Stopwatch.StartNew();
-        var each = new System.Diagnostics.Stopwatch();
-        foreach (Action<UserSettings> handler in handlers.GetInvocationList())
-        {
-            each.Restart();
-            handler(settings);
-            Serilog.Log.Information("[SaveTiming] listener {Listener}: {Ms:F1} ms",
-                $"{handler.Method.DeclaringType?.FullName}.{handler.Method.Name}", each.Elapsed.TotalMilliseconds);
-        }
-        Serilog.Log.Information("[SaveTiming] all SettingsChanged listeners: {Ms:F1} ms", total.Elapsed.TotalMilliseconds);
-    }
+    private void RaiseSettingsChanged(UserSettings settings) => SettingsChanged?.Invoke(settings);
 
     // --- Secrets (ISecretStore: DPAPI files, macOS Keychain, Linux Secret Service) ---
 

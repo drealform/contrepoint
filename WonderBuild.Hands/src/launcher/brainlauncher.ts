@@ -8,6 +8,15 @@ import { getSettingWithLegacy, InspectableConfiguration } from '../utils/legacyS
 import { downloadedProgram, offerAppDownload } from './appDownload';
 
 let brainProcess: ChildProcess | null = null;
+let brainEverConnected = false;
+
+export function markBrainConnected(): void {
+    brainEverConnected = true;
+}
+
+export function hasBrainEverConnected(): boolean {
+    return brainEverConnected;
+}
 
 export function isProcessAlive(pid?: number): boolean {
     if (!pid) return false;
@@ -41,6 +50,7 @@ export function killBrainProcess(): void {
     if (brainProcess && !brainProcess.killed) {
         brainProcess.kill();
         brainProcess = null;
+        brainEverConnected = false;
     }
 }
 
@@ -286,15 +296,18 @@ export async function launchBrainApp(
         child.on('error', (err) => {
             log(`Brain spawn error: ${err.message}`);
             brainProcess = null;
+            brainEverConnected = false;
         });
 
         child.on('exit', (code) => {
             log(`Brain process exited with code: ${code}`);
             brainProcess = null;
+            brainEverConnected = false;
         });
 
         child.unref();
         brainProcess = child;
+        brainEverConnected = false;
         log(`Brain spawned successfully (PID: ${child.pid})`);
     } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : String(err);

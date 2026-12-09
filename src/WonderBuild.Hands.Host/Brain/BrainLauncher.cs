@@ -59,6 +59,13 @@ public sealed class BrainLauncher
     private readonly Func<string, string?> _environment;
     private readonly Func<string, string?>? _downloadedApp;
     private Process? _brain;
+    private bool _everConnected;
+
+    /// <summary>True once a Brain has connected to this window since the last launch.</summary>
+    public bool EverConnected => _everConnected;
+
+    /// <summary>Records that the Brain connected to this window, so an unconnected Close will not kill a Brain another window may be using.</summary>
+    public void MarkConnected() => _everConnected = true;
 
     /// <param name="extensionDirectory">Where the editor installed Hands; a Brain shipped with it sits in its bin folder.</param>
     /// <param name="repositoryRoot">The repository Hands was built from (development builds): its Brain builds and Godot project.</param>
@@ -87,6 +94,26 @@ public sealed class BrainLauncher
             catch (InvalidOperationException)
             {
                 return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when this window started a Brain and that Brain has exited by itself (closed there, or it crashed). False
+    /// when this window started none: a Brain started by hand or by another window is not ours to know about.
+    /// </summary>
+    public bool StartedBrainHasExited
+    {
+        get
+        {
+            try
+            {
+                return _brain is { HasExited: true };
+            }
+            catch (InvalidOperationException)
+            {
+                // No process is associated with it any more: it is gone.
+                return _brain != null;
             }
         }
     }
@@ -135,6 +162,7 @@ public sealed class BrainLauncher
         try
         {
             _brain = Process.Start(start);
+            _everConnected = false;
             _log($"Brain spawned (PID: {_brain?.Id}).");
             return null;
         }
@@ -185,6 +213,7 @@ public sealed class BrainLauncher
             // Already gone.
         }
         _brain = null;
+        _everConnected = false;
     }
 
     /// <summary>Test windows only: the automation agent switches, when both are set (WB_AUTOMATION_PIPE and WB_AUTOMATION_AGENT).</summary>

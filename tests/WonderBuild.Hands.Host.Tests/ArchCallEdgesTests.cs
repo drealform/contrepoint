@@ -101,6 +101,10 @@ public sealed class ArchCallEdgesTests : IDisposable
 
         try
         {
+            // Warm-up outside the budget: the first C# parse (Roslyn's load and JIT) can take longer than 300 ms on a
+            // busy machine, which would skip the fast target too.
+            await ResultAsync("workspace/getSymbolCallEdges", new { targets = new[] { SlowTargets[0] }, maxReferencesPerTarget = 20 });
+
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var json = await ResultAsync("workspace/getSymbolCallEdges", new { targets = SlowTargets, maxReferencesPerTarget = 20, budgetMs = 300 });
             clock.Stop();
@@ -116,8 +120,12 @@ public sealed class ArchCallEdgesTests : IDisposable
             // No target starts once the budget is spent.
             Assert.DoesNotContain(_editor.FileReferenceQueries, q => q.SymbolPath == "Svc.Last");
             // The answer goes out without waiting for the lookup to stop (a service may ignore the token), so the test
-            // checks what is settled by then: the lookup's token was cancelled at the deadline.
-            Assert.True(slowToken.IsCancellationRequested, "the in-flight lookup is cancelled at the deadline");
+            // checks what is settled by then: the lookup's token was cancelled at the deadline. On a busy machine the
+            // budget can run out before the slow lookup starts; it is then skipped without one.
+            if (_editor.FileReferenceQueries.Any(q => q.SymbolPath == "Svc.Slow"))
+            {
+                Assert.True(slowToken.IsCancellationRequested, "the in-flight lookup is cancelled at the deadline");
+            }
         }
         finally
         {

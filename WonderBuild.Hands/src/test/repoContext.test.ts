@@ -124,7 +124,6 @@ describe('repository around the workspace folder', () => {
     });
 
     const knowledge = async () => (await handleGetWorkspaceKnowledge()).files.map((f) => f.relativePath);
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
 
     it('warns once when the app connects, and sends nothing from outside until the user opts in', async () => {
       answer = undefined;
@@ -132,10 +131,8 @@ describe('repository around the workspace folder', () => {
       const repo = initRepositoryContext(state, () => {});
 
       assert.deepEqual(await knowledge(), []);
-      repo.onBridgeConnected();
-      await settle();
-      repo.onBridgeConnected();
-      await settle();
+      await repo.onBridgeConnected();
+      await repo.onBridgeConnected();
 
       assert.equal(warnings.length, 1);
       assert.match(warnings[0], /part of the repository/);
@@ -147,8 +144,7 @@ describe('repository around the workspace folder', () => {
       const state = memento();
       const repo = initRepositoryContext(state, () => {});
 
-      repo.onBridgeConnected();
-      await settle();
+      await repo.onBridgeConnected();
 
       assert.equal(state.get(USE_REPOSITORY_KNOWLEDGE_KEY), true);
       assert.deepEqual(await knowledge(), ['../../agents.md']);
@@ -158,8 +154,7 @@ describe('repository around the workspace folder', () => {
       const state = memento({ [REPOSITORY_WARNING_OFF_KEY]: true });
       const repo = initRepositoryContext(state, () => {});
 
-      repo.onBridgeConnected();
-      await settle();
+      await repo.onBridgeConnected();
 
       assert.equal(warnings.length, 0);
     });

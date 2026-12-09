@@ -36,6 +36,9 @@ public sealed class PlanViewModelTests : IDisposable
         _plans.Dispose();
     }
 
+    /// <summary>Waits for the work the view model's event handlers started (session switch, open, delete, saves).</summary>
+    private Task SettledAsync(PlanViewModel? vm = null) => (vm ?? _vm).WhenSettledAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
     private static PlanDraftSchema ThreeTasks() => new(
         PlanLevel.Moderate,
         "Core first, then the coordinator, then tests.",
@@ -55,7 +58,7 @@ public sealed class PlanViewModelTests : IDisposable
     {
         var received = new PlanDraftReceived(Guid.NewGuid(), Guid.NewGuid(), "Add an outline cache", "Flash", "Low",
             new PlanDraftOutcome(draft, Array.Empty<PlanDraftIssue>(), null));
-        await _drafts.RaiseAsync(received, () => _vm.HasPlan);
+        await _drafts.RaiseAsync(received, _vm, () => _vm.HasPlan);
         return received;
     }
 
@@ -99,7 +102,7 @@ public sealed class PlanViewModelTests : IDisposable
         var rejected = new PlanDraftReceived(Guid.NewGuid(), Guid.NewGuid(), "Goal", null, null,
             new PlanDraftOutcome(null, Array.Empty<PlanDraftIssue>(), "Task 't1' needs 't2', which is not an earlier task."));
 
-        await _drafts.RaiseAsync(rejected, () => _vm.ErrorMessage != null);
+        await _drafts.RaiseAsync(rejected, _vm, () => _vm.ErrorMessage != null);
 
         Assert.False(_vm.HasPlan);
         Assert.Contains("not an earlier task", _vm.ErrorMessage);
@@ -113,7 +116,7 @@ public sealed class PlanViewModelTests : IDisposable
 
         var second = new PlanDraftReceived(Guid.NewGuid(), Guid.NewGuid(), "Another goal", "Flash", "Low",
             new PlanDraftOutcome(ThreeTasks(), Array.Empty<PlanDraftIssue>(), null));
-        await _drafts.RaiseAsync(second, () => _vm.PlanId == second.PlanId);
+        await _drafts.RaiseAsync(second, _vm, () => _vm.PlanId == second.PlanId);
 
         var stored = (await _store.GetPlanAsync(first.PlanId))!;
         Assert.Equal("Edited just before the next plan arrived.", stored.Tasks[0].Prompt);
@@ -330,13 +333,14 @@ public sealed class PlanViewModelTests : IDisposable
         _vm.PlanOpened += () => opened++;
 
         _history.RaiseSessionChanged();
-        await Eventually.WaitAsync(() => _vm.CanResume);
+        await SettledAsync();
+        Assert.True(_vm.CanResume);
         Assert.Equal(waiting.Id, _vm.PlanId);
         Assert.Equal(0, opened); // loaded, not put in front: the history restore decides what the graph shows
 
         await ReceiveAsync(ThreeTasks());
         _history.RaiseSessionChanged();
-        await Task.Delay(50);
+        await SettledAsync();
         Assert.True(_vm.IsDraft);
     }
 
@@ -347,8 +351,9 @@ public sealed class PlanViewModelTests : IDisposable
         await _store.SavePlanAsync(corrected);
 
         _history.RequestOpen(corrected.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == corrected.Id);
+        await SettledAsync();
 
+        Assert.Equal(corrected.Id, _vm.PlanId);
         Assert.True(_vm.IsReadOnly);
         Assert.False(_vm.CanApprove);
         Assert.All(_vm.Tasks, t => Assert.True(t.IsReadOnly));
@@ -363,11 +368,12 @@ public sealed class PlanViewModelTests : IDisposable
         await ((AsyncRelayCommand)_vm.DiscardDraftCommand).ExecuteAsync();
 
         Assert.False(_vm.HasPlan);
-        // Saved by the autosave (25 ms here): wait for it, not a fixed time.
-        await Eventually.WaitAsync(async () => (await _store.GetPlanAsync(received.PlanId))!.State == PlanState.Discarded);
+        // Saved Discarded by the coordinator before the command completed; the pending autosave was dropped first.
+        Assert.Equal(PlanState.Discarded, (await _store.GetPlanAsync(received.PlanId))!.State);
 
         _history.RequestOpen(received.PlanId);
-        await Eventually.WaitAsync(() => _vm.PlanId == received.PlanId);
+        await SettledAsync();
+        Assert.Equal(received.PlanId, _vm.PlanId);
         Assert.True(_vm.IsReadOnly);
         Assert.False(_vm.CanApprove);
         Assert.False(_vm.DiscardDraftCommand.CanExecute(null));
@@ -382,8 +388,9 @@ public sealed class PlanViewModelTests : IDisposable
 
         Assert.Null(await _plans.DeleteSessionPlansAsync(_session));
 
-        await Eventually.WaitAsync(() => !_vm.HasPlan);
-        await Task.Delay(70); // longer than the test autosave delay (25 ms)
+        await SettledAsync();
+        Assert.False(_vm.HasPlan);
+        await _vm.FlushAsync(); // an autosave still pending would write the draft back now
         Assert.Null(await _store.GetPlanAsync(received.PlanId));
     }
 
@@ -404,8 +411,9 @@ public sealed class PlanViewModelTests : IDisposable
             new PlanDraftTask("t1", "Model rewrote this", "Model's prompt.", null, null, PlanLevel.Low),
             new PlanDraftTask("t2", "Use and test", "Use the cache and test eviction.", null, new[] { "t1" }, PlanLevel.Moderate)
         });
-        await _vm.Revision.ReviseAsync();
-        await Eventually.WaitAsync(() => _vm.Goal == "Add an outline cache" && _vm.Tasks.Count == 2);
+        await _vm.Revision.ReviseAsync(); // returns once the revision is shown
+        Assert.Equal("Add an outline cache", _vm.Goal);
+        Assert.Equal(2, _vm.Tasks.Count);
 
         var sent = _drafts.Revisions.Single();
         string sentText = PlanDraftingPhase.BuildRevisionSection(TestPrompts.Catalog, sent.Revision);
@@ -432,8 +440,8 @@ public sealed class PlanViewModelTests : IDisposable
             new PlanDraftTask("t1", "Use MemoryCache", "Use MemoryCache.", null, null, PlanLevel.Low)
         });
 
-        await _vm.Revision.UseAlternativeAsync(_vm.Challenges.Single(c => c.IsAlternative));
-        await Eventually.WaitAsync(() => _vm.Tasks.Count == 1);
+        await _vm.Revision.UseAlternativeAsync(_vm.Challenges.Single(c => c.IsAlternative)); // returns once the revision is shown
+        Assert.Single(_vm.Tasks);
 
         Assert.Contains("Follow this alternative approach instead: Use MemoryCache.", PlanDraftingPhase.BuildRevisionSection(TestPrompts.Catalog, _drafts.Revisions.Single().Revision));
     }
@@ -491,13 +499,37 @@ public sealed class PlanViewModelTests : IDisposable
         await _store.SavePlanAsync(plan);
 
         _history.RequestOpen(plan.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == plan.Id);
+        await SettledAsync();
+        Assert.Equal(plan.Id, _vm.PlanId);
         Assert.True(_vm.CanResume);
 
         await _vm.Tasks[0].MarkAppliedAsync();
 
         Assert.Equal(new[] { "Next" }, _executor.Ran);
         Assert.All(_vm.Tasks, t => Assert.Equal(PlanTaskStatus.Applied, t.Status));
+    }
+
+    [Fact]
+    public async Task Continue_on_the_holding_task_releases_the_hold_when_the_plan_has_nothing_to_continue()
+    {
+        var holding = PlanTestData.Task(0, "Holding", PlanTaskStatus.Applied, taskRecordId: Guid.NewGuid(), title: "Holding") with { HoldsForErrors = true };
+        var failed = PlanTestData.Task(1, "Failed", PlanTaskStatus.Failed, taskRecordId: Guid.NewGuid(), title: "Failed");
+        var waiting = PlanTestData.Task(2, "Waiting", title: "Waiting", needs: new[] { failed });
+        var plan = PlanTestData.Plan(new[] { holding, failed, waiting }, sessionId: _session, state: PlanState.Approved);
+        await _store.SavePlanAsync(plan);
+        await _plans.ActivateAsync(plan.Id);
+        _history.RequestOpen(plan.Id);
+        await SettledAsync();
+        Assert.Equal(plan.Id, _vm.PlanId);
+
+        Assert.False(_vm.CanResume); // the only pending task waits for the failed one
+        Assert.True(_vm.Tasks[0].CanContinue);
+
+        await _vm.Tasks[0].ContinueAsync();
+        await SettledAsync();
+
+        Assert.False(_vm.Tasks[0].HoldsPlan);
+        Assert.Empty(_executor.Ran);
     }
 
     [Fact]
@@ -510,7 +542,8 @@ public sealed class PlanViewModelTests : IDisposable
         var plan = PlanTestData.Plan(new[] { staged, next }, sessionId: _session, state: PlanState.Approved);
         await _store.SavePlanAsync(plan);
         _history.RequestOpen(plan.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == plan.Id);
+        await SettledAsync();
+        Assert.Equal(plan.Id, _vm.PlanId);
 
         var marking = _vm.Tasks[0].MarkAppliedAsync();
         await check.Started.WaitAsync(TimeSpan.FromSeconds(5));
@@ -558,7 +591,8 @@ public sealed class PlanViewModelTests : IDisposable
         var plan = PlanTestData.Plan(new[] { staged }, sessionId: _session, state: PlanState.Approved);
         await _store.SavePlanAsync(plan);
         _history.RequestOpen(plan.Id);
-        await Eventually.WaitAsync(() => vm.PlanId == plan.Id);
+        await SettledAsync(vm);
+        Assert.Equal(plan.Id, vm.PlanId);
 
         await vm.Tasks[0].RejectTaskAsync();
 
@@ -673,7 +707,8 @@ public sealed class PlanViewModelTests : IDisposable
         source.SetBookmarkedChange(second);
 
         Assert.Equal(second, source.BookmarkedChange);
-        await Eventually.WaitAsync(() => _plans.ActivePlan?.BookmarkedChange == second);
+        await SettledAsync();
+        Assert.Equal(second, _plans.ActivePlan?.BookmarkedChange);
         Assert.Equal(second, (await _store.GetPlanAsync(received.PlanId))!.BookmarkedChange);
     }
 
@@ -689,7 +724,8 @@ public sealed class PlanViewModelTests : IDisposable
         source.SetGraphLayoutOrientation("TopDown");
 
         Assert.Equal("TopDown", source.GraphLayoutOrientation);
-        await Eventually.WaitAsync(() => _plans.ActivePlan?.GraphLayoutOrientation == "TopDown"); // the coordinator sets it after the store save
+        await SettledAsync();
+        Assert.Equal("TopDown", _plans.ActivePlan?.GraphLayoutOrientation); // the coordinator sets it after the store save
         Assert.Equal("TopDown", (await _store.GetPlanAsync(received.PlanId))!.GraphLayoutOrientation);
         Assert.Equal(PlanState.Approved, (await _store.GetPlanAsync(received.PlanId))!.State);
         Assert.Equal(0, changes);
@@ -715,7 +751,8 @@ public sealed class PlanViewModelTests : IDisposable
         };
 
         await _vm.ApproveAsync();
-        await Eventually.WaitAsync(() => _plans.ActivePlan?.GraphLayoutOrientation == "TopDown");
+        await SettledAsync();
+        Assert.Equal("TopDown", _plans.ActivePlan?.GraphLayoutOrientation);
 
         Assert.NotEmpty(shownAfterPick);
         Assert.All(shownAfterPick, shown => Assert.Equal("TopDown", shown));
@@ -836,7 +873,7 @@ public sealed class PlanViewModelTests : IDisposable
 
         _history.ActiveSessionId = Guid.NewGuid();
         _history.RaiseSessionChanged();
-        await Eventually.WaitAsync(() => !_vm.HasPlan);
+        await SettledAsync();
 
         Assert.False(_vm.HasPlan);
         Assert.Null(_vm.PlanId);
@@ -847,6 +884,60 @@ public sealed class PlanViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_slow_look_up_for_an_earlier_session_does_not_replace_the_plan_of_the_session_switched_to()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var planA = PlanTestData.Plan(new[] { PlanTestData.Task(prompt: "A", title: "A") }, sessionId: a);
+        var planB = PlanTestData.Plan(new[] { PlanTestData.Task(prompt: "B", title: "B") }, sessionId: b);
+        await _store.SavePlanAsync(planA);
+        await _store.SavePlanAsync(planB);
+        var gated = new GatedPlanRepository(_store, a);
+        using var plans = new PlanCoordinator(gated, _executor, new NoSessions(), _executor, new NoPredecessorDelta(),
+            new FixedPlanStartPolicy(new SequentialStartPolicy()), new NoPlanCompletionCheck());
+        var history = new FakeHistory(Guid.NewGuid());
+        using var vm = new PlanViewModel(plans, new PlanDrafts(gated, plans), _drafts, new ImmediateDispatcher(), history,
+            new ObservableCollection<string> { "Flash" });
+        await SettledAsync(vm);
+
+        history.ActiveSessionId = a;
+        history.RaiseSessionChanged();
+        await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10)); // the look-up for A is still running
+        history.ActiveSessionId = b;
+        history.RaiseSessionChanged();
+        for (int i = 0; i < 500 && vm.PlanId != planB.Id; i++) await Task.Delay(10);
+        Assert.Equal(planB.Id, vm.PlanId);
+
+        gated.Release.SetResult();
+        await SettledAsync(vm);
+
+        Assert.Equal(planB.Id, vm.PlanId);
+    }
+
+    /// <summary>Holds the plan look-up of one session until released.</summary>
+    private sealed class GatedPlanRepository(IPlanRepository inner, Guid heldSession) : IPlanRepository
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<PlanRecord?> GetPlanAsync(Guid id, CancellationToken ct = default) => inner.GetPlanAsync(id, ct);
+
+        public async Task<IReadOnlyList<PlanRecord>> ListPlansAsync(Guid sessionId, CancellationToken ct = default)
+        {
+            if (sessionId == heldSession)
+            {
+                Entered.TrySetResult();
+                await Release.Task;
+            }
+            return await inner.ListPlansAsync(sessionId, ct);
+        }
+
+        public Task SavePlanAsync(PlanRecord plan, CancellationToken ct = default) => inner.SavePlanAsync(plan, ct);
+        public Task SavePlansAsync(IReadOnlyList<PlanRecord> plans, CancellationToken ct = default) => inner.SavePlansAsync(plans, ct);
+        public Task DeletePlanAsync(Guid planId, CancellationToken ct = default) => inner.DeletePlanAsync(planId, ct);
+        public Task<IReadOnlyList<TaskRecord>> ListPlanTasksAsync(Guid planId, CancellationToken ct = default) => inner.ListPlanTasksAsync(planId, ct);
+    }
+
+    [Fact]
     public async Task A_draft_is_shown_again_when_its_session_is_active_again()
     {
         var received = await ReceiveAsync(ThreeTasks());
@@ -854,10 +945,12 @@ public sealed class PlanViewModelTests : IDisposable
 
         _history.ActiveSessionId = Guid.NewGuid();
         _history.RaiseSessionChanged();
-        await Eventually.WaitAsync(() => !_vm.HasPlan);
+        await SettledAsync();
+        Assert.False(_vm.HasPlan);
         _history.ActiveSessionId = _session;
         _history.RaiseSessionChanged();
-        await Eventually.WaitAsync(() => _vm.HasPlan);
+        await SettledAsync();
+        Assert.True(_vm.HasPlan);
 
         Assert.True(_vm.IsDraft);
         Assert.Equal(received.PlanId, _vm.PlanId);
@@ -930,13 +1023,15 @@ public sealed class PlanViewModelTests : IDisposable
         var corrected = PlanTestData.Plan(new[] { PlanTestData.Task(prompt: "Old") }, "Old", _session, PlanState.Corrected);
         await _store.SavePlanAsync(corrected);
         _history.RequestOpen(corrected.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == corrected.Id);
+        await SettledAsync();
+        Assert.Equal(corrected.Id, _vm.PlanId);
         Assert.False(_vm.Revision.CanPrepareRevision);
 
         var discarded = PlanTestData.Plan(new[] { PlanTestData.Task(prompt: "Dropped draft") }, "Discarded", _session, PlanState.Discarded);
         await _store.SavePlanAsync(discarded);
         _history.RequestOpen(discarded.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == discarded.Id);
+        await SettledAsync();
+        Assert.Equal(discarded.Id, _vm.PlanId);
         Assert.False(_vm.Revision.CanPrepareRevision);
 
         var staged = PlanTestData.Task(0, "Staged", PlanTaskStatus.Staged, taskRecordId: Guid.NewGuid(), title: "Staged");
@@ -944,7 +1039,8 @@ public sealed class PlanViewModelTests : IDisposable
         var approved = PlanTestData.Plan(new[] { staged, pending }, "Approved", _session, PlanState.Approved);
         await _store.SavePlanAsync(approved);
         _history.RequestOpen(approved.Id);
-        await Eventually.WaitAsync(() => _vm.PlanId == approved.Id);
+        await SettledAsync();
+        Assert.Equal(approved.Id, _vm.PlanId);
         Assert.False(_vm.Revision.CanPrepareRevision);
 
         announced.Clear();
@@ -986,11 +1082,12 @@ public sealed class PlanViewModelTests : IDisposable
     {
         public event Action<PlanDraftReceived>? PlanDrafted;
 
-        /// <summary>The view model handles a draft asynchronously (it saves it first); wait until it shows.</summary>
-        public async Task RaiseAsync(PlanDraftReceived received, Func<bool> shown)
+        /// <summary>The view model handles a draft asynchronously (it saves it first); wait until it took it.</summary>
+        public async Task RaiseAsync(PlanDraftReceived received, PlanViewModel taker, Func<bool> shown)
         {
             PlanDrafted?.Invoke(received);
-            await Eventually.WaitAsync(shown); // the plan view did not take the draft: times out
+            await ((IPlanRevisionHost)taker).WhenDraftTakenAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.True(shown(), "The plan view did not take the draft.");
         }
 
         public List<PlanRevisionRun> Revisions { get; } = new();

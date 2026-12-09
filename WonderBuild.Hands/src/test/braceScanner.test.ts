@@ -139,6 +139,94 @@ describe('braceScanner - scanBalancedBlock', () => {
     assert.equal(result.range.start.line, 2);
     assert.equal(result.range.end.line, 4);
   });
+
+  it('stops at a sibling declaration instead of swallowing the next function when no brace or semicolon is found', () => {
+    const fileContent = [
+      'const limit = 10',
+      '',
+      'export function run() {',
+      '  return limit',
+      '}'
+    ].join('\n');
+
+    const doc = createMockSnapshot(fileContent, '/app.ts', 'typescript');
+    const result = scanBalancedBlock(doc, 0);
+    assert.equal(result.source, 'NONE');
+    assert.equal(result.range, undefined);
+  });
+
+  it('accepts valid declarations without braces or semicolons in Go, ASI TypeScript, and C# enum members', () => {
+    const goDoc = createMockSnapshot('type UserID int', '/types.go', 'go');
+    assert.equal(isAstRangeHealthy(goDoc, new vscode.Range(0, 0, 0, 15), vscode.SymbolKind.Struct).healthy, true);
+
+    const tsDoc = createMockSnapshot('export const add = (a: number, b: number) => a + b', '/math.ts', 'typescript');
+    assert.equal(isAstRangeHealthy(tsDoc, new vscode.Range(0, 0, 0, 50), vscode.SymbolKind.Function).healthy, true);
+
+    const brokenTs = createMockSnapshot('export function broken(', '/broken.ts', 'typescript');
+    assert.equal(isAstRangeHealthy(brokenTs, new vscode.Range(0, 0, 0, 23), vscode.SymbolKind.Function).healthy, false);
+
+    const csEnum = createMockSnapshot('    Active = 1,', '/status.cs', 'csharp');
+    assert.equal(isAstRangeHealthy(csEnum, new vscode.Range(0, 0, 0, 15), vscode.SymbolKind.EnumMember).healthy, true);
+
+    const brokenCsMethod = createMockSnapshot('public void BrokenMethod()', '/broken.cs', 'csharp');
+    assert.equal(isAstRangeHealthy(brokenCsMethod, new vscode.Range(0, 0, 0, 26), vscode.SymbolKind.Method).healthy, false);
+  });
+
+  it('keeps the closing brace of a column-0 top-level function when scanning without symbols', () => {
+    const fileContent = [
+      'function topLevel() {',
+      '  return 1;',
+      '}'
+    ].join('\n');
+
+    const doc = createMockSnapshot(fileContent, '/top.ts', 'typescript');
+    const result = scanBalancedBlock(doc, 0);
+    assert.equal(result.source, 'BRACE_HEURISTIC');
+    assert.ok(result.range);
+    assert.equal(result.range.start.line, 0);
+    assert.equal(result.range.end.line, 2);
+  });
+
+  it('rejects cut-off TS, JS, and Go concrete function or class headers missing their opening brace', () => {
+    const cutTs = createMockSnapshot('export function compute(a: number): string', '/cut.ts', 'typescript');
+    assert.equal(isAstRangeHealthy(cutTs, new vscode.Range(0, 0, 0, 42), vscode.SymbolKind.Function).healthy, false);
+
+    const cutGo = createMockSnapshot('func Handle(x int) error', '/cut.go', 'go');
+    assert.equal(isAstRangeHealthy(cutGo, new vscode.Range(0, 0, 0, 24), vscode.SymbolKind.Function).healthy, false);
+
+    const cutClass = createMockSnapshot('export class Service', '/cut.ts', 'typescript');
+    assert.equal(isAstRangeHealthy(cutClass, new vscode.Range(0, 0, 0, 20), vscode.SymbolKind.Class).healthy, false);
+
+    const ambientTs = createMockSnapshot('declare function external(x: number): void', '/env.d.ts', 'typescript');
+    assert.equal(isAstRangeHealthy(ambientTs, new vscode.Range(0, 0, 0, 42), vscode.SymbolKind.Function).healthy, true);
+  });
+
+  it('rejects a brace-less range that stops right before its own opening brace', () => {
+    // A class method whose range ends at the return type: the body that follows would be left behind.
+    const sameLine = createMockSnapshot(
+      ['class Service {', '  run(a: number): number {', '    return a;', '  }', '}'].join('\n'),
+      '/service.ts',
+      'typescript'
+    );
+    assert.equal(isAstRangeHealthy(sameLine, new vscode.Range(1, 2, 1, 25), vscode.SymbolKind.Method).healthy, false);
+
+    // The brace on the next line (Allman style) counts as well.
+    const nextLine = createMockSnapshot(
+      ['class Service', '{', '  run(a: number): number', '  {', '    return a;', '  }', '}'].join('\n'),
+      '/service.ts',
+      'typescript'
+    );
+    assert.equal(isAstRangeHealthy(nextLine, new vscode.Range(2, 2, 2, 25), vscode.SymbolKind.Method).healthy, false);
+
+    // A signature that really has no body is followed by the next member or the parent's closing brace.
+    const signatures = createMockSnapshot(
+      ['interface Repo {', '  run(a: number): number', '  stop(): void', '}'].join('\n'),
+      '/repo.ts',
+      'typescript'
+    );
+    assert.equal(isAstRangeHealthy(signatures, new vscode.Range(1, 2, 1, 25), vscode.SymbolKind.Method).healthy, true);
+    assert.equal(isAstRangeHealthy(signatures, new vscode.Range(2, 2, 2, 14), vscode.SymbolKind.Method).healthy, true);
+  });
 });
 
 describe('braceScanner - findStatementTerminator', () => {

@@ -176,6 +176,37 @@ public sealed class NamedPipeBridgeClientTests
         await Assert.ThrowsAsync<TimeoutException>(() => small);
     }
 
+    /// <summary>
+    /// A disconnect while a write is stuck (Hands not reading) disposes the writer mid-write: the release must still
+    /// fail the requests waiting for an answer and raise Disconnected, or the UI shows connected and nothing reconnects.
+    /// </summary>
+    [Fact]
+    public async Task ADisconnect_DuringAStuckWrite_StillFailsPendingRequestsAndRaisesDisconnected()
+    {
+        string name = "wbt-" + Guid.NewGuid().ToString("N")[..12];
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
+        await using var client = new NamedPipeBridgeClient(name);
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Disconnected += () => disconnected.TrySetResult();
+        var wait = TimeSpan.FromSeconds(5);
+
+        var answered = client.SendCommandAsync<object, object>("test/waits", new { }, timeoutMs: 20000);
+        for (int i = 0; i < 200 && client.PendingRequestCount == 0; i++) await Task.Delay(10);
+        var stuck = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 400_000) }, timeoutMs: 20000);
+        await Task.Delay(150); // the big write fills the pipe and blocks
+
+        var disconnect = client.DisconnectAsync();
+        var error = await Record.ExceptionAsync(() => disconnect.WaitAsync(wait));
+
+        Assert.Null(error);
+        await disconnected.Task.WaitAsync(wait);
+        await Assert.ThrowsAsync<IOException>(() => answered.WaitAsync(wait));
+        await Assert.ThrowsAnyAsync<Exception>(() => stuck.WaitAsync(wait));
+        Assert.False(client.IsConnected);
+        Assert.Equal(0, client.PendingRequestCount);
+    }
+
     [Fact]
     public async Task Disconnect_ClearsState_AndAllowsReconnect()
     {

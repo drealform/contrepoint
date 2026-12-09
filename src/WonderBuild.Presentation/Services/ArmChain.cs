@@ -25,6 +25,15 @@ public sealed class ArmChain : IDisposable
     private bool _released;
     private bool _armingNext;
 
+    // Bumped whenever the chain ends, a new change is armed, or the chain is disposed: an arm of the next change that
+    // was scheduled before then is dropped (after a session switch NextToApply is the new session's change).
+    private int _generation;
+    private bool _disposed;
+
+    // The arm of the next change scheduled last: only it clears _armingNext. Not the generation, which that arm's own
+    // success bumps (OnArmedItemChanged).
+    private int _armTicket;
+
     public ArmChain(IMutationWorkflowEngine engine, IStagingAreaCoordinator staging, IDiagnosticsLogSink? log = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
@@ -51,6 +60,7 @@ public sealed class ArmChain : IDisposable
     /// <summary>Ends the chain; the armed change, if any, stays armed.</summary>
     public void Stop()
     {
+        _generation++;
         if (!IsActive && _armedId == null) return;
         IsActive = false;
         _armedId = null;
@@ -61,6 +71,7 @@ public sealed class ArmChain : IDisposable
     {
         if (item is { State: MutationLifecycleState.Armed })
         {
+            _generation++;
             IsActive = true;
             _armedId = item.Id;
             _settled = false;
@@ -105,7 +116,7 @@ public sealed class ArmChain : IDisposable
         }
 
         _armingNext = true;
-        Continuation = ArmNextAsync();
+        Continuation = ArmNextAsync(_generation, ++_armTicket);
         Changed?.Invoke();
     }
 
@@ -114,11 +125,13 @@ public sealed class ArmChain : IDisposable
     // on the UI thread (editor events are); elsewhere (tests, a thread-pool caller) the arm may run alongside it. So a
     // listener subscribed after the chain must read the engine's current armed change, not the event's value (as the
     // arming HUD does).
-    private async Task ArmNextAsync()
+    private async Task ArmNextAsync(int generation, int ticket)
     {
         await Task.Yield();
         try
         {
+            // The chain may have ended (session switch, Stop, a disarm) or moved on (another arm) during the yield.
+            if (_disposed || !IsActive || generation != _generation) return;
             if (_staging.NextToApply != null) await _staging.ArmNextAsync(bringEditorForward: false);
         }
         catch (Exception ex)
@@ -127,14 +140,17 @@ public sealed class ArmChain : IDisposable
         }
         finally
         {
-            _armingNext = false;
+            // A stale arm (dropped above, or overtaken while it ran) leaves a newer one's pending flag alone.
+            if (ticket == _armTicket) _armingNext = false;
         }
 
-        Changed?.Invoke();
+        if (!_disposed) Changed?.Invoke();
     }
 
     public void Dispose()
     {
+        _disposed = true;
+        _generation++;
         _engine.ArmedItemChanged -= OnArmedItemChanged;
         _engine.ItemStateChanged -= OnItemStateChanged;
         _staging.SelectedSessionChanged -= Stop;

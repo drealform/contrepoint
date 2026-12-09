@@ -49,21 +49,8 @@ public sealed class AgentProfileServiceTests : IDisposable
         Assert.False(profiles.SelectProfile("Pro"));
     }
 
-    /// <summary>
-    /// The settings as saved on disk, or null while a save is replacing the file (Windows refuses the read meanwhile).
-    /// Read with a manager of its own, as the next start would.
-    /// </summary>
-    private UserSettings? SavedSettings()
-    {
-        try
-        {
-            return new UserSettingsManager(_folder).Current;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-    }
+    /// <summary>The settings as saved on disk, or null while a save is replacing the file (<see cref="Tests.SavedSettings"/>).</summary>
+    private UserSettings? SavedSettings() => Tests.SavedSettings.Read(_folder);
 
     [Fact]
     public async Task The_view_model_shows_and_edits_the_services_choice()
@@ -73,6 +60,13 @@ public sealed class AgentProfileServiceTests : IDisposable
         vm.RefreshFromSettings();
         var changed = new List<string?>();
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        // The profile's and the level's saves run in the background, either order; each raises SettingsChanged after
+        // its file write, so the file is read at each of them until both landed.
+        var bothSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.SettingsChanged += _ =>
+        {
+            if (SavedSettings() is { LastReasoningLevel: "High", ActiveProfileName: "Pro" }) bothSaved.TrySetResult();
+        };
 
         vm.SelectedProfileName = "Pro";
         Assert.Equal("Pro", profiles.ActiveProfileName);
@@ -83,8 +77,7 @@ public sealed class AgentProfileServiceTests : IDisposable
         Assert.Contains(nameof(AgentConfigViewModel.SelectedProfileName), changed);
         Assert.Contains(nameof(AgentConfigViewModel.ReasoningSliderIndex), changed);
 
-        // The profile's and the level's saves run in the background, either order: the file is read once both landed.
-        await Eventually.WaitAsync(() => SavedSettings() is { LastReasoningLevel: "High", ActiveProfileName: "Pro" });
+        await bothSaved.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

@@ -142,6 +142,59 @@ public sealed class EdgeNeuralNarratorProviderTests
         Assert.Null(EdgeReadAloudClient.ParseRetryAfter("soon", now));
     }
 
+    [Fact]
+    public async Task SpeakAsync_OlderReadingUnwindingAfterANewOneStartsLeavesTheNewOnePlaying()
+    {
+        var player = new GatedAudioPlayer();
+        using var provider = new EdgeNeuralNarratorProvider(new ImmediateUiDispatcher(), player,
+            async (request, output, ct) => await output.WriteAsync(new byte[] { 1 }, ct),
+            (delay, ct) => Task.CompletedTask);
+
+        var first = provider.SpeakAsync("One.");
+        var firstPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        // What the Narrator does for a new Read Aloud: Stop, then SpeakAsync, while the first reading still unwinds.
+        provider.Stop();
+        var second = provider.SpeakAsync("Two.");
+        var secondPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        int stopsBefore = player.StopCount;
+
+        firstPlay.Release.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(200); // temp files are deleted in the background
+
+        Assert.False(secondPlay.Token.IsCancellationRequested);
+        Assert.Equal(stopsBefore, player.StopCount);
+        Assert.True(provider.IsSpeaking);
+        Assert.False(second.IsCompleted);
+        Assert.True(File.Exists(secondPlay.File));
+
+        secondPlay.Release.SetResult();
+        await second.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(provider.IsSpeaking);
+    }
+
+    /// <summary>Each play waits for its own release (ignoring cancellation), like a player finishing its current buffer.</summary>
+    private sealed class GatedAudioPlayer : IAudioPlayer
+    {
+        public sealed record Play(string File, CancellationToken Token, TaskCompletionSource Release);
+
+        public System.Threading.Channels.Channel<Play> Started { get; } = System.Threading.Channels.Channel.CreateUnbounded<Play>();
+        public int StopCount;
+        public bool IsPlaying => false;
+        public double Volume { get; set; }
+        public Task PlayFileAsync(string filePath, CancellationToken ct = default)
+        {
+            var play = new Play(filePath, ct, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            Started.Writer.TryWrite(play);
+            return play.Release.Task;
+        }
+        public void Pause() { }
+        public void Resume() { }
+        public void Stop() => Interlocked.Increment(ref StopCount);
+        public void Dispose() { }
+    }
+
     private sealed class FakeAudioPlayer : IAudioPlayer
     {
         public List<byte[]> Played { get; } = [];

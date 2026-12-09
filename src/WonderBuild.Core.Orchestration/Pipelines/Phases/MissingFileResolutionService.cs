@@ -66,12 +66,31 @@ public static class MissingFileResolutionService
         return new MissingFileResolutionResult(resolved, unmatched);
     }
 
-    /// <summary>The outlined file whose path is <paramref name="query"/> or ends with it, or null.</summary>
+    /// <summary>
+    /// The outlined file whose path is <paramref name="query"/> or ends with it, or null.
+    /// INVARIANT: the file name matches whole ("App.cs" never finds "WebApp.cs"); only the folder part may be a partial
+    /// name ("Core/Types.cs" finds "WonderBuild.Core/Types.cs"). A match on whole folder names wins over a partial one;
+    /// among equals the first outline wins.
+    /// </summary>
     private static string? TryResolveByPathSuffix(string query, IReadOnlyList<FileSymbolOutline> outlines)
     {
         string normQuery = query.Replace('\\', '/').Trim().TrimStart('/');
-        return outlines.FirstOrDefault(o =>
-            o.FilePath.Replace('\\', '/').EndsWith(normQuery, StringComparison.OrdinalIgnoreCase))?.FilePath;
+        int lastSlash = normQuery.LastIndexOf('/');
+        int fileNameLength = normQuery.Length - lastSlash - 1;
+        if (fileNameLength == 0) return null;
+
+        string? partialFolderMatch = null;
+        foreach (var o in outlines)
+        {
+            string path = o.FilePath.Replace('\\', '/');
+            if (!path.EndsWith(normQuery, StringComparison.OrdinalIgnoreCase)) continue;
+
+            int start = path.Length - normQuery.Length;
+            if (start == 0 || path[start - 1] == '/') return o.FilePath;
+            if (lastSlash < 0) continue; // a bare file name must start a segment
+            partialFolderMatch ??= o.FilePath;
+        }
+        return partialFolderMatch;
     }
 
     /// <summary>A workspace-relative or absolute path that exists under a workspace root (never outside it).</summary>
@@ -90,9 +109,18 @@ public static class MissingFileResolutionService
         {
             // INVARIANT: an absolute path is tried as it is first. On Linux and macOS "/home/me/ws/a.cs" is rooted only
             // by its leading "/", which the workspace-relative reading below strips ("/src/a.cs" means "src/a.cs").
-            var candidates = Path.IsPathFullyQualified(trimmed)
-                ? new[] { Path.GetFullPath(trimmed), Path.GetFullPath(Path.Combine(root, trimmed.TrimStart('/', '\\'))) }
-                : new[] { Path.GetFullPath(Path.Combine(root, trimmed.TrimStart('/', '\\'))) };
+            string[] candidates;
+            try
+            {
+                candidates = Path.IsPathFullyQualified(trimmed)
+                    ? new[] { Path.GetFullPath(trimmed), Path.GetFullPath(Path.Combine(root, trimmed.TrimStart('/', '\\'))) }
+                    : new[] { Path.GetFullPath(Path.Combine(root, trimmed.TrimStart('/', '\\'))) };
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // The query is a raw model string: one that is no valid path names no file.
+                return null;
+            }
             string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             string? found = candidates.FirstOrDefault(c => c.StartsWith(rootPrefix, pathComparison) && File.Exists(c));
             if (found != null) return found;

@@ -285,6 +285,27 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task TheLastSaveOfAWorkspace_IsNotDroppedByAnotherWorkspacesSave()
+    {
+        var repo = new SpyArchRepo();
+        using var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.FromSeconds(30));
+        var previous = WorkspaceArchitectureRecord.Empty("ws-previous");
+        var next = WorkspaceArchitectureRecord.Empty("ws-next");
+        var nextEdited = next with { UpdatedAtUtc = DateTime.UnixEpoch.AddSeconds(5) };
+
+        // The editor switched within the debounce of the previous workspace's last edit.
+        queue.Enqueue(previous);
+        queue.Enqueue(next);
+        queue.Enqueue(nextEdited);
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        var saved = repo.SavedHistory;
+        Assert.Equal(2, saved.Count);
+        Assert.Same(previous, saved[0]);
+        Assert.Same(nextEdited, saved[1]);
+    }
+
+    [Fact]
     public async Task RapidEdits_AreSavedOneAtATime_AndDisposeFlushesTheNewestRecord()
     {
         var editEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -441,6 +462,29 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         harness.Bridge.WorkspaceKey = "ws-other";
         harness.Bridge.RaiseWorkspaceChanged();
+        await WaitForWorkspaceAsync(vm, "ws-other");
+        Assert.Equal("ws-other", vm.CurrentArchitecture?.WorkspaceKey);
+        Assert.Equal(2, harness.Peripheral.SymbolMapCalls);
+    }
+
+    [Fact]
+    public async Task AWorkspaceSwitchDuringTheFirstLoad_LoadsTheNewWorkspaceWhenThatLoadEnds()
+    {
+        var git = new WonderBuild.Architecture.Tests.TestSupport.FakeWorkspaceGit { HeadSha = "abc123" };
+        var headGate = git.BlockHeadLookup();
+        var harness = CreateHarness(enableArchDag: true, git: git);
+        harness.Peripheral.IsConnected = true;
+        harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(CreateSampleSymbolMap());
+        using var vm = harness.ViewModel;
+
+        // The first load has read ws-test's key and files when it asks for the commit.
+        var first = vm.EnsureLoadedAsync();
+        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        harness.Bridge.WorkspaceKey = "ws-other";
+        harness.Bridge.RaiseWorkspaceChanged();
+        headGate.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+
         await WaitForWorkspaceAsync(vm, "ws-other");
         Assert.Equal("ws-other", vm.CurrentArchitecture?.WorkspaceKey);
         Assert.Equal(2, harness.Peripheral.SymbolMapCalls);
@@ -700,6 +744,87 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         vm.NavigateToNode(web.Id);
         Assert.True(vm.IsGroupView);
         Assert.Equal("grp:ui", vm.ActiveGroupId);
+    }
+
+    [Fact]
+    public async Task A_hidden_groups_portal_on_the_project_map_carries_its_edges_and_Add_to_Scope_pins_the_member()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+        vm.AutoGroup();
+        vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:core").TogglePinScopeCommand!.Execute(null);
+        vm.SetFilterScope();
+
+        // Web→A and Admin→B reach Core from the UI group, Db→B from the infra group: one portal per hidden group.
+        var graph = vm.ArchitectureGraph!;
+        var core = Assert.Single(graph.Vertices.OfType<ArchGroupVertex>());
+        var portals = graph.Vertices.OfType<ArchPortalVertex>().ToList();
+        Assert.Equal(2, portals.Count);
+        Assert.All(portals, p => Assert.Single(graph.Edges, e => e.Source == p && e.Target == core));
+        Assert.DoesNotContain(vm.LinearSpecItems, i => i.NodeId is "grp:ui" or "grp:infra"); // hidden groups have no spec item
+
+        // The portal is still the member's: its node id, and Add to Scope pins that member.
+        var ui = portals.Single(p => p.TargetSubsystemId.StartsWith("sub:src/acme.ui.", StringComparison.Ordinal));
+        string member = ui.TargetSubsystemId;
+        Assert.Equal($"portal:{member}", ui.NodeId);
+        ui.AddToScopeCommand!.Execute(null);
+        Assert.Contains(member, vm.CurrentArchitecture!.SelectedNodeIds!);
+        Assert.Equal(2, vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Count());
+    }
+
+    [Fact]
+    public async Task Add_to_Scope_on_a_hidden_groups_portal_pins_every_member_the_portal_stands_for()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+        vm.AutoGroup();
+        vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:core").TogglePinScopeCommand!.Execute(null);
+        vm.SetFilterScope();
+
+        // Web→A and Admin→B: the UI group is reached through two members, folded into one portal.
+        var ui = vm.ArchitectureGraph!.Vertices.OfType<ArchPortalVertex>()
+            .Single(p => p.TargetSubsystemId.StartsWith("sub:src/acme.ui.", StringComparison.Ordinal));
+        string IdOf(string title) => vm.CurrentArchitecture!.Subsystems.Single(s => s.Title == title).Id;
+        string web = IdOf("Acme.Ui.Web"), admin = IdOf("Acme.Ui.Admin"), mobile = IdOf("Acme.Ui.Mobile");
+        // The portal keeps the first member's node id.
+        Assert.Equal($"portal:{ui.TargetSubsystemId}", ui.NodeId);
+
+        ui.AddToScopeCommand!.Execute(null);
+
+        var pins = vm.CurrentArchitecture!.SelectedNodeIds!;
+        Assert.Contains(web, pins, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(admin, pins, StringComparer.OrdinalIgnoreCase);
+        // Mobile reaches no shown card: the portal does not stand for it.
+        Assert.DoesNotContain(mobile, pins, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_hidden_group_reached_both_ways_is_one_portal_with_every_edge()
+    {
+        static FileSymbolOutline Type(string path, string name, string method) =>
+            new(path, new[] { new OutlineSymbol(name, "class", 1, 20, new[] { new OutlineSymbol(method, "method", 3, 9) }) });
+
+        // The grouped map, plus Core.C → Ui.Mobile: UI uses Core (Web→A, Admin→B) and Core uses UI (C→Mobile).
+        var map = CreateGroupedSymbolMap();
+        map = map with
+        {
+            Outlines = map.Outlines.Select(f => f.FilePath == "src/Acme.Core.C/Rules.cs" ? Type(f.FilePath, "Rules", "Check(Screen screen)") : f).ToList()
+        };
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.AutoGroup();
+        vm.ArchitectureGraph!.Vertices.OfType<ArchGroupVertex>().Single(g => g.NodeId == "grp:ui").TogglePinScopeCommand!.Execute(null);
+        vm.SetFilterScope();
+
+        var graph = vm.ArchitectureGraph!;
+        var ui = Assert.Single(graph.Vertices.OfType<ArchGroupVertex>());
+        var portal = Assert.Single(graph.Vertices.OfType<ArchPortalVertex>(), p => p.TargetSubsystemId.StartsWith("sub:src/acme.core.", StringComparison.Ordinal));
+        // Both directions reach the one portal, so they are drawn as one two-way link (ArchTwoWayLinks).
+        var link = Assert.Single(graph.Edges.OfType<StagingEdge>(), e => (e.Source == ui && e.Target == portal) || (e.Source == portal && e.Target == ui));
+        Assert.True(link.IsTwoWay);
     }
 
     [Fact]

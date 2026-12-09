@@ -14,7 +14,7 @@ public sealed class WpfSettingsDialogService : ISettingsDialogService
         _viewModelFactory = viewModelFactory ?? throw new ArgumentNullException(nameof(viewModelFactory));
     }
 
-    public bool? ShowDialog(string? startTab = null)
+    public System.Threading.Tasks.Task<bool?> ShowDialogAsync(string? startTab = null)
     {
         var viewModel = _viewModelFactory();
         viewModel.StartTab = startTab;
@@ -23,6 +23,6 @@ public sealed class WpfSettingsDialogService : ISettingsDialogService
             Owner = Application.Current?.MainWindow
         };
 
-        return window.ShowDialog();
+        return System.Threading.Tasks.Task.FromResult(window.ShowDialog());
     }
 }

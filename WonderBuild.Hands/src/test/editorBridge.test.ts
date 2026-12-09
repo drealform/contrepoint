@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { EditorDocumentBridge, SAVE_AND_ADVANCE_COMMAND } from '../tracking/editorDocumentBridge';
 import { MutationStateMachine } from '../tracking/mutationStateMachine';
+import { MutationTracker } from '../tracking/mutationTracker';
 import { MutationStatusEventPayload } from '../ipc/types';
 import { stub, stubSettings } from './stubs';
 
@@ -13,6 +14,15 @@ let lastBridge: EditorDocumentBridge | undefined;
 
 /** Registers a bridge on the vscode mock and returns the editor events it subscribed to, so tests can fire them. */
 function registerBridge(sm: MutationStateMachine) {
+  const listeners = stubEditorEvents();
+  const bridge = new EditorDocumentBridge(sm);
+  bridge.register({ subscriptions: [] } as unknown as vscode.ExtensionContext);
+  lastBridge = bridge;
+  return listeners;
+}
+
+/** Stubs the editor events a bridge subscribes to and returns them, so tests can fire them. */
+function stubEditorEvents() {
   const listeners: Record<string, Listener> = {};
   const subscribe = (name: string) => (listener: Listener) => {
     listeners[name] = listener;
@@ -30,10 +40,6 @@ function registerBridge(sm: MutationStateMachine) {
     return { dispose: () => {} };
   });
   listeners.command = () => commands[SAVE_AND_ADVANCE_COMMAND]();
-
-  const bridge = new EditorDocumentBridge(sm);
-  bridge.register({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-  lastBridge = bridge;
   return listeners;
 }
 
@@ -45,7 +51,7 @@ describe('EditorDocumentBridge (Change interception)', () => {
     const sm = new MutationStateMachine();
     const events: MutationStatusEventPayload[] = [];
     sm.setEmitter((event) => events.push(event));
-    sm.arm({ mutationId: 'mut-bridge-1', filePath: 'C:/Dev/Test.ts', targetFileName: 'test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
+    sm.arm({ mutationId: 'mut-bridge-1', filePath: 'C:/Dev/Test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
     const on = registerBridge(sm);
 
     on.change(change({ uri: vscode.Uri.file('C:/Dev/Test.ts'), fileName: 'C:/Dev/Test.ts' }, new vscode.Range(0, 0, 0, 1), ';'));
@@ -56,7 +62,7 @@ describe('EditorDocumentBridge (Change interception)', () => {
 
   it('detects a semantic match upon paste and tracks the pasted range for undo detection', () => {
     const sm = new MutationStateMachine();
-    sm.arm({ mutationId: 'mut-bridge-2', filePath: 'C:/Dev/Test.ts', targetFileName: 'test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;\ndoNext();' });
+    sm.arm({ mutationId: 'mut-bridge-2', filePath: 'C:/Dev/Test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;\ndoNext();' });
     const on = registerBridge(sm);
 
     on.change(change({ uri: vscode.Uri.file('C:/Dev/Test.ts'), fileName: 'C:/Dev/Test.ts' }, new vscode.Range(5, 0, 5, 0), '    const clean = true;\n    doNext();'));
@@ -81,7 +87,7 @@ describe('EditorDocumentBridge (Change interception)', () => {
     sm.setEmitter((event) => { if (event.state === 'Applied') applied.push(event.mutationId); });
     const on = registerBridge(sm);
 
-    sm.arm({ mutationId: 'mut-del-1', filePath: 'C:/Dev/OldFile.ts', targetFileName: 'oldfile.ts', action: 'DeleteFile', expectedPayload: '' });
+    sm.arm({ mutationId: 'mut-del-1', filePath: 'C:/Dev/OldFile.ts', action: 'DeleteFile', expectedPayload: '' });
     on.delete({ files: [vscode.Uri.file('C:/Dev/Unrelated.ts')] });
     assert.deepEqual(applied, []);
 
@@ -90,7 +96,7 @@ describe('EditorDocumentBridge (Change interception)', () => {
     assert.equal(sm.currentTarget, null);
 
     // Other actions ignore deletion of their file.
-    sm.arm({ mutationId: 'mut-replace-1', filePath: 'C:/Dev/Existing.ts', targetFileName: 'existing.ts', action: 'ReplaceBlock', expectedPayload: 'const x = 1;' });
+    sm.arm({ mutationId: 'mut-replace-1', filePath: 'C:/Dev/Existing.ts', action: 'ReplaceBlock', expectedPayload: 'const x = 1;' });
     on.delete({ files: [vscode.Uri.file('C:/Dev/Existing.ts')] });
     assert.deepEqual(applied, ['mut-del-1']);
     assert.notEqual(sm.currentTarget, null);
@@ -110,7 +116,7 @@ describe('EditorDocumentBridge (advanceOnSave)', () => {
       applied.push(event.mutationId);
       nextBaselines.push(event.nextBaselineText);
     });
-    sm.arm({ mutationId: 'mut-save-1', filePath: 'C:/Dev/Test.ts', targetFileName: 'test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
+    sm.arm({ mutationId: 'mut-save-1', filePath: 'C:/Dev/Test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
     const on = registerBridge(sm);
     on.change(change({ uri: vscode.Uri.file('C:/Dev/Test.ts'), fileName: 'C:/Dev/Test.ts' }, new vscode.Range(5, 0, 5, 0), pasted));
     return { sm, on, applied, nextBaselines };
@@ -194,6 +200,23 @@ describe('EditorDocumentBridge (advanceOnSave)', () => {
   });
 });
 
+describe('MutationTracker (a change Hands releases on its own)', () => {
+  it('removes the highlight and tells the Brain when the armed file closes', () => {
+    const on = stubEditorEvents();
+    const tracker = new MutationTracker();
+    const disarms: (string | undefined)[] = [];
+    let cleared = 0;
+    tracker.initialize({ subscriptions: [] } as unknown as vscode.ExtensionContext, () => {}, (p) => disarms.push(p.reason), () => cleared++);
+    tracker.arm({ mutationId: 'mut-1', filePath: 'C:/Dev/Test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
+
+    on.close({ uri: vscode.Uri.file('C:/Dev/Test.ts'), fileName: 'C:/Dev/Test.ts' });
+
+    assert.deepEqual(disarms, ['DocumentClosed']);
+    assert.equal(cleared, 1);
+    assert.equal(tracker.currentTarget, null);
+  });
+});
+
 describe('EditorDocumentBridge (diff sides of the target file)', () => {
   /** A side of the commit view's diff: a `git:` document whose fileName is the target file's path. */
   const gitSide = (extra: object = {}) =>
@@ -203,7 +226,7 @@ describe('EditorDocumentBridge (diff sides of the target file)', () => {
     const sm = new MutationStateMachine();
     const applied: string[] = [];
     sm.setEmitter((event) => { if (event.state === 'Applied') applied.push(event.mutationId); });
-    sm.arm({ mutationId: 'mut-diff', filePath: 'C:/Dev/Test.ts', targetFileName: 'test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
+    sm.arm({ mutationId: 'mut-diff', filePath: 'C:/Dev/Test.ts', action: 'ReplaceBlock', expectedPayload: 'const clean = true;' });
     const disarms: string[] = [];
     const on = registerBridge(sm);
     lastBridge!.setDisarmEmitter((p) => disarms.push(p.reason));
@@ -244,12 +267,69 @@ describe('EditorDocumentBridge (diff sides of the target file)', () => {
   });
 });
 
+describe('EditorDocumentBridge (same-named files)', () => {
+  /** A `file:` document at the given path. */
+  const fileDoc = (fsPath: string, extra: object = {}) =>
+    ({ uri: { scheme: 'file', fsPath }, fileName: fsPath, ...extra }) as unknown as Partial<vscode.TextDocument>;
+
+  function arm(action: 'ReplaceBlock' | 'DeleteFile' = 'ReplaceBlock') {
+    stubSettings({});
+    const sm = new MutationStateMachine();
+    const applied: string[] = [];
+    sm.setEmitter((event) => { if (event.state === 'Applied') applied.push(event.mutationId); });
+    sm.arm({ mutationId: 'mut-same-name', filePath: 'C:\\Dev\\App\\src\\index.ts', action, expectedPayload: action === 'DeleteFile' ? '' : 'const clean = true;' });
+    const disarms: string[] = [];
+    const on = registerBridge(sm);
+    lastBridge!.setDisarmEmitter((p) => disarms.push(p.reason));
+    return { sm, on, applied, disarms };
+  }
+
+  it('closing, editing or saving a file of the same name in another folder leaves the change armed', () => {
+    const { sm, on, applied, disarms } = arm();
+    const other = 'C:\\Dev\\App\\test\\index.ts';
+    const tempCopy = 'C:\\Temp\\copies\\index.ts';
+
+    on.change(change(fileDoc(other), new vscode.Range(5, 0, 5, 0), '    const clean = true;'));
+    on.save(fileDoc(other, { getText: () => 'const clean = true;' }));
+    on.close(fileDoc(other));
+    on.close(fileDoc(tempCopy));
+
+    assert.deepEqual(disarms, []);
+    assert.deepEqual(applied, []);
+    assert.equal(sm.isMatchedEdit, false);
+    assert.equal(sm.currentTarget?.mutationId, 'mut-same-name');
+  });
+
+  it('deleting a file of the same name in another folder does not complete a DeleteFile', () => {
+    const { sm, on, applied } = arm('DeleteFile');
+
+    on.delete({ files: [{ scheme: 'file', fsPath: 'C:\\Dev\\Other\\index.ts' }] });
+
+    assert.deepEqual(applied, []);
+    assert.notEqual(sm.currentTarget, null);
+  });
+
+  it('the armed file still matches under another drive-letter case and separators', () => {
+    const { on, applied, disarms } = arm();
+    const samePath = 'c:/Dev/App/src/index.ts';
+
+    on.change(change(fileDoc(samePath), new vscode.Range(5, 0, 5, 0), '    const clean = true;'));
+    on.save(fileDoc(samePath, { getText: () => 'const clean = true;' }));
+    assert.deepEqual(applied, ['mut-same-name']);
+
+    const second = arm();
+    second.on.close(fileDoc('c:/dev/app/SRC/index.ts'));
+    assert.deepEqual(second.disarms, ['DocumentClosed']);
+    assert.deepEqual(disarms, []);
+  });
+});
+
 describe('EditorDocumentBridge (paste location)', () => {
   const payload = 'const clean = true;';
 
   function armAt(range: vscode.Range, action: 'ReplaceBlock' | 'DeleteBlock' = 'ReplaceBlock') {
     const sm = new MutationStateMachine();
-    sm.arm({ mutationId: 'mut-at', filePath: 'C:/Dev/Test.ts', targetFileName: 'test.ts', action, expectedPayload: action === 'DeleteBlock' ? '' : payload });
+    sm.arm({ mutationId: 'mut-at', filePath: 'C:/Dev/Test.ts', action, expectedPayload: action === 'DeleteBlock' ? '' : payload });
     const on = registerBridge(sm);
     lastBridge!.setArmedRange(range);
     return { sm, on };

@@ -50,6 +50,11 @@ public sealed partial class SessionHistoryViewModel
             // The plan is settled first, re-checked under its gate (a task may have started during the confirmation).
             string? refused = await Task.Run(async () =>
             {
+                if (!_historyBridge.Gate.CanSwitchTask)
+                {
+                    return $"Cannot delete task while locked ({_historyBridge.Gate.LockReason ?? "Running"}).";
+                }
+
                 if (planId is { } deletedFrom)
                 {
                     var reason = isPlanHead
@@ -104,6 +109,11 @@ public sealed partial class SessionHistoryViewModel
             // H2: the session's plans go first (decision 48), so no open view or active plan writes one back.
             string? refused = await Task.Run(async () =>
             {
+                if (!_historyBridge.Gate.CanSwitchTask)
+                {
+                    return _historyBridge.Gate.LockReason ?? "Running";
+                }
+
                 if (await _planTabs.DeleteSessionPlansAsync(sessionId) is { } reason) return reason;
                 await _historyBridge.DeleteAllTasksAsync(sessionId);
                 return null;
@@ -168,10 +178,25 @@ public sealed partial class SessionHistoryViewModel
         IsRenamingSession = false;
         var title = sessionToDelete.Title;
         var sessionId = sessionToDelete.Id;
-        await Task.Run(async () =>
+        // The session's plans go first, as for Delete all tasks and the session manager (decision 48): no active plan or
+        // open view writes one back, and a plan with live work refuses the delete.
+        string? refused = await Task.Run(async () =>
         {
+            if (!_historyBridge.Gate.CanDeleteSession)
+            {
+                return _historyBridge.Gate.LockReason ?? "the session is busy";
+            }
+
+            if (await _planTabs.DeleteSessionPlansAsync(sessionId) is { } reason) return reason;
             await _historyBridge.DeleteSessionAsync(sessionId);
+            return null;
         });
+        if (refused != null)
+        {
+            _logSink?.AppendLog($"[Session] Cannot delete session '{title}': {refused}");
+            return;
+        }
+
         _logSink?.AppendLog($"[Session] Deleted session '{title}'");
 
         await RefreshSessionListAsync();

@@ -221,13 +221,21 @@ public sealed partial class PlanCoordinator
 
             var stopped = PauseTasksUsing(updated, done.Where(t => t.Status == PlanTaskStatus.Rejected).Select(t => t.Id).ToList());
             var final = stopped.Plan;
-            foreach (var task in done)
+            try
             {
-                ExpectErrorCheck(plan, task);
-                final = await WithDriftAsync(final, task); // while their sessions hold their final changes
-            }
+                foreach (var task in done)
+                {
+                    ExpectErrorCheck(plan, task);
+                    final = await WithDriftAsync(final, task); // while their sessions hold their final changes
+                }
 
-            if (done.Count > 0) await SaveAsync(final);
+                if (done.Count > 0) await SaveAsync(final);
+            }
+            catch
+            {
+                ForgetErrorChecks(done);
+                throw;
+            }
             RefreshApplyBlocks(final);
             return (ActivePlan, done, stopped.Runs);
         });
@@ -298,6 +306,16 @@ public sealed partial class PlanCoordinator
     private void ExpectErrorCheck(PlanRecord plan, PlannedTask task)
     {
         if (ErrorCheck != null && task.Status == PlanTaskStatus.Applied && task.TaskRecordId != null) _checkingForErrors[task.Id] = plan.Id;
+    }
+
+    /// <summary>
+    /// Takes back the error checks expected in a step whose save failed. INVARIANT: an expected check is always
+    /// followed by HoldForNewErrorsAsync, which ends the wait; a step that throws before its save never reaches it,
+    /// and a plan left waiting for a check runs no further task.
+    /// </summary>
+    private void ForgetErrorChecks(IEnumerable<PlannedTask> tasks)
+    {
+        foreach (var task in tasks) _checkingForErrors.TryRemove(task.Id, out _);
     }
 
     /// <summary>The large-outline question is asked once per plan; a yes is remembered on the plan.</summary>

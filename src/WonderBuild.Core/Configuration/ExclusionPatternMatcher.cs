@@ -17,6 +17,10 @@ public static class ExclusionPatternMatcher
             if (string.IsNullOrWhiteSpace(pattern)) continue;
             string p = pattern.Trim().Replace('\\', '/');
 
+            // A name glob ("*.min.js", "*bundle*.js") matches the file name in any folder, as "**/" + it.
+            if (p.StartsWith('*') && !p.StartsWith("**", StringComparison.Ordinal) && !p.Contains('/'))
+                p = "**/" + p;
+
             // Exact match
             if (string.Equals(normalizedPath, p, StringComparison.OrdinalIgnoreCase))
                 return true;
@@ -47,17 +51,20 @@ public static class ExclusionPatternMatcher
                 }
             }
 
-            // Simple end-with match (e.g. app.js)
-            if (normalizedPath.EndsWith($"/{p}", StringComparison.OrdinalIgnoreCase) ||
-                normalizedPath.EndsWith(p, StringComparison.OrdinalIgnoreCase))
+            // A plain pattern. INVARIANT: one starting '.' is a suffix (".g.cs"); any other names the whole path or its
+            // end after a '/' ("app.js" excludes "src/app.js", never "src/MyApp.js"). VS Code and Rider Hands agree.
+            if (p.StartsWith('.')
+                    ? normalizedPath.EndsWith(p, StringComparison.OrdinalIgnoreCase)
+                    : normalizedPath.EndsWith($"/{p}", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            // Wildcard match
+            // Wildcard match; a leading "**/" also matches no folder at all.
             if (p.Contains('*'))
             {
-                string regexPattern = "^" + Regex.Escape(p)
+                bool anyFolder = p.StartsWith("**/", StringComparison.Ordinal);
+                string regexPattern = (anyFolder ? "^(?:.*/)?" : "^") + Regex.Escape(anyFolder ? p[3..] : p)
                     .Replace(@"\*\*", ".*")
                     .Replace(@"\*", "[^/]*") + "$";
                 try

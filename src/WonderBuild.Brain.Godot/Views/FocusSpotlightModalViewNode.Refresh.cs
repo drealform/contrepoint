@@ -82,6 +82,7 @@ public partial class FocusSpotlightModalViewNode : Control
             GetViewport()?.GuiReleaseFocus();
             GodotVfxHelper.PlayPopIn(_modalCard, 0.22);
         }
+        if (!isActive && _wasActive) CancelHeldApply();
         _wasActive = isActive;
 
         if (!isActive)

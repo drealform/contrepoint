@@ -42,6 +42,8 @@ namespace WonderBuild.Core.Orchestration.Schemas
                 }
             }
 
+            // An object or array is skipped whole, so the rest of the payload still parses.
+            reader.Skip();
             return ChallengeCategory.Architecture;
         }
 
@@ -69,6 +71,8 @@ namespace WonderBuild.Core.Orchestration.Schemas
                 };
             }
 
+            // An object or array is skipped whole, so the rest of the payload still parses.
+            reader.Skip();
             return ChallengeLevel.Moderate;
         }
 

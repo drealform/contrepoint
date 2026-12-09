@@ -30,6 +30,12 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
 
     public List<string> Messages { get; } = new();
 
+    /// <summary>The messages shown as warnings (also in <see cref="Messages"/>); lock <see cref="Messages"/> to read it.</summary>
+    public List<string> Warnings { get; } = new();
+
+    /// <summary>The language server's symbols per file (full path); a file not listed has none.</summary>
+    public Dictionary<string, IReadOnlyList<DocumentSymbol>> Symbols { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public bool SaveSucceeds { get; set; } = true;
 
     public bool ConfirmAnswer { get; set; } = true;
@@ -38,6 +44,9 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
 
     /// <summary>Runs just before a save, reload or trash takes effect: the user typing in the gap after Hands checked.</summary>
     public Action<string>? BeforeEditorStep { get; set; }
+
+    /// <summary>Runs when a file is shown, before ShowDocumentAsync returns.</summary>
+    public Action<string>? OnShowDocument { get; set; }
 
     public EditorIdentity Identity { get; } = new("fake", "Fake Editor", "1.0", "0.0.1", Environment.ProcessId);
 
@@ -104,6 +113,7 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
         string key = Key(filePath);
         if (!_open.ContainsKey(key)) _open[key] = new OpenDocument(filePath, File.ReadAllText(filePath), 1, LanguageIds.Of(filePath), false);
         ActivePath = filePath;
+        OnShowDocument?.Invoke(filePath);
         return Task.FromResult(_open[key]);
     }
 
@@ -159,8 +169,12 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>When set, clearing the highlights fails with it (an editor that is closing).</summary>
+    public Exception? ClearHighlightsFailure { get; set; }
+
     public Task ClearHighlightsAsync(CancellationToken cancellationToken)
     {
+        if (ClearHighlightsFailure != null) return Task.FromException(ClearHighlightsFailure);
         Highlight = null;
         return Task.CompletedTask;
     }
@@ -173,7 +187,11 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
 
     public Task ShowMessageAsync(string message, bool isWarning, CancellationToken cancellationToken)
     {
-        lock (Messages) Messages.Add(message);
+        lock (Messages)
+        {
+            Messages.Add(message);
+            if (isWarning) Warnings.Add(message);
+        }
         return Task.CompletedTask;
     }
 
@@ -196,7 +214,7 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
     public Task<IReadOnlyList<DocumentSymbol>?> GetDocumentSymbolsAsync(string filePath, CancellationToken cancellationToken) =>
         FailingSymbolFiles.Contains(Path.GetFullPath(filePath))
             ? Task.FromException<IReadOnlyList<DocumentSymbol>?>(new InvalidOperationException($"No symbols for {filePath}"))
-            : Task.FromResult<IReadOnlyList<DocumentSymbol>?>(null);
+            : Task.FromResult<IReadOnlyList<DocumentSymbol>?>(Symbols.TryGetValue(Path.GetFullPath(filePath), out var symbols) ? symbols : null);
 
     /// <summary>The problems list, as the editor shows it.</summary>
     public List<EditorDiagnostic> ProblemList { get; } = new();

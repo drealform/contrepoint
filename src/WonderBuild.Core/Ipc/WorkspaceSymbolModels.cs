@@ -48,16 +48,22 @@ public static class WorkspaceSymbolFormatter
         Func<FileSymbolOutline, AstDetailLevel> levelSelector)
     {
         ArgumentNullException.ThrowIfNull(outlines);
-        ArgumentException.ThrowIfNullOrWhiteSpace(header);
+        ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(levelSelector);
 
         var sorted = outlines.OrderBy(o => o.FilePath, StringComparer.OrdinalIgnoreCase).ToList();
         if (sorted.Count == 0) return string.Empty;
 
+        // An empty header renders the file entries alone, without the header, legend and closing rule: what one
+        // file adds to an outline, which is how the hard-limit pruning measures each file.
+        bool framed = !string.IsNullOrWhiteSpace(header);
         var normalizedRoots = NormalizeRoots(workspaceRoot, workspaceRoots);
         var sb = new StringBuilder();
-        sb.AppendLine(header);
-        sb.AppendLine(OutlineLegend);
+        if (framed)
+        {
+            sb.AppendLine(header);
+            sb.AppendLine(OutlineLegend);
+        }
 
         foreach (var file in sorted)
         {
@@ -73,7 +79,11 @@ public static class WorkspaceSymbolFormatter
             RenderSymbols(file.Symbols, sb, indent: 2, levelSelector(file));
         }
 
-        sb.Append(new string('=', header.Length));
+        if (framed)
+        {
+            sb.Append(new string('=', header.Length));
+        }
+
         return sb.ToString();
     }
 

@@ -84,10 +84,14 @@ public static class LlmTransportDispatcher
         {
             var stopwatch = Stopwatch.StartNew();
             int chunkCount = 0;
+            // Chunks that carry model output (IsContent, reasoning included); only these disarm the stall timer and set TTFT.
+            int contentChunks = 0;
+            // Chunks that carry part of the answer (IsAnswer); only these make the attempt succeed.
+            int answerChunks = 0;
             long ttftMs = -1;
             Exception? caughtError = null;
             TimeSpan? stallTimeout = profile.UseStreaming ? profile.GetStallTimeout() : null;
-            // Cancels the provider call when no first chunk arrives in time; disarmed by the first chunk.
+            // Cancels the provider call when no first content chunk arrives in time; disarmed by the first content chunk.
             using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             if (stallTimeout is { } armed) stallCts.CancelAfter(armed);
 
@@ -98,11 +102,14 @@ public static class LlmTransportDispatcher
                     await foreach (var streamChunk in client.GenerateStreamWithUsageAsync(request, stallCts.Token).WithCancellation(stallCts.Token))
                     {
                         chunkCount++;
-                        if (chunkCount == 1)
+                        bool isFirstContent = false;
+                        if (IsContent(streamChunk) && ++contentChunks == 1)
                         {
+                            isFirstContent = true;
                             ttftMs = stopwatch.ElapsedMilliseconds;
                             stallCts.CancelAfter(Timeout.InfiniteTimeSpan);
                         }
+                        if (IsAnswer(streamChunk)) answerChunks++;
 
                         if (streamChunk.Usage != null)
                         {
@@ -122,6 +129,7 @@ public static class LlmTransportDispatcher
                         }
 
                         if (streamChunk.ChatHandle != null) chatHandle = streamChunk.ChatHandle;
+                        if (streamChunk.StopReason != null) attemptResult.StopReason = streamChunk.StopReason;
 
                         if (streamChunk.ReplacementContent != null)
                         {
@@ -130,7 +138,7 @@ public static class LlmTransportDispatcher
                         }
 
                         string? logMsg = streamChunk.LogMessage;
-                        if (chunkCount == 1 && string.IsNullOrEmpty(logMsg))
+                        if (isFirstContent && string.IsNullOrEmpty(logMsg))
                         {
                             logMsg = $"[{DateTime.Now:HH:mm:ss.fff}] [STREAM] First token received (TTFT: {ttftMs}ms). Receiving stream...";
                         }
@@ -146,11 +154,19 @@ public static class LlmTransportDispatcher
                         ));
                     }
 
-                    if (chunkCount == 0)
+                    if (contentChunks == 0)
                     {
-                        // OpenAI-compatible clients drop provider error frames (e.g. a gateway timeout) and simply end the stream.
+                        // OpenAI-compatible clients drop provider error frames (e.g. a gateway timeout) and simply end the stream;
+                        // others end it after only a handshake log or a usage report.
                         throw new InvalidOperationException(
-                            $"Provider stream ended without any content after {stopwatch.Elapsed.TotalSeconds:F1}s (no chunks, no error). See the provider's own log for the cause.");
+                            $"Provider stream ended without any content after {stopwatch.Elapsed.TotalSeconds:F1}s ({chunkCount} chunks without output, no error). See the provider's own log for the cause.");
+                    }
+
+                    if (answerChunks == 0)
+                    {
+                        // A thinking model that stops after its reasoning (e.g. at the output limit) leaves no answer.
+                        throw new InvalidOperationException(
+                            $"Provider stream ended after reasoning only, without an answer, after {stopwatch.Elapsed.TotalSeconds:F1}s ({chunkCount} chunks, no error). See the provider's own log for the cause.");
                     }
                 }
                 else
@@ -166,7 +182,9 @@ public static class LlmTransportDispatcher
 
                     var response = await client.GenerateAsync(request, ct);
                     chatHandle = response.ChatHandle;
-                    if (!string.IsNullOrEmpty(response.Content))
+                    attemptResult.StopReason = response.StopReason;
+                    bool hasAnswer = !string.IsNullOrEmpty(response.Content);
+                    if (hasAnswer)
                     {
                         responseBuilder.Append(response.Content);
                         runningOutputTokens = response.CompletionTokens ?? TokenEstimator.EstimateTokens(response.Content);
@@ -181,6 +199,14 @@ public static class LlmTransportDispatcher
                         cachedTokens);
 
                     chunkCount = 1;
+                    contentChunks = hasAnswer ? 1 : 0;
+                    answerChunks = hasAnswer ? 1 : 0;
+                    if (!hasAnswer)
+                    {
+                        throw new InvalidOperationException(
+                            $"Provider returned an empty non-streaming response after {stopwatch.Elapsed.TotalSeconds:F1}s (no error). See the provider's own log for the cause.");
+                    }
+
                     channelWriter.TryWrite(new PromptExecutionProgress(
                         responseBuilder.ToString(),
                         IsFallback: isFallback,
@@ -189,10 +215,21 @@ public static class LlmTransportDispatcher
                         Chunk: response.Content,
                         LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [NON-STREAMING] Response received in {stopwatch.ElapsedMilliseconds}ms."
                     ));
+
+                    // A stream says so itself (OutputLimitNotice.Chunk); without streaming the run's log is told here.
+                    if (attemptResult.CutAtOutputLimit)
+                    {
+                        channelWriter.TryWrite(new PromptExecutionProgress(
+                            responseBuilder.ToString(),
+                            IsFallback: isFallback,
+                            ActiveProfile: profile.ProfileName,
+                            Usage: lastUsage,
+                            LogMessage: Providers.OutputLimitNotice.Text(client.ProviderId, response.StopReason)));
+                    }
                 }
 
                 stopwatch.Stop();
-                if (chunkCount > 0 && caughtError == null)
+                if (answerChunks > 0 && caughtError == null)
                 {
                     // 1. Log full response to separate prompts log
                     if (logToPromptsFile)
@@ -208,7 +245,7 @@ public static class LlmTransportDispatcher
                     }
 
                     // 2. Emit condensed logic log to main log and UI progress
-                    EmitCompletionLog(channelWriter, responseBuilder, stopwatch, chunkCount, lastUsage, isFallback, profile.ProfileName, correlationId);
+                    EmitCompletionLog(channelWriter, responseBuilder, stopwatch, chunkCount, lastUsage, isFallback, profile.ProfileName, correlationId, attemptResult.CutAtOutputLimit);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -228,7 +265,7 @@ public static class LlmTransportDispatcher
                 Exception error = ex switch
                 {
                     // Clients surface the cancelled call differently (TaskCanceledException, IOException); any of them is the stall.
-                    _ when stallTimeout is { } stalled && chunkCount == 0 && stallCts.IsCancellationRequested && !ct.IsCancellationRequested
+                    _ when stallTimeout is { } stalled && contentChunks == 0 && stallCts.IsCancellationRequested && !ct.IsCancellationRequested
                         => new LlmStallTimeoutException(profile.ProfileName, stalled),
                     System.ClientModel.ClientResultException clientError => LlmProviderRequestException.FromClientResult(clientError),
                     _ => ex
@@ -255,7 +292,7 @@ public static class LlmTransportDispatcher
             }
             finally
             {
-                if (caughtError == null && !ct.IsCancellationRequested && chunkCount > 0)
+                if (caughtError == null && !ct.IsCancellationRequested && answerChunks > 0)
                 {
                     attemptResult.Succeeded = true;
                     attemptResult.LastError = null;
@@ -300,7 +337,7 @@ public static class LlmTransportDispatcher
                             CachedTokens: cchTok,
                             IngestionTokensPerSec: ingestSpeed,
                             GenerationTokensPerSec: genSpeed,
-                            WasSuccessful: caughtError == null && !isCancelled && chunkCount > 0,
+                            WasSuccessful: caughtError == null && !isCancelled && answerChunks > 0,
                             ErrorMessage: isCancelled ? "Request was cancelled." : caughtError?.Message,
                             WasCancelled: isCancelled,
                             ReasoningEffort: request.ReasoningEffort,
@@ -320,10 +357,27 @@ public static class LlmTransportDispatcher
                     channelWriter.Complete();
                 }
             }
-        }, ct);
+            // INVARIANT: not ct. A token already cancelled would skip the delegate, so its finally would never complete
+            // the channel and readers waiting without a token would hang; the delegate observes ct itself.
+        }, CancellationToken.None);
 
         return Task.FromResult(attemptResult);
     }
+
+    /// <summary>
+    /// Whether <paramref name="chunk"/> carries model output: streamed text (answer, tool-call arguments, or reasoning,
+    /// since a thinking model is producing tokens) or the provider's final answer. Log-only chunks (e.g. Gemini's
+    /// "[HTTP 200 OK]" handshake) and usage-only chunks (e.g. Claude's final usage report) are not output.
+    /// </summary>
+    internal static bool IsContent(LlmStreamChunk chunk) =>
+        !string.IsNullOrEmpty(chunk.Text) || !string.IsNullOrEmpty(chunk.ReplacementContent);
+
+    /// <summary>
+    /// Whether <paramref name="chunk"/> carries part of the answer: streamed text that is not reasoning, or the provider's
+    /// final answer. A stream succeeds only with at least one; reasoning alone is output (<see cref="IsContent"/>) but no answer.
+    /// </summary>
+    internal static bool IsAnswer(LlmStreamChunk chunk) =>
+        (!string.IsNullOrEmpty(chunk.Text) && !chunk.IsReasoning) || !string.IsNullOrEmpty(chunk.ReplacementContent);
 
     internal static LlmRequest BuildTransportRequest(
         IReadOnlyList<LlmChatMessage> messages,
@@ -428,7 +482,8 @@ public static class LlmTransportDispatcher
         TokenUsageInfo usage,
         bool isFallback,
         string profileName,
-        string correlationId)
+        string correlationId,
+        bool cutAtOutputLimit)
     {
         var rawResponse = responseBuilder.ToString();
         var logicSummary = LlmPayloadCondenser.CondenseResponse(rawResponse);
@@ -449,6 +504,7 @@ public static class LlmTransportDispatcher
             usage.CachedTokens,
             logicSummary);
 
-        writer.TryWrite(new PromptExecutionProgress(rawResponse, IsFallback: isFallback, ActiveProfile: profileName, Usage: usage with { IsFinal = true }, LogMessage: log));
+        writer.TryWrite(new PromptExecutionProgress(rawResponse, IsFallback: isFallback, ActiveProfile: profileName, Usage: usage with { IsFinal = true }, LogMessage: log,
+            CutAtOutputLimit: cutAtOutputLimit));
     }
 }

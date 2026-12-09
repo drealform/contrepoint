@@ -192,14 +192,15 @@ internal sealed class PlanningStage : IPipelineStage
 
     /// <summary>
     /// The chat Phase 2 continues: the one of the pass whose plan the run uses, holding the run context it was sent
-    /// (<paramref name="sentContext"/>). Over the API (Gemini, PromptCacheShape.ContinuesPhase1 for the profile the pass
-    /// actually ran on) it is that pass's request as the transport sent it plus its answer. Null when the profile does
-    /// not reuse it or the pass kept no chat or answer.
+    /// (<paramref name="sentContext"/>). Both cases go by the profile the pass actually ran on (<c>plan.Profile</c>, the
+    /// fallback after a failover), not the run's initial one. Over the API (Gemini, PromptCacheShape.ContinuesPhase1) it
+    /// is that pass's request as the transport sent it plus its answer. Null when that profile does not reuse it or the
+    /// pass kept no chat or answer.
     /// </summary>
-    private RunChat? PlanningChat(Phase1Result? plan, KeptChatHandle? chat, string? sentContext, ComposedPrompt composed, string? effort)
+    internal RunChat? PlanningChat(Phase1Result? plan, KeptChatHandle? chat, string? sentContext, ComposedPrompt composed, string? effort)
     {
         if (plan == null) return null;
-        if (chat != null && RunChat.IsEnabled(_profile))
+        if (chat != null && RunChat.IsEnabled(plan.Profile))
         {
             return new RunChat(chat.Handle, chat.ProfileName, RunChat.FilesIn(sentContext));
         }

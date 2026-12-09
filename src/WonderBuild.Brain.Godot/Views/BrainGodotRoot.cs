@@ -97,6 +97,8 @@ public partial class BrainGodotRoot : Control
 
     public override void _EnterTree()
     {
+        // First code of the app to read the launch options (the settings read them for the profile root).
+        if (!TryReadLaunchOptions()) return;
         var settings = UserSettingsManager.Instance.Current;
         WpfColors.ApplyTheme(settings.GraphTheme);
         _fontSizes = new GodotFontSizes(this, settings);
@@ -129,6 +131,7 @@ public partial class BrainGodotRoot : Control
 
     public override void _Ready()
     {
+        if (_launchOptionsInvalid) return; // reported and quitting (TryReadLaunchOptions)
         var launchOptions = BrainLaunchOptions.Current;
         if (launchOptions.ProfileRoot is { } profileRoot)
         {
@@ -136,6 +139,7 @@ public partial class BrainGodotRoot : Control
         }
         UseSourceBuildForBuildDate();
         AppLogger.Initialize();
+        HookUnhandledExceptionLogging();
         Serilog.Log.Information("Godot {GodotVersion}, display {DisplayServer}, rendering {Rendering}",
             Engine.GetVersionInfo()["string"].AsString(), DisplayServer.GetName(), RenderingServer.GetCurrentRenderingDriverName());
         StartupTimeline.Start();
@@ -152,4 +156,90 @@ public partial class BrainGodotRoot : Control
         _ = StartAsync(launchOptions, _lifetime.Token);
     }
 
+    private const int LaunchOptionsInvalidExitCode = 1; // as WPF (App.OnStartup)
+    private static bool _unhandledExceptionLoggingHooked;
+    private bool _launchOptionsInvalid;
+
+    /// <summary>
+    /// Reads <see cref="BrainLaunchOptions.Current"/>; on bad launch arguments or environment (ArgumentException) logs it
+    /// as fatal to the default log folder, tells the user (not on an unattended run) and quits with exit code 1, as WPF does.
+    /// Without this the exception reached Godot, which printed it and opened the window unwired, with no log file.
+    /// </summary>
+    private bool TryReadLaunchOptions()
+    {
+        try
+        {
+            _ = BrainLaunchOptions.Current;
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            _launchOptionsInvalid = true;
+            try
+            {
+                AppLogger.Initialize();
+                Log.Fatal(ex, "Fatal application crash intercepted from {Source}", "Launch arguments");
+                AppLogger.Shutdown();
+            }
+            catch (Exception logEx)
+            {
+                GD.PrintErr($"The log could not be written: {logEx.Message}");
+            }
+
+            GD.PrintErr($"STARTUP FAILED: {ex.Message}");
+            if (!LooksUnattended()) OS.Alert($"{ex.Message}\n\nLogs: {AppLogger.LogPath}", "Contrepoint – invalid launch arguments");
+            GetTree().Quit(LaunchOptionsInvalidExitCode);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The options could not be parsed, so <see cref="BrainLaunchOptions.IsUnattended"/> is unknown: any unattended sign
+    /// (WB_UNATTENDED set to anything but 0, or a self-test argument) counts, so no alert waits for a click nobody gives.
+    /// </summary>
+    private static bool LooksUnattended()
+    {
+        string? unattended = System.Environment.GetEnvironmentVariable(BrainLaunchOptions.UnattendedEnv)?.Trim();
+        if (!string.IsNullOrEmpty(unattended) && unattended != "0") return true;
+        return Array.Exists(System.Environment.GetCommandLineArgs(), a =>
+            string.Equals(a, BrainLaunchOptions.SelfTestArg, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(a, BrainLaunchOptions.SelfTestNoKeyStoreArg, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Logs exceptions no one caught, as WPF does (App.OnStartup), without changing what happens to the process: an
+    /// unhandled one still ends it (the log is flushed first), an unobserved task's is still left unobserved.
+    /// </summary>
+    private static void HookUnhandledExceptionLogging()
+    {
+        if (_unhandledExceptionLoggingHooked) return;
+        _unhandledExceptionLoggingHooked = true;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        try
+        {
+            Log.Fatal(e.ExceptionObject as Exception, "Fatal application crash intercepted from {Source}", "AppDomain.UnhandledException");
+            if (e.IsTerminating) AppLogger.Shutdown(); // the async sink's queue is written before the process ends
+        }
+        catch
+        {
+            // Nowhere left to report to.
+        }
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        try
+        {
+            Log.Error(e.Exception, "Unobserved task exception (the app goes on)");
+        }
+        catch
+        {
+            // Nowhere left to report to.
+        }
+    }
 }

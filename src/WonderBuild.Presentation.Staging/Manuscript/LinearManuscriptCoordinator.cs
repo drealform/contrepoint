@@ -293,8 +293,11 @@ public sealed partial class LinearManuscriptCoordinator : ViewModelBase, ILinear
                 {
                     FileGroups.Add(new ManuscriptFileGroup(group.Key, group));
                 }
-                HasMutations = FileGroups.Count > 0;
             }
+
+            // The by-file section (and its nav button): with alternatives the changes are shown under each
+            // alternative instead and FileGroups stays empty.
+            HasMutations = FileGroups.Count > 0;
         });
     }
 

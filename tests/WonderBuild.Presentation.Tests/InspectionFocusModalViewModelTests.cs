@@ -167,10 +167,15 @@ public sealed class InspectionFocusModalViewModelTests
         modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(30);
 
         modal.EnterFocusModeFor(vertex);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        modal.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InspectionFocusModalViewModel.IsFocusModeActive) && !modal.IsFocusModeActive) closed.TrySetResult();
+        };
         modal.AllIsDone();
         Assert.True(modal.IsAllDone);
 
-        for (int i = 0; i < 100 && modal.IsFocusModeActive; i++) await Task.Delay(20);
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(modal.IsFocusModeActive);
         Assert.False(modal.IsAllDone);
@@ -375,7 +380,12 @@ public sealed class InspectionFocusModalViewModelTests
         target1.AcceptPayload(new MutationCodeResult("m1", ReplacementCode: "void A() { }", Succeeded: true));
         coord.ShowPlan(new FakePlan(task1, task2));
         var opened = new List<IPlanTaskNode>();
-        coord.PlanTaskFocusRequested += opened.Add;
+        var openedOnce = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coord.PlanTaskFocusRequested += task =>
+        {
+            opened.Add(task);
+            openedOnce.TrySetResult();
+        };
 
         await modal.FocusFirstAvailableMutationAsync();
         coord.OrderedMutationQueue.Single().State = MutationState.Applied;
@@ -393,7 +403,7 @@ public sealed class InspectionFocusModalViewModelTests
         task1.IsActive = false;
         task1.HasSettledRun = true;
         Assert.True(router.TryExecuteShortcut(new(AppKey.Space, KeyModifier.Ctrl)));
-        for (int i = 0; i < 50 && opened.Count == 0; i++) await Task.Delay(10);
+        await openedOnce.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Same(task2, Assert.Single(opened));
         Assert.False(modal.IsFocusModeActive);
@@ -816,11 +826,16 @@ public sealed class InspectionFocusModalViewModelTests
         coord.AcceptPayload(new MutationCodeResult("live1", ReplacementCode: "void Live1() { }", Succeeded: true));
 
         var settledTask = new FakePlanTask(1, "Settled Task") { IsActive = false, HasSettledRun = true, TaskRecordId = settledRunId };
-        coord.ShowPlan(new FakePlan(settledTask));
-        // The settled task's changes load in the background (PreloadAsync): wait for them, not a fixed time.
+        // The settled task's changes load in the background (PreloadAsync), which raises StagingGraph once they are in.
         MutationVertex? SettledS1() => (coord.StagingGraph as StagingGraph)?.Vertices.OfType<PlanTaskVertex>().SingleOrDefault()?.ChangeSet?
             .Vertices.OfType<MutationVertex>().FirstOrDefault(m => m.Id == "s1");
-        await Eventually.WaitAsync(() => SettledS1()?.InspectCommand != null);
+        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coord.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(StagingAreaCoordinatorViewModel.StagingGraph) && SettledS1()?.InspectCommand != null) loaded.TrySetResult();
+        };
+        coord.ShowPlan(new FakePlan(settledTask));
+        await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var settledS1 = SettledS1()!;
 
         Assert.NotNull(settledS1.InspectCommand);

@@ -11,8 +11,22 @@ internal static class JsonSchemaRefInliner
         var definitions = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         CollectDefinitions(schema, definitions);
 
-        var inlined = InlineNode(schema, definitions, new HashSet<string>(StringComparer.Ordinal));
+        var inlined = InlineNode(schema, schema, definitions, new HashSet<string>(StringComparer.Ordinal));
         return JsonDocument.Parse(JsonSerializer.Serialize(inlined)).RootElement;
+    }
+
+    /// <summary>
+    /// The schema a reference points to. References are JSON pointers against the root: schema generators emit both
+    /// "#/$defs/X" and pointers to the first inline occurrence of a reused type (UnifiedToolRegistry.ConvertToGeminiResponseSchema).
+    /// A reference that is no pointer into the root falls back to a root definition of its last segment's name.
+    /// </summary>
+    private static bool TryResolveReference(JsonElement root, Dictionary<string, JsonElement> definitions, string reference, out JsonElement target)
+    {
+        if (UnifiedToolRegistry.TryResolvePointer(root, reference, out target)) return true;
+
+        var segmentIndex = reference.LastIndexOf('/');
+        var key = segmentIndex >= 0 ? reference.Substring(segmentIndex + 1) : reference;
+        return definitions.TryGetValue(key, out target);
     }
 
     private static void CollectDefinitions(JsonElement schema, Dictionary<string, JsonElement> definitions)
@@ -39,7 +53,7 @@ internal static class JsonSchemaRefInliner
         }
     }
 
-    private static object? InlineNode(JsonElement schema, Dictionary<string, JsonElement> definitions, HashSet<string> resolvingRefs)
+    private static object? InlineNode(JsonElement schema, JsonElement root, Dictionary<string, JsonElement> definitions, HashSet<string> resolvingRefs)
     {
         if (schema.ValueKind == JsonValueKind.True || schema.ValueKind == JsonValueKind.False)
         {
@@ -61,7 +75,7 @@ internal static class JsonSchemaRefInliner
             var list = new List<object?>();
             foreach (var item in schema.EnumerateArray())
             {
-                list.Add(InlineNode(item, definitions, resolvingRefs));
+                list.Add(InlineNode(item, root, definitions, resolvingRefs));
             }
             return list;
         }
@@ -74,17 +88,14 @@ internal static class JsonSchemaRefInliner
         if (schema.TryGetProperty("$ref", out var refProperty))
         {
             var reference = refProperty.GetString();
-            if (!string.IsNullOrEmpty(reference))
+            // A reference already being expanded is a cycle: it ends in an open schema at the recursion point.
+            if (!string.IsNullOrEmpty(reference)
+                && TryResolveReference(root, definitions, reference, out var target)
+                && resolvingRefs.Add(reference))
             {
-                var segmentIndex = reference.LastIndexOf('/');
-                var key = segmentIndex >= 0 ? reference.Substring(segmentIndex + 1) : reference;
-
-                if (definitions.TryGetValue(key, out var definition) && resolvingRefs.Add(key))
-                {
-                    var inlined = InlineNode(definition, definitions, resolvingRefs);
-                    resolvingRefs.Remove(key);
-                    return inlined;
-                }
+                var inlined = InlineNode(target, root, definitions, resolvingRefs);
+                resolvingRefs.Remove(reference);
+                return inlined;
             }
 
             return new Dictionary<string, object?>();
@@ -99,7 +110,7 @@ internal static class JsonSchemaRefInliner
                 continue;
             }
 
-            result[property.Name] = InlineNode(property.Value, definitions, resolvingRefs);
+            result[property.Name] = InlineNode(property.Value, root, definitions, resolvingRefs);
         }
 
         return result;

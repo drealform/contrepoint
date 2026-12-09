@@ -13,7 +13,7 @@ import { resolveWorkspaceUri, resolveStrictWorkspacePath } from '../utils/pathUt
 import { logger } from '../core/logger';
 import { traitsOf } from '../core/mutationActions';
 import { EditTicket } from './editQueue';
-import { handleDisarmMutation, checkWholeFileTarget, unsavedChangesFailure, timeLimitReason, selectionOf } from './editorShared';
+import { handleDisarmMutation, checkWholeFileTarget, tryReadDiskText, unsavedChangesFailure, timeLimitReason, selectionOf } from './editorShared';
 
 export type ApplyFailureStage =
   | 'Persist' | 'Locator' | 'Drift' | 'UnsavedChanges' | 'Validation' | 'EditorEdit' | 'Exception' | 'Revert' | 'TimeLimit'
@@ -28,6 +28,10 @@ function timeLimitFailure(): ApplyMutationResult {
 
 export async function applyMutationDirectly(payload: LocateMutationPayload, ticket: EditTicket = EditTicket.unlimited()): Promise<ApplyMutationResult> {
   logger.info('editorCommands', `=== Begin applyMutationDirectly [${payload.mutationId}] Action=${payload.action} ===`);
+
+  // INVARIANT: past the time limit the apply changes nothing, not even the armed change: the next command (which may
+  // have armed it) runs by then. Every change before the commit below checks the ticket right before it.
+  if (!ticket.isLive) return timeLimitFailure();
 
   // Disarm any active tracking for this or other mutations first
   handleDisarmMutation();
@@ -57,9 +61,12 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
   try {
     const uri = await resolveWorkspaceUri(payload.filePath);
     document = await vscode.workspace.openTextDocument(uri);
+    if (!ticket.isLive) return timeLimitFailure();
     editor = await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
 
-    if (!(await reloadIfStaleOnDisk(editor))) {
+    const reloaded = await reloadIfStaleOnDisk(editor, () => ticket.isLive);
+    if (!ticket.isLive) return timeLimitFailure();
+    if (!reloaded) {
       return {
         success: false,
         wasReverted: false,
@@ -86,7 +93,7 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
       // Best-effort non-strict reveal so user sees the approximate neighborhood
       try {
         const approx = await resolveTargetRange(document, payload, { strict: false });
-        if (approx.range) {
+        if (approx.range && ticket.isLive) {
           editor.selection = selectionOf(approx.range);
           editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenter);
         }
@@ -106,7 +113,7 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
     const { resolution } = located;
     const plan = planEdit(located.snapshot, payload, resolution, 'direct');
     if (!plan.ok) {
-      if (plan.revealRange) {
+      if (plan.revealRange && ticket.isLive) {
         editor.selection = selectionOf(plan.revealRange);
         editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenter);
       }
@@ -310,22 +317,31 @@ async function revertDocumentToSnapshot(document: vscode.TextDocument, originalT
  * or a dirty buffer whose text equals disk (e.g. a refused save restored by hot exit); neither holds unsaved work, so
  * both are reverted to disk. VS Code only reverts dirty models, so a clean stale buffer first takes the disk text.
  * A dirty buffer that differs from disk is the user's unsaved work and is left alone. Returns false when still stale.
+ * mayChange is asked before each change; once it says no, nothing more is changed (a buffer left dirty with the disk
+ * text is the second case above, reverted by the next apply).
  */
-export async function reloadIfStaleOnDisk(editor: vscode.TextEditor): Promise<boolean> {
+export async function reloadIfStaleOnDisk(editor: vscode.TextEditor, mayChange: () => boolean = () => true): Promise<boolean> {
   const document = editor.document;
   if (document.uri.scheme !== 'file' || !fs.existsSync(document.uri.fsPath)) return true;
 
-  const diskText = () => fs.readFileSync(document.uri.fsPath, 'utf8');
-  const inSync = () => normalizeBaselineText(diskText()) === normalizeBaselineText(document.getText());
-  if (document.isDirty ? !inSync() : inSync()) return true;
+  // Non-UTF-8 files without a UTF-16 BOM (e.g. Windows-1252, Shift-JIS) cannot be compared as UTF-8: leave the
+  // editor's own decoded buffer alone rather than overwriting it with mojibake and refusing every apply.
+  const initialDisk = tryReadDiskText(document.uri.fsPath);
+  if (initialDisk === undefined) return true;
+
+  const inSync = (disk: string) => normalizeBaselineText(disk) === normalizeBaselineText(document.getText());
+  if (document.isDirty ? !inSync(initialDisk) : inSync(initialDisk)) return true;
 
   logger.warn('editorCommands', `Buffer for ${document.fileName} is out of step with disk; reloading before apply.`);
+  if (!mayChange()) return false;
   if (!document.isDirty) {
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-    await editor.edit((b) => b.replace(fullDocumentRange(document), normalizeBaselineText(diskText()).split('\n').join(eol)));
+    await editor.edit((b) => b.replace(fullDocumentRange(document), normalizeBaselineText(initialDisk).split('\n').join(eol)));
+    if (!mayChange()) return false;
   }
   await vscode.commands.executeCommand('workbench.action.files.revert', document.uri);
-  return !document.isDirty && inSync();
+  const afterDisk = tryReadDiskText(document.uri.fsPath);
+  return !document.isDirty && (afterDisk === undefined || inSync(afterDisk));
 }
 
 function fullDocumentRange(document: vscode.TextDocument): vscode.Range {

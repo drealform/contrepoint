@@ -58,6 +58,35 @@ public sealed class ConversationJournalCoordinatorTests
     }
 
     [Fact]
+    public async Task A_change_of_an_alternative_is_described_from_that_alternative_when_ids_repeat()
+    {
+        string journal = await JournalOf(sessionId => CodeTask(sessionId, 1, "Guard maxWords", "x") with
+        {
+            GraphJson = TaskSnapshotSerializer.Serialize(new TaskGraphSnapshot() with
+            {
+                ChangeSet = new ChangeSet("Low", "Pick one.", true, "None", Array.Empty<PlanChallenge>(), new[]
+                {
+                    new PlanAlternative("alt-a", "Guard", "d", true, new[]
+                    {
+                        new MutationTarget("c1", "src/Core/Title.cs", "Guard in the generator", "Generate", MutationAction.ReplaceBlock, "public string Generate(")
+                    }),
+                    new PlanAlternative("alt-b", "Validate", "d", false, new[]
+                    {
+                        new MutationTarget("c1", "src/Core/Options.cs", "Validate the options", "Validate", MutationAction.ReplaceBlock, "public void Validate(")
+                    })
+                }, Array.Empty<MutationTarget>()),
+                Mutations = new[]
+                {
+                    new MutationOverlay("alt-b", "c1", MutationState.Applied, MutationAction.ReplaceBlock, "public void Validate(", "code", false, null)
+                }
+            })
+        });
+
+        Assert.Contains("Validate the options", LineContaining(journal, "src/Core/Options.cs :: Validate [ReplaceBlock]"));
+        Assert.DoesNotContain("src/Core/Title.cs", journal);
+    }
+
+    [Fact]
     public async Task A_change_marked_done_says_so_and_does_not_claim_its_generated_code()
     {
         string journal = await JournalOf(id =>

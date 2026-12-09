@@ -25,7 +25,15 @@ public sealed partial class PlanCoordinator
             var ended = task with { Status = applied ? PlanTaskStatus.Applied : PlanTaskStatus.Rejected };
             var stopped = PauseTasksUsing(Replace(plan, ended), applied ? Array.Empty<Guid>() : new[] { taskId });
             ExpectErrorCheck(plan, ended);
-            await SaveAsync(await WithDriftAsync(stopped.Plan, ended)); // while its session still holds its final changes
+            try
+            {
+                await SaveAsync(await WithDriftAsync(stopped.Plan, ended)); // while its session still holds its final changes
+            }
+            catch
+            {
+                ForgetErrorChecks(new[] { ended });
+                throw;
+            }
             return (ActivePlan!, ended, stopped.Runs);
         });
         if (settled is not { } done) return;

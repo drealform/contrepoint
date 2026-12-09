@@ -197,12 +197,30 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         catch (OperationCanceledException ex)
         {
             Serilog.Log.Warning(ex, "[IPC-Flow] Handshake timed out after {ElapsedMs}ms. Fallback to Standalone.", sw.ElapsedMilliseconds);
+            await DropHalfOpenConnectionAsync().ConfigureAwait(false);
             NotifyStatus("Standalone Mode (Handshake Timeout)", false);
         }
         catch (Exception ex)
         {
             Serilog.Log.Error(ex, "[IPC-Flow] Handshake failed after {ElapsedMs}ms: {Message}. Fallback to Standalone.", sw.ElapsedMilliseconds, ex.Message);
+            await DropHalfOpenConnectionAsync().ConfigureAwait(false);
             NotifyStatus($"Standalone Mode ({ex.Message})", false);
+        }
+    }
+
+    /// <summary>
+    /// A handshake that failed after the pipe opened leaves it open: closed here, so "Standalone" also means not
+    /// connected (callers and the reconnect loop read <see cref="IsConnected"/>, and must not skip AdmitWorkspace).
+    /// </summary>
+    private async Task DropHalfOpenConnectionAsync()
+    {
+        try
+        {
+            await _bridge.DisconnectAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[IPC-Flow] Closing the pipe after a failed handshake failed.");
         }
     }
 
@@ -593,7 +611,10 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         // A peripheral without the method (an older Hands, the simulator) can answer with an object that has no lists.
         if (res is { IsSuccess: true, Result: { } payload })
         {
-            return new ReferenceExcerptsPayload(payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(), payload.UnresolvedSymbols ?? Array.Empty<string>());
+            return new ReferenceExcerptsPayload(
+                payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(),
+                payload.UnresolvedSymbols ?? Array.Empty<string>(),
+                payload.SkippedFiles ?? Array.Empty<string>());
         }
 
         throw new InvalidOperationException($"Hands could not resolve references: {res?.Error?.Message ?? "empty response"}.");

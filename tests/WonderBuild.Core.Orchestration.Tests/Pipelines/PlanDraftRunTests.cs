@@ -71,6 +71,27 @@ public sealed class PlanDraftRunTests
     }
 
     [Fact]
+    public async Task An_answer_stopped_at_the_output_limit_is_sent_back_as_truncated()
+    {
+        // The first call's closing progress says the model stopped at its output limit; the second is complete.
+        var cut = new Queue<bool>(new[] { true, false });
+        PlanDraftTransport transport = (prompt, onAnswer, ct) => SendCut(Valid, cut.Dequeue(), onAnswer, ct);
+
+        var progress = await RunAsync(transport);
+
+        Assert.True(Outcome(progress)!.Succeeded);
+        Assert.Equal(2, _tails.Count);
+        Assert.Contains("truncated", _tails[1].UserPrompt);
+    }
+
+    private static async IAsyncEnumerable<PromptExecutionProgress> SendCut(string answer, bool cutAtOutputLimit, Action<string> onAnswer, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        onAnswer(answer);
+        yield return new PromptExecutionProgress(answer, CutAtOutputLimit: cutAtOutputLimit);
+    }
+
+    [Fact]
     public async Task A_rejected_answer_is_sent_back_once_with_the_reason()
     {
         var progress = await RunAsync(Answers(ForwardNeed, Valid));

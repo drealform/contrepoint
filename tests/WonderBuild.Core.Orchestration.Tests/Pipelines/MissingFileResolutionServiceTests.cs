@@ -79,6 +79,46 @@ public sealed class MissingFileResolutionServiceTests : IDisposable
         Assert.Equal("C:/Workspace/src/WonderBuild.Core.Llm/Models.cs", result.ResolvedPaths[1]);
     }
 
+    [Theory]
+    [InlineData("App.cs")]
+    [InlineData("src/App.cs")]
+    public void APathSuffix_NeverMatchesInsideAFileName(string query)
+    {
+        var map = new WorkspaceSymbolMapPayload(
+            new[] { new FileSymbolOutline("C:/Workspace/src/WebApp.cs", new List<OutlineSymbol> { new("WebApp", "class", 1, 10) }) },
+            "C:/Workspace");
+
+        var result = MissingFileResolutionService.ResolveMatchingPaths(new[] { query }, map);
+
+        Assert.Empty(result.ResolvedPaths);
+        Assert.Equal(query, Assert.Single(result.UnmatchedQueries));
+    }
+
+    [Fact]
+    public void APathSuffix_PrefersWholeFolderNamesOverAPartialFolder()
+    {
+        var outlines = new List<FileSymbolOutline>
+        {
+            new("C:/Workspace/src/WonderBuild.Core/Types.cs", new List<OutlineSymbol> { new("CoreTypes", "class", 1, 10) }),
+            new("C:/Workspace/src/Core/Types.cs", new List<OutlineSymbol> { new("Types", "class", 1, 10) })
+        };
+
+        var result = MissingFileResolutionService.ResolveMatchingPaths(
+            new[] { "Core/Types.cs" }, new WorkspaceSymbolMapPayload(outlines, "C:/Workspace"));
+
+        Assert.Equal("C:/Workspace/src/Core/Types.cs", Assert.Single(result.ResolvedPaths));
+    }
+
+    [Fact]
+    public void AQueryThatIsNoValidPath_IsUnmatchedInsteadOfThrowing()
+    {
+        var map = new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), _root);
+
+        var result = MissingFileResolutionService.ResolveMatchingPaths(new[] { "src/a\0b.cs" }, map);
+
+        Assert.Equal("src/a\0b.cs", Assert.Single(result.UnmatchedQueries));
+    }
+
     [Fact]
     public void Stage4_ProximitySearch_RejectsWhenBelowThreshold_FlagsAsUnmatched()
     {

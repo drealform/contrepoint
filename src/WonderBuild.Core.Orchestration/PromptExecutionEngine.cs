@@ -325,7 +325,7 @@ public sealed class PromptExecutionEngine
             tail => PromptLayoutComposer.Compose(
                 resolvedContext.Ledger, runSegment, tail, forcedToolChoice, actualCachedTokens: 0, PlanDraftingPhase.PhaseId, PlanDraftingPhase.PhaseName),
             (composed, onAnswer, token) => ExecuteConsultationTransportLoopAsync(
-                profile, client, composed, reasoningEffort, token, composed.OutputSpec, onAnswer),
+                profile, client, composed, reasoningEffort, token, composed.OutputSpec, onAnswer, reportFailure: false),
             ct);
 
         await foreach (var progress in stream.WithCancellation(ct))
@@ -517,10 +517,12 @@ public sealed class PromptExecutionEngine
         string? reasoningEffort,
         [EnumeratorCancellation] CancellationToken ct,
         StructuredOutputSpec? output = null,
-        Action<string>? onAnswer = null)
+        Action<string>? onAnswer = null,
+        bool reportFailure = true)
     {
         string effectiveCacheKey = composed.Proof.SessionPrefixHash;
         int maxRetries = Math.Max(1, profile.MaxErrorRetriesBeforeFallback);
+        Exception? lastError = null;
 
         for (int attempt = 1; attempt <= maxRetries; attempt++)
         {
@@ -570,11 +572,13 @@ public sealed class PromptExecutionEngine
                     result.Content,
                     Usage: lastUsage,
                     StructuredPayload: verifiedComposition,
-                    LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [CACHE VERIFIED] {verdict}: {detail} (Session Hash: {composed.Proof.SessionPrefixHash})");
+                    LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [CACHE VERIFIED] {verdict}: {detail} (Session Hash: {composed.Proof.SessionPrefixHash})",
+                    CutAtOutputLimit: result.CutAtOutputLimit);
 
                 yield break;
             }
 
+            lastError = result.LastError ?? lastError;
             if (result.LastError != null && attempt < maxRetries)
             {
                 WonderBuild.Core.Telemetry.SystemHealthTelemetryStore.Instance.RecordErrorRetry(
@@ -588,6 +592,11 @@ public sealed class PromptExecutionEngine
                 await Task.Delay(1500 * attempt, ct);
             }
         }
+
+        // Every attempt failed: say so, or the run ends without an answer and is taken as completed. A caller that
+        // reports the failure itself (plan drafting: no answer) turns this off.
+        ct.ThrowIfCancellationRequested();
+        if (reportFailure) yield return new PromptExecutionProgress(string.Empty, StatusMessage: $"Error: {ChatContinuation.DescribeFailure(lastError)}");
     }
 
     public static Task<TransportAttemptResult> RunSingleTransportAttemptAsync(

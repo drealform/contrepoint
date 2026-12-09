@@ -615,12 +615,13 @@ public sealed class WorkspaceSymbolContextSource
 
         foreach (var o in outlines)
         {
-            if (customExcludes != null && ExclusionPatternMatcher.IsExcluded(o.FilePath, customExcludes))
+            string displayPath = WorkspaceSymbolFormatter.ToDisplayPath(o.FilePath, normalizedRoots);
+            if (customExcludes != null && ExclusionPatternMatcher.IsExcluded(displayPath, customExcludes))
             {
                 continue;
             }
 
-            if (inScope != null && !inScope(WorkspaceSymbolFormatter.ToDisplayPath(o.FilePath, normalizedRoots)))
+            if (inScope != null && !inScope(displayPath))
             {
                 continue;
             }

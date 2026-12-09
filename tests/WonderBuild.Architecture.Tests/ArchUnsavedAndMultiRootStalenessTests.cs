@@ -198,6 +198,77 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
     }
 
     [Fact]
+    public async Task MultiRoot_APathInTwoRootsWithDifferentOutlines_IsJudgedByTheOutlineOfTheRootItsTextIsReadFrom()
+    {
+        string root1 = CreateTempDir("WB_ArchRoot1");
+        string root2 = CreateTempDir("WB_ArchRoot2");
+        try
+        {
+            // Program.cs: the same method, moved two lines down (and re-typed) in root 2.
+            const string program1 = "class Program\n{\n    void Run()\n    {\n    }\n}\n";
+            const string program2 = "class Program\n{\n    // one\n    // two\n    int Run(int x)\n    {\n    }\n}\n";
+            // Other.cs: a different class in each root.
+            const string other1 = "class Alpha\n{\n    void Go()\n    {\n    }\n}\n";
+            const string other2 = "class Beta\n{\n    void Stop()\n    {\n    }\n}\n";
+            WriteFile(root1, "src/Program.cs", program1);
+            WriteFile(root2, "src/Program.cs", program2);
+            WriteFile(root1, "src/Other.cs", other1);
+            WriteFile(root2, "src/Other.cs", other2);
+
+            var run1 = new OutlineSymbol("Run()", "method", 3, 5);
+            var go1 = new OutlineSymbol("Go()", "method", 3, 5);
+            FileSymbolOutline Outline(string root, string rel, OutlineSymbol type) => new(Path.Combine(root, rel).Replace('\\', '/'), new[] { type });
+            var program1Outline = Outline(root1, "src/Program.cs", new OutlineSymbol("Program", "class", 1, 6, new[] { run1 }));
+            var program2Outline = Outline(root2, "src/Program.cs", new OutlineSymbol("Program", "class", 1, 8, new[] { new OutlineSymbol("Run(int)", "method", 5, 7) }));
+            var other1Outline = Outline(root1, "src/Other.cs", new OutlineSymbol("Alpha", "class", 1, 6, new[] { go1 }));
+            var other2Outline = Outline(root2, "src/Other.cs", new OutlineSymbol("Beta", "class", 1, 6, new[] { new OutlineSymbol("Stop()", "method", 3, 5) }));
+
+            // Both anchors were synced against root 1, the root whose file is read (the first holding it).
+            var runAnchor = new ArchAnchor("src/Program.cs", "Program.Run", "method",
+                ArchSymbolUtilities.ComputeSignatureHash(program1Outline, run1, program1), 3, 5, "1111111", HashVersion: ArchSymbolUtilities.CurrentHashVersion);
+            var goAnchor = new ArchAnchor("src/Other.cs", "Alpha.Go", "method",
+                ArchSymbolUtilities.ComputeSignatureHash(other1Outline, go1, other1), 3, 5, "1111111", HashVersion: ArchSymbolUtilities.CurrentHashVersion);
+            var level1 = new ArchLevel1Graph(
+                "sub:core",
+                new[]
+                {
+                    new ArchStepNode("step:run", "sub:core", "Run", "Runs", ArchStepKind.Step, new[] { runAnchor }),
+                    new ArchStepNode("step:go", "sub:core", "Go", "Goes", ArchStepKind.Step, new[] { goAnchor })
+                },
+                Array.Empty<ArchStepEdge>(),
+                SyncedCommitSha: "1111111");
+            var arch = new WorkspaceArchitectureRecord(
+                "ws-multi", root1,
+                new[] { new ArchSubsystemNode("sub:core", "Core", "Core", new[] { "src/**" }, "src", Level1Graph: level1) },
+                Array.Empty<ArchSubsystemEdge>());
+            // Root 2's outlines come last.
+            var map = new WorkspaceSymbolMapPayload(
+                new[] { program1Outline, other1Outline, program2Outline, other2Outline },
+                root1,
+                new[] { root1, root2 });
+
+            var report = await new ArchStalenessEvaluator(new FakeWorkspaceGit()).EvaluateAsync(true, arch, map);
+            var steps = report.SubsystemResults["sub:core"].StepResults;
+
+            // Root 1's text read against root 1's outline: unchanged, never Drifted or a missing symbol.
+            Assert.Equal(ArchNodeStaleness.Clean, steps["step:run"].Staleness);
+            Assert.Equal(ArchNodeStaleness.Clean, steps["step:go"].Staleness);
+            Assert.Equal(new[] { "src/Other.cs", "src/Program.cs" }, report.MultiRootCollisions);
+
+            // The order the outlines are listed in does not matter.
+            var reversed = map with { Outlines = map.Outlines.Reverse().ToList() };
+            var again = (await new ArchStalenessEvaluator(new FakeWorkspaceGit()).EvaluateAsync(true, arch, reversed)).SubsystemResults["sub:core"].StepResults;
+            Assert.Equal(ArchNodeStaleness.Clean, again["step:run"].Staleness);
+            Assert.Equal(ArchNodeStaleness.Clean, again["step:go"].Staleness);
+        }
+        finally
+        {
+            TryDeleteDirectory(root1);
+            TryDeleteDirectory(root2);
+        }
+    }
+
+    [Fact]
     public async Task SingleRoot_QueriesOnlyThePrimaryRoot_AndReportsNoCollisions()
     {
         var git = new FakeWorkspaceGit();
@@ -305,11 +376,11 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
         return dir;
     }
 
-    private static void WriteFile(string root, string rel)
+    private static void WriteFile(string root, string rel, string text = "class X { void Run() { } }\n")
     {
         string full = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllText(full, "class X { void Run() { } }\n");
+        File.WriteAllText(full, text);
     }
 
     private static void TryDeleteDirectory(string dir)

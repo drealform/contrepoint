@@ -152,7 +152,7 @@ public sealed class HostAttachTests
 
         target.RaiseSwitchRequested(B(HostAttachReason.Reconnect));
 
-        await Eventually.WaitAsync(() => target.Switches.Count == 1);
+        await target.Switched.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(1, dialog.Calls);
     }
 
@@ -167,7 +167,7 @@ public sealed class HostAttachTests
         target.RaiseConnectionLost();
         var request = coordinator.HandleAsync(B(HostAttachReason.Startup));
 
-        await Eventually.WaitAsync(() => dialog.Titles.Count == 1);
+        await dialog.Asked.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(HostAttachPolicy.ConnectionLostTitle, dialog.Titles[0]);
         Assert.Contains("'FolderB'", dialog.Messages[0]);
         Assert.False(request.IsCompleted); // the question waits for OK
@@ -188,7 +188,7 @@ public sealed class HostAttachTests
         var coordinator = Create(target, dialog);
 
         var asking = coordinator.HandleAsync(B(HostAttachReason.Startup));
-        await Eventually.WaitAsync(() => dialog.Titles.Count == 1);
+        await dialog.Asked.WaitAsync(TimeSpan.FromSeconds(30));
         await coordinator.HandleAsync(new HostCandidate("pipe-c", @"C:\Dev\FolderC", "FolderC", HostAttachReason.Startup));
 
         first.SetResult(1); // Not now for FolderB
@@ -210,7 +210,7 @@ public sealed class HostAttachTests
         Assert.False(status!().Connected);
         attach!(new BrainAttachRequest("pipe-b", RootB, "FolderB", BrainControlProtocol.ReasonCommand));
 
-        await Eventually.WaitAsync(() => target.Switches.Count == 1);
+        await target.Switched.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -257,7 +257,12 @@ public sealed class HostAttachTests
         var requests = new List<HostCandidate>();
         int lost = 0;
         sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
-        sync.ConnectionLost += () => Interlocked.Increment(ref lost);
+        var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.ConnectionLost += () =>
+        {
+            Interlocked.Increment(ref lost);
+            connectionLost.TrySetResult();
+        };
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task);
@@ -267,7 +272,8 @@ public sealed class HostAttachTests
         // The editor goes away on its own: lost, reported once; tasks wait.
         closeA.SetResult();
         await handsA.WaitAsync(TimeSpan.FromSeconds(5));
-        await Eventually.WaitAsync(() => sync.IsConnectionLost);
+        await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30)); // raised after IsConnectionLost is set
+        Assert.True(sync.IsConnectionLost);
         Assert.Equal(1, lost);
         Assert.Equal(KeyA, sync.WorkspaceKey);
 
@@ -382,6 +388,9 @@ public sealed class HostAttachTests
         public string? WorkspaceName { get; set; }
         public bool IsConnectionLost { get; set; }
         public List<string> Switches { get; } = new();
+        private readonly TaskCompletionSource _switched = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Completes once the first switch is recorded.</summary>
+        public Task Switched => _switched.Task;
         public Action<string>? OnSwitch { get; set; }
         public event Action<HostCandidate>? WorkspaceSwitchRequested;
         public event Action? ConnectionLost;
@@ -393,6 +402,7 @@ public sealed class HostAttachTests
         {
             OnSwitch?.Invoke(confirmed.PipeName);
             lock (Switches) Switches.Add(confirmed.PipeName);
+            _switched.TrySetResult();
             return Task.CompletedTask;
         }
     }
@@ -407,6 +417,9 @@ public sealed class HostAttachTests
         public string LastMessage { get; private set; } = string.Empty;
         public List<string> Titles { get; } = new();
         public List<string> Messages { get; } = new();
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Completes once the first dialog (a question or an OK) is shown.</summary>
+        public Task Asked => _asked.Task;
 
         public Task<bool> ConfirmAsync(string title, string message, CancellationToken ct = default) =>
             throw new InvalidOperationException("Only the choice dialog is expected.");
@@ -418,6 +431,7 @@ public sealed class HostAttachTests
                 Titles.Add(title);
                 Messages.Add(message);
             }
+            _asked.TrySetResult();
             if (choices.SequenceEqual(new[] { HostAttachPolicy.OkChoice })) return OkAnswer;
 
             Calls++;

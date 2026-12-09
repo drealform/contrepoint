@@ -80,9 +80,9 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
                 int tokens = TotalEstimatedTokens;
                 string sizeText;
                 if (bytes >= 1024 * 1024)
-                    sizeText = $"{bytes / (1024.0 * 1024.0):0.2} MB";
+                    sizeText = $"{bytes / (1024.0 * 1024.0):0.00} MB";
                 else if (bytes >= 1024)
-                    sizeText = $"{bytes / 1024.0:0.1} KB";
+                    sizeText = $"{bytes / 1024.0:0.0} KB";
                 else
                     sizeText = $"{bytes:N0} B";
 

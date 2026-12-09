@@ -186,7 +186,8 @@ public static class PredecessorDeltaPrompt
         return queue.Select(m => (m, TargetOf(snapshot.ChangeSet, m)));
     }
 
-    private static MutationTarget? TargetOf(ChangeSet? changeSet, MutationOverlay change)
+    /// <summary>The change's target: looked up in its own scope first, since ids repeat across alternatives.</summary>
+    internal static MutationTarget? TargetOf(ChangeSet? changeSet, MutationOverlay change)
     {
         if (changeSet == null) return null;
         var id = new ScopedMutationId(change.ScopeId, change.MutationId);

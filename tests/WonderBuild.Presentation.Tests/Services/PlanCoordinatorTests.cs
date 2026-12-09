@@ -29,6 +29,9 @@ public sealed class PlanCoordinatorTests : IDisposable
 
     public void Dispose() => _plans.Dispose();
 
+    /// <summary>Settling runs the next task in the background (from the engine event); waits until that work, and what it started, has ended.</summary>
+    private Task Idle() => _plans.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
     private static PlannedTask Task(int order, string prompt, params PlannedTask[] dependsOn) => PlanTestData.Task(order, prompt, needs: dependsOn);
 
     private PlanRecord Plan(params PlannedTask[] tasks) => PlanTestData.Plan(tasks, sessionId: _session, profile: "PlanProfile", reasoning: "Medium");
@@ -63,7 +66,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _engine.Set(0, MutationLifecycleState.Applied);
         Assert.Equal(new[] { "first" }, _executor.Ran); // one change still open
         _engine.Set(1, MutationLifecycleState.Discarded);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
         Assert.Equal(new[] { "first", "second" }, _executor.Ran);
@@ -82,7 +85,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         await _plans.StartAsync(Plan(first, second));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(_executor.TaskIds[0], check.Checked.Single());
         Assert.True(Current(first).HoldsForErrors);
@@ -104,7 +107,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _plans.ErrorCheck = new FakeErrorCheck("1 new error(s)");
         await _plans.StartAsync(Plan(first, second));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(new[] { "first" }, _executor.Ran);
 
         await _plans.ResumeAsync(_plans.ActivePlan!.Id);
@@ -122,7 +125,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         await _plans.StartAsync(Plan(only));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.False(Current(only).HoldsForErrors);
         Assert.Contains("1 new error(s)", Current(only).Warnings!);
@@ -138,10 +141,50 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         await _plans.StartAsync(Plan(first, second));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(new[] { "first", "second" }, _executor.Ran);
         Assert.Null(Current(first).Warnings);
+    }
+
+    /// <summary>A plan store whose saves fail while <see cref="FailSaves"/> is set.</summary>
+    private sealed class FailingPlanRepository(IPlanRepository inner) : IPlanRepository
+    {
+        public bool FailSaves { get; set; }
+
+        public Task<PlanRecord?> GetPlanAsync(Guid id, CancellationToken ct = default) => inner.GetPlanAsync(id, ct);
+        public Task<IReadOnlyList<PlanRecord>> ListPlansAsync(Guid sessionId, CancellationToken ct = default) => inner.ListPlansAsync(sessionId, ct);
+        public Task SavePlanAsync(PlanRecord plan, CancellationToken ct = default) =>
+            FailSaves ? throw new System.IO.IOException("The plan could not be saved.") : inner.SavePlanAsync(plan, ct);
+        public Task SavePlansAsync(IReadOnlyList<PlanRecord> plans, CancellationToken ct = default) => inner.SavePlansAsync(plans, ct);
+        public Task DeletePlanAsync(Guid planId, CancellationToken ct = default) => inner.DeletePlanAsync(planId, ct);
+        public Task<IReadOnlyList<TaskRecord>> ListPlanTasksAsync(Guid planId, CancellationToken ct = default) => inner.ListPlanTasksAsync(planId, ct);
+    }
+
+    [Fact]
+    public async Task A_settle_whose_save_fails_does_not_leave_the_plan_waiting_for_an_error_check()
+    {
+        var store = new FailingPlanRepository(_store);
+        using var plans = new PlanCoordinator(store, _executor, _executor, _executor, _delta, new PlanChainingSetting(() => _chained), _completed);
+        plans.ErrorCheck = new FakeErrorCheck(null);
+        var staged = Task(0, "staged") with { Status = PlanTaskStatus.Staged, TaskRecordId = Guid.NewGuid() };
+        var next = Task(1, "next");
+        var saved = Plan(staged, next) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+        await plans.ResumeAsync(saved.Id);
+
+        store.FailSaves = true;
+        await Assert.ThrowsAsync<System.IO.IOException>(() => plans.SettleTaskAsync(staged.Id, applied: true));
+
+        // No check runs for a settle that was never saved, so nothing may wait for one.
+        Assert.False(plans.IsCheckingForErrors(saved.Id));
+
+        store.FailSaves = false;
+        await plans.SettleTaskAsync(staged.Id, applied: true);
+        await plans.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(PlanTaskStatus.Applied, plans.ActivePlan!.Tasks.Single(t => t.Id == staged.Id).Status);
+        Assert.Equal(new[] { "next" }, _executor.Ran);
     }
 
     private sealed class FakeErrorCheck(string? errors) : IPlanErrorCheck
@@ -179,7 +222,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         await _plans.StartAsync(Plan(first, dependent, independent));
         _engine.Set(0, MutationLifecycleState.Discarded);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Rejected, Current(first).Status);
         Assert.Equal(PlanTaskStatus.Paused, Current(dependent).Status);
@@ -200,7 +243,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(first.Prompt, "src/A.cs");
         await _plans.StartAsync(Plan(first, dependent));
         _engine.Set(0, MutationLifecycleState.Discarded);
-        await _executor.Idle();
+        await Idle();
 
         await _plans.ResolvePausedAsync(dependent.Id, regenerate: false);
 
@@ -217,7 +260,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(first.Prompt, "src/A.cs");
         await _plans.StartAsync(Plan(first, second, third));
         _engine.Set(0, MutationLifecycleState.Discarded);
-        await _executor.Idle();
+        await Idle();
 
         await _plans.ResolvePausedAsync(second.Id, regenerate: false);
 
@@ -261,12 +304,12 @@ public sealed class PlanCoordinatorTests : IDisposable
         // Its change was applied while another run held the staging area: history keeps the state, no event counted.
         _executor.ShowOtherRun();
         _executor.SavesState(firstRun, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Staged, Current(first).Status);
 
         // The user goes back to the task's tab: history restores its run with every change already final.
         _executor.ShowRun(firstRun);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
         Assert.Equal(new[] { "first", "second" }, _executor.Ran);
@@ -285,7 +328,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.StagedRunId = Guid.NewGuid();
         _engine.Load("src/Other.cs");
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Staged, Current(first).Status);
         Assert.Equal(new[] { "first" }, _executor.Ran);
@@ -294,7 +337,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.StagedRunId = firstRun;
         _engine.Load("src/A.cs");
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
         Assert.Equal(new[] { "first", "second" }, _executor.Ran);
@@ -309,7 +352,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         await _plans.StartAsync(Plan(first, second));
 
         await _plans.RejectTaskAsync(first.Id);
-        await _executor.Idle();
+        await Idle();
 
         Assert.All(_engine.Items, i => Assert.Equal(MutationLifecycleState.Discarded, i.State));
         Assert.Equal(PlanTaskStatus.Rejected, Current(first).Status);
@@ -325,7 +368,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _engine.Set(0, MutationLifecycleState.Applied);
 
         await _plans.RejectTaskAsync(first.Id);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(MutationLifecycleState.Applied, _engine.Items[0].State);
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
@@ -341,7 +384,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.ShowOtherRun(); // another history tab holds the staging area
 
         await _plans.RejectTaskAsync(first.Id);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(new[] { firstRun }, _executor.StagedPlanRuns);
         Assert.Equal(PlanTaskStatus.Rejected, Current(first).Status);
@@ -357,7 +400,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         await _plans.StartAsync(Plan(first, second, third));
         var firstRun = _executor.TaskIds.Single();
         await _plans.RejectTaskAsync(first.Id);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Paused, Current(third).Status); // paused through second (decision 45)
         _executor.ShowOtherRun(); // the user looked at another tab meanwhile
 
@@ -371,7 +414,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         // Applying its changes now settles it as usual, and the task that needs it runs.
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
         Assert.Equal(new[] { "first", "second", "third" }, _executor.Ran);
     }
@@ -385,7 +428,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(independent.Prompt, "src/B.cs");
         await _plans.StartAsync(Plan(first, independent));
         await _plans.RejectTaskAsync(first.Id);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Staged, Current(independent).Status); // the plan went on
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _plans.ReopenTaskAsync(first.Id));
@@ -691,7 +734,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         _engine.Load("src/Other.cs"); // the engine holds some other task's changes
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Empty(_executor.Ran);
 
         await _plans.SettleTaskAsync(staged.Id, applied: true);
@@ -843,7 +886,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(first.Prompt, "src/A.cs");
         await _plans.StartAsync(Plan(first, second));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(new[] { "first", "second" }, _executor.Ran); // the plan already moved on
         PlanRecord? changed = null;
         _plans.PlanChanged += p => changed = p;
@@ -964,7 +1007,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         // A applied in its own session: it settles alone, its session goes, B may be applied, C starts with B's changes only.
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(a).Status);
         Assert.Equal(PlanTaskStatus.Staged, Current(b).Status);
@@ -976,7 +1019,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         // B settled on its own session, unshown: C's session is untouched and C may now be applied.
         _executor.Own(bRun).Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(b).Status);
         Assert.False(_executor.HasOwn(bRun));
@@ -991,7 +1034,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         var bRun = _executor.TaskIds[1];
 
         await _plans.RejectTaskAsync(b.Id);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Rejected, Current(b).Status);
         Assert.Empty(_executor.StagedPlanRuns); // its live session was used: nothing restored, nothing shown
@@ -1011,14 +1054,14 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         // A applied with new errors: the plan holds, so C (which only needed A applied) does not start.
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.True(Current(a).HoldsForErrors);
         Assert.Equal(PlanTaskStatus.Pending, Current(c).Status);
         Assert.Equal(2, _executor.Ran.Count());
 
         // B applied clean meanwhile: checked on its own, and A still holds the plan.
         _executor.Own(bRun).Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(new[] { aRun, bRun }, check.Checked);
         Assert.Equal(PlanTaskStatus.Applied, Current(b).Status);
         Assert.True(Current(a).HoldsForErrors);
@@ -1087,11 +1130,11 @@ public sealed class PlanCoordinatorTests : IDisposable
         Assert.StartsWith("Apply task 1 first", _executor.ApplyBlocks[bRun]);
 
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Null(_executor.ApplyBlocks[bRun]);
 
         _executor.Own(bRun).Set(0, final);
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(settled, Current(b).Status);
         Assert.False(_executor.HasOwn(bRun));
@@ -1114,13 +1157,16 @@ public sealed class PlanCoordinatorTests : IDisposable
         else _executor.Stages(WithDelta("B", "A"), "src/B.cs");
 
         var running = _plans.StartAsync(Plan(a, b, c, d));
-        await _executor.Idle();
+        // The start is the caller's own work, not background work: wait for B to block, or for the start to end.
+        if (bGenerating) await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5));
+        else await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await Idle();
         Assert.Equal(bGenerating ? PlanTaskStatus.Generating : PlanTaskStatus.Staged, Current(b).Status);
         var bRun = _executor.TaskIds[1];
 
         await _plans.RejectTaskAsync(a.Id);
         await running.WaitAsync(TimeSpan.FromSeconds(5));
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Rejected, Current(a).Status);
         Assert.Equal(PlanTaskStatus.Paused, Current(b).Status);
@@ -1202,7 +1248,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         // A applied: C would start on B, but a stale B is no base.
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Applied, Current(a).Status);
         Assert.Equal(PlanTaskStatus.Pending, Current(c).Status);
         Assert.Equal(2, _executor.Runs.Count);
@@ -1242,7 +1288,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(first.Prompt, "src/A.cs");
         await _plans.StartAsync(Plan(first));
         _engine.Set(0, MutationLifecycleState.Applied);
-        await _executor.Idle();
+        await Idle();
         Assert.Equal(PlanTaskStatus.Applied, Current(first).Status);
 
         await _plans.RegenerateRunAsync(first.Id);
@@ -1337,13 +1383,15 @@ public sealed class PlanCoordinatorTests : IDisposable
         var release = new TaskCompletionSource();
         _completed.Blocks = release.Task;
 
+        // A pause, not Idle(): A's settle is held on its drift check until release, so the coordinator is not idle.
+        // The pauses give a wrong start a chance to happen before the check is saved.
         _engine.Set(0, MutationLifecycleState.Applied); // A settles; its drift check is still running
-        await _executor.Idle();
+        await System.Threading.Tasks.Task.Delay(10);
         var resumed = _plans.ResumeAsync(planId); // a start decision meanwhile
-        await _executor.Idle();
+        await System.Threading.Tasks.Task.Delay(10);
         release.SetResult();
         await resumed.WaitAsync(TimeSpan.FromSeconds(5));
-        await _executor.Idle();
+        await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(a).Status);
         Assert.NotNull(Current(b).StaleReason);
@@ -1614,9 +1662,6 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         /// <summary>A later run of <paramref name="prompt"/> no longer blocks (one already blocking waits on).</summary>
         public void StopsBlocking(string prompt) => _blocking.Remove(prompt);
-
-        /// <summary>Settling runs the next task in the background (from the engine event); wait for it.</summary>
-        public Task Idle() => System.Threading.Tasks.Task.Delay(10);
 
         public async Task<TaskOutcome?> RunPlanTaskAsync(PlanTaskRun run, CancellationToken ct)
         {

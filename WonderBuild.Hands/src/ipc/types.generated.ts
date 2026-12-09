@@ -141,6 +141,7 @@ export interface ReferenceExcerpt {
 export interface ReferenceExcerptsPayload {
   excerpts: ReferenceExcerpt[];
   unresolvedSymbols: string[];
+  skippedFiles?: string[] | null;
 }
 
 export interface DiagnosticsRequest {

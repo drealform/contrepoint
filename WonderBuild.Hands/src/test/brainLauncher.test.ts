@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import fs = require('fs');
-import { GODOT_BRAIN_ARG, isGodotHost, buildBrainSpawnEnv, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
+import { GODOT_BRAIN_ARG, hasBrainEverConnected, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
 
 describe('resolveBrainPath debug marker', () => {
   let extDir: string;
@@ -169,5 +169,10 @@ describe('resolveAutomationEnv', () => {
     const logged: string[] = [];
     assert.deepEqual(resolveAutomationEnv(config({ allowAutomationAgent: { globalValue: true } }), (m) => logged.push(m)), {});
     assert.deepEqual(logged, []);
+  });
+
+  it('markBrainConnected records that a Brain connected to this window', () => {
+    markBrainConnected();
+    assert.equal(hasBrainEverConnected(), true);
   });
 });

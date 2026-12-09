@@ -233,6 +233,7 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
 
         bool pipeBroken = false;
         Exception? writeException = null;
+        NamedPipeClientStream? writtenTo = null;
 
         // INVARIANT: the timeout runs from here, over the wait for the write lock, the write and the answer. A write
         // blocks while Hands is not reading the pipe; timed only from after the write, it would block for good and
@@ -253,7 +254,9 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
 
         try
         {
-            // A local copy: a disconnect clears _writer under the connection lock, not this one.
+            // Local copies: a disconnect clears both under the connection lock, not this one. The stream is read first,
+            // so a reconnect between the two reads can only pair an old stream with the new writer, never the reverse.
+            writtenTo = _pipeStream;
             var writer = _writer;
             if (writer == null || !IsConnected)
             {
@@ -313,7 +316,9 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
         if (pipeBroken)
         {
             string what = writeException is TimeoutException ? "stopped reading the pipe" : "pipe broke during write";
-            await DisconnectAndNotifyAsync(new IOException($"The Contrepoint extension {what}.", writeException)).ConfigureAwait(false);
+            // INVARIANT: a failed write ends only the connection it was written on. The read loop may have seen the same
+            // break first and a reconnect may already have opened a new connection, which must stay open.
+            await DisconnectAndNotifyAsync(new IOException($"The Contrepoint extension {what}.", writeException), onlyIfCurrent: writtenTo).ConfigureAwait(false);
             throw writeException!;
         }
 
@@ -413,8 +418,9 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
         }
 
         FailPendingRequests(new ObjectDisposedException(nameof(NamedPipeBridgeClient)));
-        _writeLock.Dispose();
-        _lifecycleLock.Dispose();
+        // Neither lock is disposed: a write ended by the cleanup above may still be on its way to Release _writeLock, and
+        // the read loop, woken by the pipe closing, still takes _lifecycleLock to disconnect (DisconnectAndNotifyAsync).
+        // A SemaphoreSlim that never handed out its wait handle holds nothing that needs disposing.
     }
 
     private async Task DisconnectAndNotifyAsync(Exception failureReason, NamedPipeClientStream? onlyIfCurrent = null)
@@ -461,10 +467,12 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
         {
             if (writer != null) await writer.DisposeAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // Hands already closed its end: disposing the writer flushes into a broken pipe, and there is nobody left to
-            // receive anything, so the release goes on.
+            // receive anything, so the release goes on. InvalidOperationException: a write is still stuck in the writer
+            // (Hands not reading); disposing the pipe below ends it. Either way the caller must still fail the pending
+            // requests and raise Disconnected.
             Serilog.Log.Debug("[IPC-Pipe] Writer of '{PipeName}' disposed after the pipe broke: {Message}", _pipeName, ex.Message);
         }
         finally

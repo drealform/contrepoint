@@ -124,7 +124,8 @@ internal sealed class DiscoveryStage : IPipelineStage
                     run.Settings.AgentProfiles,
                     ct,
                     scopeExtraPromptIds: _promptSet.DiscoveryExtraIds,
-                    architecturalScope: archScope?.ArchitecturalScopeText);
+                    architecturalScope: archScope?.ArchitecturalScopeText,
+                    workspaceRoot: run.SymbolMap.WorkspaceRoot);
 
                 if (discovery.CacheLog != null)
                 {

@@ -42,6 +42,9 @@ public sealed class HandsPackage : AsyncPackage
     private const int LaunchBrainId = 0x0101;
     private const int CloseBrainId = 0x0102;
 
+    /// <summary>How long closing waits for the Brain to take window/hostDetaching (VS Code Hands waits as long).</summary>
+    private static readonly TimeSpan DetachTimeout = TimeSpan.FromMilliseconds(500);
+
     private HandsLog? _log;
     private VsEditorHost? _editor;
     private HandsCommands? _commands;
@@ -96,7 +99,11 @@ public sealed class HandsPackage : AsyncPackage
             _scope = new BrainScope(_pipe.Scope, _pipe.Name, Environment.GetEnvironmentVariable(ProfileRootEnv)?.Trim() is { Length: > 0 } root ? root : null);
             _server = new HandsPipeServer(_pipe.Name, router, _log.Write);
             _commands.Notify = _server.Notify;
-            _server.Connected += () => _ = _commands.OnBrainConnectedAsync(DisposalToken);
+            _server.Connected += () =>
+            {
+                _brain?.MarkConnected();
+                _ = _commands.OnBrainConnectedAsync(DisposalToken);
+            };
             _server.Start();
             await _editor.WatchProblemsAsync(cancellationToken);
             _log.Write($"Hands {_editor.Identity.HandsVersion} serving pipe '{_pipe.Name}' ({_pipe.Scope}).");
@@ -230,11 +237,25 @@ public sealed class HandsPackage : AsyncPackage
             if (!await _brain.WaitForGracefulCloseAsync(() => server.IsConnected, BrainLauncher.GracefulCloseTimeout, DisposalToken))
             {
                 _log?.Write($"Close Brain: the Brain did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending the one this window started, if any.");
+                _brain.EndStartedBrain();
             }
+            await _editor.ShowMessageAsync("Contrepoint: the Contrepoint app is closed.", isWarning: false, DisposalToken);
+            return;
         }
-        // A Brain this window started that hangs, or never connected; nothing else is touched.
-        _brain.EndStartedBrain();
-        await _editor.ShowMessageAsync("Contrepoint: the Contrepoint app is closed.", isWarning: false, DisposalToken);
+
+        // Not connected: only end a Brain this window started that never connected. A Brain that already connected once
+        // may now be in use by another editor window, so it is left running. One this window started that has already
+        // exited is simply closed: there is nothing left running to report.
+        if (!_brain.EverConnected || _brain.StartedBrainHasExited)
+        {
+            _brain.EndStartedBrain();
+            await _editor.ShowMessageAsync("Contrepoint: the Contrepoint app is closed.", isWarning: false, DisposalToken);
+        }
+        else
+        {
+            _log?.Write("Close Brain: not connected to the Brain (it may be in use by another window); leaving the app running.");
+            await _editor.ShowMessageAsync("Contrepoint: the app is not connected to this window and was left running.", isWarning: false, DisposalToken);
+        }
     }
 
     /// <summary>
@@ -279,10 +300,18 @@ public sealed class HandsPackage : AsyncPackage
         base.Dispose(disposing);
     }
 
-    /// <summary>Stops serving the pipe; Visual Studio disposes packages on its UI thread.</summary>
+    /// <summary>
+    /// Stops serving the pipe; Visual Studio disposes packages on its UI thread. A connected Brain is told this window is
+    /// leaving (window/hostDetaching) and stays open, as with VS Code; it is never closed from here.
+    /// </summary>
     private void Close()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (_server != null)
+        {
+            // Never needs the UI thread, and waits at most DetachTimeout: closing Visual Studio does not hang on the Brain.
+            ThreadHelper.JoinableTaskFactory.Run(() => _server.DetachAsync(DetachTimeout));
+        }
         _server?.Dispose();
         _pipe?.Dispose();
         _commands?.Dispose();

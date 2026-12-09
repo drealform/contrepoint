@@ -42,6 +42,31 @@ public sealed class SchemaConvertersTests
         Assert.Equal(expected, result.Category);
     }
 
+    private sealed record ChallengeContainer(
+        [property: JsonPropertyName("category"), JsonConverter(typeof(FlexibleChallengeCategoryConverter))]
+        ChallengeCategory Category,
+        [property: JsonPropertyName("level"), JsonConverter(typeof(FlexibleChallengeLevelConverter))]
+        ChallengeLevel Level,
+        [property: JsonPropertyName("note")]
+        string? Note
+    );
+
+    [Theory]
+    [InlineData("{\"category\":{\"name\":\"logic\"},\"level\":\"high\",\"note\":\"kept\"}", ChallengeCategory.Architecture, ChallengeLevel.High)]
+    [InlineData("{\"category\":[\"logic\",\"race\"],\"level\":\"high\",\"note\":\"kept\"}", ChallengeCategory.Architecture, ChallengeLevel.High)]
+    [InlineData("{\"category\":\"logic\",\"level\":{\"value\":\"high\"},\"note\":\"kept\"}", ChallengeCategory.Logic, ChallengeLevel.Moderate)]
+    [InlineData("{\"category\":\"logic\",\"level\":[1,[2]],\"note\":\"kept\"}", ChallengeCategory.Logic, ChallengeLevel.Moderate)]
+    [InlineData("{\"category\":7,\"level\":null,\"note\":\"kept\"}", ChallengeCategory.Architecture, ChallengeLevel.Moderate)]
+    public void FlexibleChallengeConverters_ObjectOrArrayValue_FallsBackToTheDefaultAndKeepsParsing(string json, ChallengeCategory category, ChallengeLevel level)
+    {
+        var result = JsonSerializer.Deserialize<ChallengeContainer>(json);
+
+        Assert.NotNull(result);
+        Assert.Equal(category, result.Category);
+        Assert.Equal(level, result.Level);
+        Assert.Equal("kept", result.Note);
+    }
+
     [Fact]
     public void FlexibleChallengeCategoryConverter_SerializesToLowercaseString()
     {

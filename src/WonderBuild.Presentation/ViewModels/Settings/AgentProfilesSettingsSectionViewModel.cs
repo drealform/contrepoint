@@ -26,6 +26,9 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     /// <summary>Each profile's name and stored key as loaded or last saved, to write only what changed.</summary>
     private readonly Dictionary<AgentProfileItemViewModel, (string ProfileName, string ApiKey)> _loadedKeys = new();
 
+    /// <summary>Last non-blank unique name observed for each profile item, so renames propagate to references.</summary>
+    private readonly Dictionary<AgentProfileItemViewModel, string> _lastProfileNames = new();
+
     public string SectionTitle => "Agent Profiles";
 
     public ObservableCollection<AgentProfileItemViewModel> Profiles { get; } = new();
@@ -75,6 +78,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
         Profiles.Clear();
 
         _loadedKeys.Clear();
+        _lastProfileNames.Clear();
         string[] profileNames = settings.AgentProfiles.Select(p => p.ProfileName).ToArray();
         foreach (var profile in settings.AgentProfiles)
         {
@@ -98,6 +102,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             }
             itemVm.ApiKey = stored;
             _loadedKeys[itemVm] = (profile.ProfileName, stored);
+            _lastProfileNames[itemVm] = profile.ProfileName;
 
             itemVm.PropertyChanged += OnProfileItemPropertyChanged;
             Profiles.Add(itemVm);
@@ -196,6 +201,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             PassReasoningEffort = true
         });
 
+        _lastProfileNames[item] = newName;
         item.PropertyChanged += OnProfileItemPropertyChanged;
         Profiles.Add(item);
         SelectedProfile = item;
@@ -208,15 +214,40 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
 
         var toRemove = SelectedProfile;
         toRemove.PropertyChanged -= OnProfileItemPropertyChanged;
+        string trackedName = _lastProfileNames.TryGetValue(toRemove, out var lastName) ? lastName : toRemove.ProfileName;
+        _lastProfileNames.Remove(toRemove);
 
         int index = Profiles.IndexOf(toRemove);
         Profiles.Remove(toRemove);
 
         SelectedProfile = Profiles.ElementAtOrDefault(Math.Max(0, index - 1));
 
-        if (string.Equals(ActiveProfileName, toRemove.ProfileName, StringComparison.OrdinalIgnoreCase))
+        ClearDeletedProfileReferences(toRemove.ProfileName);
+        if (!string.Equals(trackedName, toRemove.ProfileName, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearDeletedProfileReferences(trackedName);
+        }
+
+        if (string.Equals(ActiveProfileName, toRemove.ProfileName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ActiveProfileName, trackedName, StringComparison.OrdinalIgnoreCase))
         {
             ActiveProfileName = SelectedProfile?.ProfileName ?? string.Empty;
+        }
+    }
+
+    private void ClearDeletedProfileReferences(string removedName)
+    {
+        if (string.IsNullOrWhiteSpace(removedName)) return;
+        if (Profiles.Any(p => string.Equals(p.ProfileName, removedName, StringComparison.OrdinalIgnoreCase))) return;
+
+        foreach (var profile in Profiles)
+        {
+            if (string.Equals(profile.FallbackProfileName, removedName, StringComparison.OrdinalIgnoreCase))
+                profile.FallbackProfileName = NoneOption;
+            if (string.Equals(profile.DiscoveryProfileName, removedName, StringComparison.OrdinalIgnoreCase))
+                profile.DiscoveryProfileName = NoneOption;
+            if (string.Equals(profile.SynthesisProfileName, removedName, StringComparison.OrdinalIgnoreCase))
+                profile.SynthesisProfileName = NoneOption;
         }
     }
 
@@ -238,8 +269,52 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     {
         if (e.PropertyName == nameof(AgentProfileItemViewModel.ProfileName))
         {
+            if (sender is AgentProfileItemViewModel changed)
+            {
+                PropagateProfileRename(changed);
+            }
             RefreshFallbackProfileList();
         }
+    }
+
+    private void PropagateProfileRename(AgentProfileItemViewModel changed)
+    {
+        string newName = changed.ProfileName;
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        if (string.Equals(newName, NoneOption, StringComparison.OrdinalIgnoreCase)) return;
+
+        bool collidesWithOther = Profiles.Any(p =>
+            !ReferenceEquals(p, changed) &&
+            string.Equals(p.ProfileName, newName, StringComparison.OrdinalIgnoreCase));
+        if (collidesWithOther) return;
+
+        if (_lastProfileNames.TryGetValue(changed, out var oldName) &&
+            !string.IsNullOrWhiteSpace(oldName) &&
+            !string.Equals(oldName, newName, StringComparison.Ordinal))
+        {
+            bool oldNameStillInUse = Profiles.Any(p =>
+                !ReferenceEquals(p, changed) &&
+                string.Equals(p.ProfileName, oldName, StringComparison.OrdinalIgnoreCase));
+            if (!oldNameStillInUse)
+            {
+                if (string.Equals(ActiveProfileName, oldName, StringComparison.OrdinalIgnoreCase))
+                {
+                    ActiveProfileName = newName;
+                }
+
+                foreach (var profile in Profiles)
+                {
+                    if (string.Equals(profile.FallbackProfileName, oldName, StringComparison.OrdinalIgnoreCase))
+                        profile.FallbackProfileName = newName;
+                    if (string.Equals(profile.DiscoveryProfileName, oldName, StringComparison.OrdinalIgnoreCase))
+                        profile.DiscoveryProfileName = newName;
+                    if (string.Equals(profile.SynthesisProfileName, oldName, StringComparison.OrdinalIgnoreCase))
+                        profile.SynthesisProfileName = newName;
+                }
+            }
+        }
+
+        _lastProfileNames[changed] = newName;
     }
 
     private void RefreshFallbackProfileList()

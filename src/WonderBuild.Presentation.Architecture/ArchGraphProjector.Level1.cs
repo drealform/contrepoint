@@ -502,7 +502,8 @@ internal static partial class ArchGraphProjector
         Dictionary<string, IStagingVertex> vertexById,
         IReadOnlyList<ArchScopePortalStub> stubs,
         ArchCardActionCallbacks actions,
-        string? currentSubsystemId = null)
+        string? currentSubsystemId = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? scopeIdsByNode = null)
     {
         foreach (var stub in stubs)
         {
@@ -510,6 +511,8 @@ internal static partial class ArchGraphProjector
             string targetSubId = currentSubsystemId ?? stub.TargetNodeId;
             string? targetStepId = currentSubsystemId != null ? stub.TargetNodeId : null;
             string nodeId = stub.TargetNodeId;
+            // What Add to Scope pins: the node itself, or every member a hidden group's portal stands for.
+            IReadOnlyList<string> scopeIds = scopeIdsByNode != null && scopeIdsByNode.TryGetValue(nodeId, out var ids) ? ids : new[] { nodeId };
 
             var portal = new ArchPortalVertex
             {
@@ -521,7 +524,7 @@ internal static partial class ArchGraphProjector
                 IsOutOfScope = stub.CanAddToScope,
                 NavigateCommand = new RelayCommand(() => actions.NavigateToNode(nodeId, targetSubId)),
                 AddToScopeCommand = stub.CanAddToScope
-                    ? new RelayCommand(() => actions.AddPortalToScope(nodeId))
+                    ? new RelayCommand(() => actions.AddPortalToScope(scopeIds))
                     : null
             };
             graph.AddVertex(portal);

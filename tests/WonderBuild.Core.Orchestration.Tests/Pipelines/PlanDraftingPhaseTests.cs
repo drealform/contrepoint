@@ -234,6 +234,34 @@ public sealed class PlanDraftingPhaseTests
         Assert.Contains(marker, TestPrompts.Catalog.Get(WonderBuild.Core.Prompts.PromptIds.TaskCraftSynthesis));
     }
 
+    [Fact]
+    public void Parse_RejectsTruncatedDraftInsteadOfAcceptingPartialTasks()
+    {
+        const string truncated = """
+        {
+          "level": "Moderate",
+          "notes": "Split into two tasks.",
+          "tasks": [
+            { "id": "t1", "title": "First", "prompt": "Do first.", "level": "Low" },
+        """;
+
+        var outcome = PlanDraftingPhase.Parse(truncated, knownFiles: null);
+
+        Assert.Null(outcome.Draft);
+        Assert.Contains("truncated", outcome.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Parse_RejectsADraftStoppedAtTheOutputLimitEvenWhenTheJsonLooksWhole()
+    {
+        Assert.True(PlanDraftingPhase.Parse(TwoTasks, knownFiles: null).Succeeded);
+
+        var outcome = PlanDraftingPhase.Parse(TwoTasks, knownFiles: null, cutAtOutputLimit: true);
+
+        Assert.Null(outcome.Draft);
+        Assert.Equal("The plan could not be read: response was truncated before completing the JSON plan.", outcome.Error);
+    }
+
     private static PlanDraftTask Task(string id) =>
         new(id, $"Task {id}", $"Do {id}.", Files: null, Needs: null, PlanLevel.Low);
 

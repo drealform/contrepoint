@@ -313,8 +313,15 @@ internal sealed partial class ArchLlmActions
 
             ct.ThrowIfCancellationRequested();
 
-            // Merged into the record as it is now, not the one captured before the (paid) extraction.
-            if (!await CommitPaidAsync(architecture, current => ArchPatchReconciler.ApplyToRecord(current, result.Graph)).ConfigureAwait(false)) return;
+            // Merged once, into the record as it is now, not the one captured before the (paid) extraction: a step or
+            // edge deleted while the model ran stays deleted.
+            int mappedSteps = 0;
+            if (!await CommitPaidAsync(architecture, current =>
+                {
+                    var next = ArchPatchReconciler.ApplyToRecord(current, result.Graph);
+                    mappedSteps = ArchRecordQueries.FindSubsystem(next, sub.Id)?.Level1Graph?.Steps.Count ?? 0;
+                    return next;
+                }).ConfigureAwait(false)) return;
 
             await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, ct).ConfigureAwait(false);
 
@@ -328,8 +335,8 @@ internal sealed partial class ArchLlmActions
                 else _view.RequestReproject();
                 string verb = remap ? "Remapped" : "Mapped";
                 _view.StatusMessage = (result.RejectedAnchors.Count > 0
-                    ? $"{verb} {result.Graph.Steps.Count} steps ({result.RejectedAnchors.Count} unverified anchors stripped)."
-                    : $"{verb} {result.Graph.Steps.Count} verified behavioral steps for {sub.Title}.") + OpenToSee(open, sub.Id, sub.Title);
+                    ? $"{verb} {mappedSteps} steps ({result.RejectedAnchors.Count} unverified anchors stripped)."
+                    : $"{verb} {mappedSteps} verified behavioral steps for {sub.Title}.") + OpenToSee(open, sub.Id, sub.Title);
                 // The new anchors evicted the old exact edges (see the store's commit); fetch the new flow's edges now.
                 _exact.Start(sub.Id, force: true);
             });
@@ -375,14 +382,21 @@ internal sealed partial class ArchLlmActions
                 architecture.LastSyncedCommitSha,
                 architecture.SyncedBranch).ConfigureAwait(false);
 
-            if (!await CommitPaidAsync(architecture, current => ArchPatchReconciler.ApplyToRecord(current, result.Graph)).ConfigureAwait(false)) return;
+            // Merged once, into the record as it is now (see MapLevel1Async).
+            int syncedSteps = 0;
+            if (!await CommitPaidAsync(architecture, current =>
+                {
+                    var next = ArchPatchReconciler.ApplyToRecord(current, result.Graph);
+                    syncedSteps = ArchRecordQueries.FindSubsystem(next, sub.Id)?.Level1Graph?.Steps.Count ?? 0;
+                    return next;
+                }).ConfigureAwait(false)) return;
 
             await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, CancellationToken.None).ConfigureAwait(false);
 
             await _dispatcher.InvokeAsync(() =>
             {
                 _view.RequestReproject();
-                _view.StatusMessage = $"Updated {sub.Title} ({result.Graph.Steps.Count} steps synced).";
+                _view.StatusMessage = $"Updated {sub.Title} ({syncedSteps} steps synced).";
 
                 // The patched anchors evicted the old exact edges; a shown flow fetches its new ones now, any other
                 // subsystem on its next open (the eviction makes that a cache miss).

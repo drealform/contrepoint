@@ -44,7 +44,7 @@ public partial class BrainGodotRoot
             _viewModel = provider.GetRequiredService<MainWindowViewModel>();
             BindViewModel(_viewModel);
 
-            _ = InitializeViewModelSafeAsync(_viewModel);
+            _viewModelInitialization = InitializeViewModelSafeAsync(_viewModel);
         }
         catch (Exception ex)
         {
@@ -53,15 +53,20 @@ public partial class BrainGodotRoot
         }
     }
 
-    private static async Task InitializeViewModelSafeAsync(MainWindowViewModel viewModel)
+    /// <summary>The main view model's startup step; ends with its exception, or null. The self-test waits for it.</summary>
+    private Task<Exception?>? _viewModelInitialization;
+
+    private static async Task<Exception?> InitializeViewModelSafeAsync(MainWindowViewModel viewModel)
     {
         try
         {
             await viewModel.InitializeAsync();
+            return null;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "[BrainGodotRoot] Error during MainWindowViewModel.InitializeAsync");
+            return ex;
         }
     }
 

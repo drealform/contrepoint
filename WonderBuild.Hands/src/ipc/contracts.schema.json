@@ -209,7 +209,8 @@
       "type": "object",
       "properties": {
         "excerpts": {"type":"array","items":{"$ref":"#/$defs/ReferenceExcerpt"}},
-        "unresolvedSymbols": {"type":"array","items":{"type":"string"}}
+        "unresolvedSymbols": {"type":"array","items":{"type":"string"}},
+        "skippedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]}
       },
       "required": ["excerpts", "unresolvedSymbols"],
       "additionalProperties": true

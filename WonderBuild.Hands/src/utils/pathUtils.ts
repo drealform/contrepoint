@@ -102,11 +102,14 @@ function realPathOf(fsPath: string): string {
 /** True when the path lies inside one of the open workspace folders (after resolving '..' and symlinks). */
 export function isInsideWorkspace(fsPath: string): boolean {
   const folders = vscode.workspace.workspaceFolders ?? [];
+  return folders.some((folder) => isInsideFolder(fsPath, folder.uri.fsPath));
+}
+
+/** True when the path is the folder or lies inside it (after resolving '..' and symlinks on both). */
+export function isInsideFolder(fsPath: string, folderPath: string): boolean {
   const target = normalizeFsPath(realPathOf(fsPath));
-  return folders.some((folder) => {
-    const root = normalizeFsPath(realPathOf(folder.uri.fsPath)).replace(/\/+$/, '');
-    return target === root || target.startsWith(root + '/');
-  });
+  const root = normalizeFsPath(realPathOf(folderPath)).replace(/\/+$/, '');
+  return target === root || target.startsWith(root + '/');
 }
 
 /** Files shown in an editor tab: a text, custom-editor or notebook tab, or either side of a text or notebook diff tab. */

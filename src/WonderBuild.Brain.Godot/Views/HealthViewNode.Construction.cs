@@ -44,8 +44,6 @@ public partial class HealthViewNode : VBoxContainer
 
         var theme = UserSettingsManager.Instance.Current.GraphTheme;
         if (theme == _palette.Theme) return;
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure("health view rebuild"); // TEMP [SaveTiming]
-
         var boundViewModel = _viewModel;
         Unbind();
         RunUiTeardowns();

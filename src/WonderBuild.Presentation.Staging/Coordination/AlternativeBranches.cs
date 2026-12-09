@@ -27,6 +27,10 @@ public sealed class AlternativeBranches
 
         _dispatcher.Invoke(() =>
         {
+            if (NeedsDisarmBeforeSwitch(branch))
+            {
+                _session.Engine.DisarmImmediately("Switched alternative branch");
+            }
             Select(branch, generating: false);
             Activate(branch, generating: false);
             _session.RefreshCompletion();
@@ -39,6 +43,11 @@ public sealed class AlternativeBranches
     public async Task LoadAsync(AlternativeVertex branch, Func<Task> generate)
     {
         ArgumentNullException.ThrowIfNull(branch);
+        if (NeedsDisarmBeforeSwitch(branch))
+        {
+            await _session.Engine.DisarmAsync("Switched alternative branch");
+        }
+
         if (branch.IsLoaded)
         {
             Switch(branch);
@@ -100,6 +109,10 @@ public sealed class AlternativeBranches
             }
         }
     }
+
+    private bool NeedsDisarmBeforeSwitch(AlternativeVertex branch) =>
+        _session.Engine.CurrentlyArmedItem is { } armed &&
+        !branch.MutationVertices.Any(v => v.ScopedId.Equals(armed.Id));
 
     private void Activate(AlternativeVertex branch, bool generating)
     {

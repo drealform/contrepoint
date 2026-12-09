@@ -26,22 +26,46 @@ public sealed partial class SessionHistoryViewModel
     /// </summary>
     internal async Task<SessionBatchDeleteResult> DeleteInactiveSessionsAsync(IReadOnlyList<Guid> sessionIds)
     {
-        var deletable = new List<Guid>(sessionIds.Count);
+        var deletedCount = 0;
         var skipped = new List<string>();
         string? problem = null;
         try
         {
             await Task.Run(async () =>
             {
-                foreach (var sessionId in sessionIds)
+                if (!_historyBridge.Gate.CanDeleteSession)
                 {
-                    if (await _planTabs.DeleteSessionPlansAsync(sessionId) is { } reason) skipped.Add(reason);
-                    else deletable.Add(sessionId);
+                    throw new InvalidOperationException($"Cannot delete sessions: {_historyBridge.Gate.LockReason}");
                 }
 
-                await _historyBridge.DeleteInactiveSessionsAsync(deletable);
+                if (_historyBridge.Service.ActiveSession is { } active && sessionIds.Contains(active.Id))
+                {
+                    throw new InvalidOperationException("The active session cannot be deleted with other sessions.");
+                }
+
+                foreach (var sessionId in sessionIds)
+                {
+                    if (!_historyBridge.Gate.CanDeleteSession)
+                    {
+                        throw new InvalidOperationException($"Cannot delete sessions: {_historyBridge.Gate.LockReason}");
+                    }
+
+                    if (_historyBridge.Service.ActiveSession?.Id == sessionId)
+                    {
+                        throw new InvalidOperationException("The active session cannot be deleted with other sessions.");
+                    }
+
+                    if (await _planTabs.DeleteSessionPlansAsync(sessionId) is { } reason)
+                    {
+                        skipped.Add(reason);
+                        continue;
+                    }
+
+                    await _historyBridge.DeleteInactiveSessionsAsync(new[] { sessionId });
+                    deletedCount++;
+                }
             });
-            _logSink?.AppendLog($"[Session] Deleted {deletable.Count} session(s) from the session manager");
+            _logSink?.AppendLog($"[Session] Deleted {deletedCount} session(s) from the session manager");
         }
         catch (Exception ex)
         {

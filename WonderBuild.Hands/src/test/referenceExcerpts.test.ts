@@ -1,8 +1,8 @@
 import './setup';
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { declarationSettling, handleFindReferenceExcerpts, mergeWindows } from '../commands/referenceExcerpts';
+import { declarationSettling, handleFindReferenceExcerpts, mergeWindows, staleIndex } from '../commands/referenceExcerpts';
 import { createMockDocument } from './mockDocument';
 import { stub, stubCommands } from './stubs';
 
@@ -123,5 +123,138 @@ describe('reference excerpts', () => {
     } finally {
       Object.assign(declarationSettling, saved);
     }
+  });
+
+  describe('a stale index (files moved since the language server loaded them)', () => {
+    const oldPath = '/ws/src/Contracts/Ipc/IpcModels.cs';
+    const newPath = '/ws/src/Core/Ipc/IpcModels.cs';
+    const missing = new Set([oldPath]);
+    const declarationAt = (path: string) => [{ name: 'GetExcerpts', containerName: 'Bridge', kind: vscode.SymbolKind.Method,
+      location: { uri: vscode.Uri.file(path), range: new vscode.Range(3, 0, 6, 1) } }];
+    const bridgeSymbols = [symbol('Bridge', vscode.SymbolKind.Class, 0, 39, [symbol('GetExcerpts()', vscode.SymbolKind.Method, 3, 6, [], 3)])];
+    const saved = { ...staleIndex };
+
+    beforeEach(() => {
+      Object.assign(staleIndex, { maxWaitMs: 30, firstPauseMs: 1, maxPauseMs: 2 });
+      stub(vscode.workspace.fs, 'stat', async (uri: vscode.Uri) => {
+        if (missing.has(uri.fsPath)) throw new Error(`Unable to resolve nonexistent file '${uri.fsPath}'`);
+        return { type: 1 };
+      });
+      stub(vscode.workspace, 'openTextDocument', async (uri: vscode.Uri) => {
+        assert.ok(!missing.has(uri.fsPath), `a missing file is never opened: ${uri.fsPath}`);
+        return createMockDocument(callerSource.join('\n'), uri.fsPath, 'csharp');
+      });
+    });
+    afterEach(() => Object.assign(staleIndex, saved));
+
+    it('asks again while the declaration is in a missing file, and uses the answer once the index caught up', async () => {
+      let symbolQueries = 0;
+      stubCommands((command: string) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(++symbolQueries < 3 ? oldPath : newPath);
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') return [{ uri: vscode.Uri.file(callerPath), range: new vscode.Range(11, 0, 11, 3) }];
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async () => assert.fail('nothing is looked up by name once the index caught up'));
+
+      const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+      assert.equal(symbolQueries, 3);
+      assert.deepEqual(result.unresolvedSymbols, []);
+      assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[callerPath, 12]]);
+    });
+
+    it('finds a declaration the index still names at its old path in the one file of that name', async () => {
+      let referencesAt: vscode.Location | undefined;
+      stubCommands((command: string, ...args: any[]) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(oldPath);
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') {
+          referencesAt = { uri: args[0], range: new vscode.Range(args[1], args[1]) } as vscode.Location;
+          return [{ uri: vscode.Uri.file(callerPath), range: new vscode.Range(13, 0, 13, 3) }];
+        }
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async (pattern: string) => {
+        assert.equal(pattern, '**/IpcModels.cs');
+        return [vscode.Uri.file(newPath)];
+      });
+
+      const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+      assert.deepEqual(result.unresolvedSymbols, []);
+      assert.equal(referencesAt?.uri.fsPath, newPath, 'references are asked at the relocated declaration');
+      assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[callerPath, 14]]);
+    });
+
+    it('reads references in a file the index names at its old path by the identifier, keeping the others', async () => {
+      let referenceQueries = 0;
+      stubCommands((command: string) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(formatterPath);
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') {
+          referenceQueries++;
+          return [
+            { uri: vscode.Uri.file(callerPath), range: new vscode.Range(30, 0, 30, 3) },
+            { uri: vscode.Uri.file(oldPath), range: new vscode.Range(2, 0, 2, 3) }
+          ];
+        }
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async () => [vscode.Uri.file(newPath)]);
+      const relocatedSource = ['class Uses', '{', '    void A() => bridge.GetExcerpts();', '    void B() { }', '    void C() => GetExcerptsCount();', '}'];
+      stub(vscode.workspace, 'openTextDocument', async (uri: vscode.Uri) =>
+        createMockDocument((uri.fsPath === newPath ? relocatedSource : callerSource).join('\n'), uri.fsPath, 'csharp'));
+
+      const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+      assert.ok(referenceQueries > 1, 'the reference provider is asked again before falling back to text');
+      assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[callerPath, 31], [newPath, 3]],
+        'the whole-word match finds GetExcerpts, not GetExcerptsCount');
+    });
+
+    it('reads every file of the stale name when several exist, so no caller is missed', async () => {
+      const first = '/ws/a/IpcModels.cs';
+      const second = '/ws/b/IpcModels.cs';
+      stubCommands((command: string) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(formatterPath);
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') return [{ uri: vscode.Uri.file(oldPath), range: new vscode.Range(2, 0, 2, 3) }];
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async () => [vscode.Uri.file(first), vscode.Uri.file(second)]);
+      const sources: Record<string, string[]> = {
+        [first]: ['class A', '{', '    void Unrelated() { }', '}'],
+        [second]: ['class B', '{', '    void Call() => bridge.GetExcerpts();', '}']
+      };
+      stub(vscode.workspace, 'openTextDocument', async (uri: vscode.Uri) =>
+        createMockDocument((sources[uri.fsPath] ?? callerSource).join('\n'), uri.fsPath, 'csharp'));
+
+      const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+      assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[second, 3]]);
+      assert.deepEqual(result.skippedFiles, []);
+    });
+
+    it('reports a file deleted since the index loaded it in skippedFiles, without failing the lookup', async () => {
+      stubCommands((command: string) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(formatterPath);
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') {
+          return [
+            { uri: vscode.Uri.file(callerPath), range: new vscode.Range(11, 0, 11, 3) },
+            { uri: vscode.Uri.file(oldPath), range: new vscode.Range(2, 0, 2, 3) }
+          ];
+        }
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async () => []);
+
+      const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+      assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[callerPath, 12]]);
+      assert.deepEqual(result.unresolvedSymbols, []);
+      assert.deepEqual(result.skippedFiles, [oldPath]);
+    });
   });
 });

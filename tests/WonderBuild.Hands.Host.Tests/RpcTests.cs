@@ -87,6 +87,44 @@ public sealed class RpcTests
     }
 
     [Fact]
+    public async Task Detach_tells_the_connected_brain_the_window_is_leaving_then_closes_and_stops_listening()
+    {
+        string pipe = "wbt-hd-" + Guid.NewGuid().ToString("N")[..12];
+        using var server = new HandsPipeServer(pipe, Router(), _ => { });
+        server.Start();
+        await using var brain = await PipeClient.ConnectAsync(pipe);
+        await brain.CallAsync("test/nothing", new { });
+
+        // The Brain always has a read pending (the pipe has no buffer: a write completes as the Brain reads it).
+        var read = brain.ReadLineAsync(TimeSpan.FromSeconds(5));
+        var detach = server.DetachAsync(TimeSpan.FromSeconds(5));
+
+        var note = JsonDocument.Parse((await read)!).RootElement;
+        await detach;
+        Assert.Equal("window/hostDetaching", note.GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Object, note.GetProperty("params").ValueKind);
+        Assert.False(note.TryGetProperty("id", out _));
+        Assert.Null(await brain.ReadLineAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(server.IsConnected);
+        await Assert.ThrowsAsync<TimeoutException>(() => PipeClient.ConnectAsync(pipe, timeoutMs: 300));
+    }
+
+    [Fact]
+    public async Task Detach_with_no_brain_sends_nothing_and_returns_at_once()
+    {
+        string pipe = "wbt-hn-" + Guid.NewGuid().ToString("N")[..12];
+        var log = new List<string>();
+        using var server = new HandsPipeServer(pipe, Router(), line => { lock (log) log.Add(line); });
+        server.Start();
+
+        var detach = server.DetachAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Same(detach, await Task.WhenAny(detach, Task.Delay(TimeSpan.FromSeconds(5))));
+        lock (log) Assert.DoesNotContain(log, l => l.Contains("leaving", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<TimeoutException>(() => PipeClient.ConnectAsync(pipe, timeoutMs: 300));
+    }
+
+    [Fact]
     public void Pipe_names_follow_the_window_rules()
     {
         using (var isolated = PipeNames.Choose("WonderBuildBridge-e2e", "visualstudio", 42, _ => true))
@@ -134,10 +172,18 @@ public sealed class RpcTests
             _writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
         }
 
-        public static async Task<PipeClient> ConnectAsync(string name)
+        public static async Task<PipeClient> ConnectAsync(string name, int timeoutMs = 5000)
         {
             var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await pipe.ConnectAsync(5000);
+            try
+            {
+                await pipe.ConnectAsync(timeoutMs);
+            }
+            catch
+            {
+                pipe.Dispose();
+                throw;
+            }
             return new PipeClient(pipe);
         }
 

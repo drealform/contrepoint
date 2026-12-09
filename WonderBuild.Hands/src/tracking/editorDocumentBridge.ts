@@ -1,7 +1,6 @@
 // WonderBuild.Hands\src\tracking\editorDocumentBridge.ts
 import * as vscode from 'vscode';
 import { traitsOf } from '../core/mutationActions';
-import * as path from 'path';
 import { MutationStateMachine } from './mutationStateMachine';
 import { MutationDisarmedEventPayload } from '../ipc/types';
 import { arePathsEqual } from '../utils/pathUtils';
@@ -75,14 +74,13 @@ export class EditorDocumentBridge implements vscode.Disposable {
     this.disposables.length = 0;
   }
 
+  /**
+   * The armed file itself, by full path (drive-letter case and separators aside). Never by bare file name: another
+   * index.ts or Program.cs, or a temp copy of the file, is not the target.
+   */
   private isTargetDocument(docFileName: string): boolean {
     const target = this.stateMachine.currentTarget;
-    if (!target) return false;
-
-    return (
-      arePathsEqual(docFileName, target.filePath) ||
-      path.basename(docFileName).toLowerCase() === target.targetFileName
-    );
+    return !!target && arePathsEqual(docFileName, target.filePath);
   }
 
   /**

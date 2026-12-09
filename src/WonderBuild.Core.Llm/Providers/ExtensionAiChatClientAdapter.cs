@@ -80,6 +80,11 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
             cachedTokens = rawCompletion.Usage.InputTokenDetails?.CachedTokenCount;
         }
 
+        if (OutputLimitNotice.IsOutputLimit(response.FinishReason?.Value))
+        {
+            _logger.Warning("[{ProviderId}] The reply stopped at the output limit (finish reason {FinishReason}); the answer is cut off.", ProviderId, response.FinishReason?.Value);
+        }
+
         string contentText = response.Text ?? string.Empty;
 
         bool toolCallExpected = request.Output != null && request.UseToolCall;
@@ -92,7 +97,7 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
 
             if (matchedToolCall?.Arguments == null)
             {
-                throw new InvalidOperationException($"Provider '{ProviderId}' did not return the required '{request.Output!.ToolName}' tool call.");
+                throw MissingTool(request.Output!.ToolName, response.FinishReason?.Value);
             }
 
             contentText = JsonSerializer.Serialize(matchedToolCall.Arguments);
@@ -104,7 +109,8 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
             PromptTokens: promptTokens,
             CompletionTokens: completionTokens,
             CachedTokens: cachedTokens,
-            ChatHandle: ReadChatHandle(request, response.ResponseId)
+            ChatHandle: ReadChatHandle(request, response.ResponseId),
+            StopReason: response.FinishReason?.Value
         );
     }
 
@@ -112,10 +118,53 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
         LlmRequest request,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        string? target = request.Output != null && request.UseToolCall ? request.Output.ToolName : null;
+        var first = new StreamOutcome();
+        await foreach (var chunk in StreamOnceAsync(request, target, first, offset: null, ct)) yield return chunk;
+        if (target == null || first.Answered) yield break;
+        // As GeminiClient and ClaudeClient: a named (forced) tool is not asked again, nor a reply cut off at the output limit.
+        if (!request.AnyTool || !RetriesForMissingTool(first.FinishReason)) throw MissingTool(target, first.FinishReason);
+
+        _logger.Warning("[{ProviderId}] The reply did not call the required {Tool} tool (finish reason {FinishReason}); asking once more.",
+            ProviderId, target, first.FinishReason ?? "none");
+        var second = new StreamOutcome();
+        await foreach (var chunk in StreamOnceAsync(GeminiClient.WithToolReminder(request, target), target, second, first.Usage, ct)) yield return chunk;
+        if (!second.Answered) throw MissingTool(target, second.FinishReason);
+    }
+
+    /// <summary>What one streamed call left behind once its stream ended.</summary>
+    private sealed class StreamOutcome
+    {
+        public bool ToolEmitted;
+        // The gateway's whole final answer (ReplacementContent) stands for the answer, tool call or not.
+        public bool Replaced;
+        public string? FinishReason;
+        public TokenUsageInfo? Usage;
+        public bool Answered => ToolEmitted || Replaced;
+    }
+
+    /// <summary>A reply cut off at the output limit is not asked again: it would be cut off the same way.</summary>
+    private static bool RetriesForMissingTool(string? finishReason) =>
+        !string.Equals(finishReason, ChatFinishReason.Length.Value, StringComparison.OrdinalIgnoreCase);
+
+    private InvalidOperationException MissingTool(string toolName, string? finishReason) =>
+        new($"Provider '{ProviderId}' did not return the required '{toolName}' tool call (finish reason {finishReason ?? "none"}).");
+
+    /// <summary>
+    /// One streamed call. With <paramref name="target"/>, only that tool's arguments are the answer (another tool's call
+    /// is left out, and text streams as reasoning, as GeminiClient and ClaudeClient do). <paramref name="offset"/> is an
+    /// earlier call's usage, added to this call's so the run counts both.
+    /// </summary>
+    private async IAsyncEnumerable<LlmStreamChunk> StreamOnceAsync(
+        LlmRequest request,
+        string? target,
+        StreamOutcome outcome,
+        TokenUsageInfo? offset,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var messages = MapMessages(request.Messages);
         var options = CreateChatOptions(request);
         LogChatOptions(options);
-        bool toolCallEmitted = false;
         bool finished = false;
         bool receivedContent = false;
         string? providerError = null;
@@ -126,7 +175,11 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
 
         await foreach (var update in _innerClient.GetStreamingResponseAsync(messages, options, ct))
         {
-            if (update.FinishReason != null) finished = true;
+            if (update.FinishReason is { } finishReason)
+            {
+                finished = true;
+                outcome.FinishReason = finishReason.Value;
+            }
             if (_useResponsesApi && ResponsesStreamEnd(update.RawRepresentation) is { } end)
             {
                 finished |= end.Completed;
@@ -178,24 +231,25 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
                 }
             }
 
-            // 3. Tool call payload (Target-specific matching)
-            if (string.IsNullOrEmpty(text) && !toolCallEmitted && update.Contents != null)
+            // 3. Tool call payload. With a tool expected, only that tool's call counts, also next to text in the same
+            // update; without one (the tool manifest only), any call's arguments stand in for missing text, as before.
+            string? toolArguments = null;
+            if (!outcome.ToolEmitted && update.Contents != null && (target != null || string.IsNullOrEmpty(text)))
             {
-                var targetToolName = request.Output?.ToolName;
                 var toolCall = update.Contents
                     .OfType<FunctionCallContent>()
-                    .FirstOrDefault(fc => targetToolName == null || string.Equals(fc.Name, targetToolName, StringComparison.OrdinalIgnoreCase));
+                    .FirstOrDefault(fc => target == null || string.Equals(fc.Name, target, StringComparison.OrdinalIgnoreCase));
 
                 if (toolCall?.Arguments != null)
                 {
-                    text = JsonSerializer.Serialize(toolCall.Arguments);
-                    toolCallEmitted = true;
+                    toolArguments = JsonSerializer.Serialize(toolCall.Arguments);
+                    outcome.ToolEmitted = true;
                 }
             }
 
             // 4. Raw delta
             string? replacement = null;
-            if (string.IsNullOrEmpty(text) && update.RawRepresentation is OpenAI.Chat.StreamingChatCompletionUpdate rawChunk)
+            if (string.IsNullOrEmpty(text) && toolArguments == null && update.RawRepresentation is OpenAI.Chat.StreamingChatCompletionUpdate rawChunk)
             {
                 string rawJson = SerializeRaw(rawChunk);
                 (text, isReasoning) = ExtractRawDelta(rawJson);
@@ -208,6 +262,38 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
                 }
             }
 
+            // With a tool call expected, prose is progress only: the answer is the tool's arguments.
+            if (target != null && !string.IsNullOrEmpty(text)) isReasoning = true;
+
+            if (toolArguments != null)
+            {
+                if (!string.IsNullOrEmpty(text))
+                {
+                    receivedContent = true;
+                    yield return new LlmStreamChunk(text, IsReasoning: true);
+                }
+
+                text = toolArguments;
+                isReasoning = false;
+            }
+
+            if (usage != null)
+            {
+                outcome.Usage = usage;
+                if (offset != null)
+                {
+                    usage = usage with
+                    {
+                        InputTokens = usage.InputTokens + offset.InputTokens,
+                        OutputTokens = usage.OutputTokens + offset.OutputTokens,
+                        TotalTokens = usage.TotalTokens + offset.TotalTokens,
+                        CachedTokens = usage.CachedTokens + offset.CachedTokens,
+                    };
+                }
+            }
+
+            if (replacement != null) outcome.Replaced = true;
+
             // A kept new chat's early chunks may carry the usual chatcmpl- id; the closing ones carry the handle.
             string? chatHandle = ReadChatHandle(request, update.ResponseId);
             if (text != null || usage != null || chatHandle != null || replacement != null)
@@ -217,14 +303,28 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
             }
         }
 
-        // An OpenAI-compatible stream ends with a finish_reason. The OpenAI client silently drops error frames
-        // (e.g. a gateway timeout mid-answer) and just ends the stream, so without this check a cut-off answer
-        // would be handed on as if it were complete. A stream with no content at all is reported by the transport.
-        if (receivedContent && (!finished || providerError != null))
+        // The OpenAI client parses an error frame (e.g. a gateway timeout) as an empty update and just ends the stream,
+        // so the error is raised here: mid-answer it means a cut-off answer, and before any content it is the reason the
+        // stream is empty (the transport would otherwise report an empty stream with no error).
+        if (providerError != null)
         {
-            throw new InvalidOperationException(providerError != null
+            throw new InvalidOperationException(receivedContent
                 ? $"Provider '{ProviderId}' reported an error mid-answer; the response is incomplete: {providerError}"
-                : $"Provider '{ProviderId}' stream ended without a finish reason; the response is incomplete.");
+                : $"Provider '{ProviderId}' reported an error before any content: {providerError}");
+        }
+
+        // An OpenAI-compatible stream ends with a finish_reason; without one a cut-off answer would be handed on as if it
+        // were complete. A stream with no content at all is reported by the transport.
+        if (receivedContent && !finished)
+        {
+            throw new InvalidOperationException($"Provider '{ProviderId}' stream ended without a finish reason; the response is incomplete.");
+        }
+
+        // Cut at the output limit: the caller still gets the cut answer, and the run's log says it is one.
+        if (OutputLimitNotice.IsOutputLimit(outcome.FinishReason))
+        {
+            _logger.Warning("[{ProviderId}] The reply stopped at the output limit (finish reason {FinishReason}); the answer is cut off.", ProviderId, outcome.FinishReason);
+            yield return OutputLimitNotice.Chunk(ProviderId, outcome.FinishReason);
         }
     }
 

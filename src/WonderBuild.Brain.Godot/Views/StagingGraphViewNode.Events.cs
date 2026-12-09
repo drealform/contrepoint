@@ -44,7 +44,6 @@ public partial class StagingGraphViewNode
 
     private void OnThemeChanged(CelestialGraphTheme _)
     {
-        using var probe = WonderBuild.Brain.Godot.Common.SaveTimingProbe.Measure($"graph view theme ({Name})"); // TEMP [SaveTiming]
         ApplyCurrentTheme();
         RebuildGraphScene();
     }

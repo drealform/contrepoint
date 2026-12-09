@@ -1,5 +1,5 @@
 import { SymbolKind, SymbolNode } from './symbols';
-import { BRACE_LANGUAGES } from './locator/braceScanner';
+import { BRACE_LANGUAGES, scanCodeChars } from './locator/braceScanner';
 import { extractBaseIdentifier } from './locator/normalizedTextScanner';
 import { isTypeSymbolKind } from './locator/symbolMatching';
 import { MARKUP_LANGUAGES, markupTagBalance } from './locator/markupLocator';
@@ -32,78 +32,19 @@ export interface PostEditVerificationResult {
 /**
  * Counts net (open - close) delimiter balance for '{}', '()', and '[]' outside comments and string literals.
  */
-export function computeDelimiterDelta(text: string): DelimiterDelta {
+export function computeDelimiterDelta(text: string, languageId?: string): DelimiterDelta {
   let braceDelta = 0;
   let parenDelta = 0;
   let bracketDelta = 0;
 
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-  let inBacktick = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const next = text[i + 1];
-
-    if (inLineComment) {
-      if (ch === '\n') inLineComment = false;
-      continue;
-    }
-    if (inBlockComment) {
-      if (ch === '*' && next === '/') {
-        inBlockComment = false;
-        i++;
-      }
-      continue;
-    }
-    if (inSingleQuote) {
-      if (ch === '\\') i++;
-      else if (ch === "'") inSingleQuote = false;
-      continue;
-    }
-    if (inDoubleQuote) {
-      if (ch === '\\') i++;
-      else if (ch === '"') inDoubleQuote = false;
-      continue;
-    }
-    if (inBacktick) {
-      if (ch === '\\') i++;
-      else if (ch === '`') inBacktick = false;
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      inLineComment = true;
-      i++;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      i++;
-      continue;
-    }
-    if (ch === "'") {
-      inSingleQuote = true;
-      continue;
-    }
-    if (ch === '"') {
-      inDoubleQuote = true;
-      continue;
-    }
-    if (ch === '`') {
-      inBacktick = true;
-      continue;
-    }
-
+  scanCodeChars(text, (_, ch) => {
     if (ch === '{') braceDelta++;
     else if (ch === '}') braceDelta--;
     else if (ch === '(') parenDelta++;
     else if (ch === ')') parenDelta--;
     else if (ch === '[') bracketDelta++;
     else if (ch === ']') bracketDelta--;
-  }
+  }, languageId);
 
   return { braceDelta, parenDelta, bracketDelta };
 }
@@ -169,8 +110,8 @@ export function verifyPostEditIntegrity(params: {
 
   // 1. Lexical Delimiter Balance Check (for C-family / brace languages)
   if (BRACE_LANGUAGES.has(languageId)) {
-    const beforeDelims = computeDelimiterDelta(beforeText);
-    const afterDelims = computeDelimiterDelta(afterText);
+    const beforeDelims = computeDelimiterDelta(beforeText, languageId);
+    const afterDelims = computeDelimiterDelta(afterText, languageId);
 
     if (beforeDelims.braceDelta !== afterDelims.braceDelta) {
       const diff = afterDelims.braceDelta - beforeDelims.braceDelta;

@@ -69,9 +69,7 @@ public sealed class EphemeralInMemorySessionRepository : ISessionRepository
 
         foreach (var taskId in taskIds)
         {
-            _tasks.TryRemove(taskId, out var task);
-            if (task?.ContextId != null) DeleteTaskContextAsync(task.ContextId.Value, ct);
-            if (task?.LogId != null) _logs.TryRemove(task.LogId.Value, out _);
+            if (_tasks.TryRemove(taskId, out var task)) RemoveTaskParts(task);
         }
 
         return Task.CompletedTask;
@@ -172,21 +170,9 @@ public sealed class EphemeralInMemorySessionRepository : ISessionRepository
         return Task.CompletedTask;
     }
 
-public Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
+    public Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
     {
-        if (_tasks.TryRemove(taskId, out var task))
-        {
-            if (task.ContextId != null) DeleteTaskContextAsync(task.ContextId.Value, ct);
-            if (task.LogId != null) _logs.TryRemove(task.LogId.Value, out _);
-            if (task.Attachments is { Count: > 0 })
-            {
-                foreach (var att in task.Attachments)
-                {
-                    ReleaseBlobAsync(att.BlobHash, ct);
-                }
-            }
-        }
-
+        if (_tasks.TryRemove(taskId, out var task)) RemoveTaskParts(task);
         return Task.CompletedTask;
     }
 
@@ -196,16 +182,7 @@ public Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
         var tasksToRemove = _tasks.Values.Where(t => t.SessionId == sessionId).ToList();
         foreach (var task in tasksToRemove)
         {
-            _tasks.TryRemove(task.Id, out _);
-            if (task.LogId != null) _logs.TryRemove(task.LogId.Value, out _);
-            if (task.ContextId != null) DeleteTaskContextAsync(task.ContextId.Value, ct);
-            if (task.Attachments is { Count: > 0 })
-            {
-                foreach (var att in task.Attachments)
-                {
-                    ReleaseBlobAsync(att.BlobHash, ct);
-                }
-            }
+            if (_tasks.TryRemove(task.Id, out var removed)) RemoveTaskParts(removed);
         }
 
         if (_sessions.TryGetValue(sessionId, out var session))
@@ -215,11 +192,30 @@ public Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
                 TaskCount = 0,
                 LatestTaskId = null,
                 NextSequence = 1,
+                // The summary describes runs that are gone now.
+                JournalCompaction = null,
                 UpdatedAtUtc = DateTime.UtcNow
             };
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Removes a deleted task's log, context and attachment blobs. Each attachment was saved with its own SaveBlobAsync,
+    /// so each is released once, even when two share a hash.
+    /// </summary>
+    private void RemoveTaskParts(TaskRecord task)
+    {
+        if (task.LogId != null) _logs.TryRemove(task.LogId.Value, out _);
+        if (task.ContextId != null) DeleteTaskContextAsync(task.ContextId.Value);
+        if (task.Attachments is { Count: > 0 } attachments)
+        {
+            foreach (var att in attachments)
+            {
+                if (!string.IsNullOrEmpty(att.BlobHash)) ReleaseBlobAsync(att.BlobHash);
+            }
+        }
     }
 
     public Task<int> MarkRunningTasksInterruptedAsync(CancellationToken ct = default)

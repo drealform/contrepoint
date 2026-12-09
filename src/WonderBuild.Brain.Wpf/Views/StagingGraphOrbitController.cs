@@ -110,6 +110,8 @@ public sealed class StagingGraphOrbitController
         _stopwatch.Stop();
         _lastTickTime = TimeSpan.Zero;
         _hasCenteredWithPlanRoot = false;
+        // Reset ends a drag in progress, so the mouse-up that would release the capture is no longer handled here.
+        if (_simulator.IsDragging) _graphLayout.ReleaseMouseCapture();
         _simulator.Reset();
         _graphLayout.InvalidateVisual();
     }

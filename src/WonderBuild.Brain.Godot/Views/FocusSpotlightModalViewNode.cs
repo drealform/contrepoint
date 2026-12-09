@@ -146,6 +146,7 @@ public partial class FocusSpotlightModalViewNode : Control
         _refreshQueued = false;
         if (_subscribedMutation != null)
         {
+            CancelHeldApply();
             _subscribedMutation.PropertyChanged -= OnInspectionMutationPropertyChanged;
             _subscribedMutation = null;
         }

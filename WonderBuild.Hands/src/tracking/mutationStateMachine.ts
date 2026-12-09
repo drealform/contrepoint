@@ -4,7 +4,6 @@ import { normalizeText } from '../core/baselineDiff';
 export interface ArmedTarget {
   mutationId: string;
   filePath: string;
-  targetFileName: string;
   action: MutationAction;
   expectedPayload: string;
   anchor?: string;

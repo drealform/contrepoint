@@ -102,7 +102,8 @@ public sealed class OwnSessionRunTests
                 StructuredPayload: Outline(changeId, $"src/{changeId}.cs")), context);
             context.MarkCompleted();
             Pipeline.EndExecution(context);
-            await Eventually.WaitAsync(async () => (await Repository.GetTaskAsync(context.TaskId))?.Status == TaskRunStatus.Completed);
+            await Services.GetRequiredService<IRunHistorySaves>().WhenRunSavedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(TaskRunStatus.Completed, (await Repository.GetTaskAsync(context.TaskId))?.Status);
         }
 
         public async Task<TaskGraphSnapshot?> SavedSnapshotAsync(Guid taskId)
@@ -183,7 +184,8 @@ public sealed class OwnSessionRunTests
     {
         var h = await Harness.StartAsync();
         var context = h.Pipeline.BeginExecution("A typed prompt", null, AttachmentPhases.Default, promptType: PromptType.Task);
-        await Eventually.WaitAsync(() => h.HistoryService.ActiveTask?.Id == context.TaskId);
+        await h.Services.GetRequiredService<IRunHistorySaves>().WhenRunStartedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(context.TaskId, h.HistoryService.ActiveTask?.Id);
         h.Pipeline.ApplyProgress(new PromptExecutionProgress(string.Empty, LogMessage: "own run log line",
             StructuredPayload: Outline("n1", "src/n1.cs")), context);
 
@@ -194,7 +196,8 @@ public sealed class OwnSessionRunTests
 
         context.MarkCompleted();
         h.Pipeline.EndExecution(context);
-        await Eventually.WaitAsync(async () => (await h.Repository.GetTaskAsync(context.TaskId))?.Status == TaskRunStatus.Completed);
+        await h.Services.GetRequiredService<IRunHistorySaves>().WhenRunSavedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(TaskRunStatus.Completed, (await h.Repository.GetTaskAsync(context.TaskId))?.Status);
 
         var record = (await h.Repository.GetTaskAsync(context.TaskId))!;
         Assert.Equal("n1", Assert.Single((await h.SavedSnapshotAsync(context.TaskId))!.Mutations).MutationId);
@@ -213,8 +216,14 @@ public sealed class OwnSessionRunTests
     public async Task A_change_in_a_live_session_is_written_once_to_its_own_run(bool shown)
     {
         var h = await Harness.StartAsync();
-        var writes = new List<Guid>();
-        h.HistoryService.TaskRecordUpdated += t => { lock (writes) writes.Add(t.Id); };
+        // Each write with the state it saved for e1: the setup's own writes (outline, selection) may still land after
+        // the clear below, but only the change's write saves e1 as applied.
+        var writes = new List<(Guid Id, MutationState? E1)>();
+        h.HistoryService.TaskRecordUpdated += t =>
+        {
+            var saved = string.IsNullOrWhiteSpace(t.GraphJson) ? null : TaskSnapshotSerializer.Deserialize(t.GraphJson, t.GraphSchemaVersion);
+            lock (writes) writes.Add((t.Id, StateOf(saved, "e1")));
+        };
 
         // The earlier task is still live in a session of its own: shown (the history's active task unmoved), or not
         // shown while a typed prompt generates.
@@ -229,7 +238,11 @@ public sealed class OwnSessionRunTests
         await Eventually.WaitAsync(async () => StateOf(await h.SavedSnapshotAsync(h.Earlier.Id), "e1") == MutationState.Applied);
         await System.Threading.Tasks.Task.Delay(50);
 
-        lock (writes) Assert.Equal(new[] { h.Earlier.Id }, writes); // one write, to its own run
+        lock (writes)
+        {
+            Assert.All(writes, w => Assert.Equal(h.Earlier.Id, w.Id)); // only its own run is written
+            Assert.Single(writes, w => w.E1 == MutationState.Applied); // and the change once
+        }
         Assert.Same(activeBefore, h.HistoryService.ActiveGraphSnapshot); // the active task's snapshot is untouched
 
         if (generating != null)
@@ -317,7 +330,8 @@ public sealed class OwnSessionRunTests
         });
         var planView = h.Services.GetRequiredService<PlanViewModel>();
 
-        await Eventually.WaitAsync(() => planView.PlanId == plan.Id); // ready to resume from the Plan panel
+        await planView.WhenSettledAsync().WaitAsync(TimeSpan.FromSeconds(30)); // the session's plan, looked up on start
+        Assert.Equal(plan.Id, planView.PlanId); // ready to resume from the Plan panel
         Assert.True(planView.CanResume);
         Assert.Null(h.Staging.ShownPlan);
         Assert.Equal(h.Shown.Id, h.StagedRun.StagedRunId);
@@ -335,8 +349,9 @@ public sealed class OwnSessionRunTests
             return tab.Id;
         });
 
-        await Eventually.WaitAsync(() => h.Staging.ShownPlan != null);
-        Assert.Equal(plan.Id, h.Staging.ShownPlan!.PlanId);
+        // The plan opens through the Plan panel (its open request on start): awaited, not polled.
+        await h.Services.GetRequiredService<PlanViewModel>().WhenSettledAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(plan.Id, h.Staging.ShownPlan?.PlanId);
         Assert.Equal(h.Earlier.Id, h.StagedRun.StagedRunId);
         Assert.Equal("e1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
         Assert.Equal(tab.Id, h.History.SelectedTaskTab?.Id);
@@ -566,7 +581,8 @@ public sealed class OwnSessionRunTests
         var h = await Harness.StartAsync(store.Wrap);
         var runSaves = h.Services.GetRequiredService<IRunHistorySaves>();
         var context = h.Pipeline.BeginExecution("A typed prompt", null, AttachmentPhases.Default, promptType: PromptType.Task);
-        await Eventually.WaitAsync(() => h.HistoryService.ActiveTask?.Id == context.TaskId);
+        await h.Services.GetRequiredService<IRunHistorySaves>().WhenRunStartedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(context.TaskId, h.HistoryService.ActiveTask?.Id);
         h.Pipeline.ApplyProgress(new PromptExecutionProgress(string.Empty, StructuredPayload: Outline("n1", "src/n1.cs")), context);
 
         store.Hold = true;
@@ -590,7 +606,8 @@ public sealed class OwnSessionRunTests
         var store = new HeldTaskSaves();
         var h = await Harness.StartAsync(store.Wrap);
         var context = h.Pipeline.BeginExecution("A typed prompt", null, AttachmentPhases.Default, promptType: PromptType.Task);
-        await Eventually.WaitAsync(() => h.HistoryService.ActiveTask?.Id == context.TaskId);
+        await h.Services.GetRequiredService<IRunHistorySaves>().WhenRunStartedAsync(context.TaskId).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(context.TaskId, h.HistoryService.ActiveTask?.Id);
         store.Hold = true;
         context.MarkCompleted();
         h.Pipeline.EndExecution(context);
@@ -602,7 +619,9 @@ public sealed class OwnSessionRunTests
         var closing = System.Diagnostics.Stopwatch.StartNew();
         await coordinator.DisposeAsync();
 
-        Assert.True(closing.Elapsed < TimeSpan.FromSeconds(1.5), $"closing took {closing.Elapsed}");
+        // The planned waits here come to about 1.1 s (the 120 ms drain, then up to 0.5 s each for the history flush and
+        // its lock); the bound is the apps' 3 s exit teardown, which is what a close must fit in.
+        Assert.True(closing.Elapsed < TimeSpan.FromSeconds(3), $"closing took {closing.Elapsed}");
         store.Release();
     }
 

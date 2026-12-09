@@ -96,7 +96,7 @@ public sealed class CraftModeTests : IDisposable
 
         var received = new PlanDraftReceived(Guid.NewGuid(), Guid.NewGuid(), "Merge intervals", "Flash", "Low",
             new PlanDraftOutcome(draft, Array.Empty<PlanDraftIssue>(), null));
-        await drafts.RaiseAsync(received, () => vm.HasPlan);
+        await drafts.RaiseAsync(received, vm, () => vm.HasPlan);
 
         // Off by default: neither badge nor checkbox shown even for a [Craft]-flagged task.
         Assert.True(vm.Tasks[0].IsCraftCandidate);
@@ -133,11 +133,8 @@ public sealed class CraftModeTests : IDisposable
         vm.Tasks[1].UseCraftStub = true;
 
         // Wait for the async gate write to complete, then settle task 1 so task 2 runs with UseCraftStub = true.
-        var deadline = DateTime.UtcNow.AddSeconds(2);
-        while (DateTime.UtcNow < deadline && (await store.GetPlanAsync(received.PlanId))?.Tasks[1].UseCraftStub != true)
-        {
-            await Task.Delay(10);
-        }
+        await vm.WhenSettledAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True((await store.GetPlanAsync(received.PlanId))?.Tasks[1].UseCraftStub);
 
         await coordinator.SettleTaskAsync(vm.Tasks[0].Id, applied: true);
 
@@ -291,11 +288,11 @@ public sealed class CraftModeTests : IDisposable
         public event Action<PlanDraftReceived>? PlanDrafted;
         public Task<bool> RunRevisionAsync(PlanRevisionRun run) => Task.FromResult(true);
 
-        public async Task RaiseAsync(PlanDraftReceived received, Func<bool> ready)
+        public async Task RaiseAsync(PlanDraftReceived received, PlanViewModel taker, Func<bool> ready)
         {
             PlanDrafted?.Invoke(received);
-            var deadline = DateTime.UtcNow.AddSeconds(2);
-            while (!ready() && DateTime.UtcNow < deadline) await Task.Delay(5);
+            await ((IPlanRevisionHost)taker).WhenDraftTakenAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.True(ready(), "The plan view did not take the draft."); // fails here, named, rather than at a later assert
         }
     }
 

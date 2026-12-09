@@ -94,6 +94,21 @@ public static class StagingGraphEvaluator
     public static List<MutationItemState> ProjectToDomain(IReadOnlyList<MutationVertex> queue)
     {
         int sequence = 1;
-        return queue.Select(v => v.ToDomainItem(sequence++)).ToList();
+        return queue.Select(v => WithEngineDecisions(v.ToDomainItem(sequence++), v)).ToList();
     }
+
+    /// <summary>
+    /// INVARIANT: a sync loses nothing the engine decided. The engine's items are rebuilt from the vertices, and three
+    /// facts exist nowhere else: the block by a discarded prerequisite with its reason, a conflict's reason, and that a
+    /// change was applied by the user's word (Mark Done). The vertex shows each of them, so they are read back from it;
+    /// dropped, the engine's next update of the change would clear them on the vertex too.
+    /// </summary>
+    private static MutationItemState WithEngineDecisions(MutationItemState item, MutationVertex vertex) => item with
+    {
+        IsBlockedByDiscardedPrerequisite = vertex.IsBlockedByDiscardedPrerequisite,
+        StateReason = vertex.IsBlockedByDiscardedPrerequisite ? vertex.DiscardedPrerequisiteWarning
+            : item.State == MutationLifecycleState.Conflict ? vertex.ErrorMessage
+            : null,
+        IsManuallyOverridden = vertex.IsMarkedDone
+    };
 }

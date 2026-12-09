@@ -19,7 +19,19 @@ public sealed class GeminiClient : ILlmClient
     /// <summary>INVARIANT: the key goes in this header, never in the URL, where proxies and logs could keep it.</summary>
     private const string ApiKeyHeader = "x-goog-api-key";
 
+    // One client for every GeminiClient made without one: benchmarks build a client per call, and a new HttpClient each
+    // time leaves its sockets open. The pooled connections are renewed so a DNS change is picked up.
+    private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    {
+        Timeout = TimeSpan.FromMinutes(3)
+    };
+
     private readonly HttpClient _httpClient;
+
+    internal HttpClient Http => _httpClient;
+
+    /// <summary>Maximum idle time between SSE lines once headers arrive (HttpClient.Timeout only covers headers with ResponseHeadersRead).</summary>
+    internal TimeSpan StreamReadTimeout { get; set; } = TimeSpan.FromMinutes(3);
     private readonly string _apiKey;
     private readonly string _defaultModel;
     private readonly string _baseUrl;
@@ -38,8 +50,12 @@ public sealed class GeminiClient : ILlmClient
             ? "https://generativelanguage.googleapis.com/v1beta"
             : config.BaseUrl.TrimEnd('/');
         _passReasoningEffort = config.PassReasoningEffort;
-        _httpClient = httpClient ?? new HttpClient();
-        _httpClient.Timeout = TimeSpan.FromMinutes(3);
+        if (httpClient != null)
+        {
+            httpClient.Timeout = TimeSpan.FromMinutes(3);
+        }
+
+        _httpClient = httpClient ?? SharedHttpClient;
     }
 
     private HttpRequestMessage CreateRequest(string url, HttpContent content)
@@ -53,12 +69,18 @@ public sealed class GeminiClient : ILlmClient
     {
         var first = await GenerateOnceAsync(request, ct);
         string? target = TargetTool(request);
-        if (target == null || first.Content != null || !request.AnyTool) return first.Response ?? throw MissingTool(target, first.FinishReason);
+        if (target == null || first.Content != null || !request.AnyTool)
+        {
+            var res = first.Response ?? throw MissingTool(target, first.FinishReason);
+            ValidateFinishReason(first.FinishReason);
+            return res;
+        }
         if (!RetriesForMissingTool(first.FinishReason)) throw MissingTool(target, first.FinishReason);
 
         LogToolRetry(target, first.FinishReason);
         var second = await GenerateOnceAsync(WithToolReminder(request, target), ct);
         var answer = second.Response ?? throw MissingTool(target, second.FinishReason);
+        ValidateFinishReason(second.FinishReason);
         var firstUsage = first.Usage;
         return answer with
         {
@@ -104,7 +126,7 @@ public sealed class GeminiClient : ILlmClient
         var usage = (promptTokens ?? 0, completionTokens ?? 0, cachedTokens ?? 0);
         return text == null
             ? (null, null, finishReason, usage)
-            : (new LlmResponse(text, model, promptTokens, completionTokens, cachedTokens), text, finishReason, usage);
+            : (new LlmResponse(text, model, promptTokens, completionTokens, cachedTokens, StopReason: finishReason), text, finishReason, usage);
     }
 
     /// <summary>The answer text, or the expected tool's arguments; null when that tool call is missing.</summary>
@@ -241,14 +263,41 @@ public sealed class GeminiClient : ILlmClient
         string? target = TargetTool(request);
         var first = new StreamOutcome();
         await foreach (var chunk in StreamOnceAsync(request, target, first, offset: null, ct)) yield return chunk;
-        if (target == null || first.ToolEmitted || !request.AnyTool) yield break;
-        if (!RetriesForMissingTool(first.FinishReason)) throw MissingTool(target, first.FinishReason);
+        if (target == null || first.ToolEmitted)
+        {
+            if (ValidateFinishReason(first.FinishReason)) yield return OutputLimitNotice.Chunk(ProviderId, first.FinishReason);
+            yield break;
+        }
+        // As without streaming: a named (forced) tool is not asked again, and a reply cut off at the limit is not either.
+        if (!request.AnyTool || !RetriesForMissingTool(first.FinishReason)) throw MissingTool(target, first.FinishReason);
 
         // No tool was named (AnyTool), so the reply may have called another one: ask once more, as ClaudeClient does.
         LogToolRetry(target, first.FinishReason);
         var second = new StreamOutcome();
         await foreach (var chunk in StreamOnceAsync(WithToolReminder(request, target), target, second, first.Usage, ct)) yield return chunk;
         if (!second.ToolEmitted) throw MissingTool(target, second.FinishReason);
+        if (ValidateFinishReason(second.FinishReason)) yield return OutputLimitNotice.Chunk(ProviderId, second.FinishReason);
+    }
+
+    /// <summary>
+    /// Throws unless the reply ended normally or at the output limit; true when it was cut at the limit. INVARIANT: a
+    /// reply cut at the output limit is handed on with its stop reason, as every provider client does: who may use a cut
+    /// answer is the caller's decision (an Ask shows it with a notice, a task's phases refuse it). Any other reason
+    /// (SAFETY, RECITATION...) still fails the call.
+    /// </summary>
+    private bool ValidateFinishReason(string? finishReason)
+    {
+        if (string.IsNullOrEmpty(finishReason) || string.Equals(finishReason, "STOP", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (OutputLimitNotice.IsOutputLimit(finishReason))
+        {
+            Serilog.Log.Warning("[gemini] The reply stopped at the output limit (finish reason {FinishReason}); the answer is cut off.", finishReason);
+            return true;
+        }
+        throw new InvalidOperationException(
+            $"Provider '{ProviderId}' ended before completing the response (finish reason {finishReason}).");
     }
 
     /// <summary>What one streamed call left behind once its stream ended.</summary>
@@ -261,7 +310,7 @@ public sealed class GeminiClient : ILlmClient
 
     /// <summary>
     /// One streamed call. With <paramref name="target"/>, only that tool's arguments are the answer (another tool's call
-    /// is left out, and with no tool named, text streams as reasoning). <paramref name="offset"/> is an earlier call's
+    /// is left out, and text streams as reasoning, as ClaudeClient does). <paramref name="offset"/> is an earlier call's
     /// usage, added to this call's so the run counts both.
     /// </summary>
     private async IAsyncEnumerable<LlmStreamChunk> StreamOnceAsync(
@@ -296,10 +345,24 @@ public sealed class GeminiClient : ILlmClient
 
         using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream);
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
         bool firstChunk = true;
-        while (!ct.IsCancellationRequested && await reader.ReadLineAsync(ct) is { } line)
+        bool receivedContent = false;
+        while (!ct.IsCancellationRequested)
         {
+            readCts.CancelAfter(StreamReadTimeout);
+            string? line;
+            try
+            {
+                line = await reader.ReadLineAsync(readCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"Provider '{ProviderId}' stream stalled for {StreamReadTimeout.TotalSeconds:0}s without sending data.");
+            }
+            if (line is null) break;
             if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data: ")) continue;
 
             var data = line["data: ".Length..].Trim();
@@ -363,7 +426,8 @@ public sealed class GeminiClient : ILlmClient
                             var partText = textProp.GetString();
                             if (!string.IsNullOrEmpty(partText))
                             {
-                                if (request.AnyTool && target != null) thoughtBuilder.Append(partText);
+                                // With a tool call expected, prose is progress only: the answer is the tool's arguments.
+                                if (target != null) thoughtBuilder.Append(partText);
                                 else sb.Append(partText);
                             }
                         }
@@ -382,13 +446,21 @@ public sealed class GeminiClient : ILlmClient
 
             if (thoughtBuilder.Length > 0)
             {
+                receivedContent = true;
                 yield return new LlmStreamChunk(thoughtBuilder.ToString(), null, IsReasoning: true);
             }
 
             if (!string.IsNullOrEmpty(text) || usage != null || logMessage != null)
             {
+                if (!string.IsNullOrEmpty(text)) receivedContent = true;
                 yield return new LlmStreamChunk(text, usage, logMessage);
             }
+        }
+
+        if (!ct.IsCancellationRequested && receivedContent && string.IsNullOrEmpty(outcome.FinishReason))
+        {
+            throw new InvalidOperationException(
+                $"Provider '{ProviderId}' stream ended without a finish reason; the response is incomplete.");
         }
     }
 

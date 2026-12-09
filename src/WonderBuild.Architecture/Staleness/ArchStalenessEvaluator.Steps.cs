@@ -34,10 +34,25 @@ public sealed partial class ArchStalenessEvaluator
         foreach (var anchor in anchors)
         {
             string relPath = ArchSymbolUtilities.NormalizeRelativePath(anchor.RelativeFilePath);
-            if (!outlineByRelPath.TryGetValue(relPath, out var outline))
+            if (!outlineByRelPath.TryGetValue(relPath, out var anyOutline))
             {
                 anchorResults.Add(new ArchAnchorStalenessResult(anchor, ArchNodeStaleness.Broken, $"Missing file '{relPath}'."));
                 worst = MaxStaleness(worst, ArchNodeStaleness.Broken);
+                continue;
+            }
+
+            // In a multi-root workspace the anchor's file belongs to the first root holding it; a path that exists in
+            // several roots is ambiguous, so it is never marked Edited (the report lists it instead). Its symbols and
+            // signatures are judged against the outline of that same root, the file its text is read from.
+            var (rootIndex, collides) = pass.Resolve(relPath);
+            string? anchorRoot = pass.RootAt(rootIndex);
+            var outline = pass.OutlineAt(relPath, rootIndex, anyOutline, out bool outlineOfRoot)!;
+            if (!outlineOfRoot)
+            {
+                // Only another root's outline lists the path: it does not describe the file read, so neither a missing
+                // symbol nor a changed signature can be told apart from the other root's code. No verdict is guessed.
+                anchorResults.Add(new ArchAnchorStalenessResult(anchor, ArchNodeStaleness.Clean,
+                    $"'{relPath}' exists in several workspace roots; edits are not tracked."));
                 continue;
             }
 
@@ -52,11 +67,6 @@ public sealed partial class ArchStalenessEvaluator
                     continue;
                 }
             }
-
-            // In a multi-root workspace the anchor's file belongs to the first root holding it; a path that exists in
-            // several roots is ambiguous, so it is never marked Edited (the report lists it instead).
-            var (rootIndex, collides) = pass.Resolve(relPath);
-            string? anchorRoot = pass.RootAt(rootIndex);
 
             // Signatures are read from the file text (host-independent), the same source the BodyHash uses.
             string? fileText = ArchAnchorFactory.ReadFileTextCached(relPath, anchorRoot, pass.FileTextCache, fileTextProvider);

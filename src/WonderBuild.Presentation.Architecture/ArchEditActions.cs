@@ -95,16 +95,23 @@ internal sealed partial class ArchEditActions
         });
     }
 
-    public void AddPortalToScope(string nodeId)
+    /// <summary>
+    /// Add to Scope on a portal: pins <paramref name="nodeIds"/> (one node, or every member a hidden group's portal
+    /// stands for) in one commit; ids already pinned stay as they are.
+    /// </summary>
+    public void AddPortalToScope(IReadOnlyList<string> nodeIds)
     {
-        if (!_view.IsArchitectureDagEnabled || _store.Current == null) return;
+        if (!_view.IsArchitectureDagEnabled || _store.Current == null || nodeIds.Count == 0) return;
         _store.Commit(current =>
         {
             if (current == null) return null;
             var pins = (current.SelectedNodeIds ?? Array.Empty<string>()).ToList();
-            if (pins.Contains(nodeId, StringComparer.OrdinalIgnoreCase)) return current;
-            pins.Add(nodeId);
-            return current with { SelectedNodeIds = pins, UpdatedAtUtc = DateTime.UtcNow };
+            int before = pins.Count;
+            foreach (string nodeId in nodeIds)
+            {
+                if (!pins.Contains(nodeId, StringComparer.OrdinalIgnoreCase)) pins.Add(nodeId);
+            }
+            return pins.Count == before ? current : current with { SelectedNodeIds = pins, UpdatedAtUtc = DateTime.UtcNow };
         });
     }
 

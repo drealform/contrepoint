@@ -19,7 +19,10 @@ public sealed record ArchRefinementOutcome(
     int AppliedRenames,
     IReadOnlyList<string> Dropped);
 
-/// <summary>A group's live badges: the aggregate of its members' staleness, scope, Task/Plan overlays and pins.</summary>
+/// <summary>
+/// A group's live badges: the aggregate of its members' staleness, scope, Task/Plan overlays and pins.
+/// <see cref="UnmappedFileCount"/> sums the members' new unmapped files (drift without a drifted step).
+/// </summary>
 public sealed record ArchGroupBadges(
     ArchNodeStaleness Staleness,
     string StalenessText,
@@ -30,7 +33,8 @@ public sealed record ArchGroupBadges(
     bool IsActiveFile,
     int InScopeMemberCount,
     bool AllMembersPinned,
-    double CardOpacity)
+    double CardOpacity,
+    int UnmappedFileCount = 0)
 {
     public string? StagedBadgeText => StagedChangeCount > 0
         ? $"Staged: {StagedChangeCount} {(StagedChangeCount == 1 ? "change" : "changes")} · {StagedFileCount} {(StagedFileCount == 1 ? "file" : "files")}"

@@ -96,6 +96,7 @@ public sealed class CorrectionPassService : IDisposable, IPlanErrorCheck
 
         Publish(new CorrectionStatus(CorrectionState.Submitted, errors));
         _log.AppendLog($"[CORRECTION] Submitting a follow-up task for {errors.Count} new error(s).");
+        bool started = false;
         try
         {
             // The follow-up runs as the original run's type (Bug keeps bug prompts). For a Craftsman's Stub run, only
@@ -103,16 +104,30 @@ public sealed class CorrectionPassService : IDisposable, IPlanErrorCheck
             // minimal-fix rules so the correction pass never tries to re-stub or disagrees if Craft Mode was toggled off.
             var type = PromptTypes.IsTaskLike(tracked.PromptType) ? tracked.PromptType : PromptType.Task;
             bool preserveCraftStub = type == PromptType.Task && tracked.UseCraftStub;
-            await _pipeline.ExecuteAsync(
+            started = await _pipeline.ExecuteAsync(
                 CorrectionPromptComposer.Compose(_prompts, tracked.Prompt, errors, TaskPromptSet.For(type, useCraftStub: preserveCraftStub)),
                 type);
         }
         finally
         {
-            // A submission that never started a task must not mark the next, unrelated task as a follow-up.
-            lock (_gate) _pendingParent = null;
+            CorrectionStatus? restoredStatus = null;
+            // A submission that never started a task must not mark the next, unrelated task as a follow-up, and must
+            // not leave Status stuck on Submitted (which would skip later error checks).
+            lock (_gate)
+            {
+                bool unconsumed = ReferenceEquals(_pendingParent, tracked);
+                _pendingParent = null;
+                if (!started && unconsumed && Status.State == CorrectionState.Submitted)
+                {
+                    restoredStatus = IsShown(tracked)
+                        ? new CorrectionStatus(CorrectionState.ErrorsFound, errors)
+                        : CorrectionStatus.Hidden;
+                }
+            }
+
+            if (restoredStatus != null) Publish(restoredStatus);
         }
-        return true;
+        return started;
     }
 
     /// <summary>

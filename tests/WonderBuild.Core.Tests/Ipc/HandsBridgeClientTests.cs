@@ -43,20 +43,25 @@ public sealed class HandsBridgeClientTests
     internal static Func<string, string> MethodNotFound(string method) =>
         id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
 
-    internal static Task ServeAsync(string pipeName, Func<string, Func<string, string>?> answer) => Task.Run(async () =>
+    internal static Task ServeAsync(string pipeName, Func<string, Func<string, string>?> answer)
     {
-        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        await server.WaitForConnectionAsync();
-        using var reader = new StreamReader(server, new UTF8Encoding(false));
-        await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
-        while (await reader.ReadLineAsync() is { } line)
+        // Listening before the client starts, so its connect never races this fake Hands' start.
+        var created = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        return Task.Run(async () =>
         {
-            using var request = JsonDocument.Parse(line);
-            string id = request.RootElement.GetProperty("id").GetString()!;
-            string method = request.RootElement.GetProperty("method").GetString()!;
-            if (answer(method) is { } reply) await writer.WriteLineAsync(reply(id));
-        }
-    });
+            await using var server = created;
+            await server.WaitForConnectionAsync();
+            using var reader = new StreamReader(server, new UTF8Encoding(false));
+            await using var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                using var request = JsonDocument.Parse(line);
+                string id = request.RootElement.GetProperty("id").GetString()!;
+                string method = request.RootElement.GetProperty("method").GetString()!;
+                if (answer(method) is { } reply) await writer.WriteLineAsync(reply(id));
+            }
+        });
+    }
 }
 
 /// <summary>An error answer from Hands keeps the caller's fallback but is logged with the editor's message, never dropped.</summary>

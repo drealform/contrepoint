@@ -112,9 +112,26 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
+    private readonly TaskCompletionSource<Exception?> _initialization = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The view model's startup step run on Loaded; ends with its exception, or null. The self-test waits for it.</summary>
+    public Task<Exception?> Initialization => _initialization.Task;
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        await _viewModel.InitializeAsync();
+        try
+        {
+            await _viewModel.InitializeAsync();
+            _initialization.TrySetResult(null);
+        }
+        catch (Exception ex)
+        {
+            _initialization.TrySetResult(ex);
+            // A self-test reports it itself (logged, exit code 2); rethrown, the unhandled-exception handler would end
+            // the process first. Otherwise, as before: reported as an unhandled UI exception.
+            if (!WonderBuild.Core.Configuration.BrainLaunchOptions.Current.IsSelfTest) throw;
+            Serilog.Log.Error(ex, "[SelfTest] The main view model's startup failed.");
+        }
     }
 
     private void MainWindow_ContentRendered(object? sender, EventArgs e)
@@ -124,21 +141,57 @@ public partial class MainWindow : Window
     }
 
     private bool _bypassCloseConfirmation;
+    private bool _isClosing;
+    private bool _isClosed;
+    private TaskCompletionSource<bool>? _exitQuestion;
 
     public void CloseFromPeripheral()
     {
+        if (_isClosing || _isClosed) return;
         _bypassCloseConfirmation = true;
         Close();
     }
 
     /// <summary>
     /// Asks before exiting when there is work to lose (a running prompt, prompts or changes since startup); true when
-    /// there is nothing to lose or the user said Yes. The window's own close and the editor's close request both ask it.
+    /// there is nothing to lose or the user said Yes. One question at a time: the window's own close and the editor's
+    /// close request share the open prompt so two dialogs never stack.
     /// </summary>
-    public bool ConfirmExit()
+    public Task<bool> ConfirmExitAsync()
     {
-        if (!_viewModel.ShouldConfirmClose()) return true;
+        if (_isClosing || _isClosed || _bypassCloseConfirmation) return Task.FromResult(true);
+        if (_exitQuestion is { Task.IsCompleted: false } open) return open.Task;
+        if (!_viewModel.ShouldConfirmClose()) return Task.FromResult(true);
 
+        var question = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _exitQuestion = question;
+        bool confirmed;
+        try
+        {
+            confirmed = ShowExitConfirmation();
+        }
+        catch
+        {
+            _exitQuestion = null;
+            question.TrySetResult(false);
+            throw;
+        }
+
+        if (confirmed)
+        {
+            _bypassCloseConfirmation = true;
+        }
+        else
+        {
+            _exitQuestion = null;
+        }
+
+        question.TrySetResult(confirmed);
+        return question.Task;
+    }
+
+    private bool ShowExitConfirmation()
+    {
         var message = _viewModel.IsGenerating
             ? "A prompt is currently being executed. Are you sure you want to cancel and exit Contrepoint?"
             : "Prompts or changes were made since startup. Are you sure you want to exit Contrepoint?";
@@ -154,10 +207,52 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
-        if (!_bypassCloseConfirmation && !ConfirmExit())
+        if (_isClosing || _isClosed) return;
+
+        if (!_bypassCloseConfirmation)
         {
-            e.Cancel = true;
-            return;
+            if (_exitQuestion is { Task.IsCompleted: false })
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            if (_viewModel.ShouldConfirmClose())
+            {
+                var question = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _exitQuestion = question;
+                bool confirmed;
+                try
+                {
+                    confirmed = ShowExitConfirmation();
+                }
+                catch
+                {
+                    _exitQuestion = null;
+                    question.TrySetResult(false);
+                    e.Cancel = true;
+                    throw;
+                }
+
+                if (!confirmed)
+                {
+                    _exitQuestion = null;
+                    question.TrySetResult(false);
+                    e.Cancel = true;
+                    return;
+                }
+
+                _isClosing = true;
+                question.TrySetResult(true);
+            }
+            else
+            {
+                _isClosing = true;
+            }
+        }
+        else
+        {
+            _isClosing = true;
         }
 
         _windowPlacement?.Save();
@@ -165,8 +260,13 @@ public partial class MainWindow : Window
         Loaded -= MainWindow_Loaded;
         Closing -= MainWindow_Closing;
         ContentRendered -= MainWindow_ContentRendered;
+    }
 
-
+    protected override void OnClosed(EventArgs e)
+    {
+        _isClosed = true;
+        _exitQuestion?.TrySetResult(true);
+        base.OnClosed(e);
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -272,6 +372,7 @@ public partial class MainWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
+        if (_isClosing || _isClosed) return;
         Close();
     }
 

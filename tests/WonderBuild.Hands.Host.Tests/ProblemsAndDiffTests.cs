@@ -19,6 +19,8 @@ public sealed class ProblemsAndDiffTests : IDisposable
     private readonly HandsCommands _hands;
     private readonly CommandRouter _router;
     private readonly List<(string Method, JsonElement Params)> _notes = new();
+    /// <summary>Called with each note's method as it is sent, after it is recorded.</summary>
+    private Action<string>? _onNote;
 
     public ProblemsAndDiffTests()
     {
@@ -26,6 +28,7 @@ public sealed class ProblemsAndDiffTests : IDisposable
         _hands.Notify = (method, payload) =>
         {
             lock (_notes) _notes.Add((method, JsonSerializer.SerializeToElement(payload)));
+            _onNote?.Invoke(method);
         };
         _router = _hands.CreateRouter();
     }
@@ -72,19 +75,23 @@ public sealed class ProblemsAndDiffTests : IDisposable
     [Fact]
     public async Task Counts_are_pushed_on_connect_and_after_a_change_only_when_they_differ()
     {
+        List<JsonElement> Pushes()
+        {
+            lock (_notes) return _notes.Where(n => n.Method == Problems.ChangedNotification).Select(n => n.Params).ToList();
+        }
+        var secondPush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _onNote = method =>
+        {
+            if (method == Problems.ChangedNotification && Pushes().Count >= 2) secondPush.TrySetResult();
+        };
         _editor.ProblemList.Add(D("a.cs", 0, DiagnosticSeverity.Error, "x"));
         await _hands.OnBrainConnectedAsync(CancellationToken.None);
 
         _editor.RaiseProblemsChanged(); // same counts: nothing new
         _editor.ProblemList.Add(D("a.cs", 1, DiagnosticSeverity.Warning, "y"));
         _editor.RaiseProblemsChanged();
-        // Wait for the second push (a slow machine may need longer than the debounce), then a little more so a third,
-        // unwanted one would show.
-        List<JsonElement> Pushes()
-        {
-            lock (_notes) return _notes.Where(n => n.Method == Problems.ChangedNotification).Select(n => n.Params).ToList();
-        }
-        for (var deadline = DateTime.UtcNow.AddSeconds(10); Pushes().Count < 2 && DateTime.UtcNow < deadline;) await Task.Delay(15);
+        // Wait for the second push, then a little more so a third, unwanted one would show.
+        await secondPush.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(QuickPushDebounce + TimeSpan.FromMilliseconds(80));
 
         var pushes = Pushes();

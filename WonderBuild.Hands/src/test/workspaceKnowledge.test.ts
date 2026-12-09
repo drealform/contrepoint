@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { handleGetWorkspaceKnowledge, setHarnessFallbackHandler } from '../commands/workspaceCommands';
-import { stub } from './stubs';
+import { stub, stubSettings } from './stubs';
 
 describe('workspace knowledge files', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-knowledge-'));
@@ -104,5 +104,45 @@ describe('workspace knowledge from an agent harness file', () => {
 
     assert.deepEqual(files.map(f => f.relativePath), ['agents.md']);
     assert.deepEqual(reported, []);
+  });
+});
+
+describe('workspace knowledge configured outside the root', () => {
+  let parent = '';
+  let root = '';
+  let sibling = '';
+
+  beforeEach(() => {
+    parent = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-knowledge-parent-'));
+    root = path.join(parent, 'proj');
+    sibling = path.join(parent, 'proj-secrets');
+    fs.mkdirSync(root);
+    fs.mkdirSync(sibling);
+    fs.writeFileSync(path.join(sibling, 'keys.md'), 'secret');
+    fs.writeFileSync(path.join(root, 'notes.md'), 'inside');
+    stub(vscode.workspace, 'workspaceFolders', [{ uri: vscode.Uri.file(root), name: 'ws', index: 0 }]);
+  });
+  afterEach(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+  it('does not send a configured file in a sibling folder whose name starts with the root name', async () => {
+    stubSettings({ knowledgeFiles: ['../proj-secrets/keys.md', 'notes.md'] });
+
+    const { files } = await handleGetWorkspaceKnowledge();
+
+    assert.deepEqual(files.map(f => f.relativePath), ['notes.md']);
+  });
+
+  it('does not send a configured file that is a symlink pointing out of the root', async (t) => {
+    try {
+      fs.symlinkSync(path.join(sibling, 'keys.md'), path.join(root, 'link.md'), 'file');
+    } catch {
+      t.skip('cannot create symlinks here');
+      return;
+    }
+    stubSettings({ knowledgeFiles: ['link.md', 'notes.md'] });
+
+    const { files } = await handleGetWorkspaceKnowledge();
+
+    assert.deepEqual(files.map(f => f.relativePath), ['notes.md']);
   });
 });

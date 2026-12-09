@@ -87,7 +87,8 @@ function wirePlan(plan: EditPlan | EditPlanRefusal) {
     locatedRange: wireRange(plan.locatedRange),
     editRange: wireRange(plan.editRange),
     text: plan.text,
-    nextBaselineText: plan.nextBaselineText ?? null
+    nextBaselineText: plan.nextBaselineText ?? null,
+    warnings: plan.warnings ?? []
   };
 }
 
@@ -107,7 +108,8 @@ const handlers: Record<string, Handler> = {
       mode,
       symbolProviderKnown: p.symbolProviderKnown
     });
-    return { plan: wirePlan(result.plan) };
+    // The resolution is also sent beside the plan: a plan refused after locating keeps the locator's warnings there.
+    return { plan: wirePlan(result.plan), resolution: result.resolution ? summarize(result.resolution) : null };
   },
 
   /**

@@ -17,9 +17,17 @@ public sealed class WorkspaceSettingsSectionViewModelTests
     private sealed class FakeExclusionRepo : IWorkspaceExclusionRepository
     {
         private readonly Dictionary<string, WorkspaceExclusionRecord> _store = new();
+        public bool FailNextGet { get; set; }
+        public int SaveCallCount { get; private set; }
 
         public Task<WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default)
         {
+            if (FailNextGet)
+            {
+                FailNextGet = false;
+                throw new InvalidOperationException("Simulated LiteDB read failure");
+            }
+
             if (!_store.TryGetValue(workspaceKey, out var record))
             {
                 record = new WorkspaceExclusionRecord
@@ -36,6 +44,7 @@ public sealed class WorkspaceSettingsSectionViewModelTests
 
         public Task SaveExclusionsAsync(WorkspaceExclusionRecord record, CancellationToken ct = default)
         {
+            SaveCallCount++;
             _store[record.Id] = record;
             return Task.CompletedTask;
         }
@@ -230,5 +239,48 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         picker.PickedFolder = "C:/Dev/MyApp/src/WonderBuild.Core";
         await vm.PickScopeFolderAsync();
         Assert.Equal("src/WonderBuild.Core/**, src/WonderBuild.Core.Llm/**", vm.NewScopePatterns);
+    }
+
+    [Fact]
+    public async Task Failed_exclusions_load_does_not_overwrite_stored_exclusions_or_scopes_on_save()
+    {
+        var repo = new FakeExclusionRepo();
+        await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord
+        {
+            Id = "default",
+            Exclusions = new List<string> { "custom-keep/**" },
+            Scopes = new List<WorkspaceScopeDefinition>
+            {
+                new() { Name = "Core", FolderPatterns = new List<string> { "src/Core/**" } }
+            },
+            SelectedScopeNames = new List<string> { "Core" }
+        });
+        int initialSaves = repo.SaveCallCount;
+
+        repo.FailNextGet = true;
+        var vm = new WorkspaceSettingsSectionViewModel(repo);
+        await vm.InitializeAsync();
+
+        Assert.NotNull(vm.LoadError);
+        Assert.Empty(vm.Scopes);
+
+        await vm.SaveSecretsOrSideEffectsAsync();
+        Assert.Equal(initialSaves, repo.SaveCallCount);
+
+        var stored = await repo.GetExclusionsAsync("default");
+        Assert.Equal(new[] { "custom-keep/**" }, stored.Exclusions);
+        Assert.Single(stored.Scopes);
+        Assert.Equal("Core", stored.Scopes[0].Name);
+
+        // Once reloaded cleanly, saving works again.
+        await vm.InitializeAsync();
+        Assert.Null(vm.LoadError);
+        vm.NewExclusionText = "added-after-reload/**";
+        vm.AddExclusion();
+        await vm.SaveSecretsOrSideEffectsAsync();
+
+        Assert.Equal(initialSaves + 1, repo.SaveCallCount);
+        var updated = await repo.GetExclusionsAsync("default");
+        Assert.Contains("added-after-reload/**", updated.Exclusions);
     }
 }

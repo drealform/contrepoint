@@ -411,7 +411,7 @@ function findDeclarationAtAnchor(document: TextSnapshot, anchor: string, symbols
     }
   };
   visit(symbols);
-  return header && isAstRangeHealthy(document, header.range).healthy ? header : undefined;
+  return header && isAstRangeHealthy(document, header.range, header.kind).healthy ? header : undefined;
 }
 
 /**

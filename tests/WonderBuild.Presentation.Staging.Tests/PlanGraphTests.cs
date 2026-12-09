@@ -329,7 +329,7 @@ public sealed partial class PlanGraphTests
         var settled = new FakeTask(1, "Cache store") { TaskRecordId = run, HasSettledRun = true };
 
         coordinator.ShowPlan(new FakePlan(settled, new FakeTask(2, "Use it", settled.Id)));
-        for (int i = 0; i < 100 && !codex.PlanTasks[0].HasSavedChanges; i++) await Task.Delay(10);
+        await Eventually.WaitAsync(() => codex.PlanTasks[0].HasSavedChanges);
 
         Assert.True(codex.PlanTasks[0].HasSavedChanges);
         Assert.Equal(new[] { "src/Cache.cs" }, codex.PlanTasks[0].SavedChanges.Select(g => g.FilePath));
@@ -367,7 +367,7 @@ public sealed partial class PlanGraphTests
         var plan = new FakePlan(new FakeTask(1, "Cache store") { TaskRecordId = Guid.NewGuid(), HasSettledRun = true });
 
         coordinator.ShowPlan(plan);
-        for (int i = 0; i < 100 && snapshots.Loads == 0; i++) await Task.Delay(10);
+        await Eventually.WaitAsync(() => snapshots.Loads > 0);
         await Task.Delay(30);
         coordinator.ShowPlan(plan); // each recompose looks at the settled tasks again
         coordinator.ShowPlan(plan);

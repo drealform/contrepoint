@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { isInsideWorkspace, resolveStrictWorkspacePath } from '../utils/pathUtils';
+import { isInsideFolder, isInsideWorkspace, resolveStrictWorkspacePath } from '../utils/pathUtils';
 import { handleReadFile, handleReadFilesBatch } from '../commands/workspaceCommands';
 import { stub } from './stubs';
 
@@ -90,5 +90,26 @@ describe('workspace guard', () => {
   it('a relative path that escapes the workspace is still refused', async () => {
     const escape = path.join('..', path.basename(outside), 'secret.txt');
     await assert.rejects(() => handleReadFilesBatch([escape]), /outside the open workspace/);
+  });
+});
+
+describe('isInsideFolder', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-folder-'));
+  const folder = path.join(parent, 'proj');
+
+  before(() => {
+    fs.mkdirSync(folder);
+    fs.mkdirSync(path.join(parent, 'proj-secrets'));
+  });
+  after(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+  it('accepts the folder itself and paths below it, existing or not', () => {
+    assert.ok(isInsideFolder(folder, folder));
+    assert.ok(isInsideFolder(path.join(folder, 'a', 'b.md'), folder));
+  });
+
+  it('refuses a sibling whose name starts with the folder name, and ../ escapes', () => {
+    assert.ok(!isInsideFolder(path.join(parent, 'proj-secrets', 'keys.md'), folder));
+    assert.ok(!isInsideFolder(path.resolve(folder, '..', 'x.md'), folder));
   });
 });

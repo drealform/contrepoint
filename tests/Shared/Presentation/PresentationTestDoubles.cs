@@ -224,10 +224,10 @@ internal sealed class DummySettingsDialogService : ISettingsDialogService
 {
     public List<string?> OpenedTabs { get; } = new();
 
-    public bool? ShowDialog(string? startTab = null)
+    public Task<bool?> ShowDialogAsync(string? startTab = null)
     {
         OpenedTabs.Add(startTab);
-        return true;
+        return Task.FromResult<bool?>(true);
     }
 }
 

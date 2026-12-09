@@ -149,10 +149,15 @@ public sealed record ReferenceExcerpt(
     [property: JsonPropertyName("text")] string Text
 );
 
+/// <summary>
+/// SkippedFiles: files the editor's index still named for a usage that no longer exist anywhere (deleted since the index
+/// loaded them), so their usages are not in Excerpts. Absent from an older Hands.
+/// </summary>
 [GenerateTypeScript]
 public sealed record ReferenceExcerptsPayload(
     [property: JsonPropertyName("excerpts")] IReadOnlyList<ReferenceExcerpt> Excerpts,
-    [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols
+    [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols,
+    [property: JsonPropertyName("skippedFiles")] IReadOnlyList<string>? SkippedFiles = null
 );
 
 /// <summary>Asks Hands for the error diagnostics of files (workspace-relative POSIX paths) once the language server settles.</summary>

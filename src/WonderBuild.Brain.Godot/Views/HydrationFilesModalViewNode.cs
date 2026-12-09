@@ -57,6 +57,7 @@ public partial class HydrationFilesModalViewNode : Control
         _viewModel.RequestClose += _requestCloseHandler;
 
         Visible = true;
+        MoveToFront(); // above a floating Quick Ask panel opened earlier (it moves itself to the front)
         ApplyPalette(CelestialThemePalette.Get(UserSettingsManager.Instance.Current.GraphTheme));
         PopulateList();
         GodotVfxHelper.PlayPopIn(_modalCard, 0.20);

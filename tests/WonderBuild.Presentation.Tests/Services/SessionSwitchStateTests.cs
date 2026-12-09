@@ -54,9 +54,8 @@ public sealed class SessionSwitchStateTests
 
         // The switch is never ended here: the run would then start for real, which this test does not need.
         state.Begin();
-        var run = pipeline.ExecuteAsync("Add a test");
+        var run = pipeline.ExecuteAsync("Add a test"); // reaches the wait before its first await
 
-        await Eventually.WaitAsync(() => pipeline.IsWaitingForSessionSwitch);
         Assert.False(run.IsCompleted);
         Assert.False(pipeline.IsGenerating);
         Assert.True(pipeline.IsWaitingForSessionSwitch);

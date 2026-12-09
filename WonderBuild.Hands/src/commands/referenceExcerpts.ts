@@ -15,6 +15,20 @@ const MAX_DECLARATIONS_PER_SYMBOL = 3;
 export const declarationSettling = { windowMs: 60_000, maxWaitMs: 20_000, pollMs: 1_500 };
 const activatedAt = Date.now();
 
+/**
+ * After a branch switch or a file move the language server answers from its old picture of the code for a while
+ * (seconds to a minute on a large solution), naming files that are no longer there (2026-12-09: a declaration in
+ * src/WonderBuild.Contracts/Ipc/IpcModels.cs right after the checkout moved it to src/WonderBuild.Core/Ipc). While a
+ * location it gives points at a missing file, the lookup is asked again after pauses growing from `firstPauseMs`, for at
+ * most `maxWaitMs`. A location still stale then is found again in every existing file of that name, by its symbols or
+ * the identifier's text; a file of no existing name was deleted, and is reported in the answer's skippedFiles.
+ */
+export const staleIndex = { maxWaitMs: 10_000, firstPauseMs: 500, maxPauseMs: 2_000 };
+
+const RELOCATE_EXCLUDE = '**/{bin,obj,node_modules,.git}/**';
+/** Files of one name read in place of a stale one: more is a common name (index.ts), searched in the first ones only. */
+const RELOCATE_MAX_FILES = 10;
+
 interface ReferenceSite {
   uri: vscode.Uri;
   line: number;
@@ -23,13 +37,15 @@ interface ReferenceSite {
 /**
  * Resolves each "Type.Member" (or bare member) through the language server's workspace symbols, asks its reference
  * provider for usages and returns verbatim excerpts around them (overlapping windows merged) with the enclosing member.
- * Symbols the language server does not know are reported as unresolved; nothing is guessed from text.
+ * Symbols the language server does not know are reported as unresolved; nothing is guessed from text, except where its
+ * index names a file that is no longer there (staleIndex).
  */
 export async function handleFindReferenceExcerpts(request: ReferenceExcerptsRequest): Promise<ReferenceExcerptsPayload> {
   const excerpts: ReferenceExcerpt[] = [];
   const unresolvedSymbols: string[] = [];
+  const files = new FileCheck();
 
-  const declarationsBySymbol = await findAllDeclarations(request.symbols);
+  const declarationsBySymbol = await findAllDeclarations(request.symbols, files);
   for (const symbol of request.symbols) {
     const declarations = declarationsBySymbol.get(symbol) ?? [];
     if (declarations.length === 0) {
@@ -37,23 +53,32 @@ export async function handleFindReferenceExcerpts(request: ReferenceExcerptsRequ
       continue;
     }
 
-    const sites = await collectReferenceSites(declarations, request.maxPerSymbol);
+    const sites = await collectReferenceSites(parseSymbol(symbol).memberName, declarations, request.maxPerSymbol, files);
     excerpts.push(...(await buildExcerpts(symbol, sites, request.contextLines)));
   }
 
-  logger.info('referenceExcerpts', `Resolved ${excerpts.length} excerpt(s); unresolved: [${unresolvedSymbols.join(', ')}]`);
-  return { excerpts, unresolvedSymbols };
+  const skippedFiles = files.skipped();
+  logger.info('referenceExcerpts', `Resolved ${excerpts.length} excerpt(s); unresolved: [${unresolvedSymbols.join(', ')}]`
+    + (skippedFiles.length > 0 ? `; not found anywhere: [${skippedFiles.join(', ')}]` : ''));
+  return { excerpts, unresolvedSymbols, skippedFiles };
 }
 
-/** Declarations of every symbol; unresolved ones are retried while the language server may still be settling. */
-async function findAllDeclarations(symbols: string[]): Promise<Map<string, vscode.Location[]>> {
+/**
+ * Declarations of every symbol. Unresolved ones are retried while the language server may still be settling, and ones
+ * the index names only in missing files while it may still be catching up (staleIndex); those are then found again by
+ * file name and identifier.
+ */
+async function findAllDeclarations(symbols: string[], files: FileCheck): Promise<Map<string, vscode.Location[]>> {
   const found = new Map<string, vscode.Location[]>();
   let pending = [...new Set(symbols)];
   const startedAt = Date.now();
+  let stalePause = staleIndex.firstPauseMs;
   for (let attempt = 1; ; attempt++) {
+    const stale = new Map<string, vscode.Location[]>();
     for (const symbol of pending) {
-      const declarations = await findDeclarations(symbol);
+      const { declarations, staleLocations } = await findDeclarations(symbol, files);
       if (declarations.length > 0) found.set(symbol, declarations);
+      else if (staleLocations.length > 0) stale.set(symbol, staleLocations);
     }
     const resolvedNow = attempt > 1 ? pending.filter((symbol) => found.has(symbol)) : [];
     if (resolvedNow.length > 0) {
@@ -61,34 +86,73 @@ async function findAllDeclarations(symbols: string[]): Promise<Map<string, vscod
     }
     pending = pending.filter((symbol) => !found.has(symbol));
     const now = Date.now();
-    if (pending.length === 0 || now - activatedAt >= declarationSettling.windowMs || now - startedAt >= declarationSettling.maxWaitMs) {
+    const settling = now - activatedAt < declarationSettling.windowMs && now - startedAt < declarationSettling.maxWaitMs;
+    const catchingUp = stale.size > 0 && now - startedAt < staleIndex.maxWaitMs;
+    if (pending.length === 0 || (!settling && !catchingUp)) {
+      for (const [symbol, locations] of stale) {
+        const relocated = await relocateDeclarations(symbol, locations, files);
+        if (relocated.length > 0) found.set(symbol, relocated);
+      }
       return found;
     }
     if (attempt === 1) {
-      logger.info('referenceExcerpts', `No declaration yet for [${pending.join(', ')}]; the language server may still be loading, retrying.`);
+      const reason = stale.size > 0 ? 'its index names files that are no longer there' : 'it may still be loading';
+      logger.info('referenceExcerpts', `No declaration yet for [${pending.join(', ')}]; ${reason}, asking the language server again.`);
     }
-    await new Promise((resolve) => setTimeout(resolve, declarationSettling.pollMs));
+    await delay(catchingUp ? stalePause : declarationSettling.pollMs);
+    if (catchingUp) stalePause = Math.min(stalePause * 2, staleIndex.maxPauseMs);
   }
 }
 
-/** Name positions of the declarations matching the member (and its container, when given as "Type.Member"). */
-async function findDeclarations(symbol: string): Promise<vscode.Location[]> {
+/** memberId and containerId are normalized for comparison (extractBaseIdentifier); memberName is the name as written. */
+function parseSymbol(symbol: string): { memberQuery: string; memberName: string; memberId: string; containerId: string } {
   const memberQuery = symbol.split('(')[0].split('.').pop()?.trim() ?? '';
-  const memberId = extractBaseIdentifier(memberQuery);
-  if (!memberId) return [];
-
   const dot = symbol.split('(')[0].lastIndexOf('.');
-  const containerId = dot > 0 ? extractBaseIdentifier(symbol.slice(0, dot)) : '';
+  return {
+    memberQuery,
+    memberName: memberQuery.split('<')[0].trim(),
+    memberId: extractBaseIdentifier(memberQuery),
+    containerId: dot > 0 ? extractBaseIdentifier(symbol.slice(0, dot)) : ''
+  };
+}
+
+/**
+ * Name positions of the declarations matching the member (and its container, when given as "Type.Member"), and the
+ * locations the index gave in files that no longer exist.
+ */
+async function findDeclarations(symbol: string, files: FileCheck): Promise<{ declarations: vscode.Location[]; staleLocations: vscode.Location[] }> {
+  const { memberQuery, memberId, containerId } = parseSymbol(symbol);
+  if (!memberId) return { declarations: [], staleLocations: [] };
+
   const infos = (await vscode.commands.executeCommand<vscode.SymbolInformation[]>('vscode.executeWorkspaceSymbolProvider', memberQuery)) ?? [];
   const matches = infos.filter(
     (info) => extractBaseIdentifier(info.name) === memberId && (!containerId || extractBaseIdentifier(info.containerName ?? '') === containerId)
   );
 
-  const locations: vscode.Location[] = [];
+  const declarations: vscode.Location[] = [];
+  const staleLocations: vscode.Location[] = [];
   for (const info of matches.slice(0, MAX_DECLARATIONS_PER_SYMBOL)) {
-    locations.push(await toNameLocation(info.location, memberId));
+    if (await files.exists(info.location.uri)) declarations.push(await toNameLocation(info.location, memberId));
+    else staleLocations.push(info.location);
   }
-  return locations;
+  return { declarations, staleLocations };
+}
+
+/** Declarations whose file the index still names at its old path, found in the one existing file of that name. */
+async function relocateDeclarations(symbol: string, staleLocations: vscode.Location[], files: FileCheck): Promise<vscode.Location[]> {
+  const { memberId, containerId } = parseSymbol(symbol);
+  const relocated: vscode.Location[] = [];
+  for (const location of staleLocations) {
+    for (const uri of await files.relocate(location.uri)) {
+      const symbols = flatten((await vscode.commands.executeCommand<vscode.DocumentSymbol[]>('vscode.executeDocumentSymbolProvider', uri)) ?? []);
+      const declared = symbols.find(({ symbol: s, path }) => extractBaseIdentifier(s.name) === memberId
+        && (!containerId || path.split('.').slice(-2, -1).some((parent) => extractBaseIdentifier(parent) === containerId)));
+      if (!declared) continue;
+      relocated.push({ uri, range: declared.symbol.selectionRange } as vscode.Location);
+      logger.info('referenceExcerpts', `${symbol}: the index still names ${location.uri.fsPath}; found it in ${uri.fsPath} instead.`);
+    }
+  }
+  return relocated.slice(0, MAX_DECLARATIONS_PER_SYMBOL);
 }
 
 /** Workspace symbol ranges may span the whole declaration; the reference provider needs the identifier position. */
@@ -100,24 +164,118 @@ async function toNameLocation(location: vscode.Location, memberId: string): Prom
   return declared ? { uri: location.uri, range: declared.symbol.selectionRange } as vscode.Location : location;
 }
 
-async function collectReferenceSites(declarations: vscode.Location[], maxPerSymbol: number): Promise<ReferenceSite[]> {
+async function collectReferenceSites(memberName: string, declarations: vscode.Location[], maxPerSymbol: number, files: FileCheck): Promise<ReferenceSite[]> {
   const sites: ReferenceSite[] = [];
   const seen = new Set<string>();
+  const add = (uri: vscode.Uri, line: number, declaration: vscode.Location): boolean => {
+    const isDeclaration = uri.fsPath === declaration.uri.fsPath && line === declaration.range.start.line;
+    const key = `${uri.fsPath}:${line}`;
+    if (isDeclaration || seen.has(key)) return false;
+    seen.add(key);
+    sites.push({ uri, line });
+    return sites.length >= maxPerSymbol;
+  };
+
   for (const declaration of declarations) {
-    const references = (await vscode.commands.executeCommand<vscode.Location[]>(
-      'vscode.executeReferenceProvider', declaration.uri, declaration.range.start)) ?? [];
-
+    const { references, staleFiles } = await findReferences(declaration, files);
     for (const reference of references) {
-      const isDeclaration = reference.uri.fsPath === declaration.uri.fsPath && reference.range.start.line === declaration.range.start.line;
-      const key = `${reference.uri.fsPath}:${reference.range.start.line}`;
-      if (isDeclaration || seen.has(key)) continue;
-
-      seen.add(key);
-      sites.push({ uri: reference.uri, line: reference.range.start.line });
-      if (sites.length >= maxPerSymbol) return sites;
+      if (add(reference.uri, reference.range.start.line, declaration)) return sites;
+    }
+    for (const staleFile of staleFiles) {
+      for (const site of await relocateReferences(memberName, staleFile, files)) {
+        if (add(site.uri, site.line, declaration)) return sites;
+      }
     }
   }
   return sites;
+}
+
+/**
+ * The reference provider's locations in existing files, asked again while some name a missing file (staleIndex), and
+ * the missing files it still names when the wait ends.
+ */
+async function findReferences(declaration: vscode.Location, files: FileCheck): Promise<{ references: vscode.Location[]; staleFiles: vscode.Uri[] }> {
+  const startedAt = Date.now();
+  let pause = staleIndex.firstPauseMs;
+  for (;;) {
+    const all = (await vscode.commands.executeCommand<vscode.Location[]>(
+      'vscode.executeReferenceProvider', declaration.uri, declaration.range.start)) ?? [];
+    const references: vscode.Location[] = [];
+    const staleFiles = new Map<string, vscode.Uri>();
+    for (const reference of all) {
+      if (await files.exists(reference.uri)) references.push(reference);
+      else staleFiles.set(reference.uri.fsPath, reference.uri);
+    }
+    if (staleFiles.size === 0 || Date.now() - startedAt >= staleIndex.maxWaitMs) {
+      return { references, staleFiles: [...staleFiles.values()] };
+    }
+    logger.info('referenceExcerpts', `References name ${staleFiles.size} file(s) that are no longer there; asking the language server again.`);
+    await delay(pause);
+    pause = Math.min(pause * 2, staleIndex.maxPauseMs);
+  }
+}
+
+/**
+ * The member's uses in the existing files of the stale file's name: the lines where its name appears as a word. Every
+ * file of that name is read, so a caller is not missed when several exist; one with no use adds nothing.
+ */
+async function relocateReferences(memberName: string, staleFile: vscode.Uri, files: FileCheck): Promise<ReferenceSite[]> {
+  const word = new RegExp(`\\b${memberName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+  const sites: ReferenceSite[] = [];
+  for (const uri of await files.relocate(staleFile)) {
+    const document = await vscode.workspace.openTextDocument(uri);
+    const before = sites.length;
+    for (let line = 0; line < document.lineCount; line++) {
+      if (word.test(document.lineAt(line).text)) sites.push({ uri, line });
+    }
+    logger.info('referenceExcerpts', `${memberName}: references in ${staleFile.fsPath}, which is no longer there, read by text from ${uri.fsPath} (${sites.length - before} line(s)).`);
+  }
+  return sites;
+}
+
+/** File existence and relocation, each file looked at once per request; remembers the files found nowhere. */
+class FileCheck {
+  private readonly existing = new Map<string, Promise<boolean>>();
+  private readonly moved = new Map<string, Promise<vscode.Uri[]>>();
+  private readonly notFound = new Set<string>();
+
+  /** The stale paths no file of that name could replace: deleted files, whose uses are gone with them. */
+  skipped(): string[] {
+    return [...this.notFound];
+  }
+
+  exists(uri: vscode.Uri): Promise<boolean> {
+    let known = this.existing.get(uri.fsPath);
+    if (!known) {
+      known = Promise.resolve(vscode.workspace.fs.stat(uri)).then(() => true, () => false);
+      this.existing.set(uri.fsPath, known);
+    }
+    return known;
+  }
+
+  /** The existing files with the stale file's name (at most RELOCATE_MAX_FILES); none for a deleted file. */
+  relocate(stale: vscode.Uri): Promise<vscode.Uri[]> {
+    let known = this.moved.get(stale.fsPath);
+    if (!known) {
+      known = this.findByName(stale);
+      this.moved.set(stale.fsPath, known);
+    }
+    return known;
+  }
+
+  private async findByName(stale: vscode.Uri): Promise<vscode.Uri[]> {
+    const name = stale.fsPath.split(/[\\/]/).pop() ?? '';
+    const candidates = name ? await vscode.workspace.findFiles(`**/${name}`, RELOCATE_EXCLUDE, RELOCATE_MAX_FILES) : [];
+    if (candidates.length === 0) {
+      this.notFound.add(stale.fsPath);
+      logger.warn('referenceExcerpts', `${stale.fsPath} is no longer there and no file of that name exists; its locations are skipped.`);
+    }
+    return candidates;
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function buildExcerpts(symbol: string, sites: ReferenceSite[], contextLines: number): Promise<ReferenceExcerpt[]> {

@@ -82,7 +82,23 @@ public sealed class ArchExactCallEdgesBudgetTests
         };
         var none = await new ArchStalenessEvaluator(git: null, peripheral: empty).FetchLevel1ExactCallEdgesWithStatusAsync(Level1, Map);
         Assert.True(none.IsComplete);
-        Assert.Null(none.Edges);
+        // A complete answer without edges is an answer (empty), not "no answer" (null): it is cached as final.
+        Assert.NotNull(none.Edges);
+        Assert.Empty(none.Edges!);
+    }
+
+    [Fact]
+    public async Task AFlowWithNoAnchors_IsACompleteEmptyAnswer_WithoutAskingHands()
+    {
+        var peripheral = new FakeArchPeripheral(isConnected: true);
+        var unanchored = Level1 with { Steps = Level1.Steps.Select(s => s with { Anchors = null }).ToList() };
+
+        var result = await new ArchStalenessEvaluator(git: null, peripheral: peripheral).FetchLevel1ExactCallEdgesWithStatusAsync(unanchored, Map);
+
+        Assert.True(result.IsComplete);
+        Assert.NotNull(result.Edges);
+        Assert.Empty(result.Edges!);
+        Assert.Null(peripheral.LastCallEdgesRequest);
     }
 
     [Fact]

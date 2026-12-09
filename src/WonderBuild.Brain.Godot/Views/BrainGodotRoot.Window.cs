@@ -124,6 +124,9 @@ public partial class BrainGodotRoot
     private Task<bool> ConfirmExitAsync()
     {
         if (_exitQuestion is { IsCompleted: false } open) return open;
+        // Exit was chosen and the window is closing: an editor's close request during the shutdown gets that answer,
+        // not a second dialog. (Not just _closing: CloseWindow sets it before it asks.)
+        if (_closing && _exitQuestion is { IsCompletedSuccessfully: true, Result: true } answered) return answered;
         _exitQuestion = AskExitAsync();
         return _exitQuestion;
     }
@@ -169,6 +172,7 @@ public partial class BrainGodotRoot
         catch (Exception ex)
         {
             _closing = false;
+            _exitQuestion = null; // the next close asks again
             Log.Error(ex, "[BrainGodotRoot] Could not close the window.");
         }
     }
@@ -190,6 +194,14 @@ public partial class BrainGodotRoot
 
     public override void _ExitTree()
     {
+        if (_launchOptionsInvalid)
+        {
+            // Nothing was built (TryReadLaunchOptions stopped _EnterTree and _Ready): only the lifetime to release.
+            _lifetime.Dispose();
+            base._ExitTree();
+            return;
+        }
+
         _lifetime.Cancel();
         _windowPlacement?.Dispose();
         TeardownAll();

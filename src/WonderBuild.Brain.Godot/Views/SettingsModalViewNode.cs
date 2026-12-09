@@ -133,10 +133,12 @@ public partial class SettingsModalViewNode : Control
         _viewModel.PropertyChanged += OnSettingsPropertyChanged;
 
         Visible = true;
+        MoveToFront(); // above a floating Quick Ask panel opened earlier (it moves itself to the front)
         _palette = CelestialThemePalette.Get(UserSettingsManager.Instance.Current.GraphTheme);
         ApplyModalChromeTheme();
         ApplyTabTheme();
         PopulateFromViewModel();
+        ShowSaveError(); // the modal is reused: no error left over from a Cancel after a failed Save
         SelectStartTab(viewModel.StartTab);
         GodotVfxHelper.PlayPopIn(_modalCard, 0.20);
     }

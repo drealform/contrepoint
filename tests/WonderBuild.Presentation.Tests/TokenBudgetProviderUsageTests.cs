@@ -53,6 +53,45 @@ public sealed class TokenBudgetProviderUsageTests
         Assert.Empty(budget.ProviderUsageDisplay);
     }
 
+    [Fact]
+    public void Refreshing_context_limit_after_commit_does_not_double_count_session_totals()
+    {
+        var budget = new TokenBudgetViewModel();
+        budget.UpdateDisplays(new TokenUsageInfo(1000, 200, 1200, 500), 100_000, "ProfileA");
+        budget.CommitRunUsage();
+
+        Assert.Equal(1000, budget.RuntimeInputTokens);
+        Assert.Equal(200, budget.RuntimeOutputTokens);
+        Assert.Equal(500, budget.RuntimeCachedTokens);
+
+        budget.RefreshContextLimitDisplay(200_000, "ProfileB");
+
+        Assert.Equal(1000, budget.RuntimeInputTokens);
+        Assert.Equal(200, budget.RuntimeOutputTokens);
+        Assert.Equal(500, budget.RuntimeCachedTokens);
+        Assert.Equal(1200, budget.RuntimeTotalTokens);
+
+        // A later commit must not re-add the already-committed run either.
+        budget.CommitRunUsage();
+        Assert.Equal(1000, budget.RuntimeInputTokens);
+        Assert.Equal(200, budget.RuntimeOutputTokens);
+    }
+
+    [Fact]
+    public void ResetRuntimeTotals_keeps_totals_at_zero_when_last_usage_is_shown()
+    {
+        var budget = new TokenBudgetViewModel();
+        budget.UpdateDisplays(new TokenUsageInfo(1000, 200, 1200, 100), 100_000, "ProfileA");
+        budget.CommitRunUsage();
+
+        budget.ResetRuntimeTotals();
+
+        Assert.Equal(0, budget.RuntimeInputTokens);
+        Assert.Equal(0, budget.RuntimeOutputTokens);
+        Assert.Equal(0, budget.RuntimeCachedTokens);
+        Assert.Equal(0, budget.RuntimeTotalTokens);
+    }
+
     private static ProviderUsageLimits Limits(params (string Name, double Used)[] windows) =>
         new(Array.ConvertAll(windows, w => new ProviderUsageWindow(w.Name, w.Used)), DateTime.UtcNow);
 }

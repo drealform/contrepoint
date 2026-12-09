@@ -8,6 +8,7 @@ using WonderBuild.Core.Audio;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Configuration.Secrets;
 using WonderBuild.Core.Llm;
+using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.ViewModels.Settings;
 
@@ -19,6 +20,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly UserSettingsManager _settingsManager;
     private readonly LlmServiceFactory _llmFactory;
     private readonly IReadOnlyList<ISettingsSectionViewModel> _sections;
+    private readonly IUserConfirmationService? _confirmation;
 
     public event Action<bool?>? RequestClose;
 
@@ -43,10 +45,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public SettingsViewModel(
         LlmServiceFactory llmFactory,
         IEnumerable<ISettingsSectionViewModel> sections,
-        UserSettingsManager? settingsManager = null)
+        UserSettingsManager? settingsManager = null,
+        IUserConfirmationService? confirmation = null)
     {
         _llmFactory = llmFactory ?? throw new ArgumentNullException(nameof(llmFactory));
         _settingsManager = settingsManager ?? UserSettingsManager.Instance;
+        _confirmation = confirmation;
         _sections = (sections ?? Enumerable.Empty<ISettingsSectionViewModel>()).ToList();
 
         // Resolve sections from registered list
@@ -83,15 +87,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [GenCommand(Name = "SaveCommand")]
     private async Task SaveAsync()
     {
-        // TEMP [SaveTiming]: times each stage of Save & Apply. Remove afterwards.
-        var total = System.Diagnostics.Stopwatch.StartNew();
-        var stage = System.Diagnostics.Stopwatch.StartNew();
-        void Mark(string name)
-        {
-            Serilog.Log.Information("[SaveTiming] stage {Stage}: {Ms:F1} ms", name, stage.Elapsed.TotalMilliseconds);
-            stage.Restart();
-        }
-
         try
         {
             ProfilesSection.PrepareSave();
@@ -109,7 +104,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 section.SaveTo(settings);
             }
         });
-        Mark("write settings + listeners");
 
         SaveError = string.Empty;
         foreach (var section in _sections)
@@ -124,18 +118,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 Serilog.Log.Warning(ex, "[Settings] An API key could not be saved.");
                 SaveError = $"Settings saved, but an API key was not: {ex.Message}";
             }
-            Mark($"side effects of {section.GetType().Name}");
         }
 
         await _llmFactory.InitializeFromSettingsAsync(_settingsManager);
-        Mark("rebuild LLM clients");
         Narrator.Instance.UpdateFromSettings();
-        Mark("narrator");
 
         if (HasSaveError) return;
         RequestClose?.Invoke(true);
-        Mark("close window");
-        Serilog.Log.Information("[SaveTiming] SaveAsync total: {Ms:F1} ms", total.Elapsed.TotalMilliseconds);
     }
 
     /// <summary>Why the last Save could not store an API key; shown next to the Save button.</summary>
@@ -151,13 +140,30 @@ public sealed partial class SettingsViewModel : ViewModelBase
         RequestClose?.Invoke(false);
     }
 
+    internal const string ResetDefaultsTitle = "Reset settings to defaults?";
+
+    internal const string ResetDefaultsWarning =
+        "Every setting goes back to its default: general, pipeline, audio, appearance and the workspace exclusions. " +
+        "Your LLM profiles and their API keys are kept.\n\n" +
+        "Nothing is saved until you press Save; Cancel keeps your current settings.";
+
+    /// <summary>
+    /// Asks first, then resets every section except the LLM profiles: resetting those would replace the user's
+    /// profiles with the defaults on Save (their keys left behind in the key store). The licence is not a setting
+    /// and stays too. Only the shown values change; Save writes them.
+    /// </summary>
     [GenCommand(Name = "ResetDefaultsCommand")]
-    private void ResetDefaults()
+    private async Task ResetDefaultsAsync()
     {
+        if (_confirmation != null && !await _confirmation.ConfirmAsync(ResetDefaultsTitle, ResetDefaultsWarning))
+        {
+            return;
+        }
+
         foreach (var section in _sections)
         {
+            if (section is AgentProfilesSettingsSectionViewModel) continue;
             section.ResetToDefaults();
         }
-        LoadAllSections();
     }
 }

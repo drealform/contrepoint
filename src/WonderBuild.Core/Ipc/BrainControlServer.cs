@@ -55,20 +55,17 @@ public sealed class BrainControlServer : IAsyncDisposable
             NamedPipeServerStream server;
             try
             {
-                // INVARIANT: a new instance listens as soon as one is connected (the previous one is served on the side).
-                // With one instance at a time the name is missing between two requests, and Hands' status-then-attach
-                // pair would find no Brain. The first instance claims the name, so no other process serves it beside us.
-                // On Linux and macOS the instances share one Unix socket, closed when no instance is left waiting; an
-                // accepted instance stops waiting at once, so a standby keeps the socket open until the next one waits
-                // (without it back-to-back requests time out or are reset; BrainControlServerTests.RealPipe_…).
+                // INVARIANT: an instance is always waiting, even while one was just accepted: a standby is created
+                // before the current instance waits, and becomes the next one. Without it the name is missing (Linux,
+                // macOS: the shared Unix socket closes) or busy (Windows) until this loop runs again, and Hands'
+                // status-then-attach pair, which does not wait for a pipe, would find no Brain
+                // (BrainControlServerTests.RealPipe_BackToBackRequests_…). The first instance claims the name on
+                // Windows, so no other process serves it beside us.
                 var options = PipeOptions.Asynchronous | (first && OperatingSystem.IsWindows() ? PipeOptions.FirstPipeInstance : PipeOptions.None);
                 server = standby ?? CreateInstance(options);
                 standby = null;
-                if (!OperatingSystem.IsWindows())
-                {
-                    try { standby = CreateInstance(PipeOptions.Asynchronous); }
-                    catch { await server.DisposeAsync().ConfigureAwait(false); throw; }
-                }
+                try { standby = CreateInstance(PipeOptions.Asynchronous); }
+                catch { await server.DisposeAsync().ConfigureAwait(false); throw; }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

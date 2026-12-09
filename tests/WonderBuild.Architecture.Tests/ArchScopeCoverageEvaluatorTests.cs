@@ -158,6 +158,57 @@ public sealed class ArchScopeCoverageEvaluatorTests
         Assert.Contains("Outside Scope", portal.Label);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Level0_AProjectWithOnlyAPinnedStepOrRoom_IsPartialAndShownInScope(bool pinRoom)
+    {
+        var level1 = new ArchLevel1Graph(
+            "sub:core",
+            new[]
+            {
+                new ArchStepNode("step:main", "sub:core", "Main", "m",
+                    Anchors: new[] { new ArchAnchor("src/Core/Main.cs", "Main.Run", "method", "h1") }, FlowId: "f:main"),
+                new ArchStepNode("step:retry", "sub:core", "Retry", "r",
+                    Anchors: new[] { new ArchAnchor("src/Core/Retry.cs", "Retry.Run", "method", "h2") }, FlowId: "f:room")
+            },
+            new[] { new ArchStepEdge("e1", "step:main", "step:retry") },
+            Flows: new[] { new ArchLevel1Flow("f:main", "Main", IsMain: true), new ArchLevel1Flow("f:room", "Retry") });
+        string pin = pinRoom ? Level1.ArchRoomPins.IdFor("sub:core", "f:room") : "step:retry";
+        var arch = new WorkspaceArchitectureRecord(
+            WorkspaceKey: "ws-1",
+            WorkspaceRoot: null,
+            Subsystems: new[]
+            {
+                new ArchSubsystemNode("sub:core", "Core", "Domain", new[] { "src/Core/**" }, "src/Core", Level1Graph: level1),
+                new ArchSubsystemNode("sub:ui", "Ui", "Screens", new[] { "src/Ui/**" }, "src/Ui")
+            },
+            SubsystemEdges: new[] { new ArchSubsystemEdge("e0", "sub:ui", "sub:core", 1) },
+            SelectedNodeIds: new[] { pin });
+        var symbolMap = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Main.cs", Array.Empty<OutlineSymbol>()),
+            new FileSymbolOutline("src/Core/Retry.cs", Array.Empty<OutlineSymbol>()),
+            new FileSymbolOutline("src/Core/Other.cs", Array.Empty<OutlineSymbol>()),
+            new FileSymbolOutline("src/Ui/Screen.cs", Array.Empty<OutlineSymbol>())
+        });
+        var evaluator = new ArchScopeCoverageEvaluator();
+
+        var all = evaluator.EvaluateLevel0(arch, symbolMap, null, ArchCanvasFilterMode.All);
+        var scoped = evaluator.EvaluateLevel0(arch, symbolMap, null, ArchCanvasFilterMode.Scope);
+
+        var core = all.CoverageByNodeId["sub:core"];
+        Assert.Equal(ArchScopeCoverageKind.Partial, core.CoverageKind);
+        Assert.Equal(ArchScopeCoverageEvaluator.FullOpacity, core.CardOpacity);
+        Assert.Equal("Partial 1/3 files", core.ScopeBadgeText);
+        Assert.False(core.IsPinnedInScope);
+        Assert.Contains("sub:core", scoped.VisibleNodeIds);
+
+        // The project owning no pinned step stays out of scope.
+        Assert.Equal(ArchScopeCoverageKind.OutOfScope, all.CoverageByNodeId["sub:ui"].CoverageKind);
+        Assert.DoesNotContain("sub:ui", scoped.VisibleNodeIds);
+    }
+
     [Fact]
     public void Level0_ComputesPartialFileCoverageBadge_WhenFolderGlobCoversSubset()
     {

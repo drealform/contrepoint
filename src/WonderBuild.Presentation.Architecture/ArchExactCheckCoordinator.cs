@@ -129,16 +129,15 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
             }
             finally
             {
-                // A newer check that replaced this one owns the flag.
-                bool ownsFlag = ReferenceEquals(Volatile.Read(ref _exactBackgroundCts), cts);
+                // A newer check that replaced this one owns the flag; with none running (finished, or Cancel() cleared
+                // the field) the flag goes down. Start and Cancel run on the UI thread, so this check cannot interleave.
                 Interlocked.CompareExchange(ref _exactBackgroundCts, null, cts);
                 cts.Dispose();
                 try
                 {
                     await _dispatcher.InvokeAsync(() =>
                     {
-                        var active = Volatile.Read(ref _exactBackgroundCts);
-                        if (active == null && ownsFlag) _view.IsRunningExactCheck = false;
+                        if (Volatile.Read(ref _exactBackgroundCts) == null) _view.IsRunningExactCheck = false;
                     });
                 }
                 catch (Exception ex)
@@ -171,7 +170,14 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
     public void Cancel()
     {
         var previous = Interlocked.Exchange(ref _exactBackgroundCts, null);
-        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
+        if (previous == null) return;
+        try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        // The label goes down now, not when the editor's call has unwound. Through the dispatcher: a settings change
+        // cancels from another thread. A check started meanwhile owns the flag (the field is set again).
+        _ = _dispatcher.InvokeAsync(() =>
+        {
+            if (Volatile.Read(ref _exactBackgroundCts) == null) _view.IsRunningExactCheck = false;
+        });
     }
 
     /// <summary>
