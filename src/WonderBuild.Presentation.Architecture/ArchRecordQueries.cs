@@ -70,6 +70,19 @@ internal static class ArchRecordQueries
                ?? nodeId;
     }
 
+    /// <summary>
+    /// The project dependencies a line from <paramref name="sourceId"/> to <paramref name="targetId"/> stands for: the one
+    /// between two projects or, where an end is a group, every one between its members and the other end.
+    /// </summary>
+    public static List<ArchSubsystemEdge> DependenciesBetween(WorkspaceArchitectureRecord arch, string sourceId, string targetId)
+    {
+        var groupOfMember = ArchSubsystemGrouping.GroupOfMember(ArchSubsystemGrouping.EffectiveGroups(arch));
+        bool Ends(string end, string id) =>
+            string.Equals(id, end, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ArchSubsystemGrouping.NodeOf(id, groupOfMember), end, StringComparison.OrdinalIgnoreCase);
+        return arch.SubsystemEdges.Where(e => Ends(sourceId, e.SourceId) && Ends(targetId, e.TargetId)).ToList();
+    }
+
     /// <summary>The Level 0 edges touching <paramref name="subsystemId"/>; the extraction prompt lists them as neighbors.</summary>
     public static List<ArchSubsystemEdge> NeighborEdgesOf(WorkspaceArchitectureRecord architecture, string subsystemId) =>
         architecture.SubsystemEdges

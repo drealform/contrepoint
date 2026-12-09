@@ -283,7 +283,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
 
         _store = new ArchRecordStore(dispatcher, hostBridge, architectureRepo, () => !_disposed && IsArchitectureDagEnabled);
         _exact = new ArchExactCheckCoordinator(
-            dispatcher, this, _store, evaluator, peripheral, token => _refresh!.EvaluateAndApplyReportAsync(workspaceRoot: null, token));
+            dispatcher, this, _store, evaluator, peripheral, token => _refresh!.ReevaluateOnFreshFilesAsync(token));
         _refresh = new ArchRefreshCoordinator(services, dispatcher, this, _store, _exact, level0Builder, () => ForgetWorkspace());
         _llm = new ArchLlmActions(dispatcher, this, _store, _refresh, _exact, hostBridge, extractionService, refineService);
         _edit = new ArchEditActions(dispatcher, this, _store, _refresh, hostBridge);

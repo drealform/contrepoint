@@ -152,7 +152,7 @@
                             </Button>
                         </DockPanel>
 
-                        <!-- Pill Slider (None=0, Low=1, Medium=2, High=3) -->
+                        <!-- Pill Slider (None=0, Minimal=1, Low=2, Medium=3, High=4) -->
                         <Slider AutomationProperties.AutomationId="ModelEffort.Effort" Style="{StaticResource ReasoningEffortSliderStyle}"
                                 Value="{Binding ReasoningSliderIndex, Mode=TwoWay}"/>
                     </StackPanel>

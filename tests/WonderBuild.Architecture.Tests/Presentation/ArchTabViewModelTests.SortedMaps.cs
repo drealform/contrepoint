@@ -375,7 +375,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
 
         jump.OpenCommand!.Execute(null);
 
-        Assert.Equal("step:sync", vm.SelectedNodeId);
+        Assert.Equal(Step(graph, "sync").NodeId, vm.SelectedNodeId);
         var located = Assert.Single(graph.PendingLocate!);
         Assert.Same(Step(graph, "sync"), located);
         Assert.True(graph.PendingLocateBlinks);
@@ -384,7 +384,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
     }
 
     private static ArchStepVertex Step(StagingGraph graph, string id) =>
-        graph.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == $"step:{id}");
+        graph.Vertices.OfType<ArchStepVertex>().Single(s => s.NodeId == WonderBuild.Architecture.Level1.ArchStepIds.For(s.SubsystemId, id));
 
     private static bool Overlap(IArchPositionedVertex a, (double W, double H) sa, IArchPositionedVertex b, (double W, double H) sb) =>
         a.SavedX < b.SavedX + sb.W && b.SavedX < a.SavedX + sa.W && a.SavedY < b.SavedY + sb.H && b.SavedY < a.SavedY + sa.H;
@@ -404,7 +404,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         }
         // Their ways back to the decision are short edges: the only jump is the turn's loop back.
         var jump = Assert.Single(graph.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Jump);
-        Assert.Equal("step:sync", jump.JumpTargetId);
+        Assert.Equal(Step(graph, "sync").NodeId, jump.JumpTargetId);
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         var telemetry = Step(graph, "telemetry");
         Assert.True(telemetry.SavedX > resolve.SavedX && telemetry.SavedX < enemy.SavedX, $"telemetry at {telemetry.SavedX}");
         // The loop back from enemy to roll is a jump beside enemy; the resolve → telemetry edge does not run through it.
-        var jump = graph.Vertices.OfType<ArchRoomLinkVertex>().Single(l => l.Kind == ArchRoomLinkKind.Jump && l.JumpTargetId == "step:roll");
+        var jump = graph.Vertices.OfType<ArchRoomLinkVertex>().Single(l => l.Kind == ArchRoomLinkKind.Jump && l.JumpTargetId == Step(graph, "roll").NodeId);
         double fromX = resolve.SavedX!.Value + ArchLevel1Layout.StepCardWidth / 2, fromY = resolve.SavedY!.Value + ArchLevel1Layout.HeightOf(resolve) / 2;
         double toX = telemetry.SavedX!.Value + ArchLevel1Layout.StepCardWidth / 2, toY = telemetry.SavedY!.Value + ArchLevel1Layout.HeightOf(telemetry) / 2;
         Assert.False(ArchCanvasGeometry.SegmentCrosses(fromX, fromY, toX, toY, ArchCanvasGeometry.RectOf(jump)));

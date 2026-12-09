@@ -134,9 +134,19 @@ public sealed class ArchScopeCoverageEvaluator
                     cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Full, total, total, $"☌ {scopeLabel}", null, FullOpacity, false);
                     inScopeIds.Add(sub.Id);
                 }
-                else if (matched > 0 || pinnedStepFiles != null)
+                else if (matched > 0)
                 {
                     cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Partial, matched, total, $"Partial {matched}/{total} files", null, FullOpacity, false);
+                    inScopeIds.Add(sub.Id);
+                }
+                else if (pinnedStepFiles != null && sub.Level1Graph is { } flow)
+                {
+                    // INVARIANT: a pinned step (or room) puts its project in scope even when none of its files is in the
+                    // outline: on this canvas the project's card is all there is of the step, so hiding or dimming it
+                    // would show the pin as outside its own scope. Its steps are what the badge counts then.
+                    int pinnedSteps = flow.Steps.Count(s => pinnedSet.Contains(s.Id));
+                    cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.Partial, pinnedSteps, flow.Steps.Count,
+                        $"Partial {pinnedSteps}/{flow.Steps.Count} steps", null, FullOpacity, false);
                     inScopeIds.Add(sub.Id);
                 }
                 else
@@ -146,6 +156,7 @@ public sealed class ArchScopeCoverageEvaluator
                     cov = new ArchScopeCoverageResult(sub.Id, ArchScopeCoverageKind.OutOfScope, 0, total, null, null, opacity, false);
                 }
             }
+
 
             coverage[sub.Id] = cov;
         }

@@ -514,6 +514,12 @@ public sealed partial class ArchStepVertex : StagingVertexBase, IArchExpandableV
     public static string EditedBadgeText(bool isUnsaved, bool isUncommitted) =>
         isUnsaved ? "● Unsaved" : isUncommitted ? "Uncommitted" : "Edited";
 
+    /// <summary>
+    /// A staleness as the user reads it: the stored name, except Broken, which is "Stale" everywhere it is shown.
+    /// </summary>
+    public static string StalenessName(ArchNodeStaleness staleness) =>
+        staleness == ArchNodeStaleness.Broken ? "Stale" : staleness.ToString();
+
     public string StalenessBadgeText => Staleness switch
     {
         ArchNodeStaleness.Broken => "Stale",
@@ -758,6 +764,8 @@ public sealed partial class ArchLaneTitleVertex : StagingVertexBase, IArchPositi
 
     public string NodeId { get; init; } = string.Empty;
     public string FlowId { get; init; } = string.Empty;
+    /// <summary>The project whose flow this is (flow ids such as "main" repeat across projects).</summary>
+    public string SubsystemId { get; init; } = string.Empty;
     public string FlowTitle { get; init; } = string.Empty;
     public int StepCount { get; init; }
 

@@ -26,7 +26,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         }, WorkspaceRoot: "C:/FakeRepo");
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
             Array.Empty<ArchStepEdge>(),
             MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Pricing.cs", "src/Core/Audit.cs" })));
         string? sent = null;
@@ -118,7 +118,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         }, WorkspaceRoot: "C:/FakeRepo");
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
             Array.Empty<ArchStepEdge>(),
             MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Pricing.cs", "src/Core/Audit.cs" })));
         var extraction = new WonderBuild.Architecture.Llm.ArchLevel1ExtractionService(
@@ -167,7 +167,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         }, WorkspaceRoot: "C:/FakeRepo");
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
             Array.Empty<ArchStepEdge>(),
             MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Pricing.cs", "src/Core/Audit.cs" })));
         var extraction = new WonderBuild.Architecture.Llm.ArchLevel1ExtractionService(

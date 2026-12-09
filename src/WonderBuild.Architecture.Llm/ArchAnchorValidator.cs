@@ -74,12 +74,7 @@ public static class ArchAnchorValidator
         ArgumentNullException.ThrowIfNull(symbolMap);
 
         var normalizedRoots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
-        var outlineByRelPath = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        foreach (var outline in symbolMap.Outlines)
-        {
-            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, normalizedRoots);
-            if (rel.Length > 0) outlineByRelPath[rel] = outline;
-        }
+        var outlineByRelPath = ArchOutlineIndex.For(symbolMap);
 
         var fileTextCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var rejected = new List<ArchRejectedAnchor>();
@@ -92,9 +87,8 @@ public static class ArchAnchorValidator
         {
             if (string.IsNullOrWhiteSpace(stepDraft.Title)) continue;
 
-            string stepId = !string.IsNullOrWhiteSpace(stepDraft.Id)
-                ? stepDraft.Id.Trim()
-                : ArchSymbolUtilities.CreateSlugId($"step:{subsystemId}", stepDraft.Title);
+            // INVARIANT: every id leaves here in the stored form (ArchStepIds), whatever form the model gave it in.
+            string stepId = ArchStepIds.For(subsystemId, ArchStepIds.HasName(subsystemId, stepDraft.Id) ? stepDraft.Id : stepDraft.Title);
             if (!validStepIds.Add(stepId)) continue;
 
             var kind = ParseStepKind(stepDraft.Kind);
@@ -151,8 +145,8 @@ public static class ArchAnchorValidator
         foreach (var edgeDraft in draft.Edges ?? Array.Empty<ArchStepEdgeDraft>())
         {
             if (string.IsNullOrWhiteSpace(edgeDraft.SourceStepId) || string.IsNullOrWhiteSpace(edgeDraft.TargetStepId)) continue;
-            string src = edgeDraft.SourceStepId.Trim();
-            string tgt = edgeDraft.TargetStepId.Trim();
+            string src = ArchStepIds.For(subsystemId, edgeDraft.SourceStepId);
+            string tgt = ArchStepIds.For(subsystemId, edgeDraft.TargetStepId);
             // An edge may end at a step the graph already has (Map the rest links new steps to the mapped flow).
             bool Known(string id) => validStepIds.Contains(id) || knownStepIds?.Contains(id, StringComparer.OrdinalIgnoreCase) == true;
             if (!Known(src) || !Known(tgt) || string.Equals(src, tgt, StringComparison.OrdinalIgnoreCase))
@@ -177,11 +171,13 @@ public static class ArchAnchorValidator
         foreach (var portalDraft in draft.Portals ?? Array.Empty<ArchExternalPortalDraft>())
         {
             if (string.IsNullOrWhiteSpace(portalDraft.TargetSubsystemId) || string.IsNullOrWhiteSpace(portalDraft.Label)) continue;
-            string? from = portalDraft.FromStepId?.Trim();
+            string? from = string.IsNullOrWhiteSpace(portalDraft.FromStepId) ? null : ArchStepIds.For(subsystemId, portalDraft.FromStepId);
+            string targetSubsystemId = portalDraft.TargetSubsystemId.Trim();
             portals.Add(new ArchExternalPortal(
                 Id: $"portal:{subsystemId}:{++portalIdx}",
-                TargetSubsystemId: portalDraft.TargetSubsystemId.Trim(),
-                TargetStepId: string.IsNullOrWhiteSpace(portalDraft.TargetStepId) ? null : portalDraft.TargetStepId.Trim(),
+                TargetSubsystemId: targetSubsystemId,
+                // The other project's step, in that project's stored form.
+                TargetStepId: string.IsNullOrWhiteSpace(portalDraft.TargetStepId) ? null : ArchStepIds.For(targetSubsystemId, portalDraft.TargetStepId),
                 Label: portalDraft.Label.Trim(),
                 IsIncoming: portalDraft.IsIncoming,
                 // Only a step of this answer: a portal names the step it leaves from, never one it made up.

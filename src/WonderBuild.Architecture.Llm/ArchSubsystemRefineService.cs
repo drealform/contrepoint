@@ -246,17 +246,7 @@ public sealed class ArchSubsystemRefineService
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         ArchSubsystemMembership? membership = symbolMap != null ? ArchSubsystemMembership.For(record, symbolMap) : null;
-        Dictionary<string, FileSymbolOutline>? outlineByPath = null;
-        if (symbolMap != null)
-        {
-            var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
-            outlineByPath = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-            foreach (var o in symbolMap.Outlines)
-            {
-                string rel = ArchSymbolUtilities.NormalizeRelativePath(o.FilePath, roots);
-                if (rel.Length > 0) outlineByPath.TryAdd(rel, o);
-            }
-        }
+        var outlineByPath = symbolMap != null ? ArchOutlineIndex.For(symbolMap) : null;
 
         foreach (var sub in groupable)
         {

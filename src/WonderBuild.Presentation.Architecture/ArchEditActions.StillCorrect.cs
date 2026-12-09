@@ -19,32 +19,67 @@ internal sealed partial class ArchEditActions
     /// </summary>
     public void MarkStepsStillCorrect(string subsystemId, IReadOnlyList<string> stepIds)
     {
-        if (!_view.IsArchitectureDagEnabled || _store.Current == null || _store.SymbolMap is not { } map || stepIds.Count == 0) return;
-        string? headSha = _store.HeadSha;
+        if (!_view.IsArchitectureDagEnabled || _store.Current is not { } started || _store.SymbolMap == null || stepIds.Count == 0) return;
+        string workspace = started.WorkspaceKey;
+        var marked = new HashSet<string>(stepIds, StringComparer.OrdinalIgnoreCase);
+        var files = (ArchRecordQueries.FindSubsystem(started, subsystemId)?.Level1Graph?.Steps ?? Array.Empty<ArchStepNode>())
+            .Where(s => marked.Contains(s.Id))
+            .SelectMany(s => s.SafeAnchors)
+            .Select(a => a.RelativeFilePath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
+        PendingReevaluation = _refresh.RunGuardedAsync("still correct", async token =>
+        {
+            // The baseline is taken from the editor's files as they are now, not as the last refresh read them: the
+            // held outline's line spans may be older than the file text the hashes are read from.
+            await _refresh.RefreshBeforeStampingAsync(files, token).ConfigureAwait(false);
+            int marked = await _dispatcher.InvokeAsync(() => RebaselineStillEdited(workspace, subsystemId, stepIds)).ConfigureAwait(false);
+            if (marked == 0) return;
+            await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, token).ConfigureAwait(false);
+            await _dispatcher.InvokeAsync(_view.RequestReproject).ConfigureAwait(false);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Re-baselines the steps of <paramref name="stepIds"/> the report still shows Edited on disk (UI thread) and says
+    /// what happened; returns how many. A step the fresh files show Drifted or Stale is Update's, as in the menu.
+    /// </summary>
+    private int RebaselineStillEdited(string workspace, string subsystemId, IReadOnlyList<string> stepIds)
+    {
+        if (_store.Current is not { } now || _store.SymbolMap is not { } map ||
+            !string.Equals(now.WorkspaceKey, workspace, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        _store.Report.SubsystemResults.TryGetValue(subsystemId, out var st);
+        var edited = new HashSet<string>(ArchStillCorrect.EditedStepIds(st), StringComparer.OrdinalIgnoreCase);
+        var stillEdited = stepIds.Where(edited.Contains).ToList();
+        if (stillEdited.Count == 0)
+        {
+            _view.StatusMessage = "Nothing to mark: with the editor's files read again, the step is not only edited any more.";
+            _view.RequestReproject();
+            return 0;
+        }
+
+        string? headSha = _store.HeadSha;
         int marked = 0;
         _store.Commit(current =>
         {
             if (current == null) return null;
-            var (next, steps) = ArchStepRebaseliner.Rebaseline(current, subsystemId, stepIds, map, headSha);
+            var (next, steps) = ArchStepRebaseliner.Rebaseline(current, subsystemId, stillEdited, map, headSha);
             marked = steps;
             return next;
         }, reproject: false);
 
-        if (marked == 0)
+        _view.StatusMessage = marked switch
         {
-            _view.StatusMessage = "Nothing to mark: the step's code could not be read, or it is already up to date.";
-            return;
-        }
-
-        _view.StatusMessage = marked == 1
-            ? "Marked the step still correct: its code is the new baseline."
-            : $"Marked {marked} steps still correct: their code is the new baseline.";
-        PendingReevaluation = _refresh.RunGuardedAsync("still correct", async token =>
-        {
-            await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, token).ConfigureAwait(false);
-            await _dispatcher.InvokeAsync(_view.RequestReproject).ConfigureAwait(false);
-        }, CancellationToken.None);
+            0 => "Nothing to mark: the step's code could not be read, or it is already up to date.",
+            1 => "Marked the step still correct: its code is the new baseline.",
+            _ => $"Marked {marked} steps still correct: their code is the new baseline."
+        };
+        return marked;
     }
 }
 
@@ -79,7 +114,7 @@ internal sealed partial class ArchEditActions
             : $"Marked {added} new files as not part of the flow.";
         PendingReevaluation = _refresh.RunGuardedAsync("not part of the flow", async token =>
         {
-            await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, token).ConfigureAwait(false);
+            await _refresh.ReevaluateOnFreshFilesAsync(token).ConfigureAwait(false);
             await _dispatcher.InvokeAsync(_view.RequestReproject).ConfigureAwait(false);
         }, CancellationToken.None);
     }

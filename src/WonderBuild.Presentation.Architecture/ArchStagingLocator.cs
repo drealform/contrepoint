@@ -88,8 +88,7 @@ internal sealed class ArchStagingLocator
         var wanted = new HashSet<string>(files.Select(f => ArchSymbolUtilities.NormalizeRelativePath(f)), StringComparer.OrdinalIgnoreCase);
         var graph = _staging.StagingGraph as StagingGraph;
         var cards = graph?.Vertices.OfType<FileGroupVertex>().ToList() ?? new List<FileGroupVertex>();
-        string? wsRoot = _store.Current?.WorkspaceRoot ?? _hostBridge.WorkspaceRootPath;
-        var roots = string.IsNullOrWhiteSpace(wsRoot) ? Array.Empty<string>() : new[] { wsRoot };
+        var roots = _store.WorkspaceRoots();
         var located = cards.Where(c => wanted.Contains(ArchSymbolUtilities.NormalizeRelativePath(c.FilePath, roots))).ToList();
 
         ClearHighlight();

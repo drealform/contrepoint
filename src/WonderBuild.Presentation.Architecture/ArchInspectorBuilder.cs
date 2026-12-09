@@ -462,6 +462,15 @@ internal sealed partial class ArchInspectorBuilder
     private static IReadOnlyList<ArchInspectorSection> WithStagedFirst(IReadOnlyList<ArchInspectorSection> staged, IReadOnlyList<ArchInspectorSection> sections) =>
         staged.Count == 0 ? sections : staged.Concat(sections).ToList();
 
+    /// <summary>A step's kind as the inspector words it, in a step's own inspector and in a room's step list.</summary>
+    private static string StepKindName(ArchStepKind kind) => kind switch
+    {
+        ArchStepKind.Decision => "Decision",
+        ArchStepKind.Boundary => "Boundary",
+        ArchStepKind.ErrorHandler => "Error handler",
+        _ => "Step"
+    };
+
     private ArchInspectorModel BuildStepInspector(ArchSubsystemNode parent, ArchStepNode step, ArchStepVertex? card)
     {
         string id = step.Id;
@@ -471,13 +480,7 @@ internal sealed partial class ArchInspectorBuilder
         if (_store.Report.SubsystemResults.TryGetValue(parent.Id, out st)) st.StepResults.TryGetValue(step.Id, out stepSt);
         bool pinned = (arch.SelectedNodeIds ?? Array.Empty<string>()).Contains(step.Id, StringComparer.OrdinalIgnoreCase);
 
-        string kind = step.Kind switch
-        {
-            ArchStepKind.Decision => "Decision",
-            ArchStepKind.Boundary => "Boundary",
-            ArchStepKind.ErrorHandler => "Error handler",
-            _ => "Step"
-        };
+        string kind = StepKindName(step.Kind);
 
         var details = new List<string>();
         if (!string.IsNullOrWhiteSpace(step.BehaviorSummary)) details.Add(step.BehaviorSummary);
@@ -531,7 +534,7 @@ internal sealed partial class ArchInspectorBuilder
             anchorSt.TryGetValue($"{file}::{symbol}", out var aSt);
             return new ArchInspectorLink(
                 $"{System.IO.Path.GetFileName(file)} : {symbol}",
-                aSt == ArchNodeStaleness.Clean ? file : $"{file} · {aSt}",
+                aSt == ArchNodeStaleness.Clean ? file : $"{file} · {ArchStepVertex.StalenessName(aSt)}",
                 new AsyncRelayCommand(() => _actions.LocateAnchorAsync(file, symbol)));
         }).ToList();
 

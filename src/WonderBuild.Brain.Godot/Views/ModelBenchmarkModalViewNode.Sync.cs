@@ -491,7 +491,7 @@ public sealed partial class ModelBenchmarkModalViewNode
         {
             child.QueueFree();
         }
-        foreach (string level in new[] { "None", "Low", "Medium", "High" })
+        foreach (string level in ModelBenchmarkViewModel.ReasoningLevelChoices)
         {
             _boardLegend.AddChild(CreateChip(level, LevelColor(level)));
         }
@@ -500,6 +500,7 @@ public sealed partial class ModelBenchmarkModalViewNode
     /// <summary>One colour per thinking level, mid-tone so it reads on the light and the dark themes.</summary>
     private static Color LevelColor(string level) => level.ToUpperInvariant() switch
     {
+        "MINIMAL" => GodotStyleFactory.ParseHex("#5FA8B8"),
         "LOW" => GodotStyleFactory.ParseHex("#22A699"),
         "MEDIUM" => GodotStyleFactory.ParseHex("#3B82F6"),
         "HIGH" => GodotStyleFactory.ParseHex("#8B5CF6"),

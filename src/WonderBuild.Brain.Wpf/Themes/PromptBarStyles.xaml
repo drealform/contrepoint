@@ -151,9 +151,11 @@
     </Style>
 
     <!-- ================= LOGICAL BLOCK: EFFORT PILL SLIDER STYLE ================= -->
+    <!-- INVARIANT: Maximum is the last index of ThinkingLevels.All (None, Minimal, Low, Medium, High);
+         ThinkingLevelsTests.The_wpf_effort_slider_covers_every_level checks it. -->
     <Style x:Key="ReasoningEffortSliderStyle" TargetType="Slider">
         <Setter Property="Minimum" Value="0"/>
-        <Setter Property="Maximum" Value="3"/>
+        <Setter Property="Maximum" Value="4"/>
         <Setter Property="TickFrequency" Value="1"/>
         <Setter Property="IsSnapToTickEnabled" Value="True"/>
         <Setter Property="IsMoveToPointEnabled" Value="True"/>

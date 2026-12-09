@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -27,11 +26,14 @@ public sealed class ArchCallEdges
 
     private readonly IEditorHost _editor;
     private readonly Action<string> _log;
+    private readonly HostClock _time;
 
-    public ArchCallEdges(IEditorHost editor, Action<string> log)
+    /// <param name="time">The clock the budget is measured and cut on; the system clock when null (tests pass their own).</param>
+    public ArchCallEdges(IEditorHost editor, Action<string> log, HostClock? time = null)
     {
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         _log = log ?? (_ => { });
+        _time = time ?? HostClock.System;
     }
 
     public Task<ArchCallEdgesPayload> ResolveAsync(
@@ -58,7 +60,7 @@ public sealed class ArchCallEdges
         }
 
         var budget = TimeSpan.FromMilliseconds(budgetMs > 0 ? budgetMs : ArchCallEdgesRequest.DefaultBudgetMs);
-        var clock = Stopwatch.StartNew();
+        TimeSpan started = _time.Now;
         int cap = maxReferencesPerTarget > 0 ? maxReferencesPerTarget : 50;
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
         IReadOnlyList<string> roots = workspace.Roots ?? Array.Empty<string>();
@@ -88,15 +90,16 @@ public sealed class ArchCallEdges
             }
 
             string targetKey = $"{target.FilePath}:{target.SymbolPath}";
-            TimeSpan remaining = budget - clock.Elapsed;
+            TimeSpan remaining = budget - (_time.Now - started);
             if (remaining <= TimeSpan.Zero)
             {
                 SkipFrom(i);
                 break;
             }
 
-            using var targetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            targetCts.CancelAfter(remaining);
+            // The deadline is cut on _time, so a test's clock decides when the budget is spent.
+            using var deadline = _time.CancelAfter(remaining);
+            using var targetCts = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
             try
             {
                 var found = await WithinBudgetAsync(

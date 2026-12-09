@@ -55,6 +55,23 @@ public sealed class ArchQuickAskMapTests
     }
 
     [Fact]
+    public void An_edge_that_runs_in_parallel_says_so()
+    {
+        var (arch, project) = Sample();
+        var flow = project.Level1Graph!;
+        project = project with
+        {
+            Level1Graph = flow with { Edges = flow.Edges.Append(new ArchStepEdge("e3", "s2", "s3", ConditionLabel: "on change", IsParallel: true)).ToList() }
+        };
+
+        string map = ArchQuickAskMap.Build(arch, project, focusStepId: null)!;
+
+        Assert.Contains("- Evaluate Coverage → Group Subsystems [\"on change\", in parallel]", map);
+        // A waited-for edge is not marked.
+        Assert.Contains("- Build Topology → Evaluate Coverage [\"on refresh\"]", map);
+    }
+
+    [Fact]
     public void The_steps_calls_name_the_step_that_owns_the_other_end()
     {
         var (arch, project) = Sample();

@@ -188,7 +188,7 @@ internal sealed partial class ArchInspectorBuilder
         foreach (var step in level1.Steps.Where(s => ids.Contains(s.Id)).Take(MaxRoomStepsListed))
         {
             string stepId = step.Id;
-            links.Add(new ArchInspectorLink(step.Title, step.Kind == ArchStepKind.Step ? string.Empty : step.Kind.ToString(),
+            links.Add(new ArchInspectorLink(step.Title, step.Kind == ArchStepKind.Step ? string.Empty : StepKindName(step.Kind),
                 new RelayCommand(() => _navigation.OpenRoom(roomFlowId, stepId))));
         }
         return links.Count > 0

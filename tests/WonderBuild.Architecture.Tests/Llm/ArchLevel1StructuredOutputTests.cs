@@ -91,7 +91,7 @@ public sealed partial class ArchLevel1StructuredOutputTests
         Assert.StartsWith(calls[0].Messages[1].Content, calls[1].Messages[1].Content);
 
         var step = Assert.Single(result.Graph.Steps);
-        Assert.Equal("step:run", step.Id);
+        Assert.Equal("step:sub:core:run", step.Id);
         Assert.Equal(200, result.Usage?.InputTokens);
     }
 
@@ -173,7 +173,7 @@ public sealed partial class ArchLevel1StructuredOutputTests
         var result = await ServiceReplying(calls, ValidFlow)
             .ExtendAsync(mapped, new[] { "src/Core/Service.cs" }, map, JsonProfile, null, fileTextProvider: _ => "x");
 
-        Assert.Equal("step:run", Assert.Single(result.Added.Steps).Id);
+        Assert.Equal("step:sub:core:run", Assert.Single(result.Added.Steps).Id);
     }
 
     [Fact]
@@ -445,10 +445,10 @@ public sealed partial class ArchLevel1StructuredOutputTests
         });
         var result = ArchAnchorValidator.ValidateAndBuild("sub:core", draft!, map, new[] { "src/A.cs" }, "abc1234", "main", _ => null);
 
-        var parallel = Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:b");
+        var parallel = Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:sub:core:b");
         Assert.True(parallel.IsParallel);
         Assert.Equal("fire-and-forget", parallel.ConditionLabel);
-        Assert.False(Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:c").IsParallel);
+        Assert.False(Assert.Single(result.Graph.Edges, e => e.TargetStepId == "step:sub:core:c").IsParallel);
 
         Assert.Equal("on save", ArchStepEdge.DisplayLabelOf("on save", isParallel: false));
         Assert.Equal(string.Empty, ArchStepEdge.DisplayLabelOf(null, isParallel: false));

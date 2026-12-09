@@ -25,11 +25,11 @@ public sealed partial class ArchTabViewModelTests
             {
                 for (int i = 0; i < perFlow; i++)
                 {
-                    steps.Add(new ArchStepNode($"step:{name}{i}", core, $"{name} {i}", "s", FlowId: flow, SavedX: i * 400, SavedY: row * 300));
-                    if (i > 0) edges.Add(new ArchStepEdge($"e:{name}{i}", $"step:{name}{i - 1}", $"step:{name}{i}", $"{name} ok"));
+                    steps.Add(new ArchStepNode($"step:sub:src/core:{name}{i}", core, $"{name} {i}", "s", FlowId: flow, SavedX: i * 400, SavedY: row * 300));
+                    if (i > 0) edges.Add(new ArchStepEdge($"e:{name}{i}", $"step:sub:src/core:{name}{i - 1}", $"step:sub:src/core:{name}{i}", $"{name} ok"));
                 }
             }
-            edges.Add(new ArchStepEdge("e:hand", $"step:run{perFlow - 1}", "step:plan0", "hand over"));
+            edges.Add(new ArchStepEdge("e:hand", $"step:sub:src/core:run{perFlow - 1}", "step:sub:src/core:plan0", "hand over"));
             return WithLevel1(record, core, new ArchLevel1Graph(core, steps, edges,
                 MappedFiles: new[] { "src/Core/Engine.cs" },
                 LayoutVersion: ArchLevel1Layout.Version,
@@ -80,20 +80,20 @@ public sealed partial class ArchTabViewModelTests
 
         StagingEdge Edge(string from, string to) => vm.ArchitectureGraph!.Edges.OfType<StagingEdge>()
             .Single(e => ((ArchStepVertex)e.Source).NodeId == from && ((ArchStepVertex)e.Target).NodeId == to);
-        var hand = Edge("step:run5", "step:plan0");
-        var inFlow = Edge("step:run0", "step:run1");
+        var hand = Edge("step:sub:src/core:run5", "step:sub:src/core:plan0");
+        var inFlow = Edge("step:sub:src/core:run0", "step:sub:src/core:run1");
         Assert.True(hand.IsHidden);
         Assert.False(inFlow.IsHidden);
         Assert.True(inFlow.IsLabelHidden);
         // Lane titles carry the flow colours.
         Assert.All(vm.ArchitectureGraph!.Vertices.OfType<ArchLaneTitleVertex>(), t => Assert.NotNull(t.FlowColorHex));
 
-        vm.SelectNode("step:run5");
+        vm.SelectNode("step:sub:src/core:run5");
         Assert.False(hand.IsHidden);
         Assert.False(hand.IsLabelHidden);
         Assert.True(inFlow.IsLabelHidden);      // does not touch the selection
 
-        vm.SelectNode("step:run0");
+        vm.SelectNode("step:sub:src/core:run0");
         Assert.True(hand.IsHidden);
         Assert.False(inFlow.IsLabelHidden);
     }
@@ -129,7 +129,7 @@ public sealed partial class ArchTabViewModelTests
     public void The_threshold_follows_the_setting_and_zero_turns_it_off()
     {
         var steps = Enumerable.Range(0, 8)
-            .Select(i => new ArchStepNode($"step:{i}", "sub:core", $"s {i}", "s", FlowId: i < 4 ? RunFlow : PlanFlow))
+            .Select(i => new ArchStepNode($"step:sub:core:{i}", "sub:core", $"s {i}", "s", FlowId: i < 4 ? RunFlow : PlanFlow))
             .ToList();
         var graph = new ArchLevel1Graph("sub:core", steps, Array.Empty<ArchStepEdge>(),
             Flows: new[] { new ArchLevel1Flow(RunFlow, "Run pipeline"), new ArchLevel1Flow(PlanFlow, "Plan drafting") });

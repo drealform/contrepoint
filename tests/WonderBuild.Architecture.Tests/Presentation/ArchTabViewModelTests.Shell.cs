@@ -228,7 +228,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             coreId,
             new[]
             {
-                new ArchStepNode("step:gone", coreId, "Gone", "Calls a method that was deleted.", ArchStepKind.Step,
+                new ArchStepNode("step:sub:src/core:gone", coreId, "Gone", "Calls a method that was deleted.", ArchStepKind.Step,
                     new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Gone", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
             },
             Array.Empty<ArchStepEdge>())));
@@ -273,7 +273,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
                 core,
                 new[]
                 {
-                    new ArchStepNode("step:gone", core, "Gone", "Deleted.", ArchStepKind.Step,
+                    new ArchStepNode("step:sub:src/core:gone", core, "Gone", "Deleted.", ArchStepKind.Step,
                         new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Gone", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
                 },
                 Array.Empty<ArchStepEdge>(),
@@ -410,14 +410,14 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
 
         // A step: anchors to locate, no Update while clean, no Connect.
         vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:engine");
+        vm.SelectNode("step:sub:src/core:engine");
         var step = vm.Inspector;
         Assert.Equal("Step", step.KindLabel);
         Assert.EndsWith(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Title, step.Subtitle);
         Assert.Equal("Engine.cs : Engine.Run", Assert.Single(step.Members).Label);
         Assert.Equal(new[] { "Open in editor", "Open its files", "Pin as scope", "Plan here…", "Task here…", "Ask about it", "Edit note…" }, Labels(step.Actions));
         step.Actions.Single(a => a.Label == "Ask about it").Command.Execute(null);
-        Assert.Equal("step:engine", asked);
+        Assert.Equal("step:sub:src/core:engine", asked);
         Assert.Empty(vm.Inspector.Rules);
     }
 
@@ -603,7 +603,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
 
         var edge = new ArchSymbolCallEdge("src/Core/Engine.cs", "Engine.Run", "src/Core/Engine.cs", "Engine.Run", 4);
         vm.CacheExactCallEdges(coreId, new[] { edge });
-        vm.SaveNodePosition("step:engine", 10, 20);
+        vm.SaveNodePosition("step:sub:src/core:engine", 10, 20);
         Assert.True(vm.CollectCachedExactEdges().ContainsKey(coreId));
 
         await vm.MapLevel1Async(coreId);
@@ -635,7 +635,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
 
     /// <summary>A Core flow anchored on the Engine class (not its Run method), so the anchors differ from the seeded flow.</summary>
     private const string ClassAnchoredCoreFlow = """
-        {"steps":[{"id":"step:engine-type","title":"Engine","behaviorSummary":"Holds the engine.","kind":"Step",
+        {"steps":[{"id":"step:sub:src/core:engine-type","title":"Engine","behaviorSummary":"Holds the engine.","kind":"Step",
           "anchors":[{"relativeFilePath":"src/Core/Engine.cs","symbolPath":"Engine"}]}],"edges":[],"portals":[]}
         """;
 
@@ -670,6 +670,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             new[] { new ArchStepEdge("e1", "start", "rebuild") })));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         using var vm = harness.ViewModel;
+        string Sid(string id) => WonderBuild.Architecture.Level1.ArchStepIds.For(coreId, id);
         await vm.RefreshWithSymbolMapAsync(map);
 
         // Map flow running for Core: its card is flagged (Godot draws the spell, WPF the mapping row).
@@ -684,21 +685,21 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.All(vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>(), v => Assert.True(v.SavedX.HasValue && v.SavedY.HasValue));
         var divergence = vm.ArchitectureGraph!.Edges.OfType<StagingEdge>().Single(e => e.Kind == StagingEdgeKind.Divergence);
         Assert.True(divergence.IsHidden);
-        Assert.Contains(vm.Issues, i => i.Kind == ArchIssueKind.Divergence && i.NodeId == "rebuild");
+        Assert.Contains(vm.Issues, i => i.Kind == ArchIssueKind.Divergence && i.NodeId == Sid("rebuild"));
 
-        vm.SelectNode("weave");   // the target end shows it too
+        vm.SelectNode(Sid("weave"));   // the target end shows it too
         Assert.False(divergence.IsHidden);
-        vm.SelectNode("start");   // a step it does not touch
+        vm.SelectNode(Sid("start"));   // a step it does not touch
         Assert.True(divergence.IsHidden);
         vm.SelectNode(null);
         Assert.True(divergence.IsHidden);
 
         // Level 2: the Inspector lists what the step's code uses, and double-click zooms into its files.
-        vm.SelectNode("rebuild");
+        vm.SelectNode(Sid("rebuild"));
         var uses = Assert.Single(vm.Inspector.Sections, s => s.Title == "Uses");
         Assert.Equal("MapGraph", Assert.Single(uses.Links).Label);
 
-        vm.OpenNode("rebuild");
+        vm.OpenNode(Sid("rebuild"));
         Assert.True(vm.IsStructuralView);
         Assert.Equal("rebuild", vm.Breadcrumb[^1].Label);
         var files = vm.ArchitectureGraph!.Vertices.OfType<ArchStructuralFileVertex>().ToDictionary(f => f.RelativeFilePath);
@@ -707,7 +708,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
 
         vm.GoUp();
         Assert.True(vm.IsLevel1);
-        Assert.Equal("rebuild", vm.SelectedNodeId);
+        Assert.Equal(Sid("rebuild"), vm.SelectedNodeId);
     }
 
     [Fact]
@@ -718,7 +719,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) })
         });
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
-            core, new[] { new ArchStepNode("step:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>())));
+            core, new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>())));
         int savesBefore = repo.SaveCalls;
 
         var harness = CreateHarness(enableArchDag: true, repo: repo);
@@ -740,10 +741,10 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:a", core, "A", "a", SavedX: 0, SavedY: 0),
-                new ArchStepNode("step:b", core, "B", "b", SavedX: 1000, SavedY: 0)   // the old, wide spacing
+                new ArchStepNode("step:sub:src/core:a", core, "A", "a", SavedX: 0, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:b", core, "B", "b", SavedX: 1000, SavedY: 0)   // the old, wide spacing
             },
-            new[] { new ArchStepEdge(Id: "edge:a->b", SourceStepId: "step:a", TargetStepId: "step:b") })));
+            new[] { new ArchStepEdge(Id: "edge:a->b", SourceStepId: "step:sub:src/core:a", TargetStepId: "step:sub:src/core:b") })));
 
         using (var vm = CreateHarness(enableArchDag: true, repo: repo).ViewModel)
         {
@@ -753,17 +754,17 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
 
             var flow = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
             Assert.Equal(1, flow.LayoutVersion);
-            double gap = flow.Steps.Single(s => s.Id == "step:b").SavedX!.Value - flow.Steps.Single(s => s.Id == "step:a").SavedX!.Value;
+            double gap = flow.Steps.Single(s => s.Id == "step:sub:src/core:b").SavedX!.Value - flow.Steps.Single(s => s.Id == "step:sub:src/core:a").SavedX!.Value;
             Assert.Equal(ArchLevel1Layout.StepCardWidth + WonderBuild.Presentation.Staging.Common.StagingDagLayoutCalculator.LeftToRightLayerGap, gap, 1);
 
-            vm.SaveNodePosition("step:b", 2000, 0);   // a drag after the re-layout
+            vm.SaveNodePosition("step:sub:src/core:b", 2000, 0);   // a drag after the re-layout
             await vm.FlushPendingSavesAsync();
         }
 
         using var reopened = CreateHarness(enableArchDag: true, repo: repo).ViewModel;
         await reopened.RefreshWithSymbolMapAsync(map);
         reopened.ZoomInSubsystem(coreId);
-        Assert.Equal(2000, reopened.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:b").SavedX);
+        Assert.Equal(2000, reopened.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:sub:src/core:b").SavedX);
     }
 
     [Fact]
@@ -790,7 +791,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         await repo.SaveArchitectureAsync(new WorkspaceArchitectureRecord(key, root, new[]
         {
             new ArchSubsystemNode("sub:core", "Core", "Domain", new[] { "src/Core/**" }, "src/Core",
-                Level1Graph: new ArchLevel1Graph("sub:core", new[] { new ArchStepNode("step:run", "sub:core", "Run", "Runs.") }, Array.Empty<ArchStepEdge>()))
+                Level1Graph: new ArchLevel1Graph("sub:core", new[] { new ArchStepNode("step:sub:core:run", "sub:core", "Run", "Runs.") }, Array.Empty<ArchStepEdge>()))
         }, Array.Empty<ArchSubsystemEdge>()));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         harness.Bridge.WorkspaceKey = null;                // the host has not said which workspace is open yet
@@ -815,7 +816,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             new FileSymbolOutline("src/Core/Extra/Helper.cs", new[] { new OutlineSymbol("Helper", "class", 1, 10) })
         });
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
-            core, new[] { new ArchStepNode("step:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>(),
+            core, new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>(),
             MappedFiles: new[] { "src/Core/Engine.cs" })));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         using var vm = harness.ViewModel;
@@ -938,7 +939,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.Equal("1 uncommitted file: 1 step lit here", vm.TaskLensText);
         vm.NavigateToLevel0();
         Assert.Contains(coreId, vm.TaskLens!.NodeIds);
-        Assert.Contains("step:engine", vm.TaskLens.NodeIds);
+        Assert.Contains("step:sub:src/core:engine", vm.TaskLens.NodeIds);
         Assert.Contains("file:src/Core/Engine.cs", vm.TaskLens.NodeIds);
 
         // After a commit the lens from before would show a state that no longer exists: it is cleared.
@@ -956,7 +957,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             .ToList());
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", string.Empty, "file", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", string.Empty, "file", string.Empty) }) },
             Array.Empty<ArchStepEdge>(),
             MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Models.cs", "src/Core/Wiring.cs" })));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
@@ -991,7 +992,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         var map = CreateSampleSymbolMap();
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }) },
             Array.Empty<ArchStepEdge>())));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         using var vm = harness.ViewModel;
@@ -1015,10 +1016,10 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.Empty(vm.CurrentArchitecture!.SelectedNodeIds ?? Array.Empty<string>());
 
         vm.ZoomInSubsystem(coreId);
-        vm.SelectNode("step:run");
+        vm.SelectNode("step:sub:src/core:run");
         vm.Inspector.Actions.Single(a => a.Label == ArchInspectorBuilder.TaskHereLabel).Command.Execute(null);
         Assert.True(harness.Bridge.TaskHandoffCalled);
-        Assert.Equal(new[] { "step:run" }, harness.Bridge.LastFocusIds);
+        Assert.Equal(new[] { "step:sub:src/core:run" }, harness.Bridge.LastFocusIds);
         Assert.Contains("▸ Run engine", vm.StatusMessage);
 
         // Not offered on foundations or test suites.
@@ -1041,10 +1042,10 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         {
             orchId = ArchSubsystemMembership.For(record, map).OwnerOf("src/Orchestration/Runner.cs")!;
             var withCore = WithLevel1(record, core, new ArchLevel1Graph(core,
-                new[] { new ArchStepNode("step:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+                new[] { new ArchStepNode("step:sub:src/core:run", core, "Run engine", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
                 Array.Empty<ArchStepEdge>()));
             return WithLevel1(withCore, orchId, new ArchLevel1Graph(orchId,
-                new[] { new ArchStepNode("step:exec", orchId, "Execute", "Runs the engine.", Anchors: new[] { new ArchAnchor("src/Orchestration/Runner.cs", "Runner.Execute", "method", string.Empty) }) },
+                new[] { new ArchStepNode($"step:{orchId}:exec", orchId, "Execute", "Runs the engine.", Anchors: new[] { new ArchAnchor("src/Orchestration/Runner.cs", "Runner.Execute", "method", string.Empty) }) },
                 Array.Empty<ArchStepEdge>()));
         });
         var harness = CreateHarness(enableArchDag: true, repo: repo);
@@ -1052,7 +1053,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         await vm.RefreshWithSymbolMapAsync(map);
 
         vm.ZoomInSubsystem(orchId);
-        vm.SelectNode("step:exec");
+        vm.SelectNode($"step:{orchId}:exec");
 
         var section = Assert.Single(vm.Inspector.Sections, s => s.Title == ArchInspectorBuilder.TraceSectionTitle);
         Assert.Equal(2, section.Links.Count);
@@ -1063,7 +1064,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         section.Links[1].Command!.Execute(null);
         Assert.Equal(coreId, vm.ActiveSubsystemId);
 
-        vm.SelectNode("step:run");
+        vm.SelectNode("step:sub:src/core:run");
         Assert.DoesNotContain(vm.Inspector.Sections, s => s.Title == ArchInspectorBuilder.TraceSectionTitle);
     }
 
@@ -1076,10 +1077,10 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }),
-                new ArchStepNode("step:planned", core, "Planned", "Not written.", Kind: ArchStepKind.Intent)
+                new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }),
+                new ArchStepNode("step:sub:src/core:planned", core, "Planned", "Not written.", Kind: ArchStepKind.Intent)
             },
-            new[] { new ArchStepEdge("e:planned", "step:run", "step:planned", "planned") })));
+            new[] { new ArchStepEdge("e:planned", "step:sub:src/core:run", "step:sub:src/core:planned", "planned") })));
 
         var stored = (await repo.GetArchitectureAsync(repo.LastSaved!.WorkspaceKey))!;
         var legacy = stored with

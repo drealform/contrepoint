@@ -74,6 +74,7 @@ public static class ArchQuickAskMap
             var notes = new List<string>();
             if (!string.IsNullOrWhiteSpace(edge.ConditionLabel)) notes.Add($"\"{edge.ConditionLabel}\"");
             if (edge.IsErrorBranch) notes.Add("error path");
+            if (edge.IsParallel) notes.Add("in parallel");
             if (edge.IsUserEdited) notes.Add("by hand");
             string suffix = notes.Count > 0 ? $" [{string.Join(", ", notes)}]" : string.Empty;
             sb.AppendLine($"- {Title(edge.SourceStepId)} → {Title(edge.TargetStepId)}{suffix}");

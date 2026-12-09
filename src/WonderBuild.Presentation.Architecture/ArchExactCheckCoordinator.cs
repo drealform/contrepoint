@@ -35,7 +35,6 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
     private readonly Dictionary<string, (IReadOnlyList<string> Files, string Stamp)> _subsystemStampMemo = new(StringComparer.OrdinalIgnoreCase);
     private WorkspaceSymbolMapPayload? _stampMemoMap;
     private string? _stampMemoHeadSha;
-    private Dictionary<string, FileSymbolOutline>? _outlinesByRelativePath;
 
     private CancellationTokenSource? _exactBackgroundCts;
 
@@ -92,9 +91,19 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
         {
             try
             {
-                await _dispatcher.InvokeAsync(() => _view.IsRunningExactCheck = true);
+                // Not a check cancelled before it began: nothing would end its flag while a newer one runs.
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    if (!token.IsCancellationRequested) _view.IsRunningExactCheck = true;
+                });
                 var fetched = await _stalenessEvaluator.FetchLevel1ExactCallEdgesWithStatusAsync(level1, symbolMap, token).ConfigureAwait(false);
-                if (token.IsCancellationRequested || fetched.Edges is not { } edges) return;
+                if (token.IsCancellationRequested) return;
+                // INVARIANT: a complete answer with no calls is cached as an empty list: the check is not asked again
+                // while the stamp holds, and it replaces calls cached before the code stopped making them. An empty
+                // list reads as "no call data" everywhere (never as "this code calls nothing"), so an editor without
+                // call support changes nothing on the map. No answer, or a partial one with no calls, caches nothing.
+                var edges = fetched.Edges ?? (fetched.IsComplete ? Array.Empty<ArchSymbolCallEdge>() : null);
+                if (edges == null) return;
 
                 // The cache, like the record, is only touched on the UI thread.
                 bool stored = await _dispatcher.InvokeAsync(() =>
@@ -105,7 +114,10 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
                     {
                         return false;
                     }
+                    bool hadCalls = _exactCallEdgeCache.TryGetValue(subsystemId, out var before) && before.Edges.Count > 0;
                     CacheExactCallEdges(subsystemId, edges, stamp, fetched.IsComplete, fetched.SkippedTargets);
+                    // Nothing to redraw when no calls replace no calls.
+                    if (edges.Count == 0 && !hadCalls) return false;
                     if (!fetched.IsComplete)
                     {
                         _view.StatusMessage = fetched.SkippedTargets.Count > 0
@@ -129,12 +141,13 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
             }
             finally
             {
-                // A newer check that replaced this one owns the flag; with none running (finished, or Cancel() cleared
-                // the field) the flag goes down. Start and Cancel run on the UI thread, so this check cannot interleave.
                 Interlocked.CompareExchange(ref _exactBackgroundCts, null, cts);
                 cts.Dispose();
                 try
                 {
+                    // INVARIANT: the flag ends with the last check, however it ended: done, failed or cancelled with no
+                    // check after it (leaving the flow). A newer check that replaced this one is the active one and
+                    // ends the flag itself. Checks start and are cancelled on the UI thread, where this runs.
                     await _dispatcher.InvokeAsync(() =>
                     {
                         if (Volatile.Read(ref _exactBackgroundCts) == null) _view.IsRunningExactCheck = false;
@@ -149,7 +162,7 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Drops the cached call data, the stamp memo and the outline index, and cancels a check still running: they belong
+    /// Drops the cached call data and the stamp memo, and cancels a check still running: they belong
     /// to the previous workspace (a check's result would be discarded anyway) and must not keep its symbol map alive.
     /// UI thread only.
     /// </summary>
@@ -160,7 +173,6 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
         _subsystemStampMemo.Clear();
         _stampMemoMap = null;
         _stampMemoHeadSha = null;
-        _outlinesByRelativePath = null;
     }
 
     /// <summary>The stamp memo holds <paramref name="map"/> or call data of <paramref name="subsystemId"/> is cached (test hook).</summary>
@@ -281,7 +293,6 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
             _subsystemStampMemo.Clear();
             _stampMemoMap = map;
             _stampMemoHeadSha = _store.HeadSha;
-            _outlinesByRelativePath = IndexOutlinesByRelativePath(map);
         }
 
         var files = ArchSubsystemMembership.For(record, map).FilesOf(subsystemId);
@@ -291,22 +302,9 @@ internal sealed class ArchExactCheckCoordinator : IDisposable
             return memo.Stamp;
         }
 
-        string stamp = HashSubsystemOutlines(files, _outlinesByRelativePath!, _store.HeadSha);
+        string stamp = HashSubsystemOutlines(files, ArchOutlineIndex.For(map), _store.HeadSha);
         _subsystemStampMemo[subsystemId] = (files, stamp);
         return stamp;
-    }
-
-    private static Dictionary<string, FileSymbolOutline> IndexOutlinesByRelativePath(WorkspaceSymbolMapPayload map)
-    {
-        var index = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        if (map.Outlines is not { Count: > 0 } outlines) return index;
-        var roots = WorkspaceSymbolFormatter.NormalizeRoots(map.WorkspaceRoot, map.WorkspaceRoots);
-        foreach (var outline in outlines)
-        {
-            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, roots);
-            if (rel.Length > 0) index.TryAdd(rel, outline);
-        }
-        return index;
     }
 
     private static string HashSubsystemOutlines(

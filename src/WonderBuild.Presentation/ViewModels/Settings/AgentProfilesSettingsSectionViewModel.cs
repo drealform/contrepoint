@@ -40,10 +40,10 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
 
     public ObservableCollection<string> AvailableFallbackProfiles { get; } = new();
 
-    public ObservableCollection<string> AvailableThinkingLevels { get; } = new()
-    {
-        UseSelectedOption, "None", "Low", "Medium", "High"
-    };
+    /// <summary>What a per-phase thinking level can be set to: the prompt bar's choice, or any level.</summary>
+    public static IReadOnlyList<string> ThinkingLevelChoices { get; } = new[] { UseSelectedOption }.Concat(ThinkingLevels.All).ToList();
+
+    public ObservableCollection<string> AvailableThinkingLevels { get; } = new(ThinkingLevelChoices);
 
     /// <summary>The request presets in dropdown order, ending with Custom (keeps the settings and opens the advanced options).</summary>
     public IReadOnlyList<string> AvailableRequestPresets => ProfileRequestPresets.PresetNames;

@@ -10,6 +10,7 @@ using WonderBuild.Contracts.Workspace;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level0;
+using WonderBuild.Architecture.Level1;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Orchestration;
 using WonderBuild.Core.Llm;
@@ -109,7 +110,7 @@ public sealed partial class ArchLevel1ExtractionService
             .Select(s =>
             {
                 string? flow = graph!.SafeFlows.FirstOrDefault(f => string.Equals(f.Id, s.FlowId, StringComparison.OrdinalIgnoreCase))?.Title;
-                return $"- {s.Id} · {s.Title}{(flow != null ? $" · {flow}" : string.Empty)}";
+                return $"- {ArchStepIds.ForModel(subsystem.Id, s.Id)} · {s.Title}{(flow != null ? $" · {flow}" : string.Empty)}";
             });
 
         var sb = new StringBuilder();
@@ -404,11 +405,13 @@ public sealed partial class ArchLevel1ExtractionService
 
     private static string SerializeCompactLevel1(ArchLevel1Graph graph)
     {
+        // The model sees and returns the short ids (ArchStepIds); the validator stores them with the project again.
+        string ModelId(string id) => ArchStepIds.ForModel(graph.SubsystemId, id);
         var compact = new
         {
             steps = graph.Steps.Select(s => new
             {
-                id = s.Id,
+                id = ModelId(s.Id),
                 title = s.Title,
                 behaviorSummary = s.BehaviorSummary,
                 kind = s.Kind.ToString(),
@@ -418,8 +421,8 @@ public sealed partial class ArchLevel1ExtractionService
             }),
             edges = graph.Edges.Select(e => new
             {
-                sourceStepId = e.SourceStepId,
-                targetStepId = e.TargetStepId,
+                sourceStepId = ModelId(e.SourceStepId),
+                targetStepId = ModelId(e.TargetStepId),
                 conditionLabel = e.ConditionLabel,
                 isErrorBranch = e.IsErrorBranch,
                 runsInParallel = e.IsParallel

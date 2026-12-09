@@ -233,7 +233,7 @@ namespace WonderBuild.Core.Llm
         public string? DiscoveryProfileName { get; init; } = null;
 
         // When null or empty, Phase 0 reuses the currently selected thinking level from the prompt bar.
-        // When set (e.g. "None", "Low", "Medium", "High"), Phase 0 overrides the thinking level.
+        // When set (one of ThinkingLevels.All), Phase 0 overrides the thinking level.
         [JsonPropertyName("HydrationReasoningEffort")] // saved settings use the old name; keep it
         public string? DiscoveryReasoningEffort { get; init; } = null;
 
@@ -245,7 +245,7 @@ namespace WonderBuild.Core.Llm
         public string? SynthesisProfileName { get; init; } = null;
 
         // When null or empty, Phase 2 reuses the currently selected thinking level from the prompt bar.
-        // When set (e.g. "None", "Low", "Medium", "High"), Phase 2 overrides the thinking level.
+        // When set (one of ThinkingLevels.All), Phase 2 overrides the thinking level.
         [JsonPropertyName("CodeGenerationReasoningEffort")] // saved settings use the old name; keep it
         public string? SynthesisReasoningEffort { get; init; } = null;
 

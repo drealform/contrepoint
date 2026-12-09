@@ -16,7 +16,7 @@ public sealed partial class ArchStalenessEvaluator
     private async Task<(ArchStepStalenessResult Result, bool BaseUnreachable)> EvaluateStepAsync(
         ArchStepNode step,
         string? graphCommitSha,
-        Dictionary<string, FileSymbolOutline> outlineByRelPath,
+        IReadOnlyDictionary<string, FileSymbolOutline> outlineByRelPath,
         PassContext pass,
         Func<string, string?>? fileTextProvider,
         CancellationToken ct)

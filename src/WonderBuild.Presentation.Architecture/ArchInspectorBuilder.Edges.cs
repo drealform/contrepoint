@@ -35,11 +35,7 @@ internal sealed partial class ArchInspectorBuilder
         if (!ArchEdgeIds.TryParseDependency(edgeId, out string sourceId, out string targetId)) return null;
 
         // A group card's edge stands for every member dependency between the two ends.
-        var groupOfMember = ArchSubsystemGrouping.GroupOfMember(ArchSubsystemGrouping.EffectiveGroups(arch));
-        bool Ends(ArchSubsystemEdge e, string end, string id) =>
-            string.Equals(id, end, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(ArchSubsystemGrouping.NodeOf(id, groupOfMember), end, StringComparison.OrdinalIgnoreCase);
-        var members = arch.SubsystemEdges.Where(e => Ends(e, sourceId, e.SourceId) && Ends(e, targetId, e.TargetId)).ToList();
+        var members = ArchRecordQueries.DependenciesBetween(arch, sourceId, targetId);
         if (members.Count == 0) return null;
 
         bool aggregated = members.Count > 1 || !string.Equals(members[0].SourceId, sourceId, StringComparison.OrdinalIgnoreCase) ||

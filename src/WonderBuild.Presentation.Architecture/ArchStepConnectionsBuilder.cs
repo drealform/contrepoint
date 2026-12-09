@@ -23,7 +23,7 @@ internal sealed class ArchStepConnectionsBuilder
     private readonly IArchNodeActions _actions;
     private readonly Func<string, IReadOnlyList<ArchSymbolCallEdge>?> _exactEdgesOf;
     private WorkspaceSymbolMapPayload? _indexedMap;
-    private Dictionary<string, FileSymbolOutline> _outlines = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyDictionary<string, FileSymbolOutline> _outlines = ArchOutlineIndex.For(null);
     private IReadOnlyDictionary<string, string> _uniqueTypes = new Dictionary<string, string>();
 
     // Per subsystem: the uncovered files its steps reach (CalledUncovered), for the flow, map and call data it was built from.
@@ -146,7 +146,7 @@ internal sealed class ArchStepConnectionsBuilder
     {
         _reachedCache.Clear();
         _indexedMap = null;
-        _outlines = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
+        _outlines = ArchOutlineIndex.For(null);
         _uniqueTypes = new Dictionary<string, string>();
     }
 
@@ -159,16 +159,7 @@ internal sealed class ArchStepConnectionsBuilder
         var map = _store.SymbolMap;
         if (ReferenceEquals(map, _indexedMap)) return;
         _indexedMap = map;
-        _outlines = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        if (map != null)
-        {
-            var roots = WorkspaceSymbolFormatter.NormalizeRoots(map.WorkspaceRoot, map.WorkspaceRoots);
-            foreach (var outline in map.Outlines)
-            {
-                string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, roots);
-                if (rel.Length > 0) _outlines[rel] = outline;
-            }
-        }
+        _outlines = ArchOutlineIndex.For(map);
         _uniqueTypes = ArchStepConnections.IndexUniqueTypes(_outlines);
     }
 }

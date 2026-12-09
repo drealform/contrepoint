@@ -26,15 +26,15 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
             var edges = new List<ArchStepEdge>();
             for (int i = 0; i < mainSteps; i++)
             {
-                steps.Add(new ArchStepNode($"step:main{i}", core, $"main {i}", "s", FlowId: MainFlow, SavedX: 0, SavedY: i * 100));
-                if (i > 0) edges.Add(new ArchStepEdge($"e:main{i}", $"step:main{i - 1}", $"step:main{i}"));
+                steps.Add(new ArchStepNode($"step:sub:src/core:main{i}", core, $"main {i}", "s", FlowId: MainFlow, SavedX: 0, SavedY: i * 100));
+                if (i > 0) edges.Add(new ArchStepEdge($"e:main{i}", $"step:sub:src/core:main{i - 1}", $"step:sub:src/core:main{i}"));
             }
             for (int i = 0; i < newSteps; i++)
             {
                 steps.Add(newSaved
-                    ? new ArchStepNode($"step:new{i}", core, $"new {i}", "s", FlowId: NewFlow, SavedX: i * 1000, SavedY: 300)
-                    : new ArchStepNode($"step:new{i}", core, $"new {i}", "s", FlowId: NewFlow));
-                if (i > 0) edges.Add(new ArchStepEdge($"e:new{i}", $"step:new{i - 1}", $"step:new{i}"));
+                    ? new ArchStepNode($"step:sub:src/core:new{i}", core, $"new {i}", "s", FlowId: NewFlow, SavedX: i * 1000, SavedY: 300)
+                    : new ArchStepNode($"step:sub:src/core:new{i}", core, $"new {i}", "s", FlowId: NewFlow));
+                if (i > 0) edges.Add(new ArchStepEdge($"e:new{i}", $"step:sub:src/core:new{i - 1}", $"step:sub:src/core:new{i}"));
             }
             return WithLevel1(record, core, new ArchLevel1Graph(core, steps, edges,
                 MappedFiles: new[] { "src/Core/Engine.cs" },
@@ -129,17 +129,17 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:start", core, "Start run", "Starts.", FlowId: run),
-                new ArchStepNode("step:exec", core, "Execute", "Runs.", FlowId: run),
-                new ArchStepNode("step:draft", core, "Draft plan", "Drafts.", FlowId: plan),
-                new ArchStepNode("step:review", core, "Review plan", "Reviews.", FlowId: plan),
-                new ArchStepNode("step:loose", core, "Loose", "In no flow.", IsUserPinned: true)
+                new ArchStepNode("step:sub:src/core:start", core, "Start run", "Starts.", FlowId: run),
+                new ArchStepNode("step:sub:src/core:exec", core, "Execute", "Runs.", FlowId: run),
+                new ArchStepNode("step:sub:src/core:draft", core, "Draft plan", "Drafts.", FlowId: plan),
+                new ArchStepNode("step:sub:src/core:review", core, "Review plan", "Reviews.", FlowId: plan),
+                new ArchStepNode("step:sub:src/core:loose", core, "Loose", "In no flow.", IsUserPinned: true)
             },
             new[]
             {
-                new ArchStepEdge("e1", "step:start", "step:exec"),
-                new ArchStepEdge("e2", "step:draft", "step:review"),
-                new ArchStepEdge("e3", "step:review", "step:start")
+                new ArchStepEdge("e1", "step:sub:src/core:start", "step:sub:src/core:exec"),
+                new ArchStepEdge("e2", "step:sub:src/core:draft", "step:sub:src/core:review"),
+                new ArchStepEdge("e3", "step:sub:src/core:review", "step:sub:src/core:start")
             },
             MappedFiles: new[] { "src/Core/Engine.cs" },
             Flows: new[] { new ArchLevel1Flow(run, "Run pipeline"), new ArchLevel1Flow(plan, "Plan drafting") })));
@@ -152,17 +152,17 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         Assert.Equal(
             new[] { "  Run pipeline · 2 steps", ArchNavigation.FlowsOverviewLabel, ArchNavigation.AllFlowsLabel },
             vm.Breadcrumb[^1].Siblings!.Select(a => a.Label));
-        Assert.Equal(new[] { "step:draft", "step:loose", "step:review" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "step:sub:src/core:draft", "step:sub:src/core:loose", "step:sub:src/core:review" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
         Assert.Single(vm.ArchitectureGraph!.Vertices.OfType<ArchRoomLinkVertex>(), l => l.Kind == ArchRoomLinkKind.Door);
 
-        vm.NavigateToNode("step:start", coreId);
+        vm.NavigateToNode("step:sub:src/core:start", coreId);
         Assert.Equal(new[] { "Plan drafting", "Run pipeline" }, vm.Breadcrumb.Skip(vm.Breadcrumb.Count - 2).Select(c => c.Label));
-        Assert.Equal(new[] { "step:exec", "step:start" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "step:sub:src/core:exec", "step:sub:src/core:start" }, Steps(vm).Keys.Order(StringComparer.Ordinal));
         Assert.Null(vm.ArchitectureGraph!.PendingLocate);
 
-        vm.NavigateToNode("step:exec", coreId, activateTab: true);
+        vm.NavigateToNode("step:sub:src/core:exec", coreId, activateTab: true);
         var located = Assert.Single(vm.ArchitectureGraph!.PendingLocate!);
-        Assert.Equal("step:exec", ((ArchStepVertex)located).NodeId);
+        Assert.Equal("step:sub:src/core:exec", ((ArchStepVertex)located).NodeId);
         Assert.True(vm.ArchitectureGraph.PendingLocateBlinks);
 
         vm.Breadcrumb[^3].NavigateCommand!.Execute(null);
@@ -170,7 +170,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         vm.Breadcrumb[^1].Siblings!.First(a => a.Label == ArchNavigation.AllFlowsLabel).Command.Execute(null);
         Assert.Equal(ArchNavigation.AllFlowsLabel, vm.Breadcrumb[^1].Label);
         Assert.Equal(5, Steps(vm).Count);
-        Assert.Equal("Run pipeline", Steps(vm)["step:start"].FlowTitle);
+        Assert.Equal("Run pipeline", Steps(vm)["step:sub:src/core:start"].FlowTitle);
     }
 
     [Fact]
@@ -185,12 +185,12 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:start", core, "Start run", "Starts.", FlowId: run, SavedX: 300, SavedY: 100),
-                new ArchStepNode("step:exec", core, "Execute", "Runs.", FlowId: run, SavedX: 650, SavedY: 140),
-                new ArchStepNode("step:draft", core, "Draft plan", "Drafts.", FlowId: plan, SavedX: 50, SavedY: 400),
-                new ArchStepNode("step:loose", core, "Loose", "In no flow.", SavedX: 50, SavedY: 700)
+                new ArchStepNode("step:sub:src/core:start", core, "Start run", "Starts.", FlowId: run, SavedX: 300, SavedY: 100),
+                new ArchStepNode("step:sub:src/core:exec", core, "Execute", "Runs.", FlowId: run, SavedX: 650, SavedY: 140),
+                new ArchStepNode("step:sub:src/core:draft", core, "Draft plan", "Drafts.", FlowId: plan, SavedX: 50, SavedY: 400),
+                new ArchStepNode("step:sub:src/core:loose", core, "Loose", "In no flow.", SavedX: 50, SavedY: 700)
             },
-            new[] { new ArchStepEdge("e1", "step:start", "step:exec") },
+            new[] { new ArchStepEdge("e1", "step:sub:src/core:start", "step:sub:src/core:exec") },
             MappedFiles: new[] { "src/Core/Engine.cs" },
             LayoutVersion: ArchLevel1Layout.Version,
             Flows: new[] { new ArchLevel1Flow(run, "Run pipeline"), new ArchLevel1Flow(plan, "Plan drafting") })));

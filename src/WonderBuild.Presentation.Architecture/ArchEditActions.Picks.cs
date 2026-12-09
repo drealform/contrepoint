@@ -262,7 +262,7 @@ internal sealed partial class ArchEditActions
         _view.RequestReproject();
         PendingReevaluation = _refresh.RunGuardedAsync(operation, async token =>
         {
-            await _refresh.EvaluateAndApplyReportAsync(workspaceRoot: null, token).ConfigureAwait(false);
+            await _refresh.ReevaluateOnFreshFilesAsync(token).ConfigureAwait(false);
             await _dispatcher.InvokeAsync(() =>
             {
                 _view.RequestReproject();

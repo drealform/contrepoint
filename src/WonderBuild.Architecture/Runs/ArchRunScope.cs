@@ -154,7 +154,7 @@ public static class ArchRunScopeBuilder
             }
         }
 
-        var ctx = new ResolveContext(architecture, BuildOutlineIndex(symbolMap), stepById);
+        var ctx = new ResolveContext(architecture, symbolMap == null ? null : ArchOutlineIndex.For(symbolMap), stepById);
         ctx.Text.AppendLine("=== ARCHITECTURAL SCOPE & INVARIANTS ===");
         // A pinned room is named once, so its steps below read as one part of the project.
         foreach (var (roomSub, _, room) in pinnedRooms)
@@ -487,7 +487,7 @@ public static class ArchRunScopeBuilder
 
     private sealed class ResolveContext(
         WorkspaceArchitectureRecord architecture,
-        Dictionary<string, FileSymbolOutline>? outlines,
+        IReadOnlyDictionary<string, FileSymbolOutline>? outlines,
         Dictionary<string, (ArchSubsystemNode Subsystem, ArchStepNode Step)> stepById)
     {
         private Dictionary<string, HashSet<string>>? _typeIndex;
@@ -495,7 +495,7 @@ public static class ArchRunScopeBuilder
         public WorkspaceArchitectureRecord Architecture { get; } = architecture;
 
         /// <summary>Outlines by workspace-relative path; null when no symbol map is known (no file checks).</summary>
-        public Dictionary<string, FileSymbolOutline>? Outlines { get; } = outlines;
+        public IReadOnlyDictionary<string, FileSymbolOutline>? Outlines { get; } = outlines;
 
         public Dictionary<string, (ArchSubsystemNode Subsystem, ArchStepNode Step)> StepById { get; } = stepById;
 
@@ -518,7 +518,7 @@ public static class ArchRunScopeBuilder
         }
     }
 
-    private static Dictionary<string, HashSet<string>> BuildTypeIndex(Dictionary<string, FileSymbolOutline>? outlines)
+    private static Dictionary<string, HashSet<string>> BuildTypeIndex(IReadOnlyDictionary<string, FileSymbolOutline>? outlines)
     {
         var index = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         if (outlines == null) return index;
@@ -548,18 +548,6 @@ public static class ArchRunScopeBuilder
         }
     }
 
-    private static Dictionary<string, FileSymbolOutline>? BuildOutlineIndex(WorkspaceSymbolMapPayload? symbolMap)
-    {
-        if (symbolMap == null) return null;
-        var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
-        var index = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        foreach (var outline in symbolMap.Outlines)
-        {
-            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, roots);
-            if (rel.Length > 0) index[rel] = outline;
-        }
-        return index;
-    }
 
     private static void AppendSubsystemSection(ResolveContext ctx, ArchSubsystemNode sub)
     {

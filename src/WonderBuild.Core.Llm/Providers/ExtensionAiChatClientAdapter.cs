@@ -423,7 +423,15 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
         {
             var level = request.ReasoningEffort.Trim().ToLowerInvariant();
 
-            if (provider == "openai")
+            if (provider == "openai" && level == "minimal" && !_useResponsesApi)
+            {
+                // The library's levels have no Minimal, so it is sent as the raw field (PatchExtraFieldsIntoBody). OpenAI
+                // has "minimal" on some models only, and Meta's OpenAI-compatible API has it as its lowest level and
+                // rejects "none" (muse-ember-1.1, 2026-12-09). The Responses route takes no extra fields: Low there.
+                chatOptions.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                chatOptions.AdditionalProperties["reasoning_effort"] = "minimal";
+            }
+            else if (provider == "openai")
             {
                 var reasoningEffort = level switch
                 {
@@ -466,7 +474,14 @@ public sealed class ExtensionAiChatClientAdapter : ILlmClient
             else if (provider is "deepseek" or "glm" or "ollama" or "gemini-openai")
             {
                 chatOptions.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-                chatOptions.AdditionalProperties["reasoning_effort"] = level is "none" or "off" ? "none" : level;
+                // None of these is known to take "minimal" (Gemini's OpenAI-compatible endpoint rejects it): Minimal is
+                // sent as their lowest level that still thinks.
+                chatOptions.AdditionalProperties["reasoning_effort"] = level switch
+                {
+                    "none" or "off" => "none",
+                    "minimal" => "low",
+                    _ => level
+                };
             }
         }
 

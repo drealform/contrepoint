@@ -10,12 +10,14 @@ namespace WonderBuild.Hands.Host.Tests;
 public sealed class ArchCallEdgesTests : IDisposable
 {
     private readonly FakeEditorHost _editor = new();
+    // The call-edges budget runs on this clock: it moves only when a test advances it, never with the runner's speed.
+    private readonly ManualClock _clock = new();
     private readonly HandsCommands _hands;
     private readonly CommandRouter _router;
 
     public ArchCallEdgesTests()
     {
-        _hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, false, true, false, false, false, true));
+        _hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, false, true, false, false, false, true), time: _clock);
         _router = _hands.CreateRouter();
     }
 
@@ -80,17 +82,22 @@ public sealed class ArchCallEdgesTests : IDisposable
     };
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GetSymbolCallEdges_ASlowTarget_ReturnsEarlierEdgesTruncatedWithinTheBudget(bool serviceHonoursCancellation)
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    // The fast lookup alone outlasting the 300 ms budget in real time (a busy CI runner) still counts as within it.
+    [InlineData(true, 500)]
+    public async Task GetSymbolCallEdges_ASlowTarget_ReturnsEarlierEdgesTruncatedWithinTheBudget(bool serviceHonoursCancellation, int fastLookupMs)
     {
         WriteSlowWorkspace();
         var neverAnswers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken slowToken = default;
         _editor.BeforeFileReferences = async (_, symbolPath, token) =>
         {
+            if (symbolPath == "Svc.Fast") await Task.Delay(fastLookupMs, token);
             if (symbolPath != "Svc.Slow") return;
             slowToken = token;
+            // The budget runs out while this lookup is in flight, and only then, however long the fast one took.
+            _clock.Advance(TimeSpan.FromSeconds(1));
             if (!serviceHonoursCancellation)
             {
                 await neverAnswers.Task;
@@ -101,10 +108,6 @@ public sealed class ArchCallEdgesTests : IDisposable
 
         try
         {
-            // Warm-up outside the budget: the first C# parse (Roslyn's load and JIT) can take longer than 300 ms on a
-            // busy machine, which would skip the fast target too.
-            await ResultAsync("workspace/getSymbolCallEdges", new { targets = new[] { SlowTargets[0] }, maxReferencesPerTarget = 20 });
-
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var json = await ResultAsync("workspace/getSymbolCallEdges", new { targets = SlowTargets, maxReferencesPerTarget = 20, budgetMs = 300 });
             clock.Stop();
@@ -120,12 +123,8 @@ public sealed class ArchCallEdgesTests : IDisposable
             // No target starts once the budget is spent.
             Assert.DoesNotContain(_editor.FileReferenceQueries, q => q.SymbolPath == "Svc.Last");
             // The answer goes out without waiting for the lookup to stop (a service may ignore the token), so the test
-            // checks what is settled by then: the lookup's token was cancelled at the deadline. On a busy machine the
-            // budget can run out before the slow lookup starts; it is then skipped without one.
-            if (_editor.FileReferenceQueries.Any(q => q.SymbolPath == "Svc.Slow"))
-            {
-                Assert.True(slowToken.IsCancellationRequested, "the in-flight lookup is cancelled at the deadline");
-            }
+            // checks what is settled by then: the lookup's token was cancelled at the deadline.
+            Assert.True(slowToken.IsCancellationRequested, "the in-flight lookup is cancelled at the deadline");
         }
         finally
         {

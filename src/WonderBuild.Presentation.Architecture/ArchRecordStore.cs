@@ -60,6 +60,21 @@ internal sealed class ArchRecordStore : IDisposable
     /// <summary>The HEAD sha read with <see cref="SymbolMap"/> (UI thread only).</summary>
     public string? HeadSha { get; private set; }
 
+    /// <summary>
+    /// Every root a file of the workspace may be under, normalised (UI thread only): the record's, then the symbol
+    /// map's, which names each root of a multi-root workspace; the editor's when neither is known yet. A path from
+    /// outside the map (a staged file, the file open in the editor) is made relative against all of them, never the
+    /// first alone: the map's own files are.
+    /// </summary>
+    public IReadOnlyList<string> WorkspaceRoots()
+    {
+        var roots = new List<string?> { SymbolMap?.WorkspaceRoot };
+        roots.AddRange(SymbolMap?.WorkspaceRoots ?? Array.Empty<string>());
+        return WorkspaceSymbolFormatter.NormalizeRoots(
+            _architecture?.WorkspaceRoot ?? SymbolMap?.WorkspaceRoot ?? _hostBridge.WorkspaceRootPath,
+            roots.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r!).ToList());
+    }
+
     /// <summary>The last applied staleness report (UI thread only).</summary>
     public ArchEvaluationReport Report { get; set; } = ArchEvaluationReport.Disabled;
 
@@ -82,9 +97,19 @@ internal sealed class ArchRecordStore : IDisposable
     /// <summary>True while a commit hands the record to the prompt bar; the bridge's echo of it is then ignored.</summary>
     public bool IsPushingToHostBridge => _pushingToHostBridge;
 
-    /// <summary>Stores the symbol map a refresh built from and its HEAD sha (UI thread only).</summary>
-    public void SetSymbolMap(WorkspaceSymbolMapPayload symbolMap, string? headSha)
+    /// <summary>
+    /// When the editor was asked for <see cref="SymbolMap"/> (UTC, UI thread only); null when that is not known (no
+    /// map, or one handed in). A file written after it may not match the held outline (see <see cref="ArchDiskChanges"/>).
+    /// </summary>
+    public DateTime? SymbolMapReadAtUtc { get; private set; }
+
+    /// <summary>
+    /// Stores the symbol map a refresh built from, its HEAD sha and when the editor was asked for it (UI thread only).
+    /// The held map handed back (a rebuild without a fetch) keeps the time it was read at.
+    /// </summary>
+    public void SetSymbolMap(WorkspaceSymbolMapPayload symbolMap, string? headSha, DateTime? readAtUtc)
     {
+        if (!ReferenceEquals(symbolMap, SymbolMap)) SymbolMapReadAtUtc = readAtUtc;
         SymbolMap = symbolMap;
         HeadSha = headSha;
         _hostBridge.SetArchSymbolMap(symbolMap);
@@ -97,6 +122,7 @@ internal sealed class ArchRecordStore : IDisposable
     public void ClearSymbolMap()
     {
         SymbolMap = null;
+        SymbolMapReadAtUtc = null;
         HeadSha = null;
         _hostBridge.SetArchSymbolMap(null);
     }

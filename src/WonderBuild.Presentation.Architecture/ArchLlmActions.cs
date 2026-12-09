@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Architecture;
+using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Llm;
 using WonderBuild.Architecture.Level0;
 using WonderBuild.Architecture.Level1;
@@ -126,6 +127,26 @@ internal sealed partial class ArchLlmActions
         }, reproject).ConfigureAwait(false);
         if (!same) await _dispatcher.InvokeAsync(() => _view.StatusMessage = WorkspaceChangedText);
         return same;
+    }
+
+    /// <summary>
+    /// Runs a paid call that stamps code (its anchors' hashes and line spans) once the held symbol map matches the
+    /// disk, reading the editor's files again when a file or folder was written since
+    /// (<see cref="ArchRefreshCoordinator.RefreshBeforeStampingAsync"/>), on the UI thread, from the record and symbol
+    /// map as they are then. Not started when another workspace was opened meanwhile: its project of the same id is
+    /// not the one clicked.
+    /// </summary>
+    private async Task OnFreshFilesAsync(Func<Task> paidCall)
+    {
+        string? workspace = _store.Current?.WorkspaceKey;
+        await _refresh.RefreshBeforeStampingAsync(files: null, CancellationToken.None).ConfigureAwait(false);
+        var started = await _dispatcher.InvokeAsync(() =>
+        {
+            if (string.Equals(_store.Current?.WorkspaceKey, workspace, StringComparison.OrdinalIgnoreCase)) return paidCall();
+            _view.StatusMessage = "Another workspace was opened while the editor's files were read; nothing was sent.";
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+        await started.ConfigureAwait(false);
     }
 
     internal static bool IsSameWorkspace(WorkspaceArchitectureRecord a, WorkspaceArchitectureRecord b) =>
@@ -278,7 +299,9 @@ internal sealed partial class ArchLlmActions
     /// user's edited, allowed and deleted transitions, and the ids and positions of the steps that come back are kept;
     /// every other old step goes. A failed call leaves the flow as it was.
     /// </summary>
-    public async Task MapLevel1Async(string subsystemId, CancellationToken ct)
+    public Task MapLevel1Async(string subsystemId, CancellationToken ct) => OnFreshFilesAsync(() => MapLevel1CoreAsync(subsystemId, ct));
+
+    private async Task MapLevel1CoreAsync(string subsystemId, CancellationToken ct)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;
@@ -347,7 +370,9 @@ internal sealed partial class ArchLlmActions
     /// The paid, user-confirmed patch of <paramref name="subsystemId"/>'s broken, drifted and edited steps (the active
     /// Level 1 subsystem for Update Drifted Steps; any mapped subsystem from the inspector).
     /// </summary>
-    public async Task UpdateSubsystemStepsAsync(string? subsystemId)
+    public Task UpdateSubsystemStepsAsync(string? subsystemId) => OnFreshFilesAsync(() => UpdateSubsystemStepsCoreAsync(subsystemId));
+
+    private async Task UpdateSubsystemStepsCoreAsync(string? subsystemId)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;
@@ -432,30 +457,8 @@ internal sealed partial class ArchLlmActions
             .ToList();
     }
 
-    // The symbol map and its outline index, as one object reference (written in one step): a reader never sees one
-    // map's index under another map.
-    private sealed record OutlineIndex(WorkspaceSymbolMapPayload Map, IReadOnlyDictionary<string, FileSymbolOutline> Index);
-    private OutlineIndex? _outlineIndex;
-
-    private static readonly IReadOnlyDictionary<string, FileSymbolOutline> NoOutlines =
-        new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>The symbol map's outlines by workspace-relative path, built once per symbol map (asked on every redraw).</summary>
-    private IReadOnlyDictionary<string, FileSymbolOutline> OutlinesByRelativePath()
-    {
-        var map = _store.SymbolMap;
-        if (map == null) return NoOutlines;
-        if (_outlineIndex is { } cached && ReferenceEquals(map, cached.Map)) return cached.Index;
-        var index = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        var roots = WorkspaceSymbolFormatter.NormalizeRoots(map.WorkspaceRoot, map.WorkspaceRoots);
-        foreach (var outline in map.Outlines ?? Array.Empty<FileSymbolOutline>())
-        {
-            string rel = WonderBuild.Architecture.Anchors.ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, roots);
-            if (rel.Length > 0) index.TryAdd(rel, outline);
-        }
-        _outlineIndex = new OutlineIndex(map, index);
-        return index;
-    }
+    /// <summary>The symbol map's outlines by workspace-relative path (asked on every redraw; built once per map).</summary>
+    private IReadOnlyDictionary<string, FileSymbolOutline> OutlinesByRelativePath() => ArchOutlineIndex.For(_store.SymbolMap);
 
     /// <summary>The files a Map the rest sends, with their outline hashes now (<see cref="ArchLevel1Graph.NoStepFiles"/>).</summary>
     private IReadOnlyList<ArchCheckedFile> CheckedFiles(IReadOnlyList<string> files)
@@ -553,7 +556,9 @@ internal sealed partial class ArchLlmActions
     /// The paid Map the rest of <paramref name="subsystemId"/>: the files no step covers become new flows in the same
     /// graph (stored with the project's flow like any step), the mapped steps stay as they are.
     /// </summary>
-    public async Task MapRestAsync(string subsystemId, bool onlyCalled = false)
+    public Task MapRestAsync(string subsystemId, bool onlyCalled = false) => OnFreshFilesAsync(() => MapRestCoreAsync(subsystemId, onlyCalled));
+
+    private async Task MapRestCoreAsync(string subsystemId, bool onlyCalled)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;

@@ -180,7 +180,8 @@ internal static class ArchLevel1Layout
     /// to the farthest step it reaches is one row, left to right; every other step sits above or below that row, centred
     /// between the main-row steps it comes from and leads to (a check the row skips with a direct call, a detour; a step
     /// with no edge to the row sits beside it). Groups of side steps alternate above and below, and move one row further
-    /// out when the near row is taken. Gaps on the row widen for edge labels and for the side steps between them. Null
+    /// out when the near row is taken. A side step that leads nowhere and is called only by side steps sits by its
+    /// caller instead: on its side of the row, one row further out. Gaps on the row widen for edge labels and for the side steps between them. Null
     /// when every step is on the main path (the calculator's layout is kept) or the start leads nowhere.
     /// </summary>
     internal static Dictionary<IStagingVertex, VertexLayoutSlot>? MainRowLayout(
@@ -246,7 +247,13 @@ internal static class ArchLevel1Layout
         // was called from) sits on its own right after the row step it comes from, not spread out towards the row's end:
         // its edges there stay short. Two of them after one step go one above the row and one below.
         bool DeadEnd(IStagingVertex v) => before[v] >= row.Count && after[v] >= 0 && after[v] < row.Count - 1;
-        var groups = topo.Where(v => !rowIndex.ContainsKey(v))
+        // INVARIANT: a side step that leads nowhere further along the row and that only side steps call is placed by its
+        // caller (FollowCallers, below), not by the row step it descends from: placed from the row, it could land on the
+        // other side of the row from its caller, its one edge running through the row's cards (and drawn as a jump).
+        bool FollowsCaller(IStagingVertex v) =>
+            !rowIndex.ContainsKey(v) && before[v] >= row.Count && after[v] >= 0 &&
+            pred[v].Count > 0 && !pred[v].Any(rowIndex.ContainsKey);
+        var groups = topo.Where(v => !rowIndex.ContainsKey(v) && !FollowsCaller(v))
             .Select((v, i) => (Step: v, Own: DeadEnd(v) ? i : -1))
             .GroupBy(x => (After: after[x.Step], Before: x.Own >= 0 ? after[x.Step] + 1 : Math.Max(before[x.Step], after[x.Step] + 1), x.Own))
             .Select(g => (g.Key.After, g.Key.Before, Steps: Detached(g.Key.After, g.Key.Before) ? ByChain(g.Select(x => x.Step).ToList()) : g.Select(x => x.Step).ToList()))
@@ -322,6 +329,7 @@ internal static class ArchLevel1Layout
         // Side rows, out from the main row: above (negative levels) and below, alternating; one further out when taken.
         double rowHeight = steps.Max(HeightOf);
         var taken = new Dictionary<int, List<(double L, double R)>>();
+        var levelOf = new Dictionary<IStagingVertex, int>(ReferenceEqualityComparer.Instance);
         bool startAbove = true;
         foreach (var (lo, hi, group) in groups)
         {
@@ -351,6 +359,7 @@ internal static class ArchLevel1Layout
             int layer = Math.Clamp(lo, 0, row.Count - 1);
             for (int j = 0; j < group.Count; j++)
             {
+                levelOf[group[j]] = level;
                 result[group[j]] = slots[group[j]] with
                 {
                     Layer = layer,
@@ -359,6 +368,40 @@ internal static class ArchLevel1Layout
                     Y = Math.Round(level * (rowHeight + SideRowGap), 1)
                 };
             }
+        }
+
+        // FollowCallers: each such step goes on its caller's side of the row, one row further out, in its caller's
+        // column; a second one of the same caller beside the first, and one row further out again when that row is full.
+        // In call order, so a chain of them runs outwards step by step.
+        foreach (var v in topo.Where(FollowsCaller))
+        {
+            // The caller furthest from the row (every caller is placed: a side step of a group, or an earlier follower).
+            var caller = pred[v].Where(levelOf.ContainsKey).OrderByDescending(p => Math.Abs(levelOf[p])).First();
+            int side = Math.Sign(levelOf[caller]);
+            int level = 0;
+            double x = 0;
+            for (int distance = 1; level == 0; distance++)
+            {
+                int candidate = levelOf[caller] + side * distance;
+                var used = taken.TryGetValue(candidate, out var list) ? list : null;
+                foreach (int beside in new[] { 0, 1, 2 })
+                {
+                    double left = result[caller].X + beside * (w + SideCardGap) - SideCardGap / 2;
+                    if (used != null && used.Any(u => left < u.R && u.L < left + w + SideCardGap)) continue;
+                    (level, x) = (candidate, left + SideCardGap / 2);
+                    break;
+                }
+            }
+            if (!taken.ContainsKey(level)) taken[level] = new();
+            taken[level].Add((x - SideCardGap / 2, x + w + SideCardGap / 2));
+            levelOf[v] = level;
+            result[v] = slots[v] with
+            {
+                Layer = result[caller].Layer,
+                OrderInLayer = result.Values.Count(s => s.Layer == result[caller].Layer) + 1,
+                X = Math.Round(x, 1),
+                Y = Math.Round(level * (rowHeight + SideRowGap), 1)
+            };
         }
 
         // Portals keep the calculator's slot here: the projector places them beside their steps as those finally stand

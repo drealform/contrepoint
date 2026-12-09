@@ -64,7 +64,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         var after = new WorkspaceSymbolMapPayload(others.Prepend(EngineOutline("src/Core/Anchors/Engine.cs")).ToList(), WorkspaceRoot: root);
         var (repo, coreId) = await SeedAsync(before, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
             Array.Empty<ArchStepEdge>())));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         using var vm = harness.ViewModel;
@@ -81,7 +81,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.Equal(Path.Combine(root, "src/Core/Anchors/Engine.cs"), Assert.Single(harness.Peripheral.NavigatedPaths));
         Assert.StartsWith("Opened src/Core/Anchors/Engine.cs: the map still names src/Core/Engine.cs", vm.StatusMessage);
         // Read again, the map shows the step's anchor as gone (Stale) until the flow is updated.
-        Assert.Equal(ArchNodeStaleness.Broken, vm.LastReport.SubsystemResults[coreId].StepResults["step:run"].Staleness);
+        Assert.Equal(ArchNodeStaleness.Broken, vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:run"].Staleness);
 
         // A file that is gone everywhere: nothing opens, and the status says so.
         await ((IArchNodeActions)vm).LocateAnchorAsync("src/Core/Gone.cs", "Gone.Run");

@@ -59,14 +59,14 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 0, SavedY: 0),
-                new ArchStepNode("step:mix", core, "Mix", "Mixes.", Anchors: new[] { new ArchAnchor("src/Core/Audio/Mixer.cs", "Mixer.Mix", "method", string.Empty) }, SavedX: 400, SavedY: 0),
-                new ArchStepNode("step:retry", core, "Retry", "Retries.", Anchors: new[] { new ArchAnchor("src/Core/RetryMachine.cs", "RetryMachine.Retry", "method", string.Empty) }, SavedX: 0, SavedY: 200)
+                new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 0, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:mix", core, "Mix", "Mixes.", Anchors: new[] { new ArchAnchor("src/Core/Audio/Mixer.cs", "Mixer.Mix", "method", string.Empty) }, SavedX: 400, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:retry", core, "Retry", "Retries.", Anchors: new[] { new ArchAnchor("src/Core/RetryMachine.cs", "RetryMachine.Retry", "method", string.Empty) }, SavedX: 0, SavedY: 200)
             },
             new[]
             {
-                new ArchStepEdge(ArchStepEdge.IdFor("step:run", "step:mix", false), "step:run", "step:mix", "fire-and-forget", IsParallel: true),
-                new ArchStepEdge(ArchStepEdge.IdFor("step:retry", "step:mix", false), "step:retry", "step:mix")
+                new ArchStepEdge(ArchStepEdge.IdFor("step:sub:src/core:run", "step:sub:src/core:mix", false), "step:sub:src/core:run", "step:sub:src/core:mix", "fire-and-forget", IsParallel: true),
+                new ArchStepEdge(ArchStepEdge.IdFor("step:sub:src/core:retry", "step:sub:src/core:mix", false), "step:sub:src/core:retry", "step:sub:src/core:mix")
             },
             MappedFiles: map.Outlines.Select(o => o.FilePath).ToList(),
             LayoutVersion: ArchLevel1Layout.Version)));
@@ -76,15 +76,15 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         vm.ZoomInSubsystem(coreId);
 
         var steps = vm.ArchitectureGraph!.Vertices.OfType<ArchStepVertex>().ToDictionary(s => s.NodeId);
-        Assert.True(steps["step:run"].IsStart);
-        Assert.True(steps["step:retry"].IsStart);
-        Assert.False(steps["step:mix"].IsStart);
+        Assert.True(steps["step:sub:src/core:run"].IsStart);
+        Assert.True(steps["step:sub:src/core:retry"].IsStart);
+        Assert.False(steps["step:sub:src/core:mix"].IsStart);
 
-        string parallelId = ArchEdgeIds.Flow(ArchStepEdge.IdFor("step:run", "step:mix", false));
+        string parallelId = ArchEdgeIds.Flow(ArchStepEdge.IdFor("step:sub:src/core:run", "step:sub:src/core:mix", false));
         var parallel = Assert.Single(vm.ArchitectureGraph.Edges.OfType<StagingEdge>(), e => e.ArchEdgeId == parallelId);
         Assert.Equal($"{ArchStepEdge.ParallelMark} fire-and-forget", parallel.ConditionLabel);
         Assert.Equal($"{ArchGraphProjector.ParallelHoverText}: fire-and-forget", parallel.Reason);
-        var plain = Assert.Single(vm.ArchitectureGraph.Edges.OfType<StagingEdge>(), e => e.ArchEdgeId == ArchEdgeIds.Flow(ArchStepEdge.IdFor("step:retry", "step:mix", false)));
+        var plain = Assert.Single(vm.ArchitectureGraph.Edges.OfType<StagingEdge>(), e => e.ArchEdgeId == ArchEdgeIds.Flow(ArchStepEdge.IdFor("step:sub:src/core:retry", "step:sub:src/core:mix", false)));
         Assert.Equal(string.Empty, plain.ConditionLabel);
         // Drawn as a hollow double line: the renderers key on the flag, not on the label.
         Assert.True(parallel.IsParallel);
@@ -93,7 +93,7 @@ public sealed partial class ArchTabFlowLayoutTests : ArchTabTestBase
         // Corrected by hand: the flag flips and an Update keeps the user's version.
         ((IArchNodeActions)vm).ToggleFlowEdgeParallel(parallelId);
         var edge = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Edges
-            .Single(e => e.Id == ArchStepEdge.IdFor("step:run", "step:mix", false));
+            .Single(e => e.Id == ArchStepEdge.IdFor("step:sub:src/core:run", "step:sub:src/core:mix", false));
         Assert.False(edge.IsParallel);
         Assert.True(edge.IsUserEdited);
         Assert.Equal("Marked as waited for.", vm.StatusMessage);

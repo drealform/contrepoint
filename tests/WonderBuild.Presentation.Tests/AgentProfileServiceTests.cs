@@ -73,7 +73,7 @@ public sealed class AgentProfileServiceTests : IDisposable
 
         profiles.SelectReasoningLevel("High"); // changed outside the view model
         Assert.Equal("High", vm.SelectedReasoningLevel);
-        Assert.Equal(3, vm.ReasoningSliderIndex);
+        Assert.Equal(AgentProfileService.ReasoningLevels.Count - 1, vm.ReasoningSliderIndex); // High is the last level
         Assert.Contains(nameof(AgentConfigViewModel.SelectedProfileName), changed);
         Assert.Contains(nameof(AgentConfigViewModel.ReasoningSliderIndex), changed);
 

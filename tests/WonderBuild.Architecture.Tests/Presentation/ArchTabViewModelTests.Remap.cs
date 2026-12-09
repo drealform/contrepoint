@@ -13,7 +13,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         {
           "steps": [
             {
-              "id": "step:fresh",
+              "id": "step:sub:src/core:fresh",
               "title": "Run the engine",
               "behaviorSummary": "Runs one DTO.",
               "kind": "Step",
@@ -34,9 +34,9 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
             core,
             new[]
             {
-                new ArchStepNode("step:stale", core, "Old guess", "Mapped by an older version.",
+                new ArchStepNode("step:sub:src/core:stale", core, "Old guess", "Mapped by an older version.",
                     Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine", "class", string.Empty) }),
-                new ArchStepNode("step:mine", core, "My run step", "Named by hand.",
+                new ArchStepNode("step:sub:src/core:mine", core, "My run step", "Named by hand.",
                     Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) },
                     IsUserPinned: true, SavedX: 40, SavedY: 50)
             },
@@ -69,7 +69,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         var steps = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps;
         // The old guess is gone; the pinned step matched the new one by its code, so it keeps its id, name and place.
         var step = Assert.Single(steps);
-        Assert.Equal("step:mine", step.Id);
+        Assert.Equal("step:sub:src/core:mine", step.Id);
         Assert.Equal("My run step", step.Title);
         Assert.Equal((40.0, 50.0), (step.SavedX!.Value, step.SavedY!.Value));
         Assert.StartsWith("Remapped 1 ", vm.StatusMessage);
@@ -81,7 +81,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
         var map = CreateSampleSymbolMap();
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
             Array.Empty<ArchStepEdge>())));
         var extraction = new ArchLevel1ExtractionService((_, _, _, _, _) =>
             Task.FromException<(string, TokenUsageInfo?)>(new InvalidOperationException("model unavailable")), new FakePromptCatalog());
@@ -91,7 +91,7 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
 
         await vm.MapLevel1Async(coreId);
 
-        Assert.Equal(new[] { "step:run" }, vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Select(s => s.Id));
+        Assert.Equal(new[] { "step:sub:src/core:run" }, vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Select(s => s.Id));
         Assert.Contains("Remap flow for", vm.Issues[0].Text, StringComparison.Ordinal);
         Assert.Contains(vm.Issues[0].Actions, a => a.Label.StartsWith("Try again", StringComparison.Ordinal) && a.IsPaid);
     }

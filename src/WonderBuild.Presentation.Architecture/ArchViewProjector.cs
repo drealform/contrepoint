@@ -108,8 +108,14 @@ internal sealed partial class ArchViewProjector
         {
             if (!cards.TryGetValue(id, out var shown) || shown is not IArchExpandableVertex grown) return;
             double extra = ArchCardDetails.EstimateExtraHeight(grown.DetailLines);
+            // Each card at its own size: a project or group card is wider than a step card, and a card below that only
+            // its outer part covers is in its column too.
             var boxes = cards.Values
-                .Select(v => new ArchCardBox(v.NodeId, v.SavedX!.Value, v.SavedY!.Value, ArchLevel1Layout.StepCardWidth, ArchLevel1Layout.StepCardHeight))
+                .Select(v =>
+                {
+                    var (width, height) = ArchCanvasGeometry.SizeOf(v);
+                    return new ArchCardBox(v.NodeId, v.SavedX!.Value, v.SavedY!.Value, width, height);
+                })
                 .ToList();
             var movedTo = ArchExpandRoom.PushDown(boxes, id, extra);
             if (movedTo.Count == 0) return;
@@ -254,6 +260,7 @@ internal sealed partial class ArchViewProjector
             {
                 NodeId = ArchLaneTitleVertex.IdPrefix + flow.Id,
                 FlowId = flow.Id,
+                SubsystemId = sub.Id,
                 FlowTitle = flow.Title,
                 StepCount = laneSteps.Count,
                 DirtyStepCount = dirty,
@@ -830,8 +837,7 @@ internal sealed partial class ArchViewProjector
         }
 
         var reverseIndex = _store.ReverseIndexFor(architecture);
-        string? wsRoot = architecture.WorkspaceRoot ?? _hostBridge.WorkspaceRootPath;
-        var roots = string.IsNullOrWhiteSpace(wsRoot) ? Array.Empty<string>() : new[] { wsRoot };
+        var roots = _store.WorkspaceRoots();
         var activePlan = _hostBridge.GetActivePlanRecord();
         // Each task's card, chips and whether it carries a hint, for the plan root's impact line and its chips.
         var planImpact = new List<(IReadOnlyList<ArchContextChip> Chips, bool HasHint)>();
@@ -1086,9 +1092,6 @@ internal sealed partial class ArchViewProjector
     {
         string raw = _hostBridge.ActiveFilePath;
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        string? root = _store.Current?.WorkspaceRoot ?? _hostBridge.WorkspaceRootPath;
-        return string.IsNullOrWhiteSpace(root)
-            ? ArchSymbolUtilities.NormalizeRelativePath(raw)
-            : ArchSymbolUtilities.NormalizeRelativePath(raw, new[] { root });
+        return ArchSymbolUtilities.NormalizeRelativePath(raw, _store.WorkspaceRoots());
     }
 }

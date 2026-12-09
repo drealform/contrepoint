@@ -23,8 +23,11 @@ public sealed class ReasoningEffortConfigurationTests
     [InlineData("openai", "o3-mini", true, "low", ReasoningEffort.Low, null)]
     [InlineData("openai", "o3-mini", true, "high", ReasoningEffort.High, null)]
     [InlineData("openai", "o3-mini", true, "off", ReasoningEffort.None, null)]
+    // OpenAI, Minimal: the library's levels have no Minimal, so it goes to AdditionalProperties (patched into the body)
+    [InlineData("openai", "muse-ember-1.1", true, "minimal", null, "minimal")]
     // Other providers, pass on: effort goes to AdditionalProperties["reasoning_effort"]
     [InlineData("deepseek", "deepseek-reasoner", true, "high", null, "high")]
+    [InlineData("deepseek", "deepseek-reasoner", true, "minimal", null, "low")]
     [InlineData("ollama", "deepseek-r1", true, "off", null, "none")]
     // OpenAI reasoning models, pass off: forced to None
     [InlineData("openai", "gpt-6-luna", false, "high", ReasoningEffort.None, null)]

@@ -83,8 +83,12 @@ public sealed class ArchMarkdownExporterTests
                 new ArchStepEdge("e2", "b", "c", "yes"),
                 new ArchStepEdge("e3", "b", "a", "retry", IsErrorBranch: true)
             },
-            // The portal arrives at this flow's step "a" from the other project's step "ui-step".
-            Portals: new[] { new ArchExternalPortal("p", "sub:ui", "ui-step", "from UI", IsIncoming: true, FromStepId: "a") });
+            // The portal arrives at this flow's "a"; its target step is the other project's (here it shares the name "c").
+            Portals: new[]
+            {
+                new ArchExternalPortal("p", "sub:ui", "c", "from UI", IsIncoming: true, FromStepId: "a"),
+                new ArchExternalPortal("q", "sub:ui", "c", "to UI")
+            });
         var record = Record();
         record = record with { Subsystems = record.Subsystems.Select(s => s.Id == "sub:core" ? s with { Level1Graph = l1 } : s).ToList() };
 
@@ -97,6 +101,10 @@ public sealed class ArchMarkdownExporterTests
         Assert.Contains("n2 -.->|\"retry\"| n1", md);
         Assert.Contains("p1([\"Ui #quot;main#quot;\"])", md);
         Assert.Contains("p1 -.-> n1", md);
+        // Never linked by the other project's step, and a portal that names no step of this flow stands alone.
+        Assert.DoesNotContain("p1 -.-> n3", md);
+        Assert.Contains("p2([", md);
+        Assert.DoesNotContain("-.-> p2", md);
         Assert.Contains("- **Validate** (`src/Core/Validator.cs` : `Validator.Check`): Checks input.", md);
         Assert.Contains("  - Invariant: Never throws", md);
         Assert.Contains("- **Charge**: Charges.", md);

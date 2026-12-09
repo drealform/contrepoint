@@ -19,14 +19,14 @@ public sealed partial class ArchTabViewModelTests
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(core,
             new[]
             {
-                new ArchStepNode("step:run", core, "Run", "Runs.", FlowId: main, SavedX: 0, SavedY: 0),
-                new ArchStepNode("step:mix", core, "Mix", "s", FlowId: main, SavedX: 400, SavedY: 0),
-                new ArchStepNode("step:x", core, "Inner x", "s", FlowId: inner, SavedX: 0, SavedY: 0),
-                new ArchStepNode("step:y", core, "Inner y", "s", FlowId: inner, SavedX: 400, SavedY: 0)
+                new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", FlowId: main, SavedX: 0, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:mix", core, "Mix", "s", FlowId: main, SavedX: 400, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:x", core, "Inner x", "s", FlowId: inner, SavedX: 0, SavedY: 0),
+                new ArchStepNode("step:sub:src/core:y", core, "Inner y", "s", FlowId: inner, SavedX: 400, SavedY: 0)
             },
-            new[] { new ArchStepEdge("e:run-mix", "step:run", "step:mix"), new ArchStepEdge("e:x-y", "step:x", "step:y") },
+            new[] { new ArchStepEdge("e:run-mix", "step:sub:src/core:run", "step:sub:src/core:mix"), new ArchStepEdge("e:x-y", "step:sub:src/core:x", "step:sub:src/core:y") },
             LayoutVersion: ArchLevel1Layout.Version,
-            Flows: new[] { new ArchLevel1Flow(main, "Main flow", IsMain: true), new ArchLevel1Flow(inner, "Inner loop", ParentStepId: "step:run") })));
+            Flows: new[] { new ArchLevel1Flow(main, "Main flow", IsMain: true), new ArchLevel1Flow(inner, "Inner loop", ParentStepId: "step:sub:src/core:run") })));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         await harness.ViewModel.RefreshWithSymbolMapAsync(map);
         return (harness.ViewModel, coreId);
@@ -49,13 +49,13 @@ public sealed partial class ArchTabViewModelTests
         Assert.Equal(ArchViewMove.Stay, vm.ViewTransition!.Move);
 
         // Into the room through the step it was expanded from: in, at that step.
-        vm.OpenNode("step:run");
-        Assert.Equal((ArchViewMove.In, "step:run"), (vm.ViewTransition!.Move, vm.ViewTransition.EnteredNodeId));
+        vm.OpenNode("step:sub:src/core:run");
+        Assert.Equal((ArchViewMove.In, "step:sub:src/core:run"), (vm.ViewTransition!.Move, vm.ViewTransition.EnteredNodeId));
         Assert.Equal("flow:inner", vm.ViewIdentity.FlowId);
 
         // Back out to the lobby: out, from that step.
         vm.Breadcrumb[^2].NavigateCommand!.Execute(null);
-        Assert.Equal((ArchViewMove.Out, "step:run"), (vm.ViewTransition!.Move, vm.ViewTransition.LeftNodeId));
+        Assert.Equal((ArchViewMove.Out, "step:sub:src/core:run"), (vm.ViewTransition!.Move, vm.ViewTransition.LeftNodeId));
     }
 
     [Fact]
@@ -66,15 +66,15 @@ public sealed partial class ArchTabViewModelTests
         vm.ZoomInSubsystem(coreId);
 
         // From the lobby: the Files view's breadcrumb (project › step) is as long as the lobby's, yet it is a level in.
-        ((IArchNodeActions)vm).OpenStepFiles("step:mix");
+        ((IArchNodeActions)vm).OpenStepFiles("step:sub:src/core:mix");
         Assert.Equal(ArchViewMove.In, vm.ViewTransition!.Move);
         vm.ShowFlowCommand.Execute(null);
         Assert.Equal(ArchViewMove.Out, vm.ViewTransition!.Move);
 
         // From a room: its breadcrumb is longer than the Files view's, which is still a level in, and back is out.
-        vm.OpenNode("step:run");
+        vm.OpenNode("step:sub:src/core:run");
         Assert.Equal("flow:inner", vm.ViewIdentity.FlowId);
-        ((IArchNodeActions)vm).OpenStepFiles("step:x");
+        ((IArchNodeActions)vm).OpenStepFiles("step:sub:src/core:x");
         Assert.Equal(ArchViewMove.In, vm.ViewTransition!.Move);
         vm.ShowFlowCommand.Execute(null);
         Assert.Equal((ArchViewMove.Out, "flow:inner"), (vm.ViewTransition!.Move, vm.ViewIdentity.FlowId));
@@ -91,7 +91,7 @@ public sealed partial class ArchTabViewModelTests
         // No workspace on either side is the same (no) workspace: a zoom like any other.
         Assert.Equal(ArchViewMove.In, ArchViewTransitions.Between(a with { WorkspaceKey = null }, 1, null, b with { WorkspaceKey = null }, 2, null).Move);
         // The Files view of a step: a view of its own (the camera fits it again).
-        Assert.NotEqual(a, a with { FocusStepId = "step:x" });
+        Assert.NotEqual(a, a with { FocusStepId = "step:sub:src/core:x" });
     }
 
     [Fact]
@@ -101,17 +101,17 @@ public sealed partial class ArchTabViewModelTests
         using var _vm = vm;
         vm.ZoomInSubsystem(coreId);
 
-        var edit = vm.EditRequestFor("step:run")!;
-        Assert.Equal(("Edit step note", "Run", true, "step:run"), (edit.Heading, edit.Title.Text, edit.Title.ReadOnly, edit.InlineNodeId));
+        var edit = vm.EditRequestFor("step:sub:src/core:run")!;
+        Assert.Equal(("Edit step note", "Run", true, "step:sub:src/core:run"), (edit.Heading, edit.Title.Text, edit.Title.ReadOnly, edit.InlineNodeId));
         Assert.False(edit.LongNote);
 
         edit.Commit(null, "  Stays idempotent.  ");
 
-        Assert.Equal("Stays idempotent.", vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:run").InvariantNote);
+        Assert.Equal("Stays idempotent.", vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Single(s => s.Id == "step:sub:src/core:run").InvariantNote);
         // A focus text is a few lines, its project named read only.
         var focus = vm.EditRequestFor(ArchMapFocus.IdFor(coreId, null))!;
         Assert.True(focus.LongNote);
         Assert.True(focus.Title.ReadOnly);
-        Assert.Null(vm.EditRequestFor("step:nothing"));
+        Assert.Null(vm.EditRequestFor("step:sub:src/core:nothing"));
     }
 }

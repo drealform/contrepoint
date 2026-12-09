@@ -44,13 +44,13 @@ public sealed partial class ArchTabViewModelTests
         var map = CreateSampleSymbolMap();
         var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
             core,
-            new[] { new ArchStepNode("step:a", core, "Start", "a"), new ArchStepNode("step:b", core, "Finish", "b") },
-            new[] { new ArchStepEdge("edge:step:a->step:b", "step:a", "step:b", "when ready") })));
+            new[] { new ArchStepNode("step:sub:src/core:a", core, "Start", "a"), new ArchStepNode("step:sub:src/core:b", core, "Finish", "b") },
+            new[] { new ArchStepEdge("edge:step:sub:src/core:a->step:sub:src/core:b", "step:sub:src/core:a", "step:sub:src/core:b", "when ready") })));
         var harness = CreateHarness(enableArchDag: true, repo: repo);
         using var vm = harness.ViewModel;
         await vm.RefreshWithSymbolMapAsync(map);
         vm.ZoomInSubsystem(coreId);
-        const string edgeId = "flow:edge:step:a->step:b";
+        const string edgeId = "flow:edge:step:sub:src/core:a->step:sub:src/core:b";
         ArchStepEdge Stored() => vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Edges.Single();
 
         vm.SelectEdge(edgeId);
@@ -84,7 +84,7 @@ public sealed partial class ArchTabViewModelTests
         await ((AsyncRelayCommand)vm.Inspector.Actions.Single(a => a.Label == "Remove edge").Command).ExecuteAsync();
         var flow = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
         Assert.Empty(flow.Edges);
-        Assert.Equal(new[] { "step:a->step:b" }, flow.RemovedEdgeKeys);
+        Assert.Equal(new[] { "step:sub:src/core:a->step:sub:src/core:b" }, flow.RemovedEdgeKeys);
         Assert.Null(vm.SelectedEdgeId);                    // the edge is gone, so is its selection
     }
 

@@ -107,7 +107,7 @@ Contrepoint is built around **quick models**. High-end reasoning is not required
 slow reasoning model would otherwise have to work out. It narrows the context, splits the work into small passes and
 fixes the shape of every answer. A fast model is also what keeps a turn short enough to stay in flow.
 
-* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Claude Haiku, or GPT-6 Luna/Terra. A
+* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Muse Ember 1.1, or GPT-6 Luna/Terra. A
   local Qwen on a fast GPU is suitable too.
 * **Plans and harder tasks:** a stronger model can pay off. Slicing a feature and designing a tricky change are where
   extra reasoning helps most.
@@ -119,6 +119,10 @@ fixes the shape of every answer. A fast model is also what keeps a turn short en
   per-phase settings win over that choice: its *Discovery Profile* and *Synthesis Profile* decide the model for those
   passes, and the thinking levels set there for discovery, synthesis and planning replace the one in the prompt bar.
   Leave a per-phase setting empty and the prompt bar's choice applies to that pass.
+* **Thinking levels:** None, Minimal, Low, Medium and High. *Minimal* is for models that cannot turn thinking off: it
+  sends OpenAI's `minimal`, which some OpenAI models and Meta's Muse models accept (Meta's API rejects None). A
+  provider with no such level gets its lowest thinking level instead. A model that does not know the level you pick
+  answers with an error naming the ones it supports.
 * **Thinking None on Claude:** Claude 5 models think unless told not to. None turns thinking off on Haiku 5.5,
   Sonnet 5 and Opus 5 (and *between tools only* on Sonnet 5.5); Opus 5.5 and Fable cannot turn it off, so there None
   is the lowest effort, like Low.

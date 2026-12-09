@@ -227,7 +227,7 @@ public sealed partial class ArchStalenessEvaluator
 
         string? effectiveRoot = workspaceRoot ?? architecture.WorkspaceRoot ?? symbolMap.WorkspaceRoot;
         var normalizedRoots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
-        var outlineByRelPath = IndexOutlines(symbolMap.Outlines, normalizedRoots);
+        var outlineByRelPath = ArchOutlineIndex.For(symbolMap);
         membership ??= ArchSubsystemMembership.For(architecture, symbolMap);
 
         // Git changed-file queries are cached per (root, SyncedCommitSha), file text per relative path. Index 0 is the
@@ -499,7 +499,7 @@ public sealed partial class ArchStalenessEvaluator
     private async Task<(ArchSubsystemStalenessResult Result, bool BaseUnreachable)> EvaluateSubsystemLevel1Async(
         ArchSubsystemNode subsystem,
         ArchLevel1Graph level1,
-        Dictionary<string, FileSymbolOutline> outlineByRelPath,
+        IReadOnlyDictionary<string, FileSymbolOutline> outlineByRelPath,
         ArchSubsystemMembership membership,
         PassContext pass,
         Func<string, string?>? fileTextProvider,

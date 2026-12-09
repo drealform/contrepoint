@@ -72,7 +72,6 @@ internal sealed partial class ArchLlmActions
     {
         _roomSignals.Clear();
         _roomIndexes.Clear();
-        _outlineIndex = null;
         _estimates.Clear();
         // A failed call's Try again would act on the new workspace's project of the same id.
         _view.LlmFailure = null;
@@ -224,7 +223,9 @@ internal sealed partial class ArchLlmActions
     /// The paid Expand into a room of <paramref name="stepId"/>: the new room hangs from the step and opens. With
     /// <paramref name="withStepIds"/> (Expand with …), the room maps those neighbours too, and they go into it.
     /// </summary>
-    public async Task ExpandRoomAsync(string subsystemId, string stepId, IReadOnlyList<string>? withStepIds = null)
+    public Task ExpandRoomAsync(string subsystemId, string stepId, IReadOnlyList<string>? withStepIds = null) => OnFreshFilesAsync(() => ExpandRoomCoreAsync(subsystemId, stepId, withStepIds));
+
+    private async Task ExpandRoomCoreAsync(string subsystemId, string stepId, IReadOnlyList<string>? withStepIds)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;
@@ -301,7 +302,9 @@ internal sealed partial class ArchLlmActions
         graph.SafeFlows.FirstOrDefault(f => string.Equals(f.Id, flowId, StringComparison.OrdinalIgnoreCase))?.MapFocus;
 
     /// <summary>The paid Remap this room of <paramref name="flowId"/>.</summary>
-    public async Task RemapRoomAsync(string subsystemId, string flowId)
+    public Task RemapRoomAsync(string subsystemId, string flowId) => OnFreshFilesAsync(() => RemapRoomCoreAsync(subsystemId, flowId));
+
+    private async Task RemapRoomCoreAsync(string subsystemId, string flowId)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;
@@ -365,7 +368,9 @@ internal sealed partial class ArchLlmActions
     }
 
     /// <summary>The paid Map this area of <paramref name="areaId"/> (Map the rest over that area's files only).</summary>
-    public async Task MapAreaAsync(string subsystemId, string areaId)
+    public Task MapAreaAsync(string subsystemId, string areaId) => OnFreshFilesAsync(() => MapAreaCoreAsync(subsystemId, areaId));
+
+    private async Task MapAreaCoreAsync(string subsystemId, string areaId)
     {
         var architecture = _store.Current;
         var symbolMap = _store.SymbolMap;

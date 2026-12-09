@@ -65,6 +65,30 @@ public sealed partial class ArchTabViewModelTests
         Assert.Equal(120, BelowY());
     }
 
+    // A project card is 360 wide, a step card 270: a card below that starts at 300 is under the project card's right part.
+    [Fact]
+    public async Task Expanding_a_project_card_moves_a_card_below_that_only_its_right_part_covers()
+    {
+        var map = CreateSampleSymbolMap();
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        var cards = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().ToList();
+        var top = cards.First(v => v.HasDetails);
+        string topId = top.NodeId, belowId = cards.First(v => v.NodeId != top.NodeId).NodeId;
+        vm.SaveNodePosition(topId, 0, 0);
+        vm.SaveNodePosition(belowId, 300, 220);
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        var shownTop = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.NodeId == topId);
+        double extra = ArchCardDetails.EstimateExtraHeight(shownTop.DetailLines);
+        shownTop.ToggleExpandCommand.Execute(null);
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        Assert.Equal(Math.Round(220 + extra, 1), vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == belowId).SavedY);
+    }
+
     [Fact]
     public void Detail_lines_keep_a_long_note_short_with_the_full_text_in_the_tooltip()
     {

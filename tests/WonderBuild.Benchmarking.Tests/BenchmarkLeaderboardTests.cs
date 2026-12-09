@@ -83,6 +83,15 @@ public sealed class BenchmarkLeaderboardTests
     }
 
     [Fact]
+    public void Minimal_is_a_level_of_its_own_between_None_and_Low()
+    {
+        Assert.Equal("Minimal", BenchmarkLeaderboard.LevelOf(Run("x", " minimal ", 1, at: 1)));
+        var order = new[] { "None", "Minimal", "Low", "Medium", "High", "Unheard-of" }.Select(BenchmarkLeaderboard.LevelOrder).ToList();
+        Assert.Equal(order.OrderBy(o => o), order);
+        Assert.Equal(order.Count, order.Distinct().Count());
+    }
+
+    [Fact]
     public void Ranking_by_speed_orders_by_the_average_speed_score()
     {
         var runs = new[]

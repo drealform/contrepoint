@@ -162,9 +162,7 @@ internal static partial class ArchGraphProjector
                 AnchorsSummary: anchors,
                 StalenessLabel: stepSt == null || stepSt.Staleness == ArchNodeStaleness.Clean ? null
                     : stepSt.Staleness == ArchNodeStaleness.Edited ? ArchStepVertex.EditedBadgeText(stepSt.IsUnsaved, stepSt.IsUncommitted)
-                    // Broken shows as Stale everywhere the user reads it (the stored name stays).
-                    : stepSt.Staleness == ArchNodeStaleness.Broken ? "Stale"
-                    : stepSt.Staleness.ToString(),
+                    : ArchStepVertex.StalenessName(stepSt.Staleness),
                 OutgoingSummary: outgoing.Count > 0 ? "Next: " + string.Join(" → ", outgoing) : null,
                 FocusCommand: new RelayCommand(() => actions.NavigateToNode(step.Id, subsystem.Id))));
         }

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Anchors;
 using WonderBuild.Architecture.Level0;
+using WonderBuild.Architecture.Level1;
 using WonderBuild.Architecture.Staleness;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Orchestration.PromptCache.Sources;
@@ -131,6 +132,105 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     }
 
     /// <summary>
+    /// Reads the editor's files again before code is stamped (a paid map's anchors, Still correct): the held symbol map
+    /// is the last refresh's, while the file text is read at the stamp, so lines an edit moved since would be hashed at
+    /// their old places. Skipped when nothing was written since the held map was read (<see cref="ArchDiskChanges"/>):
+    /// the held outline then matches the text on disk, and asking the editor again would only cost the wait. Nothing
+    /// to read without a connected editor. Never throws.
+    /// </summary>
+    /// <param name="files">
+    /// The workspace-relative files about to be stamped; null when any file of the map may be (a paid call anchors
+    /// what the model names), which also checks for files the map does not list yet.
+    /// </param>
+    public async Task RefreshBeforeStampingAsync(IReadOnlyCollection<string>? files, CancellationToken ct)
+    {
+        if (!_view.IsLive || !_services.Peripheral.IsConnected) return;
+        if (await HeldMapMatchesDiskAsync(files, ct).ConfigureAwait(false)) return;
+        await RequestRefresh(joinInFlight: false, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The held map was read from the editor and none of <paramref name="files"/> was written since. A failed check is
+    /// "not known", so the editor is asked. The times are read off the UI thread.
+    /// </summary>
+    private async Task<bool> HeldMapMatchesDiskAsync(IReadOnlyCollection<string>? files, CancellationToken ct)
+    {
+        try
+        {
+            var (map, readAtUtc) = await _dispatcher.InvokeAsync(() => (_store.SymbolMap, _store.SymbolMapReadAtUtc)).ConfigureAwait(false);
+            if (map == null || readAtUtc is not { } readAt) return false;
+            var lastWriteUtc = LastWriteUtc;
+            return !await Task.Run(() => ArchDiskChanges.AnySince(map, files, readAt, lastWriteUtc), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.Debug(ex, "[Architecture] Could not compare file times with the held map; reading the editor's files again.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Evaluates staleness for what is shown (an exact check finished, a rule or a seen-file mark changed). When a file
+    /// that holds some step's code was written since the held map was read, the editor's files are read again instead
+    /// (a refresh, which evaluates and redraws): checked against the old outline, the new text would show steps Edited
+    /// or Drifted that only moved. Never throws anything but a cancellation.
+    /// </summary>
+    public async Task ReevaluateOnFreshFilesAsync(CancellationToken ct)
+    {
+        if (await StepCodeWrittenSinceMapAsync(ct).ConfigureAwait(false))
+        {
+            // Not bound to the caller's token: the refresh starts the shown flow's call check anew, which cancels the
+            // check that asked for this.
+            await RequestRefresh(joinInFlight: false, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        await EvaluateAndApplyReportAsync(workspaceRoot: null, ct).ConfigureAwait(false);
+    }
+
+    // INVARIANT: one state of the disk starts at most one refresh. Without it a file stamped later than this machine's
+    // clock (a drive with another clock) would look newly written after every refresh, and refresh without end.
+    private long _refreshedForWriteTicks;
+
+    private async Task<bool> StepCodeWrittenSinceMapAsync(CancellationToken ct)
+    {
+        if (!_view.IsLive || !_services.Peripheral.IsConnected) return false;
+        try
+        {
+            var (record, map, readAtUtc) = await _dispatcher
+                .InvokeAsync(() => (_store.Current, _store.SymbolMap, _store.SymbolMapReadAtUtc)).ConfigureAwait(false);
+            if (record == null || map == null || readAtUtc is not { } readAt) return false;
+
+            var lastWriteUtc = LastWriteUtc;
+            DateTime? latest = await Task.Run(() =>
+            {
+                var files = record.Subsystems
+                    .SelectMany(s => s.Level1Graph?.Steps ?? Array.Empty<ArchStepNode>())
+                    .SelectMany(s => s.SafeAnchors)
+                    .Select(a => a.RelativeFilePath)
+                    .Where(f => !string.IsNullOrWhiteSpace(f))
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                return ArchDiskChanges.LatestWriteAfter(map, files, readAt, lastWriteUtc);
+            }, ct).ConfigureAwait(false);
+
+            if (latest is not { } written || written.Ticks <= Interlocked.Read(ref _refreshedForWriteTicks)) return false;
+            Interlocked.Exchange(ref _refreshedForWriteTicks, written.Ticks);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.Debug(ex, "[Architecture] Could not compare file times with the held map; evaluating against it.");
+            return false;
+        }
+    }
+
+    /// <summary>When a file or folder was last written (UTC), null when it is not there; replaceable for tests.</summary>
+    internal Func<string, DateTime?> LastWriteUtc { get; set; } = ArchDiskChanges.LastWriteOnDisk;
+
+    /// <summary>The clock a read of the editor's files is timed with; replaceable for tests.</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>
     /// Rebuilds the record from <paramref name="symbolMap"/> (no fetch). The newest call wins: a refresh still
     /// running is cancelled. Never throws.
     /// </summary>
@@ -139,7 +239,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         if (!_view.IsLive) return Task.CompletedTask;
         return RunGuardedAsync(
             "refresh",
-            token => RefreshPipelineAsync(_ => Task.FromResult(symbolMap), token),
+            token => RefreshPipelineAsync(_ => Task.FromResult(symbolMap), readFromEditor: false, token),
             ct);
     }
 
@@ -170,7 +270,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         {
             await RunGuardedAsync(
                 "refresh",
-                token => RefreshPipelineAsync(FetchSymbolMapAsync, token),
+                token => RefreshPipelineAsync(FetchSymbolMapAsync, readFromEditor: true, token),
                 ct).ConfigureAwait(false);
 
             TaskCompletionSource? next;
@@ -223,8 +323,12 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     /// Gets the symbol map, rebuilds and commits the record, evaluates it and redraws. Cancellation and failures
     /// propagate (callers go through <see cref="RunGuardedAsync"/>); the busy flag is always cleared.
     /// </summary>
+    /// <param name="readFromEditor">
+    /// The map comes from the editor now, so the time it was asked for is kept with it; a map handed in has no known age.
+    /// </param>
     private async Task RefreshPipelineAsync(
         Func<CancellationToken, Task<WorkspaceSymbolMapPayload?>> getSymbolMap,
+        bool readFromEditor,
         CancellationToken ct)
     {
         if (!_view.IsLive) return;
@@ -242,6 +346,8 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         });
         try
         {
+            // INVARIANT: taken before the editor is asked, so a file written while it answers counts as written after.
+            DateTime? readAtUtc = readFromEditor ? UtcNow() : null;
             var received = await getSymbolMap(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
 
@@ -281,6 +387,8 @@ internal sealed class ArchRefreshCoordinator : IDisposable
             // through the normal commit; the status line says so once.
             int strippedNodes = 0;
             if (loaded != null) (loaded, strippedNodes) = ArchLegacyIntentStrip.Apply(loaded);
+            // Maps saved before step ids carried their project: every id (and what names a step by it) is rewritten here.
+            if (loaded != null) loaded = ArchStepIds.Migrate(loaded);
             // Maps saved before error branches had their own id: a pair's two branches get distinct ids here.
             if (loaded != null) loaded = ArchRecordQueries.WithUniqueEdgeIds(loaded);
 
@@ -326,7 +434,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
             await _dispatcher.InvokeAsync(() =>
             {
                 if (token.IsCancellationRequested) return;
-                if (symbolMap != null) _store.SetSymbolMap(symbolMap, headSha);
+                if (symbolMap != null) _store.SetSymbolMap(symbolMap, headSha, readAtUtc);
 
                 WorkspaceArchitectureRecord? basisUsed = null;
                 bool sameWorkspace = false;

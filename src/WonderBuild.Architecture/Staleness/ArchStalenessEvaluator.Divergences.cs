@@ -423,30 +423,6 @@ public sealed partial class ArchStalenessEvaluator
     }
 
     /// <summary>
-    /// The outline of each relative path. A path listed under several roots of a multi-root workspace keeps the outline
-    /// of the first root (in root order) listing it (the last outline listed within that root), the root <see cref="PassContext.Resolve"/> falls back to; a step's
-    /// anchors read the outline of the exact root they resolve to (<see cref="PassContext.OutlineAt"/>).
-    /// </summary>
-    private static Dictionary<string, FileSymbolOutline> IndexOutlines(
-        IReadOnlyList<FileSymbolOutline> outlines,
-        IReadOnlyList<string> normalizedRoots)
-    {
-        var map = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        var rootOfKept = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var outline in outlines)
-        {
-            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, normalizedRoots);
-            if (rel.Length == 0) continue;
-            int root = normalizedRoots.Count > 1 ? RootIndexOf(outline.FilePath, normalizedRoots) : 0;
-            if (root < 0) root = int.MaxValue;
-            if (rootOfKept.TryGetValue(rel, out int kept) && kept < root) continue;
-            map[rel] = outline;
-            rootOfKept[rel] = root;
-        }
-        return map;
-    }
-
-    /// <summary>
     /// For a multi-root workspace: each relative path's outlines by the index of the root they came from (an outline
     /// whose path is under no root counts for none). A path listed under two roots collides.
     /// </summary>

@@ -95,12 +95,15 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
     public event Action? RequestClose;
 
     public ObservableCollection<string> AvailableProfileNames { get; } = new();
-    public ObservableCollection<string> AvailableReasoningLevels { get; } = new() { "None", "Low", "Medium", "High" };
+    /// <summary>The thinking levels a run or its judge can use: every level, lowest first.</summary>
+    public static IReadOnlyList<string> ReasoningLevelChoices => ThinkingLevels.All;
+
+    public ObservableCollection<string> AvailableReasoningLevels { get; } = new(ReasoningLevelChoices);
     public ObservableCollection<string> AvailableCategoryFilters { get; } = new() { "All", "Hydration", "Plan", "Coding" };
     public ObservableCollection<string> AvailableJudgeModes { get; } = new() { "Dedicated Profile", "Self-Judge", "Mechanical Only" };
     public ObservableCollection<BenchmarkCaseDisplayItem> CaseResults { get; } = new();
     public ObservableCollection<BenchmarkHistoryDisplayItem> SavedRuns { get; } = new();
-    public ObservableCollection<string> AvailableLeaderboardLevels { get; } = new() { BenchmarkLeaderboard.AllLevels, "None", "Low", "Medium", "High" };
+    public ObservableCollection<string> AvailableLeaderboardLevels { get; } = new(new[] { BenchmarkLeaderboard.AllLevels }.Concat(ReasoningLevelChoices));
     public ObservableCollection<string> AvailableLeaderboardMetrics { get; } = new() { "Quality", "Speed", "Combined" };
     public ObservableCollection<BenchmarkLeaderboardRowItem> LeaderboardRows { get; } = new();
 

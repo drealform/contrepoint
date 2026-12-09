@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using WonderBuild.Presentation.Architecture.Graph;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 
 namespace WonderBuild.Presentation.Architecture;
@@ -73,12 +74,32 @@ internal static class ArchTwoWayLinks
             {
                 Kind = StagingEdgeKind.Dependency,
                 Weight = weight,
-                ArchEdgeId = first.ArchEdgeId,
+                ArchEdgeId = MergedId(first),
                 ConditionLabel = weight > 0 ? $"{weight} refs" : string.Empty,
                 Reason = string.Join('\n', MergedRows(edges))
             });
         }
     }
+
+    /// <summary>
+    /// INVARIANT: a merged dependency line is selected as the dependency between the two cards it joins, an outside
+    /// group's card by its group id, so the inspector adds up every dependency the line stands for (as it does for a
+    /// group card on Level 0) and not the strongest one alone. A line that is no project dependency keeps its id.
+    /// </summary>
+    private static string? MergedId(StagingEdge first)
+    {
+        if (first.ArchEdgeId == null || !ArchEdgeIds.TryParseDependency(first.ArchEdgeId, out _, out _)) return first.ArchEdgeId;
+        return NodeOf(first.Source) is { Length: > 0 } source && NodeOf(first.Target) is { Length: > 0 } target
+            ? ArchEdgeIds.Dependency(source, target)
+            : first.ArchEdgeId;
+    }
+
+    private static string? NodeOf(IStagingVertex vertex) => vertex switch
+    {
+        ArchPortalVertex portal => portal.TargetSubsystemId,
+        IArchPositionedVertex card => card.NodeId,
+        _ => null
+    };
 
     // A merged line's hover keeps each row about as long as one line's own: the row names the project that differs
     // (shortened), then its count and at most this many reference names.

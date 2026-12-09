@@ -131,6 +131,89 @@ public class ArchLevel1LayoutTests
         Assert.DoesNotContain(ArchJumpPlanner.Plan(placed, graph.Edges.OfType<StagingEdge>().ToList()), c => c.Edges.Any(x => ReferenceEquals(x.Edge, verify)));
     }
 
+    // The onboarding server's shape (2026-12-09): host → pipeline → compliance → outbox is the row; the pipeline also
+    // leads to two dead ends (health, handler), to mapping and to the workflow step, which leads to mapping and to a
+    // step that leads nowhere (crm).
+    private static (StagingGraph Graph, Dictionary<string, ArchStepVertex> Steps, StagingEdge ToCrm) OnboardingServerFlow()
+    {
+        var names = new[] { "host", "pipeline", "workflow", "crm", "mapping", "compliance", "outbox", "health", "handler" };
+        var v = names.ToDictionary(n => n, Step);
+        v["host"].IsStart = true;
+        var graph = new StagingGraph();
+        foreach (var n in names) graph.AddVertex(v[n]);
+        StagingEdge Link(string a, string b, string label = "")
+        {
+            var edge = Edge(v[a], v[b], label);
+            graph.AddEdge(edge);
+            return edge;
+        }
+        Link("host", "pipeline", "web server mode");
+        Link("pipeline", "workflow", "identification & webhook routes");
+        Link("pipeline", "compliance", "compliance, gate, recovery & status routes");
+        Link("pipeline", "mapping", "simulation route");
+        Link("pipeline", "health", "health check routes");
+        var toCrm = Link("workflow", "crm", "on workflow start");
+        Link("workflow", "mapping", "on workflow registration");
+        Link("mapping", "outbox");
+        Link("compliance", "outbox", "on state mutation");
+        Link("pipeline", "handler", "on unhandled exception");
+        return (graph, v, toCrm);
+    }
+
+    [Fact]
+    public void A_step_that_leads_nowhere_sits_by_the_side_step_that_calls_it_not_across_the_row()
+    {
+        var (graph, v, toCrm) = OnboardingServerFlow();
+
+        var slots = ArchLevel1Layout.Calculate(graph);
+
+        // The row, and the workflow step off it.
+        double row = slots[v["host"]].Y;
+        Assert.All(new[] { "pipeline", "compliance", "outbox" }, n => Assert.Equal(row, slots[v[n]].Y));
+        var (workflow, crm) = (slots[v["workflow"]], slots[v["crm"]]);
+        Assert.NotEqual(row, workflow.Y);
+        // Crm is on the workflow step's side of the row, one row further out, in its column: it was two rows on the other
+        // side, its only edge running through the row.
+        Assert.Equal(Math.Sign(workflow.Y - row), Math.Sign(crm.Y - row));
+        Assert.True(Math.Abs(crm.Y - row) > Math.Abs(workflow.Y - row), $"workflow y {workflow.Y}, crm y {crm.Y}");
+        Assert.True(Math.Abs(crm.Y - workflow.Y) < 2 * (ArchLevel1Layout.StepCardHeight + 130) - 1, $"workflow y {workflow.Y}, crm y {crm.Y}");
+        Assert.True(Math.Abs(crm.X - workflow.X) < ArchLevel1Layout.StepCardWidth, $"workflow x {workflow.X}, crm x {crm.X}");
+        // No card lies on another.
+        string layout = string.Join("; ", v.Select(kv => $"{kv.Key} ({slots[kv.Value].X}, {slots[kv.Value].Y})"));
+        var cards = v.Values.Select(step => slots[step]).ToList();
+        Assert.False(Enumerable.Range(0, cards.Count).Any(i => Enumerable.Range(0, i).Any(j =>
+            Math.Abs(cards[i].X - cards[j].X) < ArchLevel1Layout.StepCardWidth && Math.Abs(cards[i].Y - cards[j].Y) < ArchLevel1Layout.StepCardHeight)), layout);
+
+        // So the edge to it is short and crosses no card: never a jump.
+        foreach (var (vertex, s) in slots)
+        {
+            ((IArchPositionedVertex)vertex).SavedX = s.X;
+            ((IArchPositionedVertex)vertex).SavedY = s.Y;
+        }
+        var placed = graph.Vertices.OfType<IArchPositionedVertex>().ToList();
+        var jumps = ArchJumpPlanner.Plan(placed, graph.Edges.OfType<StagingEdge>().ToList());
+        Assert.False(jumps.Any(c => c.Edges.Any(x => ReferenceEquals(x.Edge, toCrm))), layout);
+    }
+
+    [Fact]
+    public void A_chain_of_steps_that_lead_nowhere_runs_outwards_from_its_first_step()
+    {
+        // a → b → c → d → e → f is the row; b also leads to x, x to y, y to z, and none of them comes back.
+        var names = new[] { "a", "b", "c", "d", "e", "f", "x", "y", "z" };
+        var v = names.ToDictionary(n => n, Step);
+        var graph = new StagingGraph();
+        foreach (var n in names) graph.AddVertex(v[n]);
+        foreach (var (from, to) in new[] { ("a", "b"), ("b", "c"), ("c", "d"), ("d", "e"), ("e", "f"), ("b", "x"), ("x", "y"), ("y", "z") }) graph.AddEdge(Edge(v[from], v[to]));
+
+        var slots = ArchLevel1Layout.Calculate(graph);
+
+        double row = slots[v["a"]].Y;
+        var distances = new[] { "x", "y", "z" }.Select(n => slots[v[n]].Y - row).ToList();
+        // All on one side of the row, each one row further out than the step before it.
+        Assert.Single(distances.Select(Math.Sign).Distinct());
+        Assert.True(Math.Abs(distances[0]) < Math.Abs(distances[1]) && Math.Abs(distances[1]) < Math.Abs(distances[2]), string.Join(", ", distances));
+    }
+
     [Fact]
     public void A_flow_longer_than_a_row_wraps_into_rows_that_read_like_lines_of_text()
     {

@@ -599,6 +599,7 @@
                         <ComboBox ItemsSource="{Binding AvailableLeaderboardMetrics}" SelectedItem="{Binding LeaderboardMetric, Mode=TwoWay}" Width="100" Height="28"/>
                         <TextBlock VerticalAlignment="Center" Margin="18,0,0,0" FontSize="{DynamicResource AppFontSize.11}">
                             <Run Text="■ None" Foreground="#7C8799"/>
+                            <Run Text="  ■ Minimal" Foreground="#5FA8B8"/>
                             <Run Text="  ■ Low" Foreground="#22A699"/>
                             <Run Text="  ■ Medium" Foreground="#3B82F6"/>
                             <Run Text="  ■ High" Foreground="#8B5CF6"/>
@@ -662,6 +663,9 @@
                                                         <Style TargetType="Border">
                                                             <Setter Property="Background" Value="#7C8799"/>
                                                             <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Minimal">
+                                                                    <Setter Property="Background" Value="#5FA8B8"/>
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding Level}" Value="Low">
                                                                     <Setter Property="Background" Value="#22A699"/>
                                                                 </DataTrigger>

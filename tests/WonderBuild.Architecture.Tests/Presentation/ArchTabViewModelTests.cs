@@ -572,7 +572,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
 
         Assert.Equal(1, actions.ListCalls);
-        var step = vm.LastReport.SubsystemResults[coreId].StepResults["step:engine"];
+        var step = vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"];
         Assert.Equal(ArchNodeStaleness.Edited, step.Staleness);
         Assert.True(step.IsUnsaved);
 
@@ -603,7 +603,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         {
             await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
             Assert.Equal(0, disconnected.ListCalls);
-            Assert.Equal(ArchNodeStaleness.Clean, vm.LastReport.SubsystemResults[coreId].StepResults["step:engine"].Staleness);
+            Assert.Equal(ArchNodeStaleness.Clean, vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"].Staleness);
         }
 
         // The call fails: treated as no unsaved files, no failure shown.
@@ -612,7 +612,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         {
             await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
             Assert.Equal(1, failing.ListCalls);
-            var step = vm.LastReport.SubsystemResults[coreId].StepResults["step:engine"];
+            var step = vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"];
             Assert.Equal(ArchNodeStaleness.Clean, step.Staleness);
             Assert.False(step.IsUnsaved);
             Assert.DoesNotContain("failed", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);

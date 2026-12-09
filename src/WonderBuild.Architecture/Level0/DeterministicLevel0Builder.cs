@@ -150,8 +150,9 @@ public sealed partial class DeterministicLevel0Builder
         var normalizedRoots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
         var resolvedByRoot = GroupFilesByProjectRoot(symbolMap.Outlines, symbolMap.WorkspaceRoot, normalizedRoots);
 
-        var existingById = (existing?.Subsystems ?? Array.Empty<ArchSubsystemNode>())
-            .ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        // The first holder of an id: a map stored before ids were kept apart may hold one twice.
+        var existingById = new Dictionary<string, ArchSubsystemNode>(StringComparer.OrdinalIgnoreCase);
+        foreach (var known in existing?.Subsystems ?? Array.Empty<ArchSubsystemNode>()) existingById.TryAdd(known.Id, known);
         var existingByRoot = (existing?.Subsystems ?? Array.Empty<ArchSubsystemNode>())
             .Where(s => !string.IsNullOrWhiteSpace(s.RootPath))
             .GroupBy(s => s.RootPath, StringComparer.OrdinalIgnoreCase)
@@ -161,12 +162,42 @@ public sealed partial class DeterministicLevel0Builder
         var orderedRoots = resolvedByRoot.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
         var rootPathToId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var prevByRoot = new Dictionary<string, ArchSubsystemNode?>(StringComparer.OrdinalIgnoreCase);
+        // INVARIANT: one id per project root. Two folders can share a slug ("My App", "My_App"), so a root first keeps
+        // the node the record has for it; then a new root takes the node of its slug id while no root has that id (a
+        // renamed folder keeps its map), else a new id that counts up.
+        var takenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rootPath in orderedRoots)
         {
-            string id = ArchSymbolUtilities.CreateSlugId("sub", rootPath);
-            existingById.TryGetValue(id, out var prev);
-            prev ??= existingByRoot.TryGetValue(rootPath, out var byRoot) ? byRoot : null;
-            rootPathToId[rootPath] = prev?.Id ?? id;
+            if (!existingByRoot.TryGetValue(rootPath, out var byRoot) || !takenIds.Add(byRoot.Id)) continue;
+            rootPathToId[rootPath] = byRoot.Id;
+            prevByRoot[rootPath] = byRoot;
+        }
+        var reservedIds = new HashSet<string>(existingById.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var rootPath in orderedRoots)
+        {
+            if (rootPathToId.ContainsKey(rootPath)) continue;
+            string slugId = ArchSymbolUtilities.CreateSlugId("sub", rootPath);
+            ArchSubsystemNode? prev;
+            string id;
+            if (existingByRoot.TryGetValue(rootPath, out var sharedId))
+            {
+                // Its stored id is another root's now: it keeps its notes and position under a new id. The flow stored
+                // under the shared id stays with the root that kept the id.
+                prev = sharedId with { Level1Graph = null };
+                id = ArchGraphIds.Unique(slugId, reservedIds);
+            }
+            else if (existingById.TryGetValue(slugId, out var bySlug) && takenIds.Add(bySlug.Id))
+            {
+                prev = bySlug;
+                id = bySlug.Id;
+            }
+            else
+            {
+                prev = null;
+                id = ArchGraphIds.Unique(slugId, reservedIds);
+            }
+            takenIds.Add(id);
+            rootPathToId[rootPath] = id;
             prevByRoot[rootPath] = prev;
         }
 

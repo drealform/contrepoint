@@ -33,12 +33,7 @@ public static class ArchStepRebaseliner
         var wanted = new HashSet<string>(stepIds, StringComparer.OrdinalIgnoreCase);
 
         var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
-        var outlineByRelPath = new Dictionary<string, FileSymbolOutline>(StringComparer.OrdinalIgnoreCase);
-        foreach (var outline in symbolMap.Outlines)
-        {
-            string rel = ArchSymbolUtilities.NormalizeRelativePath(outline.FilePath, roots);
-            if (rel.Length > 0) outlineByRelPath[rel] = outline;
-        }
+        var outlineByRelPath = ArchOutlineIndex.For(symbolMap);
         var textCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         int changedSteps = 0;
@@ -68,7 +63,7 @@ public static class ArchStepRebaseliner
 
     private static ArchAnchor? Fresh(
         ArchAnchor anchor,
-        Dictionary<string, FileSymbolOutline> outlineByRelPath,
+        IReadOnlyDictionary<string, FileSymbolOutline> outlineByRelPath,
         string? workspaceRoot,
         IReadOnlyList<string> roots,
         Dictionary<string, string?> textCache,

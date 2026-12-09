@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using WonderBuild.Benchmarking.Models;
+using WonderBuild.Core.Llm;
 
 namespace WonderBuild.Benchmarking.Scoring;
 
@@ -151,26 +152,12 @@ public static class BenchmarkLeaderboard
     /// <summary>The thinking level a run used in its usual spelling ("None" when it set none; unknown levels as saved).</summary>
     public static string LevelOf(BenchmarkRunRecord run)
     {
-        string level = string.IsNullOrWhiteSpace(run.ReasoningEffort) ? "None" : run.ReasoningEffort.Trim();
-        return LevelOrder(level) switch
-        {
-            0 => "None",
-            1 => "Low",
-            2 => "Medium",
-            3 => "High",
-            _ => level
-        };
+        string level = string.IsNullOrWhiteSpace(run.ReasoningEffort) ? ThinkingLevels.None : run.ReasoningEffort.Trim();
+        return ThinkingLevels.Canonical(level) ?? level;
     }
 
-    /// <summary>0 for None up to 3 for High (unknown levels last), for ordering levels the way they scale.</summary>
-    public static int LevelOrder(string level) => level.ToUpperInvariant() switch
-    {
-        "NONE" => 0,
-        "LOW" => 1,
-        "MEDIUM" => 2,
-        "HIGH" => 3,
-        _ => 4
-    };
+    /// <summary>0 for None up to the highest level (unknown levels last), for ordering levels the way they scale.</summary>
+    public static int LevelOrder(string level) => ThinkingLevels.OrderOf(level);
 
     private static string? LeftOutReason(
         BenchmarkRunRecord run,

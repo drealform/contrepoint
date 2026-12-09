@@ -36,7 +36,7 @@ public sealed partial class ArchLevel1ExtractionService
         AppendFocus(sb, focus);
         sb.AppendLine();
         sb.AppendLine(_prompts.Format(PromptIds.AskArchitectureRoom,
-            ("step", step.Title), ("stepId", step.Id), ("flow", flow), ("summary", WithTakenIn(step.BehaviorSummary, with)),
+            ("step", step.Title), ("stepId", ArchStepIds.ForModel(subsystem.Id, step.Id)), ("flow", flow), ("summary", WithTakenIn(subsystem.Id, step.BehaviorSummary, with)),
             ("steps", StepLines(graph, graph.Steps))));
         AppendTrimmedNote(sb, outline, ArchMapTuning.RoomTokenBudget);
         sb.AppendLine();
@@ -61,7 +61,7 @@ public sealed partial class ArchLevel1ExtractionService
         sb.AppendLine();
         sb.AppendLine(_prompts.Format(PromptIds.AskArchitectureRoomRemap,
             ("room", room.Title),
-            ("steps", string.Join("\n", graph.Steps.Where(s => roomIds.Contains(s.Id)).Select(s => $"- {s.Id} · {s.Title}"))),
+            ("steps", string.Join("\n", graph.Steps.Where(s => roomIds.Contains(s.Id)).Select(s => $"- {ArchStepIds.ForModel(subsystem.Id, s.Id)} · {s.Title}"))),
             ("others", StepLines(graph, graph.Steps.Where(s => !roomIds.Contains(s.Id))))));
         AppendTrimmedNote(sb, outline, ArchMapTuning.RoomTokenBudget);
         sb.AppendLine();
@@ -73,17 +73,17 @@ public sealed partial class ArchLevel1ExtractionService
     /// The step's summary, then the neighbouring steps the room takes in too (Expand with …): the room maps the inside of
     /// all of them, and they leave the flow, so they are not returned either.
     /// </summary>
-    private static string WithTakenIn(string summary, IReadOnlyList<ArchStepNode>? with) =>
+    private static string WithTakenIn(string subsystemId, string summary, IReadOnlyList<ArchStepNode>? with) =>
         with is not { Count: > 0 }
             ? summary
             : summary.TrimEnd() + " The room takes in " + (with.Count == 1 ? "this neighbouring step too" : "these neighbouring steps too") +
               ", so map what happens inside " + (with.Count == 1 ? "it" : "them") + " as well (do not return " +
-              (with.Count == 1 ? "it" : "them") + "): " + string.Join("; ", with.Select(w => $"{w.Title} (id {w.Id}): {w.BehaviorSummary}"));
+              (with.Count == 1 ? "it" : "them") + "): " + string.Join("; ", with.Select(w => $"{w.Title} (id {ArchStepIds.ForModel(subsystemId, w.Id)}): {w.BehaviorSummary}"));
 
     private static string StepLines(ArchLevel1Graph graph, IEnumerable<ArchStepNode> steps) => string.Join("\n", steps.Select(s =>
     {
         string? flow = graph.SafeFlows.FirstOrDefault(f => string.Equals(f.Id, s.FlowId, StringComparison.OrdinalIgnoreCase))?.Title;
-        return $"- {s.Id} · {s.Title}{(flow != null ? $" · {flow}" : string.Empty)}";
+        return $"- {ArchStepIds.ForModel(graph.SubsystemId, s.Id)} · {s.Title}{(flow != null ? $" · {flow}" : string.Empty)}";
     }));
 
     /// <summary>The room's files within the room budget, ranked in the order given (nearest the step first).</summary>

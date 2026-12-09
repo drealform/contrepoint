@@ -161,7 +161,7 @@ public abstract class ArchTabTestBase : IDisposable
             coreId,
             new[]
             {
-                new ArchStepNode("step:engine", coreId, "Run engine", "Runs", ArchStepKind.Step,
+                new ArchStepNode("step:sub:src/core:engine", coreId, "Run engine", "Runs", ArchStepKind.Step,
                     new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty, HashVersion: ArchSymbolUtilities.CurrentHashVersion) })
             },
             Array.Empty<ArchStepEdge>())));
@@ -224,7 +224,7 @@ public abstract class ArchTabTestBase : IDisposable
 
     protected Task<(ArchTabViewModel Vm, string CoreId, List<string> Prompts)> ExpandHarnessAsync(params string[] answers) =>
         ExpandHarnessAsync(core => (
-            new[] { new ArchStepNode("step:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 10, SavedY: 20) },
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }, SavedX: 10, SavedY: 20) },
             Array.Empty<ArchStepEdge>()), answers);
 
     protected async Task<(ArchTabViewModel Vm, string CoreId, List<string> Prompts)> ExpandHarnessAsync(

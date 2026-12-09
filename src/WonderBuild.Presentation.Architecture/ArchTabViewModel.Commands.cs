@@ -214,9 +214,9 @@ public sealed partial class ArchTabViewModel
         }
         else if (ArchEdgeIds.TryParseDependency(edgeId, out string sourceId, out string targetId))
         {
-            files.AddRange(architecture.SubsystemEdges
-                .Where(e => string.Equals(e.SourceId, sourceId, StringComparison.OrdinalIgnoreCase) && string.Equals(e.TargetId, targetId, StringComparison.OrdinalIgnoreCase))
+            files.AddRange(ArchRecordQueries.DependenciesBetween(architecture, sourceId, targetId)
                 .SelectMany(e => e.ReferencedContracts ?? Array.Empty<string>())
+                .Distinct(StringComparer.Ordinal)
                 .Select(t => _connections.FileOfType(t))
                 .OfType<string>());
         }
@@ -457,5 +457,19 @@ public sealed partial class ArchTabViewModel
     {
         get => _navigation.IsMissingOnDisk;
         set => _navigation.IsMissingOnDisk = value;
+    }
+
+    /// <summary>When a file or folder was last written (UTC), null when it is not there; replaceable for tests.</summary>
+    internal Func<string, DateTime?> LastWriteUtc
+    {
+        get => _refresh.LastWriteUtc;
+        set => _refresh.LastWriteUtc = value;
+    }
+
+    /// <summary>The clock a read of the editor's files is timed with; replaceable for tests.</summary>
+    internal Func<DateTime> UtcNow
+    {
+        get => _refresh.UtcNow;
+        set => _refresh.UtcNow = value;
     }
 }

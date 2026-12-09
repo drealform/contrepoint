@@ -241,4 +241,43 @@ public sealed class ArchScopeCoverageEvaluatorTests
         Assert.Equal(ArchScopeCoverageKind.Partial, cov.CoverageKind);
         Assert.Equal("Partial 2/3 files", cov.ScopeBadgeText);
     }
+
+    [Fact]
+    public void Level0_keeps_the_project_of_a_pinned_step_in_scope()
+    {
+        var flow = new ArchLevel1Graph(
+            "sub:core",
+            new[]
+            {
+                new ArchStepNode("step:sub:core:run", "sub:core", "Run", "Runs."),
+                new ArchStepNode("step:sub:core:stop", "sub:core", "Stop", "Stops.")
+            },
+            Array.Empty<ArchStepEdge>());
+        var arch = new WorkspaceArchitectureRecord(
+            WorkspaceKey: "ws-1",
+            WorkspaceRoot: null,
+            Subsystems: new[]
+            {
+                new ArchSubsystemNode("sub:core", "Core", "Domain", new[] { "src/Core/**" }, "src/Core") { Level1Graph = flow },
+                new ArchSubsystemNode("sub:ui", "Ui", "Screens", new[] { "src/Ui/**" }, "src/Ui")
+            },
+            SubsystemEdges: Array.Empty<ArchSubsystemEdge>()) { SelectedNodeIds = new[] { "step:sub:core:run" } };
+        var symbolMap = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", Array.Empty<OutlineSymbol>()),
+            new FileSymbolOutline("src/Ui/Screen.cs", Array.Empty<OutlineSymbol>())
+        });
+
+        var result = new ArchScopeCoverageEvaluator().EvaluateLevel0(arch, symbolMap, null, ArchCanvasFilterMode.Scope);
+
+        var cov = result.CoverageByNodeId["sub:core"];
+        Assert.Equal(ArchScopeCoverageKind.Partial, cov.CoverageKind);
+        Assert.Equal("Partial 1/2 steps", cov.ScopeBadgeText);
+        Assert.Equal(ArchScopeCoverageEvaluator.FullOpacity, cov.CardOpacity);
+        Assert.False(cov.IsPinnedInScope);
+        Assert.Contains("sub:core", result.VisibleNodeIds);
+        // A project with no pin of its own stays outside.
+        Assert.Equal(ArchScopeCoverageKind.OutOfScope, result.CoverageByNodeId["sub:ui"].CoverageKind);
+        Assert.DoesNotContain("sub:ui", result.VisibleNodeIds);
+    }
 }

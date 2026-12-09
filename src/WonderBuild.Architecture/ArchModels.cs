@@ -118,6 +118,10 @@ public sealed record ArchSubsystemEdge(
     IReadOnlyList<string>? ReferencedContracts = null
 );
 
+/// <summary>
+/// A behavioral step of a subsystem's Level 1 graph. INVARIANT: <see cref="Id"/> is in the stored form
+/// (<see cref="ArchStepIds"/>: <c>step:{subsystemId}:{slug}</c>), unique across the workspace's projects.
+/// </summary>
 public sealed record ArchStepNode(
     string Id,
     string SubsystemId,

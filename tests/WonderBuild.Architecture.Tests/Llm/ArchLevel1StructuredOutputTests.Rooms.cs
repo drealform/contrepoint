@@ -41,7 +41,7 @@ public sealed partial class ArchLevel1StructuredOutputTests
         Assert.Equal(run.Id, ArchRoomTree.From(graph)!.Main.FlowId);
         // The first three hints in step order; a fourth is dropped.
         Assert.Equal(new string?[] { null, "retry state machine", "drift checks", "outline", null }, graph.Steps.Select(s => s.RoomHint));
-        Assert.Equal(new string?[] { "step:c", null }, graph.Portals!.Select(p => p.FromStepId));
+        Assert.Equal(new string?[] { "step:sub:big:c", null }, graph.Portals!.Select(p => p.FromStepId));
         // The flows note asks for a main flow and rooms.
         Assert.Contains("one main flow", calls[0].Messages[1].Content);
     }

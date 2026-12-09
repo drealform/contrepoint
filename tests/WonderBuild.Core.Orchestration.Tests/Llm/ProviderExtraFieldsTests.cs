@@ -54,6 +54,31 @@ public sealed class ProviderExtraFieldsTests
         Assert.Equal("disabled", body.GetProperty("thinking").GetProperty("type").GetString());
     }
 
+    // The Minimal level (between None and Low). OpenAI's chat API has "minimal" on some models, and Meta's
+    // OpenAI-compatible API (muse-ember-1.1, 2026-12-09) has it as its lowest level and rejects "none".
+    [Fact]
+    public async Task OpenAi_SendsMinimal_AsItsOwnLevel()
+    {
+        var body = await SentBody("openai", "muse-ember-1.1", "Minimal");
+
+        Assert.Equal("minimal", body.GetProperty("reasoning_effort").GetString());
+    }
+
+    // These providers are not known to take "minimal" (Gemini's OpenAI-compatible endpoint rejects it): their lowest
+    // level that still thinks is sent.
+    [Theory]
+    [InlineData("deepseek", "deepseek-chat")]
+    [InlineData("glm", "glm-5")]
+    [InlineData("gemini-openai", "gemini-3.1-pro")]
+    [InlineData("ollama", "qwen3")]
+    [InlineData("kimi", "kimi-k3")]
+    public async Task Minimal_IsSentAsLow_WhereTheProviderHasNoMinimal(string providerId, string model)
+    {
+        var body = await SentBody(providerId, model, "Minimal");
+
+        Assert.Equal("low", body.GetProperty("reasoning_effort").GetString());
+    }
+
     [Fact]
     public async Task OpenAi_BodyHasNoExtraFields()
     {

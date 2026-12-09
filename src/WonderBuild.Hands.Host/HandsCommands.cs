@@ -36,7 +36,7 @@ public sealed class HandsCommands : IDisposable
     private readonly CommitDiff _commitDiff;
     private readonly Action<string> _log;
 
-    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null)
+    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null)
     {
         _editor = editor;
         _locator = locator;
@@ -46,7 +46,7 @@ public sealed class HandsCommands : IDisposable
         _log = write;
         _symbolMap = new SymbolMap(editor, locator, write);
         _references = new ReferenceExcerpts(editor, write);
-        _archCallEdges = new ArchCallEdges(editor, write);
+        _archCallEdges = new ArchCallEdges(editor, write, time);
         _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
         Tracker = new MutationTracker(editor, locator, (method, payload) =>

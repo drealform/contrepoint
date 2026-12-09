@@ -47,12 +47,16 @@ public sealed record ArchTaskLens(
         ArchRoomLinkVertex { Kind: ArchRoomLinkKind.Jump } => false,
         ArchRoomLinkVertex { Kind: ArchRoomLinkKind.Ghost } ghost => ghost.StepId != null && NodeIds.Contains(ghost.StepId),
         ArchRoomLinkVertex link => LightsRoom(architecture, link.SubsystemId, link.RoomFlowId),
-        ArchFlowCardVertex card => LightsRoom(architecture, null, card.FlowId),
-        ArchLaneTitleVertex lane => LightsRoom(architecture, null, lane.FlowId),
+        // Flow ids repeat across projects ("main"): the card's own project, not the first one with such a flow.
+        ArchFlowCardVertex card => LightsRoom(architecture, ProjectOf(card.SubsystemId), card.FlowId),
+        ArchLaneTitleVertex lane => LightsRoom(architecture, ProjectOf(lane.SubsystemId), lane.FlowId),
         // A step that is a room: lit by itself or by any step of its room.
         ArchStepVertex { RoomFlowId: { } stepRoom } step => NodeIds.Contains(step.NodeId) || LightsRoom(architecture, step.SubsystemId, stepRoom),
         _ => NodeIds.Contains(vertex.NodeId)
     };
+
+    /// <summary>A card's project, or null (the flow is then looked up across the projects) when it names none.</summary>
+    private static string? ProjectOf(string subsystemId) => subsystemId.Length > 0 ? subsystemId : null;
 
     /// <summary>The room expanded from <paramref name="stepId"/>, or null.</summary>
     private static string? HostedRoomOf(WorkspaceArchitectureRecord architecture, string subsystemId, string stepId) =>

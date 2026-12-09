@@ -16,7 +16,7 @@ namespace WonderBuild.Presentation.Services;
 public sealed class AgentProfileService : IAgentProfileProvider
 {
     /// <summary>The reasoning levels a prompt can run with, lowest first.</summary>
-    public static IReadOnlyList<string> ReasoningLevels { get; } = new[] { "None", "Low", "Medium", "High" };
+    public static IReadOnlyList<string> ReasoningLevels => ThinkingLevels.All;
 
     private readonly LlmServiceFactory _llmFactory;
     private readonly UserSettingsManager _settings;
