@@ -30,6 +30,10 @@ internal sealed class SynthesisOutcome
     public Dictionary<string, string> Code { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Anchors { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, IReadOnlyList<string>> MissingFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The usages outside the plan the code step is shown (<see cref="Phases.PlannedCallerCheck"/>); null when none.</summary>
+    public string? PlannedCallers { get; set; }
+    /// <summary>TargetId → its review warning about callers outside the plan.</summary>
+    public Dictionary<string, string> CallerWarnings { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Phase 2's running time, from the start of the stage.</summary>
     public Stopwatch Duration { get; }
 

@@ -24,15 +24,19 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly IMutationSynthesisStrategy _fallbackParallelStrategy;
     private const int MaxBatchSize = 3;
+    // A prerequisite's code shown to a dependent batch is cut at this length, so one large file cannot crowd its prompt.
+    internal const int MaxPrerequisiteCodeChars = 20_000;
 
     private readonly IPromptCatalog _prompts;
     private readonly bool _keepChats;
     private readonly TaskPromptSet _promptSet;
 
     /// <remarks>
-    /// The profile's <see cref="ModelProviderConfig.MaxConcurrentRequests"/> sets how many batch requests run at once.
-    /// Chunks never read each other's results (each gets the same context and only writes its own targets' code), so
-    /// they can overlap; 1 sends them one after another.
+    /// The profile's <see cref="ModelProviderConfig.MaxConcurrentRequests"/> sets how many batch requests run at once;
+    /// 1 sends them one after another. INVARIANT: a chunk whose targets need a target of an earlier chunk (its plan
+    /// "needs", or a name it consumes that the other provides) starts only after that chunk, and its prompt holds the
+    /// code that chunk wrote: written at the same time, a parser called its node's constructor with its arguments in
+    /// another order than the node defined them. Chunks with no such link still overlap.
     /// </remarks>
     /// <param name="keepChats">Keeps each batch call's proxy chat and reports it for every change of the chunk.</param>
     public BatchMutationSynthesisStrategy(
@@ -67,6 +71,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
         string? architecturalScope = null)
     {
         var chunks = targets.Chunk(MaxBatchSize).Select(c => (IReadOnlyList<TargetChangeItem>)c.ToList()).ToList();
+        var waitFor = ChunkPrerequisites(chunks, MutationSynthesisPromptFormatter.BuildTargetLookup(outline));
 
         IAsyncEnumerable<PromptExecutionProgress> Process(IReadOnlyList<TargetChangeItem> chunk, CancellationToken token) =>
             ProcessBatchChunkAsync(client, profile, ledger, runSegment, outline, chunk, userPrompt, attachments,
@@ -85,40 +90,133 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
             yield break;
         }
 
-        await foreach (var progress in RunConcurrentlyAsync(chunks, Process, maxParallelBatches, ct))
+        await foreach (var progress in RunConcurrentlyAsync(chunks, Process, maxParallelBatches, ct, waitFor))
         {
             yield return progress;
         }
     }
 
     /// <summary>
+    /// The ids of the plan targets that <paramref name="chunk"/>'s targets need and that are not in the chunk: each
+    /// target's plan "needs", and every target providing a name it consumes.
+    /// </summary>
+    internal static IReadOnlyList<string> PrerequisiteIds(
+        IReadOnlyList<TargetChangeItem> chunk,
+        IReadOnlyDictionary<string, TargetChangeItem> planTargets)
+    {
+        var inChunk = new HashSet<string>(chunk.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
+        var ids = new List<string>();
+        void Add(string id)
+        {
+            if (!inChunk.Contains(id) && !ids.Contains(id, StringComparer.OrdinalIgnoreCase)) ids.Add(id);
+        }
+
+        foreach (var target in chunk)
+        {
+            foreach (var need in target.DependsOn ?? Array.Empty<string>()) Add(need);
+            if (target.Consumes is not { Count: > 0 } consumed) continue;
+            foreach (var other in planTargets.Values)
+            {
+                if (other.Provides is { Count: > 0 } provided && provided.Intersect(consumed, StringComparer.Ordinal).Any()) Add(other.Id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// For each chunk, the earlier chunks holding one of its prerequisites. Only earlier ones: the targets come in plan
+    /// order (prerequisites first), and a link to a later chunk could otherwise make two chunks wait for each other.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<int>> ChunkPrerequisites(
+        IReadOnlyList<IReadOnlyList<TargetChangeItem>> chunks,
+        IReadOnlyDictionary<string, TargetChangeItem> planTargets)
+    {
+        var chunkOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < chunks.Count; i++)
+        {
+            foreach (var target in chunks[i]) chunkOf[target.Id] = i;
+        }
+
+        return chunks.Select((chunk, i) => (IReadOnlyList<int>)PrerequisiteIds(chunk, planTargets)
+            .Where(chunkOf.ContainsKey).Select(id => chunkOf[id]).Where(j => j < i).Distinct().OrderBy(j => j).ToList()).ToList();
+    }
+
+    /// <summary>
+    /// The code the prerequisites of <paramref name="chunk"/> already have in <paramref name="snippetLookup"/>, one
+    /// block per target, for the chunk's prompt; null when none has code yet.
+    /// </summary>
+    internal static string? FormatPrerequisiteCode(
+        IReadOnlyList<TargetChangeItem> chunk,
+        IReadOnlyDictionary<string, TargetChangeItem> planTargets,
+        Dictionary<string, string> snippetLookup)
+    {
+        var blocks = new StringBuilder();
+        foreach (var id in PrerequisiteIds(chunk, planTargets))
+        {
+            string? code;
+            lock (snippetLookup) snippetLookup.TryGetValue(id, out code);
+            if (string.IsNullOrWhiteSpace(code)) continue;
+
+            string shown = code.Length <= MaxPrerequisiteCodeChars
+                ? code
+                : code[..MaxPrerequisiteCodeChars] + $"\n... ({code.Length - MaxPrerequisiteCodeChars:N0} more characters not shown)";
+            string where = planTargets.TryGetValue(id, out var target)
+                ? $"{target.FilePath.Replace('\\', '/')} ({target.Action} {target.TargetSymbol})"
+                : id;
+            blocks.AppendLine($"--- Prerequisite {id}: {where} ---");
+            blocks.AppendLine("```");
+            blocks.AppendLine(shown.TrimEnd());
+            blocks.AppendLine("```");
+        }
+
+        return blocks.Length == 0 ? null : blocks.ToString().TrimEnd();
+    }
+
+    /// <summary>
     /// Runs each chunk's stream with at most <paramref name="maxConcurrency"/> at once and yields their progress as it
-    /// arrives. A chunk that throws ends the stream with that error, as a failed sequential chunk would.
+    /// arrives. A chunk listed in <paramref name="waitFor"/> starts only after the chunks named there have finished
+    /// (however they ended). A chunk that throws ends the stream with that error, as a failed sequential chunk would.
     /// </summary>
     internal static async IAsyncEnumerable<PromptExecutionProgress> RunConcurrentlyAsync(
         IReadOnlyList<IReadOnlyList<TargetChangeItem>> chunks,
         Func<IReadOnlyList<TargetChangeItem>, CancellationToken, IAsyncEnumerable<PromptExecutionProgress>> process,
         int maxConcurrency,
-        [EnumeratorCancellation] CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct,
+        IReadOnlyList<IReadOnlyList<int>>? waitFor = null)
     {
         var channel = Channel.CreateUnbounded<PromptExecutionProgress>(
             new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         // Disposed when every worker is done (see ParallelMutationSynthesisStrategy.CompleteWhenDone), not on Stop.
         var throttle = new SemaphoreSlim(maxConcurrency, maxConcurrency);
 
-        var workers = chunks.Select(async chunk =>
+        var finished = chunks.Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToList();
+        var workers = chunks.Select(async (chunk, i) =>
         {
-            await throttle.WaitAsync(ct);
             try
             {
-                await foreach (var progress in process(chunk, ct))
+                // Waited for before taking a slot, so a waiting chunk never holds one its prerequisite needs.
+                if (waitFor != null && i < waitFor.Count && waitFor[i].Count > 0)
                 {
-                    channel.Writer.TryWrite(progress);
+                    await Task.WhenAll(waitFor[i].Select(j => finished[j].Task)).WaitAsync(ct);
+                }
+
+                await throttle.WaitAsync(ct);
+                try
+                {
+                    await foreach (var progress in process(chunk, ct))
+                    {
+                        channel.Writer.TryWrite(progress);
+                    }
+                }
+                finally
+                {
+                    throttle.Release();
                 }
             }
             finally
             {
-                throttle.Release();
+                finished[i].TrySetResult();
             }
         }).ToList();
 
@@ -256,6 +354,11 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
 
         var planTargets = MutationSynthesisPromptFormatter.BuildTargetLookup(outline);
         var targetsBuilder = new StringBuilder();
+        if (FormatPrerequisiteCode(chunk, planTargets, snippetLookup) is { } prerequisiteCode)
+        {
+            targetsBuilder.AppendLine(_prompts.Format(PromptIds.TaskSynthesisPrerequisiteCode, ("code", prerequisiteCode)));
+            targetsBuilder.AppendLine();
+        }
         foreach (var t in chunk)
         {
             targetsBuilder.AppendLine(MutationSynthesisPromptFormatter.FormatTargetBlock(_prompts, t, planTargets));

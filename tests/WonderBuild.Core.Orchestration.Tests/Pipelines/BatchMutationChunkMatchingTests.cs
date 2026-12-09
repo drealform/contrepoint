@@ -83,6 +83,141 @@ public sealed class BatchMutationChunkMatchingTests
         Assert.Equal("batch failed", error.Message);
     }
 
+    // The expression engine plan of 2026-12-09: c4 (the parser) needs c1-c3, which a parallel batch was still writing.
+    private static TargetChangeItem PlanTarget(string id, string[]? needs = null, string[]? provides = null, string[]? consumes = null) =>
+        new(id, $"src/{id}.cs", "desc", $"{id}.cs", MutationAction.CreateFile, string.Empty,
+            DependsOn: needs, Provides: provides, Consumes: consumes);
+
+    private static readonly TargetChangeItem[] ExpressionPlan =
+    {
+        PlanTarget("c1", provides: new[] { "BinaryOperator" }),
+        PlanTarget("c2", needs: new[] { "c1" }, provides: new[] { "ExpressionNode", "BinaryOperationNode" }, consumes: new[] { "BinaryOperator" }),
+        PlanTarget("c3", provides: new[] { "ExpressionParseException" }),
+        PlanTarget("c4", needs: new[] { "c1", "c2", "c3" }, provides: new[] { "ExpressionParser" },
+            consumes: new[] { "BinaryOperator", "BinaryOperationNode", "ExpressionParseException" }),
+        PlanTarget("c5", needs: new[] { "c4" }, provides: new[] { "ExpressionParserTests" }, consumes: new[] { "ExpressionParser" }),
+    };
+
+    private static IReadOnlyDictionary<string, TargetChangeItem> Lookup(IEnumerable<TargetChangeItem> targets) =>
+        targets.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<IReadOnlyList<TargetChangeItem>> Chunks(params TargetChangeItem[][] chunks) =>
+        chunks.Select(c => (IReadOnlyList<TargetChangeItem>)c).ToList();
+
+    [Fact]
+    public void ChunkPrerequisites_LinksAChunkToTheEarlierChunkHoldingWhatItNeeds()
+    {
+        var chunks = Chunks(ExpressionPlan[..3], ExpressionPlan[3..]);
+
+        var waitFor = BatchMutationSynthesisStrategy.ChunkPrerequisites(chunks, Lookup(ExpressionPlan));
+
+        Assert.Empty(waitFor[0]);
+        Assert.Equal(new[] { 0 }, waitFor[1]);
+    }
+
+    [Fact]
+    public void ChunkPrerequisites_FollowsAConsumedNameWhenThePlanForgotTheNeed()
+    {
+        var parser = PlanTarget("parser", consumes: new[] { "BinaryOperationNode" });
+        var node = PlanTarget("node", provides: new[] { "BinaryOperationNode" });
+        var other = PlanTarget("other");
+
+        var waitFor = BatchMutationSynthesisStrategy.ChunkPrerequisites(Chunks(new[] { node }, new[] { other }, new[] { parser }),
+            Lookup(new[] { node, other, parser }));
+
+        Assert.Empty(waitFor[1]); // unlinked chunks stay parallel
+        Assert.Equal(new[] { 0 }, waitFor[2]);
+    }
+
+    [Fact]
+    public void ChunkPrerequisites_NeverWaitsForALaterChunk()
+    {
+        var first = PlanTarget("first", needs: new[] { "second" });
+        var second = PlanTarget("second", needs: new[] { "first" });
+
+        var waitFor = BatchMutationSynthesisStrategy.ChunkPrerequisites(Chunks(new[] { first }, new[] { second }), Lookup(new[] { first, second }));
+
+        Assert.Empty(waitFor[0]);
+        Assert.Equal(new[] { 0 }, waitFor[1]);
+    }
+
+    [Fact]
+    public void FormatPrerequisiteCode_ShowsTheCodeOfPrerequisitesOutsideTheChunk_AndCutsALongOne()
+    {
+        var snippets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["c2"] = "public sealed record BinaryOperationNode(BinaryOperator Operator, ExpressionNode Left, ExpressionNode Right);",
+            ["c3"] = new string('x', BatchMutationSynthesisStrategy.MaxPrerequisiteCodeChars + 50),
+            ["c4"] = "in the chunk itself",
+        };
+
+        string shown = BatchMutationSynthesisStrategy.FormatPrerequisiteCode(ExpressionPlan[3..], Lookup(ExpressionPlan), snippets)!;
+
+        Assert.Contains("--- Prerequisite c2: src/c2.cs (CreateFile c2.cs) ---", shown);
+        Assert.Contains("BinaryOperationNode(BinaryOperator Operator, ExpressionNode Left, ExpressionNode Right)", shown);
+        Assert.Contains("50 more characters not shown", shown);
+        Assert.DoesNotContain("--- Prerequisite c1", shown); // no code yet
+        Assert.DoesNotContain("in the chunk itself", shown);
+    }
+
+    [Fact]
+    public void FormatPrerequisiteCode_IsNullWithoutPrerequisiteCode()
+    {
+        Assert.Null(BatchMutationSynthesisStrategy.FormatPrerequisiteCode(ExpressionPlan[..3], Lookup(ExpressionPlan),
+            new Dictionary<string, string> { ["c4"] = "later" }));
+    }
+
+    [Fact]
+    public async Task RunConcurrently_StartsADependentChunkOnlyAfterItsPrerequisiteChunk_AndKeepsOthersParallel()
+    {
+        var chunks = Chunks(new[] { Target("node") }, new[] { Target("other") }, new[] { Target("parser") });
+        var waitFor = new IReadOnlyList<int>[] { Array.Empty<int>(), Array.Empty<int>(), new[] { 0 } };
+        var order = new List<string>();
+        var otherRunning = new TaskCompletionSource();
+        var releaseOther = new TaskCompletionSource();
+
+        async IAsyncEnumerable<PromptExecutionProgress> Process(IReadOnlyList<TargetChangeItem> chunk, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            string id = chunk[0].Id;
+            lock (order) order.Add("start " + id);
+            if (id == "other") { otherRunning.TrySetResult(); await releaseOther.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); }
+            if (id == "node") { await otherRunning.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); await Task.Delay(50, ct); }
+            lock (order) order.Add("end " + id);
+            if (id == "parser") releaseOther.TrySetResult();
+            yield return new PromptExecutionProgress(id);
+        }
+
+        await foreach (var _ in BatchMutationSynthesisStrategy.RunConcurrentlyAsync(chunks, Process, 3, CancellationToken.None, waitFor)) { }
+
+        // "other" ran alongside "node" (it was still running when "parser" ended); "parser" started after "node" ended.
+        Assert.True(order.IndexOf("end node") < order.IndexOf("start parser"), string.Join(", ", order));
+        Assert.True(order.IndexOf("start other") < order.IndexOf("end node"), string.Join(", ", order));
+        Assert.True(order.IndexOf("end parser") < order.IndexOf("end other"), string.Join(", ", order));
+    }
+
+    [Fact]
+    public async Task RunConcurrently_StartsADependentChunkEvenWhenItsPrerequisiteFailed()
+    {
+        var chunks = Chunks(new[] { Target("bad") }, new[] { Target("after") });
+        var started = new List<string>();
+
+        async IAsyncEnumerable<PromptExecutionProgress> Process(IReadOnlyList<TargetChangeItem> chunk, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            lock (started) started.Add(chunk[0].Id);
+            if (chunk[0].Id == "bad") throw new InvalidOperationException("batch failed");
+            yield return new PromptExecutionProgress(chunk[0].Id);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in BatchMutationSynthesisStrategy.RunConcurrentlyAsync(chunks, Process, 3, CancellationToken.None,
+                new IReadOnlyList<int>[] { Array.Empty<int>(), new[] { 0 } })) { }
+        });
+        await Task.Delay(100);
+        Assert.Contains("after", started); // never left waiting for a prerequisite that will not finish
+    }
+
     private sealed class CapturingFallbackStrategy : IMutationSynthesisStrategy
     {
         public List<string> RequestedIds { get; } = new();

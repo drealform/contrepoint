@@ -436,7 +436,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         await _dispatcher.InvokeAsync(() => Status = "Initializing...");
 
-        var args = Environment.GetCommandLineArgs();
+        var args = WonderBuild.Core.Configuration.BrainLaunchOptions.CommandLine;
         bool simulateHands = args.Any(a => string.Equals(a, "--simulate-hands", StringComparison.OrdinalIgnoreCase));
 
         if (simulateHands)

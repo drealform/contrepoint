@@ -290,8 +290,11 @@ public sealed class StageFailoverExecutorTests : IDisposable
     [Fact]
     public async Task StallTimeout_IsDisarmedByTheFirstChunk()
     {
-        var primary = Profile("Primary") with { StallTimeoutOverride = TimeSpan.FromMilliseconds(120) };
-        var client = new SlowAfterFirstChunkClient(TimeSpan.FromMilliseconds(220));
+        // The stall clock moves past the timeout only after the first chunk was taken, so the timer cannot fire before it
+        // on a slow runner; the second chunk then comes "220 ms" later on that clock.
+        var clock = new ManualTimeProvider();
+        var primary = Profile("Primary") with { StallTimeoutOverride = TimeSpan.FromMilliseconds(120), StallClock = clock };
+        var client = new SlowAfterFirstChunkClient(() => clock.Advance(TimeSpan.FromMilliseconds(220)));
 
         var progress = await RunAsync(new StageFailoverExecutor(FactoryWith((primary, client)), primary, new[] { primary }));
 
@@ -364,12 +367,12 @@ public sealed class StageFailoverExecutorTests : IDisposable
         throw new TimeoutException("The stall timeout never fired.");
     };
 
-    /// <summary>Streams one chunk at once, then waits longer than the stall timeout before the second.</summary>
+    /// <summary>Streams one chunk at once, runs <c>between</c> (a test moves its stall clock past the timeout), then the second.</summary>
     private sealed class SlowAfterFirstChunkClient : ILlmClient
     {
-        private readonly TimeSpan _pause;
+        private readonly Action _between;
 
-        public SlowAfterFirstChunkClient(TimeSpan pause) => _pause = pause;
+        public SlowAfterFirstChunkClient(Action between) => _between = between;
 
         public string ProviderId => "scripted";
         public string DefaultModel => "scripted";
@@ -380,7 +383,8 @@ public sealed class StageFailoverExecutorTests : IDisposable
         public async IAsyncEnumerable<string> GenerateStreamAsync(LlmRequest request, [EnumeratorCancellation] CancellationToken ct = default)
         {
             yield return "first ";
-            await Task.Delay(_pause, ct);
+            await Task.Yield();
+            _between();
             yield return "second";
         }
     }

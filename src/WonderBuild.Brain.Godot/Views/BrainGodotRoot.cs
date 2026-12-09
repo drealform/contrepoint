@@ -97,6 +97,8 @@ public partial class BrainGodotRoot : Control
 
     public override void _EnterTree()
     {
+        // Given when the assembly loaded (GodotLaunchArguments); this only retries one that failed there.
+        GodotLaunchArguments.Use();
         // First code of the app to read the launch options (the settings read them for the profile root).
         if (!TryReadLaunchOptions()) return;
         var settings = UserSettingsManager.Instance.Current;
@@ -201,7 +203,7 @@ public partial class BrainGodotRoot : Control
     {
         string? unattended = System.Environment.GetEnvironmentVariable(BrainLaunchOptions.UnattendedEnv)?.Trim();
         if (!string.IsNullOrEmpty(unattended) && unattended != "0") return true;
-        return Array.Exists(System.Environment.GetCommandLineArgs(), a =>
+        return Array.Exists(BrainLaunchOptions.CommandLine, a =>
             string.Equals(a, BrainLaunchOptions.SelfTestArg, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(a, BrainLaunchOptions.SelfTestNoKeyStoreArg, StringComparison.OrdinalIgnoreCase));
     }

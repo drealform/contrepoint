@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -32,9 +34,46 @@ public sealed class BrainLaunchOptions
     public const string DefaultInstanceMutexName = @"Local\WonderBuild_Brain_Instance_Lock";
 
     private static readonly Lazy<BrainLaunchOptions> _current =
-        new(() => Parse(Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable));
+        new(() => Parse(CommandLine, Environment.GetEnvironmentVariable));
+
+    private static string[]? _hostCommandLine;
 
     public static BrainLaunchOptions Current => _current.Value;
+
+    /// <summary>
+    /// The process's arguments, which every launch switch is read from: the ones the host set with
+    /// <see cref="UseCommandLine"/>, else <see cref="Environment.GetCommandLineArgs"/>. Read them here, never from
+    /// Environment: in the Godot app .NET runs inside Godot, and on Linux and macOS it is given no arguments at all
+    /// (Windows reads the process's command line from the OS), so --self-test, --profile-root and --hands-pipe were lost.
+    /// </summary>
+    public static string[] CommandLine => (string[])(_hostCommandLine ?? Environment.GetCommandLineArgs()).Clone();
+
+    /// <summary>
+    /// The host's own list of the process's arguments, given before anything reads <see cref="Current"/>.
+    /// INVARIANT: the options are read once; setting the arguments after that throws, so a late call cannot leave the
+    /// app running on options read from the wrong list.
+    /// </summary>
+    public static void UseCommandLine(IEnumerable<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (_current.IsValueCreated)
+        {
+            throw new InvalidOperationException("The launch options were read before the host set the command line.");
+        }
+        _hostCommandLine = args.ToArray();
+    }
+
+    /// <summary>
+    /// The process's arguments as a host that splits them knows them: the program, the engine's own arguments, then the
+    /// user arguments (Godot gives those after "--" separately). Only the switches are looked for, so the order of the two
+    /// lists does not matter, and an argument in both is harmless.
+    /// </summary>
+    public static string[] FromHostArguments(string program, IEnumerable<string> engineArgs, IEnumerable<string> userArgs)
+    {
+        ArgumentNullException.ThrowIfNull(engineArgs);
+        ArgumentNullException.ThrowIfNull(userArgs);
+        return new[] { program ?? string.Empty }.Concat(engineArgs).Concat(userArgs).ToArray();
+    }
 
     public string? AutomationPipeName { get; }
     public string? AutomationAgentPath { get; }

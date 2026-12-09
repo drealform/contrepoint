@@ -38,7 +38,8 @@ internal sealed class CompletionStage : IPipelineStage
 
         var targets = ChangeSetAssemblyService.ApplyAnchorOverrides(plan.AllTargets, synthesis.Anchors);
         var targetFiles = TargetFilePaths(plan, targets);
-        var warnings = await SoftValidationWarningsAsync(run, targets, targetFiles, synthesis.Code, ct);
+        var warnings = PlannedCallerCheck.Merge(
+            await SoftValidationWarningsAsync(run, targets, targetFiles, synthesis.Code, ct), synthesis.CallerWarnings);
         if (warnings.Count > 0)
         {
             var flagged = string.Join(" | ", warnings.Select(w => $"{w.Key}: {w.Value}"));

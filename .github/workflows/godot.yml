@@ -1,0 +1,302 @@
+# The Godot Brain for Windows, Linux and macOS: export on each platform's runner, then start the export headless with a
+# throwaway profile (the self-test). The release calls it with attach, which packages each export and attaches it to the
+# draft release. Started by hand ("Run workflow" on any branch) it only exports and self-tests: nothing is uploaded, so
+# the Linux and macOS builds can be checked without a tag.
+name: Godot export
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit-ish to check out (the release passes its tag)
+        type: string
+        required: true
+      version:
+        description: The version the files are named with
+        type: string
+        required: true
+      tag:
+        description: The release to attach to
+        type: string
+        required: true
+      attach:
+        type: boolean
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to export and self-test (nothing is uploaded)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-export-${{ inputs.tag || inputs.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # gh works on this repository without a checkout's .git/config.
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  # Each platform exports on its own runner (the Windows export sets the exe's icon and version, the macOS one signs
+  # ad hoc with Xcode's codesign, which only a Mac has). A Godot .NET export always carries its own .NET runtime.
+  godot:
+    name: Godot Brain (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write # upload to the release (attach only)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            preset: Windows Desktop
+            editor: win64.zip
+            export: Contrepoint.Godot.exe
+            asset: godot-win-x64
+          - name: Linux x64
+            os: ubuntu-latest
+            preset: Linux
+            editor: linux_x86_64.zip
+            export: Contrepoint.Godot.x86_64
+            asset: godot-linux-x64
+          - name: macOS
+            os: macos-latest
+            preset: macOS
+            editor: macos.universal.zip
+            export: Contrepoint.Godot.zip
+            asset: godot-macos
+    env:
+      VERSION: ${{ inputs.version || 'check' }}
+      TAG: ${{ inputs.tag }}
+      PRESET: ${{ matrix.preset }}
+      EXPORT: ${{ matrix.export }}
+      ASSET: ${{ matrix.asset }}
+      # As in the other C# builds: the export's dotnet publish leaves no runner path in the released binaries.
+      ContinuousIntegrationBuild: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+
+      # INVARIANT: the Godot editor and templates are the version Godot.NET.Sdk names (4.7.0 is Godot 4.7, 4.7.1 is 4.7.1).
+      - name: Read the Godot version
+        id: godot
+        run: |
+          $match = Select-String -Path src/WonderBuild.Brain.Godot/WonderBuild.Brain.Godot.csproj -Pattern 'Godot\.NET\.Sdk/(\d+)\.(\d+)\.(\d+)"'
+          if (-not $match) { throw 'No Godot.NET.Sdk version in WonderBuild.Brain.Godot.csproj.' }
+          $groups = $match.Matches[0].Groups
+          $major, $minor, $patch = $groups[1].Value, $groups[2].Value, $groups[3].Value
+          $version = if ($patch -eq '0') { "$major.$minor" } else { "$major.$minor.$patch" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # The editor and the export templates (about 1 GB) are downloaded once per Godot version and runner OS.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ${{ runner.temp }}/godot
+          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}
+
+      - name: Download the Godot editor and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GODOT_VERSION: ${{ steps.godot.outputs.version }}
+          EDITOR: ${{ matrix.editor }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP godot
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION-stable"
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_$env:EDITOR" -OutFile "$dir/editor.zip"
+          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_export_templates.tpz" -OutFile "$dir/templates.zip"
+          # unzip keeps the executable bits on Linux and macOS; Windows' tar (bsdtar) reads zips.
+          foreach ($zip in 'editor', 'templates') {
+            New-Item -ItemType Directory -Force "$dir/$zip" | Out-Null
+            if ($IsWindows) { tar -xf "$dir/$zip.zip" -C "$dir/$zip" } else { unzip -q "$dir/$zip.zip" -d "$dir/$zip" }
+            if ($LASTEXITCODE -ne 0) { throw "Could not unpack $zip.zip." }
+            Remove-Item "$dir/$zip.zip"
+          }
+
+      - name: Install the export templates
+        env:
+          GODOT_VERSION: ${{ steps.godot.outputs.version }}
+        run: |
+          $data = if ($IsWindows) { Join-Path $env:APPDATA 'Godot' }
+                  elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support/Godot' }
+                  else { Join-Path $HOME '.local/share/godot' }
+          $target = Join-Path $data "export_templates/$env:GODOT_VERSION.stable.mono"
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'godot/templates/templates/*') $target -Recurse -Force
+          Get-ChildItem $target | Select-Object -First 5 Name | Out-String | Write-Host
+
+      - name: Export
+        id: export
+        run: |
+          $editorDir = Join-Path $env:RUNNER_TEMP 'godot/editor'
+          # The console build of the editor prints the export log on Windows; the GUI build would print nothing.
+          $godot = if ($IsWindows) { (Get-ChildItem $editorDir -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName }
+                   elseif ($IsMacOS) { Join-Path $editorDir 'Godot_mono.app/Contents/MacOS/Godot' }
+                   else { (Get-ChildItem $editorDir -Recurse -Filter 'Godot_v*_mono_linux.x86_64' | Select-Object -First 1).FullName }
+          if (-not $godot -or -not (Test-Path $godot)) { throw "Godot editor not found under $editorDir." }
+          if (-not $IsWindows) { chmod +x $godot }
+
+          $project = Resolve-Path src/WonderBuild.Brain.Godot
+          $out = Join-Path $env:RUNNER_TEMP 'godot-export'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $exported = Join-Path $out $env:EXPORT
+
+          # Imports the project's resources first: a fresh checkout has no .godot folder. Both steps must exit 0: a failed
+          # export can leave a partial file behind, so the file being there proves nothing.
+          & $godot --headless --path $project --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed (exit code $LASTEXITCODE)." }
+          & $godot --headless --path $project --export-release $env:PRESET $exported
+          if ($LASTEXITCODE -ne 0) { throw "Godot export failed (exit code $LASTEXITCODE)." }
+          if (-not (Test-Path $exported)) { throw "Godot export exited 0 but $exported is missing." }
+          "folder=$out" >> $env:GITHUB_OUTPUT
+
+      # The exported app must start: headless, with a throwaway profile, it checks it got through start-up and that the
+      # key store keeps, reads and deletes a probe key (--self-test), then exits 0 or 2. Nobody tries the Linux and
+      # macOS builds by hand, so this is where a build that does not start, or a Keychain that cannot keep an API key,
+      # is caught. Linux checks start-up here and its Secret Service in the next step, which may fail without failing
+      # the release (a CI runner's keyring is set up by hand).
+      - name: Self-test the export
+        id: selftest
+        env:
+          FOLDER: ${{ steps.export.outputs.folder }}
+        run: |
+          $exported = Join-Path $env:FOLDER $env:EXPORT
+          if ($IsMacOS) {
+            # The export is a zip holding the .app; its program is the one file in Contents/MacOS.
+            $unpacked = Join-Path $env:RUNNER_TEMP 'selftest-app'
+            ditto -x -k $exported $unpacked
+            if ($LASTEXITCODE -ne 0) { throw "Could not unpack $exported." }
+            $app = Get-ChildItem $unpacked -Directory -Filter '*.app' | Select-Object -First 1
+            if (-not $app) { throw "No .app inside $exported." }
+            Write-Host "macOS app: $($app.Name)"
+            $program = (Get-ChildItem (Join-Path $app.FullName 'Contents/MacOS') -File | Select-Object -First 1).FullName
+          } else {
+            $program = $exported
+            if ($IsLinux) { chmod +x $program }
+          }
+          if (-not $program -or -not (Test-Path $program)) { throw "The exported program was not found ($exported)." }
+          "program=$program" >> $env:GITHUB_OUTPUT
+
+          $selfTest = if ($IsLinux) { '--self-test-no-keystore' } else { '--self-test' }
+          $profile = Join-Path $env:RUNNER_TEMP 'selftest-profile'
+          $stdout = Join-Path $env:RUNNER_TEMP 'selftest-stdout.txt'
+          $stderr = Join-Path $env:RUNNER_TEMP 'selftest-stderr.txt'
+          $arguments = @('--headless', '--', '--wb-brain', $selfTest, '--profile-root', $profile, '--hands-pipe', 'ContrepointSelfTest')
+          $started = Get-Date
+          $process = Start-Process -FilePath $program -ArgumentList $arguments -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $null = $process.Handle # without the handle taken at once, ExitCode can read empty after the exit
+          $finished = $process.WaitForExit(180000)
+          if (-not $finished) {
+            # A hang: where every thread waits, before the kill (managed stacks, then native ones on Linux).
+            Write-Host '::group::Stacks of the hung program'
+            dotnet tool install --global dotnet-stack 2>&1 | Select-Object -Last 1
+            $env:PATH = "$env:PATH$([IO.Path]::PathSeparator)$(Join-Path $HOME '.dotnet/tools')"
+            dotnet-stack report --process-id $process.Id 2>&1 | Select-Object -First 400
+            if ($IsLinux -and (Get-Command gdb -ErrorAction SilentlyContinue)) {
+              sudo gdb -p $process.Id -batch -ex 'thread apply all bt 12' 2>&1 | Select-Object -First 300
+            }
+            Write-Host '::endgroup::'
+            $process.Kill($true); $process.WaitForExit(10000) | Out-Null
+          }
+          $seconds = [int]((Get-Date) - $started).TotalSeconds
+          $failed = -not $finished -or $process.ExitCode -ne 0
+
+          # INVARIANT: the facts are printed before the step fails, a hang and a kill included: the program's own output,
+          # then its log (in full on a failure, the key lines otherwise).
+          foreach ($file in $stdout, $stderr) {
+            Write-Host "::group::$(Split-Path $file -Leaf)"
+            if (Test-Path $file) { Get-Content $file -Tail 300 } else { Write-Host '(none)' }
+            Write-Host '::endgroup::'
+          }
+          $logs = @(Get-ChildItem $profile -Recurse -Filter '*.log' -ErrorAction SilentlyContinue)
+          if ($logs.Count -eq 0) { Write-Host "No log under ${profile}: the app stopped before its logger started." }
+          foreach ($log in $logs) {
+            Write-Host "::group::$($log.FullName)"
+            if ($failed) { Get-Content $log.FullName -Tail 400 }
+            else { (Select-String -Path $log.FullName -Pattern '===|Runtime:|Godot |\[SelfTest\]|\[FTL\]|\[ERR\]').Line }
+            Write-Host '::endgroup::'
+          }
+          if ($failed -and $IsMacOS) {
+            # A kill within seconds on macOS is usually the system refusing the program's signature (Killed: 9).
+            Write-Host '::group::macOS signature and kill reason'
+            codesign -dv --verbose=2 $app.FullName 2>&1
+            codesign --verify --deep --strict --verbose=2 $app.FullName 2>&1
+            spctl --assess --type execute --verbose=2 $app.FullName 2>&1
+            log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "code signature" OR eventMessage CONTAINS[c] "Killed" OR process == "amfid" OR process == "taskgated"' 2>&1 | Select-Object -Last 60
+            Write-Host '::endgroup::'
+          }
+
+          if (-not $finished) { throw "The self-test did not finish within 3 minutes; see the output and log above." }
+          if ($process.ExitCode -ne 0) { throw "The self-test failed after $seconds s (exit code $($process.ExitCode)); see the output and log above." }
+          Write-Host "Self-test passed in $seconds s."
+
+      - name: Self-test the Linux key store (Secret Service)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          PROGRAM: ${{ steps.selftest.outputs.program }}
+        shell: bash
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gnome-keyring libsecret-tools dbus
+          profile="$RUNNER_TEMP/selftest-keystore-profile"
+          # A session bus with an unlocked keyring, as a desktop login gives one.
+          code=0
+          dbus-run-session -- bash -c '
+            echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets --replace > /dev/null
+            "$PROGRAM" --headless -- --wb-brain --self-test --profile-root "$0" --hands-pipe ContrepointSelfTest
+          ' "$profile" || code=$?
+          grep -hE "\[SelfTest\]|\[ERR\]" "$profile"/Logs/*.log || true
+          exit $code
+
+      - name: Package and attach
+        if: inputs.attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: ${{ steps.export.outputs.folder }}
+        run: |
+          # INVARIANT: every Brain download carries the licence and the third-party notices (PolyForm Shield, Notices).
+          if ($IsMacOS) {
+            # Godot exports the .app as a zip; the licence files go beside it at the top of the zip.
+            $file = "contrepoint-$env:ASSET-$env:VERSION.zip"
+            Copy-Item (Join-Path $env:FOLDER $env:EXPORT) $file
+            zip -j $file LICENSE THIRD-PARTY-NOTICES.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $env:FOLDER
+            if ($IsWindows) {
+              $file = "contrepoint-$env:ASSET-$env:VERSION.zip"
+              Compress-Archive -Path "$env:FOLDER/*" -DestinationPath $file
+            } else {
+              # tar keeps the executable bit on the Linux binary.
+              $file = "contrepoint-$env:ASSET-$env:VERSION.tar.gz"
+              tar -czf $file -C $env:FOLDER .
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          $fixed = $file -replace "-$([regex]::Escape($env:VERSION))", ''
+          Copy-Item $file $fixed
+          gh release upload $env:TAG $file $fixed --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

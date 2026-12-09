@@ -92,8 +92,10 @@ public static class LlmTransportDispatcher
             Exception? caughtError = null;
             TimeSpan? stallTimeout = profile.UseStreaming ? profile.GetStallTimeout() : null;
             // Cancels the provider call when no first content chunk arrives in time; disarmed by the first content chunk.
-            using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            if (stallTimeout is { } armed) stallCts.CancelAfter(armed);
+            // The timer runs on the profile's stall clock (the system clock outside tests).
+            using var stallTimer = new CancellationTokenSource(Timeout.InfiniteTimeSpan, profile.GetStallClock());
+            using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct, stallTimer.Token);
+            if (stallTimeout is { } armed) stallTimer.CancelAfter(armed);
 
             try
             {
@@ -107,7 +109,7 @@ public static class LlmTransportDispatcher
                         {
                             isFirstContent = true;
                             ttftMs = stopwatch.ElapsedMilliseconds;
-                            stallCts.CancelAfter(Timeout.InfiniteTimeSpan);
+                            stallTimer.CancelAfter(Timeout.InfiniteTimeSpan);
                         }
                         if (IsAnswer(streamChunk)) answerChunks++;
 

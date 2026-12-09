@@ -6,6 +6,75 @@ public sealed class BrainLaunchOptionsTests
 {
     private static readonly Func<string, string?> NoEnv = _ => null;
 
+    /// <summary>
+    /// The export self-test as Godot hands its arguments over on Linux and macOS: the engine's ("--headless") and the
+    /// ones after "--" in a list of their own. Every switch is read from them.
+    /// </summary>
+    [Fact]
+    public void GodotsArgumentLists_GiveEverySwitch()
+    {
+        string profile = Path.Combine(Path.GetTempPath(), "selftest-profile");
+        string[] args = BrainLaunchOptions.FromHostArguments(
+            "/tmp/Contrepoint.Godot.x86_64",
+            new[] { "--headless" },
+            new[] { "--wb-brain", "--self-test-no-keystore", "--profile-root", profile, "--hands-pipe", "ContrepointSelfTest" });
+
+        var options = BrainLaunchOptions.Parse(args, NoEnv);
+
+        Assert.True(options.IsSelfTest);
+        Assert.True(options.SelfTestSkipsKeyStore);
+        Assert.True(options.IsUnattended);
+        Assert.Equal(profile, options.ProfileRoot);
+        Assert.Equal("ContrepointSelfTest", options.HandsPipeName);
+    }
+
+    [Fact]
+    public void UseCommandLine_AfterTheOptionsWereRead_IsRefused()
+    {
+        _ = BrainLaunchOptions.Current; // read once, as every app does at start
+
+        Assert.Throws<InvalidOperationException>(() => BrainLaunchOptions.UseCommandLine(new[] { "Brain", "--self-test" }));
+        Assert.False(BrainLaunchOptions.Current.IsSelfTest);
+    }
+
+    [Fact]
+    public void CommandLine_IsACopy()
+    {
+        string[] first = BrainLaunchOptions.CommandLine;
+        if (first.Length > 0) first[0] = "changed";
+
+        Assert.NotEqual("changed", BrainLaunchOptions.CommandLine.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// Only the launch options read the process's arguments: Environment.GetCommandLineArgs() is empty inside Godot on
+    /// Linux and macOS, so a direct call elsewhere misses the arguments there.
+    /// </summary>
+    [Fact]
+    public void NoProductCode_ReadsTheCommandLineFromEnvironment()
+    {
+        string src = Path.Combine(FindRepoRoot(), "src");
+        var callers = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                     && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                     && !f.Contains($"{Path.DirectorySeparatorChar}.godot{Path.DirectorySeparatorChar}"))
+            .Where(f => Path.GetFileName(f) != "BrainLaunchOptions.cs")
+            .Where(f => File.ReadAllText(f).Contains("Environment.GetCommandLineArgs()", StringComparison.Ordinal))
+            .Select(f => Path.GetRelativePath(src, f))
+            .ToList();
+
+        Assert.Empty(callers);
+    }
+
+    private static string FindRepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "WonderBuild.Core"))) return dir.FullName;
+        }
+        throw new DirectoryNotFoundException("The repository root was not found above " + AppContext.BaseDirectory);
+    }
+
     [Fact]
     public void Parse_NoSwitches_UsesDefaults()
     {

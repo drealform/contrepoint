@@ -50,7 +50,8 @@ public sealed class SovereignPipelineOrchestrator
         {
             new DiscoveryStage(peripheral, symbols, new WorkspaceDiscoveryPhase(llmFactory, prompts, jsonOptions), hydration, new ReferenceExcerptPhase(peripheral), context, initialProfile, promptSet),
             new PlanningStage(new TaskPlanningPhase(new StageFailoverExecutor(llmFactory, initialProfile, _settings.AgentProfiles), prompts, jsonOptions), context, initialProfile, prompts, promptSet),
-            new SynthesisStage(new MutationSynthesisPhase(jsonOptions, prompts, keepChats: true, promptSet: promptSet), context, llmFactory, initialProfile),
+            new SynthesisStage(new MutationSynthesisPhase(jsonOptions, prompts, keepChats: true, promptSet: promptSet), context, llmFactory, initialProfile,
+                new ReferenceExcerptPhase(peripheral), prompts),
             new CompletionStage(peripheral, new ChangeSetAssemblyService(), initialProfile)
         };
     }

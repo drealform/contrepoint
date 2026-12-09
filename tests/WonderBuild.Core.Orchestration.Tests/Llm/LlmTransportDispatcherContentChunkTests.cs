@@ -13,7 +13,7 @@ public sealed class LlmTransportDispatcherContentChunkTests
 {
     private static readonly IReadOnlyList<LlmChatMessage> Question = new[] { new LlmChatMessage(LlmRole.User, "Hello") };
 
-    private static ModelProviderConfig Profile(TimeSpan? stall = null) => new()
+    private static ModelProviderConfig Profile(TimeSpan? stall = null, TimeProvider? clock = null) => new()
     {
         ProfileName = "Chunked",
         ProviderId = "chunked",
@@ -21,6 +21,7 @@ public sealed class LlmTransportDispatcherContentChunkTests
         UseStreaming = true,
         SupportsForcedToolChoice = false,
         StallTimeoutOverride = stall,
+        StallClock = clock,
     };
 
     private static LlmStreamChunk HandshakeLog() => new(null, null, LogMessage: "[HTTP 200 OK] Handshake established.");
@@ -100,12 +101,15 @@ public sealed class LlmTransportDispatcherContentChunkTests
     [Fact]
     public async Task ReasoningChunk_DisarmsTheStallTimer()
     {
+        // The stall clock moves only after the reasoning chunk was taken, and then well past the timeout: the timer must
+        // have been disarmed by then. However slow the runner, it cannot fire before the first chunk.
+        var clock = new ManualTimeProvider();
         var client = new ChunkClient(
             new LlmStreamChunk("thinking...", IsReasoning: true),
-            ChunkClient.Wait(TimeSpan.FromMilliseconds(300)),
+            ChunkClient.Run(() => clock.Advance(TimeSpan.FromSeconds(1))),
             new LlmStreamChunk("answer"));
 
-        var (attempt, _) = await RunAsync(client, Profile(TimeSpan.FromMilliseconds(150)));
+        var (attempt, _) = await RunAsync(client, Profile(TimeSpan.FromMilliseconds(150), clock));
 
         Assert.True(attempt.Succeeded);
         Assert.Equal("answer", attempt.Content);
@@ -282,6 +286,9 @@ public sealed class LlmTransportDispatcherContentChunkTests
 
         public static object Wait(TimeSpan pause) => pause;
 
+        /// <summary>A step that runs between chunks (after the dispatcher took the one before it).</summary>
+        public static object Run(Action action) => action;
+
         public string ProviderId => "chunked";
         public string DefaultModel => "chunked-model";
 
@@ -299,6 +306,11 @@ public sealed class LlmTransportDispatcherContentChunkTests
                 if (step is TimeSpan pause)
                 {
                     await Task.Delay(pause, ct);
+                    continue;
+                }
+                if (step is Action action)
+                {
+                    action();
                     continue;
                 }
                 yield return (LlmStreamChunk)step;

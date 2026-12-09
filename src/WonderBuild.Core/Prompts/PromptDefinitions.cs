@@ -42,6 +42,8 @@ public static class PromptDefinitions
         Define(PromptIds.TaskSynthesisRoleBatch, TaskFile),
         Define(PromptIds.TaskSynthesisRules, TaskFile),
         Define(PromptIds.TaskSynthesisRejected, TaskFile, "reason"),
+        Define(PromptIds.TaskSynthesisPrerequisiteCode, TaskFile, "code"),
+        Define(PromptIds.TaskSynthesisPlannedCallers, TaskFile, "callers"),
         Define(PromptIds.TaskSynthesisContinueChat, TaskFile),
         Define(PromptIds.TaskActionInsertBefore, TaskFile),
         Define(PromptIds.TaskActionReplaceBlock, TaskFile),

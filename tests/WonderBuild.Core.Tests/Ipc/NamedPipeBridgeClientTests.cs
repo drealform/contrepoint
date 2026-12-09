@@ -161,12 +161,15 @@ public sealed class NamedPipeBridgeClientTests
         using var cts = new CancellationTokenSource();
 
         var big = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 200_000) }, timeoutMs: 10000, ct: cts.Token);
-        await Task.Delay(80);
+        var wait = TimeSpan.FromSeconds(5);
+        // The first byte arriving proves the write has begun; 200 KB through a 4 KB pipe is then stuck partway. (A fixed
+        // pause here let a slow runner cancel before the write started.) The byte goes back in front of the first line.
+        var firstByte = new byte[1];
+        Assert.Equal(1, await server.ReadAsync(firstByte).AsTask().WaitAsync(wait));
         cts.Cancel();
 
-        var wait = TimeSpan.FromSeconds(5);
         var reader = new StreamReader(server);
-        var firstLine = reader.ReadLineAsync();
+        var firstLine = reader.ReadLineAsync().ContinueWith(t => (char)firstByte[0] + t.Result, TaskScheduler.Default);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => big.WaitAsync(wait));
         var small = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 150);
         string[] lines = { (await firstLine.WaitAsync(wait))!, (await reader.ReadLineAsync().WaitAsync(wait))! };

@@ -70,6 +70,15 @@ RULES:
 [----- task.synthesis.rejected -----]
 Your previous result for this target was rejected: {reason} Regenerate the complete replacement code.
 
+[----- task.synthesis.prerequisite.code -----]
+CODE ALREADY WRITTEN for prerequisites of the targets below, as it will be applied. Call it exactly as written here: its names, constructors, parameter order and signatures.
+{code}
+
+[----- task.synthesis.planned.callers -----]
+=== CALLERS OUTSIDE THE PLAN ===
+These usages call symbols the plan changes, in files no planned change edits. Keep every one of them compiling: keep the signatures and members they use (add an overload, or an optional parameter with a default, instead of a new required one; keep a removed member or point it at its replacement).
+{callers}
+
 [----- task.synthesis.continue.chat -----]
 CODE SYNTHESIS for the change set you planned above. The workspace outline, the files and the plan earlier in this chat are your context; files loaded since then follow. Anchors must match those files exactly.
 

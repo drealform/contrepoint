@@ -101,12 +101,15 @@ internal sealed class ArchRefreshCoordinator : IDisposable
             {
                 if (_activeRefresh == null) return Task.CompletedTask;
             }
+            _refreshedForWrite.Reset();
 
             return RequestRefresh(joinInFlight: false, CancellationToken.None);
         }
 
         if (!ShowsAnotherWorkspace()) return Task.CompletedTask;
         _services.LogSink?.AppendLog("[Architecture] The editor linked another workspace; loading its map.");
+        // The mark is the previous workspace's: a file there stamped in the future would hold back this one's refreshes.
+        _refreshedForWrite.Reset();
         return RequestRefresh(joinInFlight: false, CancellationToken.None);
     }
 
@@ -189,8 +192,9 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     }
 
     // INVARIANT: one state of the disk starts at most one refresh. Without it a file stamped later than this machine's
-    // clock (a drive with another clock) would look newly written after every refresh, and refresh without end.
-    private long _refreshedForWriteTicks;
+    // clock (a drive with another clock) would look newly written after every refresh, and refresh without end. It is
+    // the linked workspace's: a switch resets it.
+    private readonly WriteMark _refreshedForWrite = new();
 
     private async Task<bool> StepCodeWrittenSinceMapAsync(CancellationToken ct)
     {
@@ -213,9 +217,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
                 return ArchDiskChanges.LatestWriteAfter(map, files, readAt, lastWriteUtc);
             }, ct).ConfigureAwait(false);
 
-            if (latest is not { } written || written.Ticks <= Interlocked.Read(ref _refreshedForWriteTicks)) return false;
-            Interlocked.Exchange(ref _refreshedForWriteTicks, written.Ticks);
-            return true;
+            return latest is { } written && _refreshedForWrite.TryAdvance(written);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -736,6 +738,27 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         var loadCts = Interlocked.Exchange(ref _loadCts, null);
         try { loadCts?.Cancel(); } catch (ObjectDisposedException) { }
     }
+}
+
+/// <summary>
+/// The latest file write a refresh has already answered. A write counts once: <see cref="TryAdvance"/> is true only
+/// for a write later than every one before it, since the last <see cref="Reset"/>.
+/// </summary>
+internal sealed class WriteMark
+{
+    private long _ticks;
+
+    public bool TryAdvance(DateTime written)
+    {
+        long ticks = written.Ticks;
+        for (long seen = Interlocked.Read(ref _ticks); ticks > seen; seen = Interlocked.Read(ref _ticks))
+        {
+            if (Interlocked.CompareExchange(ref _ticks, ticks, seen) == seen) return true;
+        }
+        return false;
+    }
+
+    public void Reset() => Interlocked.Exchange(ref _ticks, 0);
 }
 
 /// <summary>The host services the refresh pipeline reads from (all owned by the host, none disposed here).</summary>

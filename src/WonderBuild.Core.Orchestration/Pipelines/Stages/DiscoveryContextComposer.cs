@@ -17,7 +17,8 @@ namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
 /// each loaded file's text.
 /// </summary>
 internal sealed record DiscoveredContext(
-    string Context, string HydratedContent, string? ExcerptsLog, IReadOnlyList<(string FilePath, string Content)> LoadedFiles);
+    string Context, string HydratedContent, string? ExcerptsLog, IReadOnlyList<(string FilePath, string Content)> LoadedFiles,
+    ReferenceExcerptPhase.UsageLookup? UsageLookup = null);
 
 /// <summary>
 /// Phase 0's work around the discovery call, shared by <see cref="DiscoveryStage"/> and
@@ -79,6 +80,6 @@ internal sealed class DiscoveryContextComposer
         string outline = RunContextExpander.TargetedOutline(
             _astSource, symbolMap, loadPaths, loaded, scopePatterns, limitInventoryToScope, outlineOnlyPaths);
         return new DiscoveredContext(
-            RunContextExpander.ComposeContext(outline, baseSegment.R0_BaseContext, hydrated), hydrated, excerpts.LogMessage, files.Files);
+            RunContextExpander.ComposeContext(outline, baseSegment.R0_BaseContext, hydrated), hydrated, excerpts.LogMessage, files.Files, excerpts.Lookup);
     }
 }

@@ -150,10 +150,24 @@ internal sealed class DiscoveryStage : IPipelineStage
                     LogMessage: discovery.LogMessage);
             }
 
+            // The types and members the prompt names, after the model's own symbols (the excerpt cap drops them first): a
+            // change to a named type broke callers the model never asked about.
+            var promptNamed = PromptNamedSymbols.Find(run.UserPrompt, run.SymbolMap);
+            var withPromptNamed = ReferenceExcerptPhase.Symbols(usageSymbols.Concat(promptNamed));
+            var added = withPromptNamed.Except(usageSymbols, StringComparer.Ordinal).ToList();
+            if (added.Count > 0)
+            {
+                yield return PipelineLog.Log("USAGE EXCERPTS", $"Also looking up the usages of what the prompt names: {string.Join(", ", added)}");
+            }
+            usageSymbols = withPromptNamed;
+
             var loaded = await _composer.LoadAsync(
                 run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
                 outlineOnlyPaths);
             ct.ThrowIfCancellationRequested();
+            // Only a lookup that succeeded counts, with every usage it returned: the planned-caller check after the plan
+            // evaluates them again, and asks again for a symbol whose lookup failed.
+            if (loaded.UsageLookup is { } lookup) run.RecordUsageLookup(lookup);
             if (loaded.ExcerptsLog != null)
             {
                 yield return new PromptExecutionProgress(string.Empty, LogMessage: loaded.ExcerptsLog);

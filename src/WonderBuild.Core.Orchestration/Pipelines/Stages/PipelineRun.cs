@@ -51,6 +51,18 @@ internal sealed class PipelineRun
     public LedgerSnapshot Ledger { get; }
     public RunSegment InitialRunSegment { get; }
     public string UserPrompt { get; }
+
+    /// <summary>The symbols whose usage lookup succeeded (Phase 0, then the planned-caller check), so none is asked twice.</summary>
+    public List<string> LookedUpUsageSymbols { get; } = new();
+
+    /// <summary>Every usage those lookups returned, before any prompt filter or cap: the planned-caller check evaluates them all.</summary>
+    public List<ReferenceExcerpt> UsageExcerpts { get; } = new();
+
+    public void RecordUsageLookup(WonderBuild.Core.Orchestration.Pipelines.Phases.ReferenceExcerptPhase.UsageLookup lookup)
+    {
+        LookedUpUsageSymbols.AddRange(lookup.Symbols);
+        UsageExcerpts.AddRange(lookup.Excerpts);
+    }
     public string? ReasoningEffort { get; }
     public IReadOnlyList<string>? ScopePatterns { get; }
     public bool IsQuickMode { get; }

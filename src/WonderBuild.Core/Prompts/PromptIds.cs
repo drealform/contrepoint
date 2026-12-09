@@ -27,6 +27,8 @@ public static class PromptIds
     public const string TaskSynthesisRoleBatch = "task.synthesis.role.batch";
     public const string TaskSynthesisRules = "task.synthesis.rules";
     public const string TaskSynthesisRejected = "task.synthesis.rejected";
+    public const string TaskSynthesisPrerequisiteCode = "task.synthesis.prerequisite.code";
+    public const string TaskSynthesisPlannedCallers = "task.synthesis.planned.callers";
     public const string TaskSynthesisContinueChat = "task.synthesis.continue.chat";
     public const string TaskActionInsertBefore = "task.action.insertbefore";
     public const string TaskActionReplaceBlock = "task.action.replaceblock";

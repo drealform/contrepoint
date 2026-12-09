@@ -173,6 +173,13 @@ namespace WonderBuild.Core.Llm
         [System.Text.Json.Serialization.JsonIgnore]
         internal TimeSpan? StallTimeoutOverride { get; init; }
 
+        // The clock the stall timer runs on; the system clock unless a test sets its own, so the timer fires where the
+        // test says rather than with the runner's speed.
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal TimeProvider? StallClock { get; init; }
+
+        public TimeProvider GetStallClock() => StallClock ?? TimeProvider.System;
+
         public int GetMaxConcurrentRequests() => Math.Max(1, MaxConcurrentRequests);
 
         public TimeSpan? GetStallTimeout() =>

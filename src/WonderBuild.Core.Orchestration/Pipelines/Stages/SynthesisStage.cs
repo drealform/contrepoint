@@ -8,6 +8,8 @@ using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
+using WonderBuild.Core.Orchestration.Schemas;
+using WonderBuild.Core.Prompts;
 
 namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
 
@@ -21,13 +23,24 @@ internal sealed class SynthesisStage : IPipelineStage
     private readonly RunContextExpander _context;
     private readonly LlmServiceFactory _llmFactory;
     private readonly ModelProviderConfig _profile;
+    private readonly ReferenceExcerptPhase? _excerpts;
+    private readonly IPromptCatalog? _prompts;
 
-    public SynthesisStage(MutationSynthesisPhase synthesis, RunContextExpander context, LlmServiceFactory llmFactory, ModelProviderConfig profile)
+    /// <param name="excerpts">Looks up the usages of the symbols the plan replaces; without it (or <paramref name="prompts"/>) no caller check runs.</param>
+    public SynthesisStage(
+        MutationSynthesisPhase synthesis,
+        RunContextExpander context,
+        LlmServiceFactory llmFactory,
+        ModelProviderConfig profile,
+        ReferenceExcerptPhase? excerpts = null,
+        IPromptCatalog? prompts = null)
     {
         _synthesis = synthesis;
         _context = context;
         _llmFactory = llmFactory;
         _profile = profile;
+        _excerpts = excerpts;
+        _prompts = prompts;
     }
 
     public async IAsyncEnumerable<PromptExecutionProgress> RunAsync(PipelineRun run, [EnumeratorCancellation] CancellationToken ct)
@@ -66,6 +79,11 @@ internal sealed class SynthesisStage : IPipelineStage
         if (await _context.ExpandAsync(run, FilesToSee(run, targets, examples), ct).ConfigureAwait(false))
         {
             yield return RunContextExpander.HydrationReport(run);
+        }
+
+        if (await CheckPlannedCallersAsync(run, outcome, plan.AllTargets, ct).ConfigureAwait(false) is { } callersLog)
+        {
+            yield return PipelineLog.Log("PLANNED CALLERS", callersLog);
         }
 
         string? outlineLog;
@@ -168,6 +186,39 @@ internal sealed class SynthesisStage : IPipelineStage
         await foreach (var progress in GenerateAsync(run, outcome, again, cacheKey, ct)) yield return progress;
     }
 
+    /// <summary>
+    /// Evaluates the usages of the existing symbols the plan replaces or deletes: those Phase 0 already returned, and,
+    /// for a symbol no lookup has answered yet, a new one (an editor lookup, no model call). Usages in files no planned
+    /// change edits go to the code step, to keep them compiling, and become review warnings on their changes. Returns
+    /// the log line, or null when the plan replaces or deletes no existing symbol.
+    /// </summary>
+    private async System.Threading.Tasks.Task<string?> CheckPlannedCallersAsync(
+        PipelineRun run, SynthesisOutcome outcome, IReadOnlyList<TargetChangeItem> allTargets, CancellationToken ct)
+    {
+        if (_excerpts == null || _prompts == null) return null;
+
+        var changed = PlannedCallerCheck.ChangedSymbols(allTargets);
+        if (changed.Count == 0) return null;
+
+        string? failed = null;
+        var symbols = PlannedCallerCheck.SymbolsToLookUp(allTargets, run.LookedUpUsageSymbols);
+        if (symbols.Count > 0)
+        {
+            var (payload, failure) = await _excerpts.LookUpAsync(symbols, ct).ConfigureAwait(false);
+            if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(symbols, payload.Excerpts));
+            else if (failure != null) failed = $" (the lookup of {string.Join(", ", symbols)} failed: {failure})";
+        }
+
+        var check = PlannedCallerCheck.Evaluate(run.UsageExcerpts, allTargets, RunContextExpander.WorkspaceRoots(run.SymbolMap));
+        if (check.Callers == null) return $"Usages of {string.Join(", ", changed)}: none outside the plan{failed}.";
+
+        outcome.PlannedCallers = _prompts.Format(PromptIds.TaskSynthesisPlannedCallers, ("callers", check.Callers));
+        foreach (var (id, warning) in check.Warnings) outcome.CallerWarnings[id] = warning;
+        Serilog.Log.Warning("[PLANNED CALLERS] {Count} usage(s) outside the plan: {Warnings}", check.UncoveredCount, check.Warnings.Values);
+        return $"{check.UncoveredCount} usage(s) of {string.Join(", ", changed)} outside the plan: shown to the code step to keep them compiling; " +
+               string.Join(" | ", check.Warnings.Values) + (failed ?? string.Empty);
+    }
+
     /// <summary>One synthesis pass over <paramref name="targets"/>; the outcome records each result.</summary>
     private async IAsyncEnumerable<PromptExecutionProgress> GenerateAsync(
         PipelineRun run, SynthesisOutcome outcome, IReadOnlyList<TargetChangeItem> targets, string cacheKey, [EnumeratorCancellation] CancellationToken ct)
@@ -190,11 +241,14 @@ internal sealed class SynthesisStage : IPipelineStage
             ct,
             run.PlanningChat,
             // Code generation gets the pinned invariants and target folders plus the invariants of the nodes these changes
-            // land on (compact, repeated per call).
-            run.Settings.EnableArchitectureDag
-                ? WonderBuild.Architecture.Runs.ArchRunScopeBuilder.CodeGenTextForChanges(
-                    run.ArchScope?.CodeGenScopeText, run.ArchSelection?.Architecture, run.SymbolMap, targets.Select(t => t.FilePath))
-                : null))
+            // land on (compact, repeated per call), then the callers outside the plan: this text goes into every call's
+            // own tail, fresh or continuing the planning chat, which only adds new files from the run context.
+            JoinSections(
+                run.Settings.EnableArchitectureDag
+                    ? WonderBuild.Architecture.Runs.ArchRunScopeBuilder.CodeGenTextForChanges(
+                        run.ArchScope?.CodeGenScopeText, run.ArchSelection?.Architecture, run.SymbolMap, targets.Select(t => t.FilePath))
+                    : null,
+                outcome.PlannedCallers)))
         {
             outcome.Record(progress);
             yield return progress;
@@ -306,6 +360,9 @@ internal sealed class SynthesisStage : IPipelineStage
         Serilog.Log.Information("[PHASE 2 OUTLINE] {Log}", log);
         return after;
     }
+
+    private static string? JoinSections(string? first, string? second) =>
+        string.IsNullOrWhiteSpace(first) ? second : string.IsNullOrWhiteSpace(second) ? first : $"{first}\n\n{second}";
 
     private static PromptExecutionProgress Status(SynthesisOutcome outcome, string status, string tag, string message) =>
         PipelineLog.Status(status, outcome.SynthesisModel.Profile.ProfileName, outcome.SynthesisModel.IsFallback, tag, message);

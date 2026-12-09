@@ -37,9 +37,16 @@ public static class BrainInstanceLockService
             : Path.Combine(settingsMgr.AppFolder, "history.db");
     }
 
+    /// <summary>The lock file beside the session database (<c>history.db.lock</c>), held open while the app runs.</summary>
+    public static string LockFilePathFor(string dbPath) => dbPath + ".lock";
+
     /// <summary>
-    /// Attempts to acquire both the IPC instance mutex and exclusive access to the session database.
+    /// Attempts to acquire the profile's lock file, the IPC instance mutex and exclusive access to the session database.
     /// If another instance is running, returns <c>false</c> with an explanatory conflict reason.
+    /// INVARIANT: the lock file is what keeps a second app off the profile on every system. The mutex alone did not on
+    /// Linux and macOS: there .NET scopes a Local\ name to the Unix session, and an app VS Code starts (detached) gets a
+    /// session of its own, so two apps on one profile never saw each other's mutex. The file lock is the OS's and is
+    /// released when the process ends, a crash included; the file itself stays.
     /// </summary>
     public static bool TryAcquire(
         string? dbPath,
@@ -50,7 +57,38 @@ public static class BrainInstanceLockService
         instanceLock = null;
         conflictReason = null;
 
-        // 1. Probe & acquire IPC instance Mutex
+        // 1. The profile's lock file: exclusive for as long as this app runs.
+        FileStream? lockFile = null;
+        if (!string.IsNullOrWhiteSpace(dbPath))
+        {
+            string lockPath = LockFilePathFor(dbPath);
+            try
+            {
+                string? dir = Path.GetDirectoryName(lockPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                lockFile = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1);
+                lockFile.SetLength(0);
+                byte[] pid = System.Text.Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                lockFile.Write(pid, 0, pid.Length); // who holds it, for a person looking (nothing reads it)
+                lockFile.Flush();
+            }
+            catch (IOException ex) when (IsFileLockedException(ex))
+            {
+                lockFile?.Dispose();
+                conflictReason = $"This profile is in use by another running Contrepoint app (its lock file '{Path.GetFileName(lockPath)}' is held).";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                // A profile folder that cannot hold the file (read-only, no access) does not stop the app: the mutex and
+                // the database probe below still guard it, as before the lock file.
+                Serilog.Log.Warning(ex, "[InstanceLock] Could not open the lock file '{Path}'.", lockPath);
+                lockFile?.Dispose();
+                lockFile = null;
+            }
+        }
+
+        // 2. Probe & acquire IPC instance Mutex
         Mutex? mutex = null;
         try
         {
@@ -59,6 +97,7 @@ public static class BrainInstanceLockService
             if (!mutexCreated)
             {
                 mutex.Dispose();
+                lockFile?.Dispose();
                 conflictReason = "The IPC communication channel is occupied by another running Contrepoint app (Windows or cross-platform).";
                 return false;
             }
@@ -67,11 +106,12 @@ public static class BrainInstanceLockService
         {
             Serilog.Log.Warning(ex, "[InstanceLock] Mutex acquisition threw: {Message}", ex.Message);
             mutex?.Dispose();
+            lockFile?.Dispose();
             conflictReason = "The IPC communication channel is occupied by another running Contrepoint app.";
             return false;
         }
 
-        // 2. Probe Database file lock
+        // 3. Probe Database file lock
         if (!string.IsNullOrWhiteSpace(dbPath))
         {
             try
@@ -96,6 +136,7 @@ public static class BrainInstanceLockService
                 }
                 catch { }
                 mutex.Dispose();
+                lockFile?.Dispose();
                 conflictReason = $"The session database at '{Path.GetFileName(dbPath)}' is locked by another running Contrepoint app (Windows or cross-platform).";
                 return false;
             }
@@ -105,7 +146,7 @@ public static class BrainInstanceLockService
             }
         }
 
-        instanceLock = new BrainInstanceLock(mutex);
+        instanceLock = new BrainInstanceLock(mutex, lockFile);
         return true;
     }
 
@@ -121,16 +162,20 @@ public static class BrainInstanceLockService
     private sealed class BrainInstanceLock : IBrainInstanceLock
     {
         private Mutex? _mutex;
+        private FileStream? _lockFile;
 
         public bool IsAcquired => _mutex != null;
 
-        public BrainInstanceLock(Mutex mutex)
+        public BrainInstanceLock(Mutex mutex, FileStream? lockFile)
         {
             _mutex = mutex;
+            _lockFile = lockFile;
         }
 
         public void Dispose()
         {
+            _lockFile?.Dispose();
+            _lockFile = null;
             if (_mutex != null)
             {
                 try

@@ -19,9 +19,11 @@ const activatedAt = Date.now();
  * After a branch switch or a file move the language server answers from its old picture of the code for a while
  * (seconds to a minute on a large solution), naming files that are no longer there (2026-12-09: a declaration in
  * src/WonderBuild.Contracts/Ipc/IpcModels.cs right after the checkout moved it to src/WonderBuild.Core/Ipc). While a
- * location it gives points at a missing file, the lookup is asked again after pauses growing from `firstPauseMs`, for at
- * most `maxWaitMs`. A location still stale then is found again in every existing file of that name, by its symbols or
- * the identifier's text; a file of no existing name was deleted, and is reported in the answer's skippedFiles.
+ * location it gives points at a missing file, the lookup is asked again after pauses growing from `firstPauseMs`.
+ * INVARIANT: `maxWaitMs` is one budget for the whole request, shared by every declaration and reference lookup: waited
+ * per declaration, three stale ones outlasted the Brain's 30 s limit and the request lost every excerpt. A location
+ * still stale then is found again in every existing file of that name, by its symbols or the identifier's text; a file
+ * of no existing name was deleted, and is reported in the answer's skippedFiles.
  */
 export const staleIndex = { maxWaitMs: 10_000, firstPauseMs: 500, maxPauseMs: 2_000 };
 
@@ -87,7 +89,7 @@ async function findAllDeclarations(symbols: string[], files: FileCheck): Promise
     pending = pending.filter((symbol) => !found.has(symbol));
     const now = Date.now();
     const settling = now - activatedAt < declarationSettling.windowMs && now - startedAt < declarationSettling.maxWaitMs;
-    const catchingUp = stale.size > 0 && now - startedAt < staleIndex.maxWaitMs;
+    const catchingUp = stale.size > 0 && files.staleWaitLeft() > 0;
     if (pending.length === 0 || (!settling && !catchingUp)) {
       for (const [symbol, locations] of stale) {
         const relocated = await relocateDeclarations(symbol, locations, files);
@@ -99,7 +101,7 @@ async function findAllDeclarations(symbols: string[], files: FileCheck): Promise
       const reason = stale.size > 0 ? 'its index names files that are no longer there' : 'it may still be loading';
       logger.info('referenceExcerpts', `No declaration yet for [${pending.join(', ')}]; ${reason}, asking the language server again.`);
     }
-    await delay(catchingUp ? stalePause : declarationSettling.pollMs);
+    await delay(catchingUp ? Math.min(stalePause, files.staleWaitLeft()) : declarationSettling.pollMs);
     if (catchingUp) stalePause = Math.min(stalePause * 2, staleIndex.maxPauseMs);
   }
 }
@@ -195,7 +197,6 @@ async function collectReferenceSites(memberName: string, declarations: vscode.Lo
  * the missing files it still names when the wait ends.
  */
 async function findReferences(declaration: vscode.Location, files: FileCheck): Promise<{ references: vscode.Location[]; staleFiles: vscode.Uri[] }> {
-  const startedAt = Date.now();
   let pause = staleIndex.firstPauseMs;
   for (;;) {
     const all = (await vscode.commands.executeCommand<vscode.Location[]>(
@@ -206,11 +207,11 @@ async function findReferences(declaration: vscode.Location, files: FileCheck): P
       if (await files.exists(reference.uri)) references.push(reference);
       else staleFiles.set(reference.uri.fsPath, reference.uri);
     }
-    if (staleFiles.size === 0 || Date.now() - startedAt >= staleIndex.maxWaitMs) {
+    if (staleFiles.size === 0 || files.staleWaitLeft() <= 0) {
       return { references, staleFiles: [...staleFiles.values()] };
     }
     logger.info('referenceExcerpts', `References name ${staleFiles.size} file(s) that are no longer there; asking the language server again.`);
-    await delay(pause);
+    await delay(Math.min(pause, files.staleWaitLeft()));
     pause = Math.min(pause * 2, staleIndex.maxPauseMs);
   }
 }
@@ -233,11 +234,20 @@ async function relocateReferences(memberName: string, staleFile: vscode.Uri, fil
   return sites;
 }
 
-/** File existence and relocation, each file looked at once per request; remembers the files found nowhere. */
+/**
+ * One request's view of the files: existence and relocation, each file looked at once; the files found nowhere; and the
+ * request's one budget for waiting on a stale index (staleIndex).
+ */
 class FileCheck {
+  private readonly staleDeadline = Date.now() + staleIndex.maxWaitMs;
   private readonly existing = new Map<string, Promise<boolean>>();
   private readonly moved = new Map<string, Promise<vscode.Uri[]>>();
   private readonly notFound = new Set<string>();
+
+  /** The milliseconds this request may still wait for a stale index to catch up (0 once its budget is spent). */
+  staleWaitLeft(): number {
+    return Math.max(0, this.staleDeadline - Date.now());
+  }
 
   /** The stale paths no file of that name could replace: deleted files, whose uses are gone with them. */
   skipped(): string[] {
@@ -265,13 +275,24 @@ class FileCheck {
 
   private async findByName(stale: vscode.Uri): Promise<vscode.Uri[]> {
     const name = stale.fsPath.split(/[\\/]/).pop() ?? '';
-    const candidates = name ? await vscode.workspace.findFiles(`**/${name}`, RELOCATE_EXCLUDE, RELOCATE_MAX_FILES) : [];
+    // A glob that matches the name; files whose name only looks alike (a wildcard stood for a [ or {) are dropped.
+    const found = name ? await vscode.workspace.findFiles(fileNameGlob(name), RELOCATE_EXCLUDE, RELOCATE_MAX_FILES) : [];
+    const candidates = found.filter((uri) => uri.fsPath.split(/[\\/]/).pop() === name);
     if (candidates.length === 0) {
       this.notFound.add(stale.fsPath);
       logger.warn('referenceExcerpts', `${stale.fsPath} is no longer there and no file of that name exists; its locations are skipped.`);
     }
     return candidates;
   }
+}
+
+/**
+ * A findFiles glob for a file of exactly this name anywhere: the glob characters a name may hold ([id].tsx, {slug}.ts)
+ * become one-character wildcards, as escaping them is not something every glob engine reads the same way; the caller
+ * keeps only the files whose name is equal.
+ */
+export function fileNameGlob(name: string): string {
+  return `**/${name.replace(/[[\]{}*?!]/g, '?')}`;
 }
 
 function delay(ms: number): Promise<void> {

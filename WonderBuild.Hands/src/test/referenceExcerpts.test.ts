@@ -187,6 +187,61 @@ describe('reference excerpts', () => {
       assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[callerPath, 14]]);
     });
 
+    it('spends one stale-index budget per request, not one per declaration', async () => {
+      // Three declarations whose references stay stale: waited per declaration, this took three budgets.
+      Object.assign(staleIndex, { maxWaitMs: 150, firstPauseMs: 10, maxPauseMs: 20 });
+      stubCommands((command: string) => {
+        if (command === 'vscode.executeWorkspaceSymbolProvider') {
+          return ['A', 'B', 'C'].map((container) => ({ name: 'GetExcerpts', containerName: container, kind: vscode.SymbolKind.Method,
+            location: { uri: vscode.Uri.file(`/ws/src/${container}.cs`), range: new vscode.Range(3, 0, 6, 1) } }));
+        }
+        if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+        if (command === 'vscode.executeReferenceProvider') return [{ uri: vscode.Uri.file(oldPath), range: new vscode.Range(2, 0, 2, 3) }];
+        return [];
+      });
+      stub(vscode.workspace, 'findFiles', async () => []);
+
+      const startedAt = Date.now();
+      const result = await handleFindReferenceExcerpts({ symbols: ['GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+      const elapsed = Date.now() - startedAt;
+
+      assert.ok(elapsed < 2 * 150, `the three lookups shared one 150 ms budget (took ${elapsed} ms)`);
+      assert.deepEqual(result.skippedFiles, [oldPath]);
+    });
+
+    it('finds a moved file whose name holds glob characters by its exact name', async () => {
+      const oldPage = '/ws/old/[id].tsx';
+      const newPage = '/ws/app/[id].tsx';
+      missing.add(oldPage);
+      try {
+        stubCommands((command: string) => {
+          if (command === 'vscode.executeWorkspaceSymbolProvider') return declarationAt(formatterPath);
+          if (command === 'vscode.executeDocumentSymbolProvider') return bridgeSymbols;
+          if (command === 'vscode.executeReferenceProvider') return [{ uri: vscode.Uri.file(oldPage), range: new vscode.Range(2, 0, 2, 3) }];
+          return [];
+        });
+        let pattern = '';
+        stub(vscode.workspace, 'findFiles', async (glob: string) => {
+          pattern = glob;
+          return [vscode.Uri.file(newPage), vscode.Uri.file('/ws/app/xidy.tsx')]; // the wildcard also matches a look-alike
+        });
+        const opened: string[] = [];
+        stub(vscode.workspace, 'openTextDocument', async (uri: vscode.Uri) => {
+          opened.push(uri.fsPath);
+          return createMockDocument(['export default function Page() {', '  return bridge.GetExcerpts();', '}'].join('\n'), uri.fsPath, 'typescript');
+        });
+
+        const result = await handleFindReferenceExcerpts({ symbols: ['Bridge.GetExcerpts'], contextLines: 0, maxPerSymbol: 5 });
+
+        assert.equal(pattern, '**/?id?.tsx');
+        assert.ok(!opened.includes('/ws/app/xidy.tsx'), 'a file whose name only looks alike is not read');
+        assert.deepEqual(result.excerpts.map((e) => [e.filePath, e.startLine]), [[newPage, 2]]);
+        assert.deepEqual(result.skippedFiles, []);
+      } finally {
+        missing.delete(oldPage);
+      }
+    });
+
     it('reads references in a file the index names at its old path by the identifier, keeping the others', async () => {
       let referenceQueries = 0;
       stubCommands((command: string) => {

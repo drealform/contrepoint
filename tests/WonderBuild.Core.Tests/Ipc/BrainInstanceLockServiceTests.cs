@@ -12,11 +12,57 @@ public class BrainInstanceLockServiceTests
 
         public void Dispose()
         {
-            if (File.Exists(DbPath))
+            foreach (string file in new[] { DbPath, BrainInstanceLockService.LockFilePathFor(DbPath) })
             {
-                try { File.Delete(DbPath); } catch { }
+                if (File.Exists(file))
+                {
+                    try { File.Delete(file); } catch { }
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Two apps on one profile whose mutexes do not see each other, as on Linux and macOS, where a Local\ mutex is scoped
+    /// to the Unix session and each app VS Code starts gets its own: the profile's lock file still keeps the second out.
+    /// </summary>
+    [Fact]
+    public void TryAcquire_SameProfile_WithMutexesThatDoNotMeet_FailsOnTheLockFile()
+    {
+        using var env = new LockEnvironment();
+        Assert.True(BrainInstanceLockService.TryAcquire(env.DbPath, out var firstLock, out _, env.MutexName));
+        try
+        {
+            bool second = BrainInstanceLockService.TryAcquire(env.DbPath, out var secondLock, out var conflict, $"other_session_{Guid.NewGuid():N}");
+
+            Assert.False(second);
+            Assert.Null(secondLock);
+            Assert.Contains("lock file", conflict);
+            Assert.True(File.Exists(BrainInstanceLockService.LockFilePathFor(env.DbPath)));
+        }
+        finally
+        {
+            firstLock!.Dispose();
+        }
+
+        // Released with the app: the next one (another session's mutex again) gets the profile.
+        Assert.True(BrainInstanceLockService.TryAcquire(env.DbPath, out var thirdLock, out _, $"other_session_{Guid.NewGuid():N}"));
+        thirdLock!.Dispose();
+    }
+
+    [Fact]
+    public void TryAcquire_AConflictOnTheMutex_LeavesTheLockFileFree()
+    {
+        using var env = new LockEnvironment();
+        // Another app holds only the mutex (an older version without the lock file, on Windows).
+        using var held = new Mutex(initiallyOwned: true, env.MutexName, out bool created);
+        Assert.True(created);
+
+        Assert.False(BrainInstanceLockService.TryAcquire(env.DbPath, out _, out _, env.MutexName));
+
+        // The refused attempt let go of the lock file it had taken.
+        using var probe = new FileStream(BrainInstanceLockService.LockFilePathFor(env.DbPath), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        held.ReleaseMutex();
     }
 
     [Fact]
