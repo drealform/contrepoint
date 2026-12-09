@@ -23,20 +23,48 @@ public sealed partial class ModelChoiceViewModel : ViewModelBase, IModelChoice
         ArgumentNullException.ThrowIfNull(startFrom);
         _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
         AvailableProfiles = startFrom.AvailableProfiles;
-        AvailableReasoningLevels = startFrom.AvailableReasoningLevels;
         _selectedProfileName = startFrom.SelectedProfileName;
-        _selectedReasoningLevel = startFrom.SelectedReasoningLevel;
+        _reasoningLevel = startFrom.SelectedReasoningLevel;
+        AvailableReasoningLevels = new ObservableCollection<string>(ThinkingLevels.For(Profile));
     }
 
     public ObservableCollection<string> AvailableProfiles { get; }
+
+    /// <summary>The levels this choice's profile takes: its own list, since its profile can differ from the app's.</summary>
     public ObservableCollection<string> AvailableReasoningLevels { get; }
+
+    public int ReasoningSliderMaximum => Math.Max(0, AvailableReasoningLevels.Count - 1);
 
     [GenProp]
     private string? _selectedProfileName;
 
-    [GenProp]
-    [AlsoNotify(nameof(ReasoningSliderIndex))]
-    private string _selectedReasoningLevel;
+    partial void OnSelectedProfileNameChanged(string? value)
+    {
+        ReasoningLevelCollection.Sync(AvailableReasoningLevels, ThinkingLevels.For(Profile));
+        OnPropertyChanged(nameof(ReasoningSliderMaximum));
+        OnPropertyChanged(nameof(SelectedReasoningLevel));
+        OnPropertyChanged(nameof(ReasoningSliderIndex));
+    }
+
+    private string _reasoningLevel;
+
+    /// <summary>
+    /// The level chosen, or the closest one the profile takes when it lacks it; the choice is kept for a profile that
+    /// has it (as the app's, <see cref="AgentProfileService.SelectedReasoningLevel"/>).
+    /// </summary>
+    public string SelectedReasoningLevel
+    {
+        get => ThinkingLevels.Nearest(_reasoningLevel, AvailableReasoningLevels);
+        set
+        {
+            if (string.IsNullOrEmpty(value)
+                || string.Equals(value, _reasoningLevel, StringComparison.Ordinal)
+                || string.Equals(value, SelectedReasoningLevel, StringComparison.Ordinal)) return;
+            _reasoningLevel = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ReasoningSliderIndex));
+        }
+    }
 
     public int ReasoningSliderIndex
     {

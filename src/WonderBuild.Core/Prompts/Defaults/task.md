@@ -40,7 +40,7 @@ RULES:
    - CreateFile | ReplaceFile (only when most of a file changes) | DeleteFile: 'anchor' = '', 'symbol' = file name.
    Code that is only removed uses a Delete action, never a Replace with no text. InsertBefore adds new members only; changed logic inside a method replaces that block or the whole method.
 4. ORDER: Emit one direct change set in 'changes'; add 'options' only when the user asks for alternatives. Order changes via 'needs' (a created file before the changes that use it). Fill 'provides' and 'consumes' for every change; [] if none.
-5. CONTEXT: Reference only members you can see in the provided files, the symbol outline or earlier changes. When a change needs code you cannot see, list its file in 'missing_files' instead of guessing, by its exact path from the symbol outline or the PROJECT FILE INVENTORY, whose lines read 'folder: file, file' (path = folder/file); otherwise [].
+5. CONTEXT: Reference only members you can see in the provided files, the symbol outline or earlier changes. When a change needs code you cannot see, list its file in 'missing_files' instead of guessing, by its exact path from the symbol outline or the PROJECT FILE INVENTORY, whose lines read 'folder: file, file' (path = folder/file); otherwise []. While 'missing_files' is not empty, plan no change that needs a listed file.
 6. REPORT: Keep 'notes' to 1-2 sentences. In 'risks', name what the user must check before applying: users of a changed value you kept unchanged on purpose, sites outside the files you were given, and assumptions you could not verify; [] only when there are none.
 
 [----- task.planning.terminal -----]

@@ -153,7 +153,7 @@ public sealed partial class ModelBenchmarkModalViewNode
             FillOption(_filterDropdown, _viewModel.AvailableCategoryFilters, _viewModel.SelectedCategoryFilter);
             FillOption(_judgeModeDropdown, _viewModel.AvailableJudgeModes, _viewModel.SelectedJudgeMode);
             FillOption(_judgeProfileDropdown, _viewModel.AvailableProfileNames, _viewModel.SelectedJudgeProfile);
-            FillOption(_judgeThinkingDropdown, _viewModel.AvailableReasoningLevels, _viewModel.SelectedJudgeReasoningEffort);
+            FillOption(_judgeThinkingDropdown, _viewModel.AvailableJudgeReasoningLevels, _viewModel.SelectedJudgeReasoningEffort);
             FillOption(_boardGroupDropdown, _viewModel.AvailableCategoryFilters, _viewModel.LeaderboardGroup);
             FillOption(_boardLevelDropdown, _viewModel.AvailableLeaderboardLevels, _viewModel.LeaderboardLevel);
             FillOption(_boardMetricDropdown, _viewModel.AvailableLeaderboardMetrics, _viewModel.LeaderboardMetric);
@@ -167,6 +167,23 @@ public sealed partial class ModelBenchmarkModalViewNode
         finally
         {
             _suppressCallbacks = false;
+        }
+    }
+
+    /// <summary>The thinking dropdowns, with the levels the subject and judge profiles take (they follow the profiles).</summary>
+    private void SyncThinkingDropdowns()
+    {
+        if (_viewModel == null) return;
+        bool wasSuppressed = _suppressCallbacks;
+        _suppressCallbacks = true;
+        try
+        {
+            FillOption(_thinkingDropdown, _viewModel.AvailableReasoningLevels, _viewModel.SelectedReasoningEffort);
+            FillOption(_judgeThinkingDropdown, _viewModel.AvailableJudgeReasoningLevels, _viewModel.SelectedJudgeReasoningEffort);
+        }
+        finally
+        {
+            _suppressCallbacks = wasSuppressed;
         }
     }
 

@@ -16,6 +16,7 @@ using WonderBuild.Core.Llm;
 using WonderBuild.Core.Prompts;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Common.Abstractions;
+using WonderBuild.Presentation.Services;
 
 namespace WonderBuild.Presentation.ViewModels;
 
@@ -95,10 +96,14 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
     public event Action? RequestClose;
 
     public ObservableCollection<string> AvailableProfileNames { get; } = new();
-    /// <summary>The thinking levels a run or its judge can use: every level, lowest first.</summary>
+    /// <summary>Every thinking level, lowest first (the leaderboard's filter and legend).</summary>
     public static IReadOnlyList<string> ReasoningLevelChoices => ThinkingLevels.All;
 
+    /// <summary>The levels the subject profile takes (<see cref="ThinkingLevels.For(ModelProviderConfig?)"/>).</summary>
     public ObservableCollection<string> AvailableReasoningLevels { get; } = new(ReasoningLevelChoices);
+
+    /// <summary>The levels the judge takes: the dedicated judge profile's, or the subject's when it judges itself.</summary>
+    public ObservableCollection<string> AvailableJudgeReasoningLevels { get; } = new(ReasoningLevelChoices);
     public ObservableCollection<string> AvailableCategoryFilters { get; } = new() { "All", "Hydration", "Plan", "Coding" };
     public ObservableCollection<string> AvailableJudgeModes { get; } = new() { "Dedicated Profile", "Self-Judge", "Mechanical Only" };
     public ObservableCollection<BenchmarkCaseDisplayItem> CaseResults { get; } = new();
@@ -285,8 +290,36 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
         }
     }
 
-    partial void OnSelectedSubjectProfileChanged(string value) => RaiseCommandStates();
-    partial void OnSelectedJudgeModeChanged(string value) => OnPropertyChanged(nameof(ShowJudgeThinkingPicker));
+    partial void OnSelectedSubjectProfileChanged(string value)
+    {
+        RaiseCommandStates();
+        SyncReasoningLevels();
+    }
+
+    partial void OnSelectedJudgeModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(ShowJudgeThinkingPicker));
+        SyncReasoningLevels();
+    }
+
+    partial void OnSelectedJudgeProfileChanged(string value) => SyncReasoningLevels();
+
+    /// <summary>
+    /// The thinking pickers offer the levels of the profiles they run: the subject's, and the judge's. A level the
+    /// profile lacks moves to the closest one it has, before it leaves the list.
+    /// </summary>
+    private void SyncReasoningLevels()
+    {
+        ModelProviderConfig? subject = FindProfile(SelectedSubjectProfile);
+        IReadOnlyList<string> subjectLevels = ThinkingLevels.For(subject);
+        ReasoningLevelCollection.Sync(AvailableReasoningLevels, subjectLevels,
+            () => SelectedReasoningEffort = ThinkingLevels.Nearest(SelectedReasoningEffort, subjectLevels));
+
+        ModelProviderConfig? judge = SelectedJudgeMode == "Dedicated Profile" ? FindProfile(SelectedJudgeProfile) : subject;
+        IReadOnlyList<string> judgeLevels = ThinkingLevels.For(judge);
+        ReasoningLevelCollection.Sync(AvailableJudgeReasoningLevels, judgeLevels,
+            () => SelectedJudgeReasoningEffort = ThinkingLevels.Nearest(SelectedJudgeReasoningEffort, judgeLevels));
+    }
     partial void OnIsRunningChanged(bool value)
     {
         OnPropertyChanged(nameof(CanDeleteSelectedRun));
@@ -364,9 +397,7 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
             ?? SelectedSubjectProfile;
 
         SelectedJudgeMode = AvailableProfileNames.Count > 1 ? "Dedicated Profile" : "Self-Judge";
-        SelectedReasoningEffort = _settingsManager.Current.LastReasoningLevel is { Length: > 0 } lvl && AvailableReasoningLevels.Contains(lvl)
-            ? lvl
-            : "None";
+        SelectedReasoningEffort = ThinkingLevels.Nearest(_settingsManager.Current.LastReasoningLevel, AvailableReasoningLevels);
 
         LoadFixtures();
         _ = LoadHistoryAsync();
@@ -963,7 +994,7 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
         return total;
     }
 
-    private ModelProviderConfig? FindProfile(string name) =>
+    private ModelProviderConfig? FindProfile(string? name) =>
         _profiles.FirstOrDefault(p => string.Equals(p.ProfileName, name, StringComparison.OrdinalIgnoreCase));
 
     private List<BenchmarkFixture> FilterFixtures(string filter) => filter switch

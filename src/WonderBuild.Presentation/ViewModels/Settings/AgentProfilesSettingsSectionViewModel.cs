@@ -45,6 +45,20 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
 
     public ObservableCollection<string> AvailableThinkingLevels { get; } = new(ThinkingLevelChoices);
 
+    /// <summary>
+    /// What a per-phase thinking level can be set to on a profile with the given levels: the prompt bar's choice, then
+    /// the levels the model takes (<see cref="ThinkingLevels.For(bool, bool)"/>). The level set now stays offered even
+    /// when the model lacks it, so opening Settings never drops it.
+    /// </summary>
+    public static IReadOnlyList<string> ThinkingLevelChoicesFor(bool hasNone, bool hasMinimal, string? current)
+    {
+        IReadOnlyList<string> available = ThinkingLevels.For(hasNone, hasMinimal);
+        string? kept = ThinkingLevels.Canonical(current);
+        var choices = new List<string>(ThinkingLevels.All.Count + 1) { UseSelectedOption };
+        choices.AddRange(ThinkingLevels.All.Where(l => available.Contains(l) || string.Equals(l, kept, StringComparison.Ordinal)));
+        return choices;
+    }
+
     /// <summary>The request presets in dropdown order, ending with Custom (keeps the settings and opens the advanced options).</summary>
     public IReadOnlyList<string> AvailableRequestPresets => ProfileRequestPresets.PresetNames;
 
@@ -109,6 +123,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
         }
 
         RefreshFallbackProfileList();
+        RefreshThinkingLevelChoices();
 
         ActiveProfileName = settings.ActiveProfileName;
         SelectedProfile = Profiles.FirstOrDefault(p => string.Equals(p.ProfileName, ActiveProfileName, StringComparison.OrdinalIgnoreCase))
@@ -263,6 +278,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     {
         RaiseCommandStates();
         RefreshFallbackProfileList();
+        RefreshThinkingLevelChoices();
     }
 
     private void OnProfileItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -275,7 +291,41 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             }
             RefreshFallbackProfileList();
         }
+
+        if (e.PropertyName is nameof(AgentProfileItemViewModel.ProfileName)
+            or nameof(AgentProfileItemViewModel.HasNone)
+            or nameof(AgentProfileItemViewModel.HasMinimal)
+            or nameof(AgentProfileItemViewModel.DiscoveryProfileName)
+            or nameof(AgentProfileItemViewModel.SynthesisProfileName)
+            or nameof(AgentProfileItemViewModel.DiscoveryReasoningEffort)
+            or nameof(AgentProfileItemViewModel.SynthesisReasoningEffort)
+            or nameof(AgentProfileItemViewModel.PlanningReasoningEffort))
+        {
+            RefreshThinkingLevelChoices();
+        }
     }
+
+    /// <summary>
+    /// Gives every profile its phase thinking choices: Phase 0 and Phase 2 offer the levels of the profile they run on
+    /// (their own profile when none is set), planning this profile's.
+    /// </summary>
+    private void RefreshThinkingLevelChoices()
+    {
+        foreach (var item in Profiles)
+        {
+            var discovery = FindProfileItem(item.DiscoveryProfileName) ?? item;
+            var synthesis = FindProfileItem(item.SynthesisProfileName) ?? item;
+            item.SetThinkingLevelChoices(
+                ThinkingLevelChoicesFor(discovery.HasNone, discovery.HasMinimal, item.DiscoveryReasoningEffort),
+                ThinkingLevelChoicesFor(synthesis.HasNone, synthesis.HasMinimal, item.SynthesisReasoningEffort),
+                ThinkingLevelChoicesFor(item.HasNone, item.HasMinimal, item.PlanningReasoningEffort));
+        }
+    }
+
+    private AgentProfileItemViewModel? FindProfileItem(string? name) =>
+        string.IsNullOrWhiteSpace(name) || name.StartsWith('[')
+            ? null
+            : Profiles.FirstOrDefault(p => string.Equals(p.ProfileName, name, StringComparison.OrdinalIgnoreCase));
 
     private void PropagateProfileRename(AgentProfileItemViewModel changed)
     {

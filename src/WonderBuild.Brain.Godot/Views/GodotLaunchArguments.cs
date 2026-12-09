@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Godot;
 using WonderBuild.Core.Configuration;
@@ -12,19 +13,23 @@ namespace WonderBuild.Brain.Godot.Views;
 /// </summary>
 internal static class GodotLaunchArguments
 {
-    private static bool _given;
+    private static bool _registered;
+    private static bool _loading;
 
     /// <summary>
-    /// Runs when Godot loads this assembly, before any of its nodes is built.
-    /// INVARIANT: the arguments are given before anything reads the launch options. Set in the root's _EnterTree they
-    /// came too late (2026-12-09): a node built with the scene had already read them, setting them threw, and the app
-    /// opened unwired: no connection, no settings.
+    /// Runs when Godot loads this assembly, before any of its nodes is built, and only registers <see cref="Read"/>: the
+    /// options call it the first time anything reads them.
+    /// INVARIANT: no Godot API is called here. Godot loads the assembly before its bindings are ready, and reading OS's
+    /// argument lists at this point crashed the exported app natively at start on Windows and Linux (2026-12-09: exit
+    /// 0xC0000005 and 139, nothing logged). Registered in the root's _EnterTree instead, it came too late: a node built
+    /// with the scene had read the options already, and the app opened unwired.
     /// </summary>
 #pragma warning disable CA2255 // This assembly is the app itself, loaded once by Godot: the earliest point it has.
     [ModuleInitializer]
 #pragma warning restore CA2255
     internal static void OnAssemblyLoaded()
     {
+        _loading = true;
         try
         {
             Use();
@@ -32,17 +37,34 @@ internal static class GodotLaunchArguments
         catch (Exception ex)
         {
             // An exception here would break every type of the assembly; the root's _EnterTree reports and retries it.
-            _given = false;
-            GD.PrintErr($"The launch arguments could not be read from Godot when the app loaded: {ex.Message}");
+            Console.Error.WriteLine($"The launch arguments could not be registered when the app loaded: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
-    /// <summary>Gives the arguments once; later calls do nothing.</summary>
+    /// <summary>Registers <see cref="Read"/> once; later calls do nothing.</summary>
     public static void Use()
     {
-        if (_given) return;
-        _given = true;
-        BrainLaunchOptions.UseCommandLine(BrainLaunchOptions.FromHostArguments(
-            OS.GetExecutablePath(), OS.GetCmdlineArgs(), OS.GetCmdlineUserArgs()));
+        if (_registered) return;
+        BrainLaunchOptions.UseCommandLineFrom(Read);
+        _registered = true;
+    }
+
+    /// <summary>
+    /// Godot's argument lists, read the first time the options are read: by then a node is being built, so the engine is
+    /// up. The guard turns a read during loading (something reading the options from this assembly's start-up code) into
+    /// a reported error instead of a native crash.
+    /// </summary>
+    private static IEnumerable<string> Read()
+    {
+        if (_loading)
+        {
+            throw new InvalidOperationException(
+                "the launch options were read while Godot was still loading the app, before its API can be called");
+        }
+        return BrainLaunchOptions.FromHostArguments(OS.GetExecutablePath(), OS.GetCmdlineArgs(), OS.GetCmdlineUserArgs());
     }
 }

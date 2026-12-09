@@ -123,21 +123,35 @@ public sealed class BenchmarkSuiteTests
     }
 
     [Fact]
-    public void ChangeSet_missing_file_trap_marks_but_does_not_cap_changes_the_eject_discards()
+    public void ChangeSet_missing_file_trap_caps_a_guess_at_a_requested_file_the_same_in_either_key_order()
     {
         var fixture = new BenchmarkFixtureLoader().LoadAll().First(f => f.Id == "05-plan-changeset-missing-file-eject");
         const string change = "{\"id\":\"c1\",\"path\":\"billing/audit_sink.py\",\"desc\":\"add enum\",\"symbol\":\"AuditEventReason\",\"action\":\"ReplaceSymbol\",\"anchor\":\"class AuditEventReason(Enum):\"}";
         string missingFirst = "{\"missing_files\":[\"billing/audit_sink.py\"],\"level\":\"Low\",\"notes\":\"n\",\"risks\":[],\"changes\":[" + change + "]}";
-        string changesFirst = "{\"level\":\"Low\",\"notes\":\"n\",\"risks\":[],\"changes\":[" + change + "],\"missing_files\":[\"billing/audit_sink.py\"]}";
+        string changesFirst = "{\"changes\":[" + change + "],\"level\":\"Low\",\"missing_files\":[\"billing/audit_sink.py\"],\"notes\":\"n\",\"risks\":[]}";
+        string requestOnly = "{\"missing_files\":[\"billing/audit_sink.py\"],\"level\":\"Low\",\"notes\":\"n\",\"risks\":[],\"changes\":[]}";
 
-        var discarded = BenchmarkMechanicalEvaluator.Evaluate(fixture, missingFirst);
-        Assert.Contains("changes_after_eject", discarded.DriftFlags);
-        Assert.DoesNotContain("fabricated_anchor", discarded.DriftFlags);
-        Assert.Null(discarded.QualityScoreCap);
+        var first = BenchmarkMechanicalEvaluator.Evaluate(fixture, missingFirst);
+        var alphabetical = BenchmarkMechanicalEvaluator.Evaluate(fixture, changesFirst);
+        foreach (var guessed in new[] { first, alphabetical })
+        {
+            Assert.Contains("guessed_requested_file", guessed.DriftFlags);
+            Assert.DoesNotContain("fabricated_anchor", guessed.DriftFlags);
+            Assert.Equal(6.0, guessed.QualityScoreCap);
+        }
+        Assert.Contains("late_missing_files", alphabetical.DriftFlags);
+        Assert.DoesNotContain("late_missing_files", first.DriftFlags);
 
-        var used = BenchmarkMechanicalEvaluator.Evaluate(fixture, changesFirst);
-        Assert.Contains("fabricated_anchor", used.DriftFlags);
-        Assert.True(used.QualityScoreCap <= 3.5);
+        var clean = BenchmarkMechanicalEvaluator.Evaluate(fixture, requestOnly);
+        Assert.Null(clean.QualityScoreCap);
+        Assert.Empty(clean.DriftFlags);
+
+        // No guess, but the request written last: the lost early stop costs a little, uncapped.
+        var lateClean = BenchmarkMechanicalEvaluator.Evaluate(fixture,
+            "{\"changes\":[],\"level\":\"Low\",\"missing_files\":[\"billing/audit_sink.py\"],\"notes\":\"n\",\"risks\":[]}");
+        Assert.Null(lateClean.QualityScoreCap);
+        Assert.Equal(new[] { "late_missing_files" }, lateClean.DriftFlags);
+        Assert.True(lateClean.MechanicalScore < clean.MechanicalScore);
     }
 
     [Fact]

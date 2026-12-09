@@ -16,6 +16,8 @@ public interface IAgentProfileModel
     bool ForcedToolChoiceOnlyWithoutReasoning { get; set; }
     bool SendJsonSchemaInPrompt { get; set; }
     bool PassReasoningEffort { get; set; }
+    bool HasNone { get; set; }
+    bool HasMinimal { get; set; }
     bool KeepProxyChats { get; set; }
     bool CacheRunContext { get; set; }
     bool CacheDiscoveryOutline { get; set; }

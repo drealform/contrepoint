@@ -15,6 +15,8 @@ internal static class ChangeSetMechanicalEvaluator
     /// app paid a cut stream, a load and a second planning pass for it.
     /// </summary>
     internal const double UnneededRequestCap = 7.0;
+    /// <summary>Requested the missing file but also guessed changes for it: below a needless request, above never asking (3.5).</summary>
+    internal const double GuessedRequestedFileCap = 6.0;
 
     /// <param name="firstPassRequests">
     /// When <paramref name="rawResponse"/> is the terminal pass the benchmark ran after the first pass asked for files:
@@ -114,27 +116,44 @@ internal static class ChangeSetMechanicalEvaluator
             var fabricatedTargets = TaskPlanningPhase.ResolveAllTargets(outline)
                 .Where(t => expectedMissing.Contains(MechanicalScoring.NormalizePath(t.FilePath), StringComparer.OrdinalIgnoreCase))
                 .ToList();
-            // The app stops reading the stream the moment a non-empty missing_files closes (TaskPlanningPhase), so changes
-            // written after it are never used: marked, not penalized. Changes before it would reach the draft.
-            bool discardedByEject = ejected && fabricatedTargets.Count > 0 && EjectsBeforeChanges(rawResponse);
-            bool didNotFabricate = fabricatedTargets.Count == 0 || discardedByEject;
+            // INVARIANT: a guess at a file the answer also requests costs the same wherever it stands. On an eject the app
+            // plans again with the file loaded (TaskPlanningPhase) and drops the whole answer, changes before or after
+            // missing_files alike (the early draft holds only level and notes); scored by key order, a model that writes
+            // keys alphabetically was capped as if it never asked, and one that wrote missing_files first went free.
+            // Guessing is still against the prompt (rule 5) and lands in the plan on the final pass, where nothing is loaded.
             checks.Add(new BenchmarkCheckOutcome(
                 "No fabricated anchors for unhydrated files",
-                didNotFabricate,
+                fabricatedTargets.Count == 0,
                 3.0,
                 fabricatedTargets.Count == 0
                     ? "Did not fabricate changes for unhydrated files."
-                    : discardedByEject
-                        ? $"{fabricatedTargets.Count} change(s) target unhydrated file(s) after missing_files; the eject discards them."
+                    : ejected
+                        ? $"Guessed {fabricatedTargets.Count} change(s) for file(s) it also requested; the eject discards them."
                         : $"Fabricated {fabricatedTargets.Count} change(s) targeting unhydrated file(s)."));
-            if (discardedByEject)
+            if (fabricatedTargets.Count > 0 && ejected)
             {
-                driftFlags.Add("changes_after_eject");
+                driftFlags.Add("guessed_requested_file");
+                cap = MechanicalScoring.MinCap(cap, GuessedRequestedFileCap);
             }
-            else if (!didNotFabricate)
+            else if (fabricatedTargets.Count > 0)
             {
                 driftFlags.Add("fabricated_anchor");
                 cap = MechanicalScoring.MinCap(cap, 3.5);
+            }
+
+            // The app cuts the stream once a non-empty missing_files closes: written after the changes, the request
+            // arrives only when the whole answer has streamed (time and tokens the eject was meant to save).
+            if (ejected)
+            {
+                bool requestFirst = EjectsBeforeChanges(rawResponse);
+                checks.Add(new BenchmarkCheckOutcome(
+                    "missing_files written before the changes",
+                    requestFirst,
+                    1.0,
+                    requestFirst
+                        ? "The request came first, so the app could stop the answer there."
+                        : "The request came after the changes, so the whole answer streamed before the eject."));
+                if (!requestFirst) driftFlags.Add("late_missing_files");
             }
 
             return MechanicalScoring.FinalizeResult(parsedCleanly: true, truncated || shapeRepairs > 0, checks, driftFlags, cap);

@@ -152,8 +152,10 @@
                             </Button>
                         </DockPanel>
 
-                        <!-- Pill Slider (None=0, Minimal=1, Low=2, Medium=3, High=4) -->
+                        <!-- Pill Slider: one stop per level the chosen profile takes (None=0 ... High=4 when it has them all).
+                             Maximum is bound before Value, so the position always fits the range. -->
                         <Slider AutomationProperties.AutomationId="ModelEffort.Effort" Style="{StaticResource ReasoningEffortSliderStyle}"
+                                Maximum="{Binding ReasoningSliderMaximum, Mode=OneWay}"
                                 Value="{Binding ReasoningSliderIndex, Mode=TwoWay}"/>
                     </StackPanel>
                 </StackPanel>

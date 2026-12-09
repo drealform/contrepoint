@@ -236,7 +236,7 @@
                                 Visibility="{Binding ShowJudgeThinkingPicker, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="Judge Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.12}" Margin="0,0,0,4"/>
                         <ComboBox AutomationProperties.AutomationId="Benchmark.JudgeThinking"
-                                  ItemsSource="{Binding AvailableReasoningLevels}"
+                                  ItemsSource="{Binding AvailableJudgeReasoningLevels}"
                                   SelectedItem="{Binding SelectedJudgeReasoningEffort, Mode=TwoWay}"
                                   IsEnabled="{Binding IsIdle}"
                                   Height="28"/>

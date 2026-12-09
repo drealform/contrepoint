@@ -249,6 +249,21 @@ jobs:
             Write-Host '::endgroup::'
           }
 
+          # A crash (killed by a signal: exit code 128 + the signal) leaves no log: run it once more under the debugger and
+          # print where it stopped, the native stack of every thread. The first stop may be a fault .NET handles itself
+          # (a null reference), so the stack is printed again at the next one.
+          if ($finished -and $process.ExitCode -ge 128 -and ($IsLinux -or $IsMacOS)) {
+            Write-Host "::group::Native backtrace of the crash (exit code $($process.ExitCode))"
+            $debugArguments = @('--headless', '--', '--wb-brain', $selfTest, '--profile-root', (Join-Path $env:RUNNER_TEMP 'selftest-debug-profile'), '--hands-pipe', 'ContrepointSelfTestDebug')
+            if ($IsLinux) {
+              if (-not (Get-Command gdb -ErrorAction SilentlyContinue)) { sudo apt-get install -y -q gdb 2>&1 | Select-Object -Last 1 }
+              timeout 150 gdb -batch -nx -ex 'set pagination off' -ex run -ex 'bt 40' -ex 'thread apply all bt 15' -ex continue -ex 'bt 40' --args $program @debugArguments 2>&1 | Select-Object -Last 400
+            } else {
+              lldb --batch -o run -o 'bt all' -o continue -o 'bt' -k 'bt all' -- $program @debugArguments 2>&1 | Select-Object -Last 400
+            }
+            Write-Host '::endgroup::'
+          }
+
           if (-not $finished) { throw "The self-test did not finish within 3 minutes; see the output and log above." }
           if ($process.ExitCode -ne 0) { throw "The self-test failed after $seconds s (exit code $($process.ExitCode)); see the output and log above." }
           Write-Host "Self-test passed in $seconds s."

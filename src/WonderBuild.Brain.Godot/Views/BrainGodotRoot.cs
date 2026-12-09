@@ -97,7 +97,7 @@ public partial class BrainGodotRoot : Control
 
     public override void _EnterTree()
     {
-        // Given when the assembly loaded (GodotLaunchArguments); this only retries one that failed there.
+        // Registered when the assembly loaded (GodotLaunchArguments); this only retries one that failed there.
         GodotLaunchArguments.Use();
         // First code of the app to read the launch options (the settings read them for the profile root).
         if (!TryReadLaunchOptions()) return;

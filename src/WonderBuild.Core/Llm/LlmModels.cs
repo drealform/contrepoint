@@ -140,6 +140,11 @@ namespace WonderBuild.Core.Llm
         // from API requests (useful for models or providers rejecting reasoning_effort).
         public bool PassReasoningEffort { get; init; } = true;
 
+        // The model takes the None and Minimal thinking levels; a level it lacks is left out of every effort picker
+        // while this profile is chosen (ThinkingLevels.For). On by default, so a saved profile keeps every level.
+        public bool HasNone { get; init; } = true;
+        public bool HasMinimal { get; init; } = true;
+
         // The endpoint is a local proxy, which keeps a call's proxy chat and continues it later
         // (wb_keep_chat / wb_continue_chat). Only then are those fields sent: real OpenAI-compatible APIs reject them.
         public bool KeepProxyChats { get; init; } = false;

@@ -74,6 +74,8 @@ public partial class SettingsModalViewNode : Control
     [Export] private Label _requestPresetHint = null!;
     [Export] private CheckBox _streamingCheck = null!;
     [Export] private CheckBox _passReasoningEffortCheck = null!;
+    [Export] private CheckBox _hasNoneCheck = null!;
+    [Export] private CheckBox _hasMinimalCheck = null!;
     [Export] private FoldableContainer _advancedRequestFold = null!;
     [Export] private CheckBox _supportsForcedToolChoiceCheck = null!;
     [Export] private CheckBox _toolsOnlyWithoutReasoningCheck = null!;
@@ -231,6 +233,8 @@ public partial class SettingsModalViewNode : Control
         ArgumentNullException.ThrowIfNull(_requestPresetHint);
         ArgumentNullException.ThrowIfNull(_streamingCheck);
         ArgumentNullException.ThrowIfNull(_passReasoningEffortCheck);
+        ArgumentNullException.ThrowIfNull(_hasNoneCheck);
+        ArgumentNullException.ThrowIfNull(_hasMinimalCheck);
         ArgumentNullException.ThrowIfNull(_advancedRequestFold);
         ArgumentNullException.ThrowIfNull(_supportsForcedToolChoiceCheck);
         ArgumentNullException.ThrowIfNull(_toolsOnlyWithoutReasoningCheck);

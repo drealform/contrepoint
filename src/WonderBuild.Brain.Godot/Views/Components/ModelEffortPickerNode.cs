@@ -110,6 +110,7 @@ public sealed partial class ModelEffortPickerNode : Node
         _canChoose = canChoose ?? (() => true);
         _choice.PropertyChanged += OnChoiceChanged;
         _choice.AvailableProfiles.CollectionChanged += OnProfilesChanged;
+        _choice.AvailableReasoningLevels.CollectionChanged += OnReasoningLevelsChanged;
         Refresh();
     }
 
@@ -119,6 +120,7 @@ public sealed partial class ModelEffortPickerNode : Node
         {
             _choice.PropertyChanged -= OnChoiceChanged;
             _choice.AvailableProfiles.CollectionChanged -= OnProfilesChanged;
+            _choice.AvailableReasoningLevels.CollectionChanged -= OnReasoningLevelsChanged;
             _choice = null;
         }
 
@@ -232,6 +234,15 @@ public sealed partial class ModelEffortPickerNode : Node
     }
 
     private void OnChoiceChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+
+    // The chosen profile's levels changed (it lacks None or Minimal): the slider gets one step per level.
+    private void OnReasoningLevelsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_choice == null || !_isAttached) return;
+        _effortSlider.StepCount = Math.Max(2, _choice.AvailableReasoningLevels.Count);
+        _effortSlider.QueueRedraw();
+        Refresh();
+    }
 
     private void OnProfilesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {

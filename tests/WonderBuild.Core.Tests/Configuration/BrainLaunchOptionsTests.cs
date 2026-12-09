@@ -38,6 +38,49 @@ public sealed class BrainLaunchOptionsTests
     }
 
     [Fact]
+    public void UseCommandLineFrom_AfterTheOptionsWereRead_IsRefused()
+    {
+        _ = BrainLaunchOptions.Current;
+
+        Assert.Throws<InvalidOperationException>(() => BrainLaunchOptions.UseCommandLineFrom(() => new[] { "Brain", "--self-test" }));
+    }
+
+    /// <summary>
+    /// Godot's source is registered while the app's assembly loads and read only when the options are first read (its API
+    /// cannot be called at load): it is called once, and its list is kept.
+    /// </summary>
+    [Fact]
+    public void HostCommandLine_ReadsItsSourceOnFirstUse_Once()
+    {
+        var line = new HostCommandLine();
+        int calls = 0;
+        line.SetSource(() => { calls++; return new[] { "app", "--self-test" }; });
+
+        Assert.Equal(0, calls); // registering reads nothing
+        Assert.Equal(new[] { "app", "--self-test" }, line.Get(() => new[] { "process" }));
+        Assert.Equal(new[] { "app", "--self-test" }, line.Get(() => new[] { "process" }));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void HostCommandLine_ASourceThatFails_FallsBackToTheProcessArguments_AndIsNotCalledAgain()
+    {
+        var line = new HostCommandLine();
+        int calls = 0;
+        line.SetSource(() => { calls++; throw new InvalidOperationException("not ready"); });
+
+        Assert.Equal(new[] { "process" }, line.Get(() => new[] { "process" }));
+        Assert.Equal(new[] { "process" }, line.Get(() => new[] { "process" }));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void HostCommandLine_WithoutAHostList_IsTheProcessArguments()
+    {
+        Assert.Equal(new[] { "process" }, new HostCommandLine().Get(() => new[] { "process" }));
+    }
+
+    [Fact]
     public void CommandLine_IsACopy()
     {
         string[] first = BrainLaunchOptions.CommandLine;

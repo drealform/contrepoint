@@ -100,7 +100,11 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
         PromptType.Bug,
         PromptType.Ask
     };
+    /// <summary>The levels the chosen profile's model takes, lowest first (follows the profile and its settings).</summary>
     public ObservableCollection<string> AvailableReasoningLevels { get; } = new(AgentProfileService.ReasoningLevels);
+
+    /// <summary>The effort slider's last position: one less than the levels the chosen profile has.</summary>
+    public int ReasoningSliderMaximum => Math.Max(0, AvailableReasoningLevels.Count - 1);
     public ObservableCollection<ScopeSelectionItemViewModel> AvailableScopes { get; } = new();
 
     /// <summary>Scope rows the Scope dropdown shows before its list scrolls (WPF and Godot).</summary>
@@ -468,6 +472,7 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
         _profiles = profiles;
         _profiles.SelectionChanged += OnProfileSelectionChanged;
         _profiles.ActiveProfileChanged += OnActiveProfileSwitched;
+        ReasoningLevelCollection.Sync(AvailableReasoningLevels, _profiles.AvailableReasoningLevels);
 
         if (_peripheralSync != null)
         {
@@ -488,7 +493,10 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
 
     private void OnProfileSelectionChanged()
     {
+        ReasoningLevelCollection.Sync(AvailableReasoningLevels, _profiles.AvailableReasoningLevels);
         OnPropertyChanged(nameof(SelectedProfileName));
+        // The slider's range before its position, so the position always fits the range it is set in.
+        OnPropertyChanged(nameof(ReasoningSliderMaximum));
         OnPropertyChanged(nameof(SelectedReasoningLevel));
         OnPropertyChanged(nameof(ReasoningSliderIndex));
     }

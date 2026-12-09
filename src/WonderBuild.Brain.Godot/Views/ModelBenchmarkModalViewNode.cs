@@ -127,6 +127,8 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.CaseResults.CollectionChanged += OnCasesChanged;
         _viewModel.SavedRuns.CollectionChanged += OnSavedRunsChanged;
+        _viewModel.AvailableReasoningLevels.CollectionChanged += OnReasoningLevelsChanged;
+        _viewModel.AvailableJudgeReasoningLevels.CollectionChanged += OnReasoningLevelsChanged;
         _viewModel.RequestClose += OnRequestClose;
 
         _palette = CelestialThemePalette.Get(UserSettingsManager.Instance.Current.GraphTheme);
@@ -146,6 +148,8 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.CaseResults.CollectionChanged -= OnCasesChanged;
             _viewModel.SavedRuns.CollectionChanged -= OnSavedRunsChanged;
+            _viewModel.AvailableReasoningLevels.CollectionChanged -= OnReasoningLevelsChanged;
+            _viewModel.AvailableJudgeReasoningLevels.CollectionChanged -= OnReasoningLevelsChanged;
             _viewModel.RequestClose -= OnRequestClose;
             _viewModel.Dispose();
             _viewModel = null;
@@ -219,6 +223,10 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
             case nameof(ModelBenchmarkViewModel.Leaderboard):
                 SyncLeaderboard();
                 break;
+            case nameof(ModelBenchmarkViewModel.SelectedReasoningEffort):
+            case nameof(ModelBenchmarkViewModel.SelectedJudgeReasoningEffort):
+                SyncThinkingDropdowns();
+                break;
         }
         SyncStatus();
     }
@@ -226,6 +234,8 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
     private void OnCasesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncCasesTree();
 
     private void OnSavedRunsChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncHistoryLists();
+
+    private void OnReasoningLevelsChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncThinkingDropdowns();
 
     // --- Layout ---
 
@@ -396,8 +406,8 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
         });
         _judgeThinkingDropdown = AddField(judgeGroup, "Thinking", "Benchmark.JudgeThinking", 1f, idx =>
         {
-            if (!_suppressCallbacks && _viewModel != null && idx >= 0 && idx < _viewModel.AvailableReasoningLevels.Count)
-                _viewModel.SelectedJudgeReasoningEffort = _viewModel.AvailableReasoningLevels[(int)idx];
+            if (!_suppressCallbacks && _viewModel != null && idx >= 0 && idx < _viewModel.AvailableJudgeReasoningLevels.Count)
+                _viewModel.SelectedJudgeReasoningEffort = _viewModel.AvailableJudgeReasoningLevels[(int)idx];
         });
 
         var actionRow = new HBoxContainer();

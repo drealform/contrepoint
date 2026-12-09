@@ -38,7 +38,14 @@ public sealed class AgentProfileService : IAgentProfileProvider
     /// <summary>The profile chosen; null or empty until the settings are read (see <see cref="GetActiveProfileConfig"/>).</summary>
     public string? ActiveProfileName => _activeProfileName;
 
-    public string SelectedReasoningLevel => _reasoningLevel;
+    /// <summary>
+    /// The level prompts run with: the one chosen, or the closest level the active profile's model takes when it lacks
+    /// that one (<see cref="ThinkingLevels.Nearest"/>). The choice itself is kept, so a profile that has it gets it back.
+    /// </summary>
+    public string SelectedReasoningLevel => ThinkingLevels.Nearest(_reasoningLevel, AvailableReasoningLevels);
+
+    /// <summary>The levels the active profile's model takes, lowest first (<see cref="ThinkingLevels.For(ModelProviderConfig?)"/>).</summary>
+    public IReadOnlyList<string> AvailableReasoningLevels => ThinkingLevels.For(GetActiveProfileConfig());
 
     /// <summary>The chosen profile's configuration, or the first profile's when none matches it.</summary>
     public ModelProviderConfig? GetActiveProfileConfig()
@@ -77,7 +84,11 @@ public sealed class AgentProfileService : IAgentProfileProvider
     public bool SelectReasoningLevel(string level)
     {
         if (string.Equals(_reasoningLevel, level, StringComparison.Ordinal)) return false;
+        // The level shown already stands in for a choice the profile lacks: the choice is kept (a slider writing back
+        // its own position must not replace it), so a profile that has it gets it back.
+        if (string.Equals(SelectedReasoningLevel, level, StringComparison.Ordinal)) return false;
         _reasoningLevel = level;
+
         SelectionChanged?.Invoke();
         if (!string.IsNullOrEmpty(level)) _ = SaveReasoningLevelAsync(level);
         return true;

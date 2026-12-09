@@ -163,6 +163,7 @@ public partial class SettingsModalViewNode : Control
             {
                 _viewModel.ProfilesSection.SelectedProfile.DiscoveryProfileName = fallbacks[(int)idx];
                 UpdateCacheShapeNote(_viewModel.ProfilesSection.SelectedProfile);
+                RefillThinkingLevelDropdowns();
             }
         }
         _hydrationProfileDropdown.ItemSelected += OnHydrationSelected;
@@ -171,7 +172,7 @@ public partial class SettingsModalViewNode : Control
         void OnHydrationReasoningSelected(long idx)
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
-            var levels = _viewModel.ProfilesSection.AvailableThinkingLevels;
+            var levels = _viewModel.ProfilesSection.SelectedProfile.DiscoveryThinkingLevels;
             if (idx >= 0 && idx < levels.Count)
             {
                 _viewModel.ProfilesSection.SelectedProfile.DiscoveryReasoningEffort = levels[(int)idx];
@@ -188,6 +189,7 @@ public partial class SettingsModalViewNode : Control
             {
                 _viewModel.ProfilesSection.SelectedProfile.SynthesisProfileName = fallbacks[(int)idx];
                 UpdateCacheShapeNote(_viewModel.ProfilesSection.SelectedProfile);
+                RefillThinkingLevelDropdowns();
             }
         }
         _codeGenProfileDropdown.ItemSelected += OnCodeGenSelected;
@@ -196,7 +198,7 @@ public partial class SettingsModalViewNode : Control
         void OnCodeGenReasoningSelected(long idx)
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
-            var levels = _viewModel.ProfilesSection.AvailableThinkingLevels;
+            var levels = _viewModel.ProfilesSection.SelectedProfile.SynthesisThinkingLevels;
             if (idx >= 0 && idx < levels.Count)
             {
                 _viewModel.ProfilesSection.SelectedProfile.SynthesisReasoningEffort = levels[(int)idx];
@@ -209,7 +211,7 @@ public partial class SettingsModalViewNode : Control
         void OnPlanReasoningSelected(long idx)
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
-            var levels = _viewModel.ProfilesSection.AvailableThinkingLevels;
+            var levels = _viewModel.ProfilesSection.SelectedProfile.PlanningThinkingLevels;
             if (idx >= 0 && idx < levels.Count)
             {
                 _viewModel.ProfilesSection.SelectedProfile.PlanningReasoningEffort = levels[(int)idx];
@@ -280,6 +282,25 @@ public partial class SettingsModalViewNode : Control
         }
         _passReasoningEffortCheck.Toggled += OnPassReasoningEffortToggled;
         _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_passReasoningEffortCheck)) _passReasoningEffortCheck.Toggled -= OnPassReasoningEffortToggled; });
+
+        // The phase thinking dropdowns offer the profile's levels, so they are filled again after either flag changes.
+        void OnHasNoneToggled(bool val)
+        {
+            if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
+            _viewModel.ProfilesSection.SelectedProfile.HasNone = val;
+            RefillThinkingLevelDropdowns();
+        }
+        _hasNoneCheck.Toggled += OnHasNoneToggled;
+        _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_hasNoneCheck)) _hasNoneCheck.Toggled -= OnHasNoneToggled; });
+
+        void OnHasMinimalToggled(bool val)
+        {
+            if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
+            _viewModel.ProfilesSection.SelectedProfile.HasMinimal = val;
+            RefillThinkingLevelDropdowns();
+        }
+        _hasMinimalCheck.Toggled += OnHasMinimalToggled;
+        _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_hasMinimalCheck)) _hasMinimalCheck.Toggled -= OnHasMinimalToggled; });
 
         void OnKeepProxyChatsToggled(bool val)
         {

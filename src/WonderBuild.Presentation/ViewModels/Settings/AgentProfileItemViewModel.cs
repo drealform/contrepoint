@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
@@ -97,6 +99,42 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
 
     [GenProp]
     private bool _passReasoningEffort = true;
+
+    /// <summary>The model can run with thinking off; unchecked, None leaves the effort pickers while this profile is chosen.</summary>
+    [GenProp]
+    private bool _hasNone = true;
+
+    /// <summary>The model takes the Minimal level; unchecked, Minimal leaves the effort pickers while this profile is chosen.</summary>
+    [GenProp]
+    private bool _hasMinimal = true;
+
+    /// <summary>What the Phase 0 thinking dropdown offers: the levels of the profile Phase 0 runs on (set by the section).</summary>
+    public IReadOnlyList<string> DiscoveryThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
+
+    /// <summary>What the Phase 2 thinking dropdown offers: the levels of the profile Phase 2 runs on (set by the section).</summary>
+    public IReadOnlyList<string> SynthesisThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
+
+    /// <summary>What the plan thinking dropdown offers: this profile's levels (set by the section).</summary>
+    public IReadOnlyList<string> PlanningThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
+
+    internal void SetThinkingLevelChoices(IReadOnlyList<string> discovery, IReadOnlyList<string> synthesis, IReadOnlyList<string> planning)
+    {
+        if (!DiscoveryThinkingLevels.SequenceEqual(discovery))
+        {
+            DiscoveryThinkingLevels = discovery;
+            OnPropertyChanged(nameof(DiscoveryThinkingLevels));
+        }
+        if (!SynthesisThinkingLevels.SequenceEqual(synthesis))
+        {
+            SynthesisThinkingLevels = synthesis;
+            OnPropertyChanged(nameof(SynthesisThinkingLevels));
+        }
+        if (!PlanningThinkingLevels.SequenceEqual(planning))
+        {
+            PlanningThinkingLevels = planning;
+            OnPropertyChanged(nameof(PlanningThinkingLevels));
+        }
+    }
 
     /// <summary>The endpoint is a local proxy that keeps chats (wb_keep_chat / wb_continue_chat).</summary>
     [GenProp]

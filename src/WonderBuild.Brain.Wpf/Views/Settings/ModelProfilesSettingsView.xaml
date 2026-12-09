@@ -178,7 +178,7 @@
 
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Phase 0 Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
-                            <ComboBox AutomationProperties.AutomationId="Settings.DiscoveryEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                            <ComboBox AutomationProperties.AutomationId="Settings.DiscoveryEffort" ItemsSource="{Binding DiscoveryThinkingLevels}"
                                       SelectedItem="{Binding DiscoveryReasoningEffort, Mode=TwoWay}"
                                       Height="28"/>
                         </StackPanel>
@@ -201,7 +201,7 @@
 
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Phase 2 Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
-                            <ComboBox AutomationProperties.AutomationId="Settings.SynthesisEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                            <ComboBox AutomationProperties.AutomationId="Settings.SynthesisEffort" ItemsSource="{Binding SynthesisThinkingLevels}"
                                       SelectedItem="{Binding SynthesisReasoningEffort, Mode=TwoWay}"
                                       Height="28"/>
                         </StackPanel>
@@ -219,7 +219,7 @@
                                    Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.12}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="0,0,0,6"/>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Plan Thinking" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
-                            <ComboBox AutomationProperties.AutomationId="Settings.PlanEffort" ItemsSource="{Binding DataContext.AvailableThinkingLevels, ElementName=ProfilesSectionRoot}"
+                            <ComboBox AutomationProperties.AutomationId="Settings.PlanEffort" ItemsSource="{Binding PlanningThinkingLevels}"
                                       SelectedItem="{Binding PlanningReasoningEffort, Mode=TwoWay}"
                                       Height="28"/>
                         </StackPanel>
@@ -372,6 +372,19 @@
                     <CheckBox AutomationProperties.AutomationId="Settings.PassReasoningEffort" Content="Pass Reasoning Effort / Thinking Parameter"
                               ToolTip="Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
                               IsChecked="{Binding PassReasoningEffort, Mode=TwoWay}"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
+                              Margin="0,0,0,8"/>
+
+                    <!-- Logical Block: the levels the model takes; a level it lacks leaves every effort picker while this profile is chosen -->
+                    <CheckBox AutomationProperties.AutomationId="Settings.HasNone" Content="Has None (thinking off)"
+                              ToolTip="The model can run with thinking off. Unchecked, None is left out of the effort pickers while this profile is chosen."
+                              IsChecked="{Binding HasNone, Mode=TwoWay}"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
+                              Margin="0,0,0,8"/>
+
+                    <CheckBox AutomationProperties.AutomationId="Settings.HasMinimal" Content="Has Minimal"
+                              ToolTip="The model takes the Minimal level. Unchecked, Minimal is left out of the effort pickers while this profile is chosen."
+                              IsChecked="{Binding HasMinimal, Mode=TwoWay}"
                               Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 

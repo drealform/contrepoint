@@ -356,6 +356,7 @@ public abstract class ArchTabTestBase : IDisposable
         public ObservableCollection<string> AvailableReasoningLevels { get; } = new() { "None", "Medium" };
         public string? SelectedProfileName { get; set; } = "Default";
         public string SelectedReasoningLevel { get; set; } = "Medium";
+        public int ReasoningSliderMaximum => AvailableReasoningLevels.Count - 1;
         public int ReasoningSliderIndex { get; set; } = 1;
         public ICommand CycleReasoningLevelCommand { get; } = new RelayCommand(() => { });
     }

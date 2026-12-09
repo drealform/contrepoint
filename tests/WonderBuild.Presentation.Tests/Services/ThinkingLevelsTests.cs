@@ -44,7 +44,7 @@ public sealed class ThinkingLevelsTests
         Assert.Equal(ThinkingLevels.All, ModelBenchmarkViewModel.ReasoningLevelChoices);
     }
 
-    // The WPF slider's range is a number in a style, not a binding: it must cover the whole list.
+    // The WPF slider style's range is a number: it must cover the whole list (the picker narrows it to the profile's levels).
     [Fact]
     public void The_wpf_effort_slider_covers_every_level()
     {

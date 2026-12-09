@@ -1272,6 +1272,7 @@ public sealed class QuickAskTests
         public string? SelectedProfileName { get; set; }
         public System.Collections.ObjectModel.ObservableCollection<string> AvailableReasoningLevels { get; } = new() { "None", "Low", "Medium", "High" };
         public string SelectedReasoningLevel { get; set; } = "None";
+        public int ReasoningSliderMaximum => AvailableReasoningLevels.Count - 1;
         public int ReasoningSliderIndex { get; set; }
         public System.Windows.Input.ICommand CycleReasoningLevelCommand { get; } = new WonderBuild.Presentation.Common.RelayCommand(() => { });
     }

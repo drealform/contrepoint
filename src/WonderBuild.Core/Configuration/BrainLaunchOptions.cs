@@ -36,17 +36,18 @@ public sealed class BrainLaunchOptions
     private static readonly Lazy<BrainLaunchOptions> _current =
         new(() => Parse(CommandLine, Environment.GetEnvironmentVariable));
 
-    private static string[]? _hostCommandLine;
+    private static readonly HostCommandLine _hostCommandLine = new();
 
     public static BrainLaunchOptions Current => _current.Value;
 
     /// <summary>
     /// The process's arguments, which every launch switch is read from: the ones the host set with
-    /// <see cref="UseCommandLine"/>, else <see cref="Environment.GetCommandLineArgs"/>. Read them here, never from
-    /// Environment: in the Godot app .NET runs inside Godot, and on Linux and macOS it is given no arguments at all
-    /// (Windows reads the process's command line from the OS), so --self-test, --profile-root and --hands-pipe were lost.
+    /// <see cref="UseCommandLine"/> or <see cref="UseCommandLineFrom"/>, else <see cref="Environment.GetCommandLineArgs"/>.
+    /// Read them here, never from Environment: in the Godot app .NET runs inside Godot, and on Linux and macOS it is given
+    /// no arguments at all (Windows reads the process's command line from the OS), so --self-test, --profile-root and
+    /// --hands-pipe were lost.
     /// </summary>
-    public static string[] CommandLine => (string[])(_hostCommandLine ?? Environment.GetCommandLineArgs()).Clone();
+    public static string[] CommandLine => _hostCommandLine.Get(Environment.GetCommandLineArgs);
 
     /// <summary>
     /// The host's own list of the process's arguments, given before anything reads <see cref="Current"/>.
@@ -60,7 +61,23 @@ public sealed class BrainLaunchOptions
         {
             throw new InvalidOperationException("The launch options were read before the host set the command line.");
         }
-        _hostCommandLine = args.ToArray();
+        _hostCommandLine.Set(args);
+    }
+
+    /// <summary>
+    /// How to read the host's own list of the process's arguments, given before anything reads <see cref="Current"/>
+    /// and called the first time something does (once; the result is kept). For a host whose API cannot be called yet
+    /// when it registers: Godot loads the app's assembly before its bindings are ready, and an early call crashed the
+    /// exported app natively on every system (2026-12-09).
+    /// </summary>
+    public static void UseCommandLineFrom(Func<IEnumerable<string>> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (_current.IsValueCreated)
+        {
+            throw new InvalidOperationException("The launch options were read before the host set the command line.");
+        }
+        _hostCommandLine.SetSource(source);
     }
 
     /// <summary>
@@ -187,5 +204,49 @@ public sealed class BrainLaunchOptions
         var normalized = Path.GetFullPath(path).TrimEnd('\\', '/').ToUpperInvariant();
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return Convert.ToHexString(hash, 0, 8);
+    }
+}
+
+/// <summary>
+/// The host's list of the process's arguments: given as a list, or read once from a source the first time it is asked
+/// for (and kept, a failure included). Without either, the process's own arguments.
+/// </summary>
+internal sealed class HostCommandLine
+{
+    private readonly object _gate = new();
+    private string[]? _args;
+    private Func<IEnumerable<string>>? _source;
+
+    public void Set(IEnumerable<string> args)
+    {
+        lock (_gate) _args = args.ToArray();
+    }
+
+    public void SetSource(Func<IEnumerable<string>> source)
+    {
+        lock (_gate) _source = source;
+    }
+
+    /// <summary>A copy of the arguments; <paramref name="processArgs"/> when the host gave none or its source failed.</summary>
+    public string[] Get(Func<string[]> processArgs)
+    {
+        lock (_gate)
+        {
+            if (_args == null && _source != null)
+            {
+                try
+                {
+                    _args = _source().ToArray();
+                }
+                catch (Exception ex)
+                {
+                    // Read once and kept either way. No logger runs yet, so the reason goes to standard error; the
+                    // process's own arguments are what is left (complete on Windows, empty inside Godot on Linux and macOS).
+                    Console.Error.WriteLine($"The launch arguments could not be read from the host: {ex.Message}");
+                    _args = processArgs();
+                }
+            }
+            return (string[])(_args ?? processArgs()).Clone();
+        }
     }
 }

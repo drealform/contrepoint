@@ -141,6 +141,42 @@ public partial class SettingsModalViewNode : Control
         note.Visible = profile != null;
     }
 
+    /// <summary>Fills the phase thinking dropdowns again (a profile's levels or a phase's profile changed).</summary>
+    private void RefillThinkingLevelDropdowns()
+    {
+        var sel = _viewModel?.ProfilesSection.SelectedProfile;
+        if (sel == null) return;
+        bool wasSuppressed = _suppressCallbacks;
+        _suppressCallbacks = true;
+        try
+        {
+            FillThinkingLevelDropdowns(sel);
+        }
+        finally
+        {
+            _suppressCallbacks = wasSuppressed;
+        }
+    }
+
+    /// <summary>The phase thinking dropdowns, each with the levels of the profile its phase runs on.</summary>
+    private void FillThinkingLevelDropdowns(AgentProfileItemViewModel sel)
+    {
+        FillThinkingLevelDropdown(_hydrationReasoningDropdown, sel.DiscoveryThinkingLevels, sel.DiscoveryReasoningEffort);
+        FillThinkingLevelDropdown(_codeGenReasoningDropdown, sel.SynthesisThinkingLevels, sel.SynthesisReasoningEffort);
+        FillThinkingLevelDropdown(_planReasoningDropdown, sel.PlanningThinkingLevels, sel.PlanningReasoningEffort);
+    }
+
+    private static void FillThinkingLevelDropdown(OptionButton dropdown, IReadOnlyList<string> levels, string? selected)
+    {
+        string target = selected ?? AgentProfilesSettingsSectionViewModel.UseSelectedOption;
+        dropdown.Clear();
+        for (int i = 0; i < levels.Count; i++)
+        {
+            dropdown.AddItem(levels[i], i);
+            if (string.Equals(levels[i], target, StringComparison.OrdinalIgnoreCase)) dropdown.Select(i);
+        }
+    }
+
     private void PopulateSelectedProfileFields()
     {
         if (_viewModel == null || !IsInsideTree()) return;
@@ -203,40 +239,12 @@ public partial class SettingsModalViewNode : Control
                 }
             }
 
-            var thinkingLevels = _viewModel.ProfilesSection.AvailableThinkingLevels;
-            _hydrationReasoningDropdown.Clear();
-            _codeGenReasoningDropdown.Clear();
-            _planReasoningDropdown.Clear();
-
-            string targetHydrationReasoning = sel.DiscoveryReasoningEffort ?? AgentProfilesSettingsSectionViewModel.UseSelectedOption;
-            string targetCodeGenReasoning = sel.SynthesisReasoningEffort ?? AgentProfilesSettingsSectionViewModel.UseSelectedOption;
-            string targetPlanReasoning = sel.PlanningReasoningEffort ?? AgentProfilesSettingsSectionViewModel.UseSelectedOption;
-
-            for (int i = 0; i < thinkingLevels.Count; i++)
-            {
-                string lvl = thinkingLevels[i];
-                _hydrationReasoningDropdown.AddItem(lvl, i);
-                _codeGenReasoningDropdown.AddItem(lvl, i);
-                _planReasoningDropdown.AddItem(lvl, i);
-
-                if (string.Equals(lvl, targetHydrationReasoning, StringComparison.OrdinalIgnoreCase))
-                {
-                    _hydrationReasoningDropdown.Select(i);
-                }
-
-                if (string.Equals(lvl, targetCodeGenReasoning, StringComparison.OrdinalIgnoreCase))
-                {
-                    _codeGenReasoningDropdown.Select(i);
-                }
-
-                if (string.Equals(lvl, targetPlanReasoning, StringComparison.OrdinalIgnoreCase))
-                {
-                    _planReasoningDropdown.Select(i);
-                }
-            }
+            FillThinkingLevelDropdowns(sel);
 
             _streamingCheck.SetPressedNoSignal(sel.UseStreaming);
             _passReasoningEffortCheck.SetPressedNoSignal(sel.PassReasoningEffort);
+            _hasNoneCheck.SetPressedNoSignal(sel.HasNone);
+            _hasMinimalCheck.SetPressedNoSignal(sel.HasMinimal);
             RefreshRequestControls(sel);
             foreach (var (spin, read) in _profileNumberRows)
             {

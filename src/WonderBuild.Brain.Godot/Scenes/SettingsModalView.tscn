@@ -159,7 +159,7 @@ border_color = Color(0.831373, 0.686275, 0.215686, 1)
 corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 
-[node name="SettingsModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_tabs", "_generalStack", "_profileListStack", "_addProfileBtn", "_deleteProfileBtn", "_setActiveProfileBtn", "_profileNameInput", "_providerDropdown", "_modelNameInput", "_apiKeyInput", "_baseUrlInput", "_contextWindowSpin", "_maxOutputTokensSpin", "_temperatureSpin", "_fallbackProfileDropdown", "_hydrationProfileDropdown", "_hydrationReasoningDropdown", "_codeGenProfileDropdown", "_codeGenReasoningDropdown", "_planReasoningDropdown", "_requestPresetDropdown", "_requestPresetHint", "_streamingCheck", "_passReasoningEffortCheck", "_supportsForcedToolChoiceCheck", "_toolsOnlyWithoutReasoningCheck", "_strictJsonCheck", "_sendJsonSchemaInPromptCheck", "_advancedRequestFold", "_keepProxyChatsCheck", "_pipelineStack", "_audioStack", "_appearanceStack", "_aboutLibrariesStack", "_aboutVersionLabel", "_aboutManifestoSummaryLabel", "_aboutManifestoLink", "_aboutManualLink", "_aboutReferenceLink","_workspaceDropdown", "_workspacePathLabel", "_astTokenEstimateLabel", "_largeAstThresholdSpin", "_exclusionListStack", "_newExclusionInput", "_addExclusionBtn", "_browseFileBtn", "_browseFolderBtn", "_resetWorkspaceDefaultsBtn", "_autoDetectScopesBtn", "_scopeListStack", "_newScopeNameInput", "_newScopePatternsInput", "_browseScopeFolderBtn", "_addScopeBtn", "_cancelScopeEditBtn", "_resetDefaultsBtn", "_cancelBtn", "_saveBtn")]
+[node name="SettingsModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_tabs", "_generalStack", "_profileListStack", "_addProfileBtn", "_deleteProfileBtn", "_setActiveProfileBtn", "_profileNameInput", "_providerDropdown", "_modelNameInput", "_apiKeyInput", "_baseUrlInput", "_contextWindowSpin", "_maxOutputTokensSpin", "_temperatureSpin", "_fallbackProfileDropdown", "_hydrationProfileDropdown", "_hydrationReasoningDropdown", "_codeGenProfileDropdown", "_codeGenReasoningDropdown", "_planReasoningDropdown", "_requestPresetDropdown", "_requestPresetHint", "_streamingCheck", "_passReasoningEffortCheck", "_hasNoneCheck", "_hasMinimalCheck", "_supportsForcedToolChoiceCheck", "_toolsOnlyWithoutReasoningCheck", "_strictJsonCheck", "_sendJsonSchemaInPromptCheck", "_advancedRequestFold", "_keepProxyChatsCheck", "_pipelineStack", "_audioStack", "_appearanceStack", "_aboutLibrariesStack", "_aboutVersionLabel", "_aboutManifestoSummaryLabel", "_aboutManifestoLink", "_aboutManualLink", "_aboutReferenceLink","_workspaceDropdown", "_workspacePathLabel", "_astTokenEstimateLabel", "_largeAstThresholdSpin", "_exclusionListStack", "_newExclusionInput", "_addExclusionBtn", "_browseFileBtn", "_browseFolderBtn", "_resetWorkspaceDefaultsBtn", "_autoDetectScopesBtn", "_scopeListStack", "_newScopeNameInput", "_newScopePatternsInput", "_browseScopeFolderBtn", "_addScopeBtn", "_cancelScopeEditBtn", "_resetDefaultsBtn", "_cancelBtn", "_saveBtn")]
 visible = false
 layout_mode = 3
 anchors_preset = 15
@@ -197,6 +197,8 @@ _requestPresetDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Pro
 _requestPresetHint = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetHint")
 _streamingCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/StreamingCheck")
 _passReasoningEffortCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PassReasoningEffortCheck")
+_hasNoneCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HasNoneCheck")
+_hasMinimalCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HasMinimalCheck")
 _supportsForcedToolChoiceCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/SupportsForcedToolChoiceCheck")
 _toolsOnlyWithoutReasoningCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/ToolsOnlyWithoutReasoningCheck")
 _strictJsonCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/StrictJsonCheck")
@@ -632,6 +634,18 @@ layout_mode = 2
 tooltip_text = "Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
 text = "Pass Reasoning Effort / Thinking Parameter"
 metadata/automation_id = "Settings.PassReasoningEffort"
+
+[node name="HasNoneCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+tooltip_text = "The model can run with thinking off. Unchecked, None is left out of the effort pickers while this profile is chosen."
+text = "Has None (thinking off)"
+metadata/automation_id = "Settings.HasNone"
+
+[node name="HasMinimalCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
+layout_mode = 2
+tooltip_text = "The model takes the Minimal level. Unchecked, Minimal is left out of the effort pickers while this profile is chosen."
+text = "Has Minimal"
+metadata/automation_id = "Settings.HasMinimal"
 
 [node name="AdvancedRequestFold" type="FoldableContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
 layout_mode = 2

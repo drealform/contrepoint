@@ -12,7 +12,11 @@ public interface IModelChoice : INotifyPropertyChanged
 {
     ObservableCollection<string> AvailableProfiles { get; }
     string? SelectedProfileName { get; set; }
+    /// <summary>The levels the chosen profile's model takes, lowest first; it changes with the profile.</summary>
     ObservableCollection<string> AvailableReasoningLevels { get; }
+
+    /// <summary>The effort slider's last position (<see cref="AvailableReasoningLevels"/>' count less one).</summary>
+    int ReasoningSliderMaximum { get; }
     string SelectedReasoningLevel { get; set; }
 
     /// <summary><see cref="SelectedReasoningLevel"/> as its position in <see cref="AvailableReasoningLevels"/> (the effort slider).</summary>
