@@ -41,6 +41,12 @@
     "onCommand:ws.ping"
   ],
   "main": "./out/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Contrepoint edits files and starts its app, so in Restricted Mode it only explains that the folder needs to be trusted; it starts fully once you trust it."
+    }
+  },
   "contributes": {
     "commands": [
       {

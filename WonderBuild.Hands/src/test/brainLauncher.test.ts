@@ -112,7 +112,8 @@ describe('resolveBrainLaunch Godot host', () => {
     assert.deepEqual(configured, { host: 'godot', exe: exported, args: ['--', GODOT_BRAIN_ARG], cwd: path.dirname(exported) });
 
     const logs: string[] = [];
-    const fallback = resolveBrainLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }));
+    // The repo export is found by the program name the system runs; this test made the Windows one.
+    const fallback = resolveGodotLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }), 'win32', 'x64');
     assert.equal(fallback?.exe, exported);
     assert.ok(logs.some(m => m.includes('GODOT')));
   });

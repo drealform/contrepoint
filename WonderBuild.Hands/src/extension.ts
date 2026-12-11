@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { contributedCommandIds, startWhenTrusted } from './restrictedMode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createConfiguredRouter } from './commands/dispatcher';
@@ -188,6 +189,11 @@ async function connectOrLaunchBrain(
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  // In Restricted Mode only placeholders that explain why; the extension starts fully once the folder is trusted.
+  startWhenTrusted(contributedCommandIds(context.extension.packageJSON), context.subscriptions, () => activateTrusted(context));
+}
+
+function activateTrusted(context: vscode.ExtensionContext): void {
   logChannel = vscode.window.createOutputChannel('Contrepoint');
   logger.init(logChannel);
   context.subscriptions.push(logChannel);

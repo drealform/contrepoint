@@ -271,6 +271,10 @@ public sealed class GodotHostDockingService : IHostDockingService
         }
 
         if (activationToken != null && await TryActivateWithTokenAsync(activationToken, ct).ConfigureAwait(false)) return;
+        // No token (no click just before, or no startup notification here): an editor that can raise itself without
+        // one (VS Code under XWayland with wb.raiseWithCommandLine) still can.
+        if (activationToken == null && Volatile.Read(ref _supportsWindowActivation) && _peripheral.IsConnected &&
+            await TryActivateWithoutTokenAsync(ct).ConfigureAwait(false)) return;
         ct.ThrowIfCancellationRequested();
 
         string? workspace;
@@ -346,6 +350,21 @@ public sealed class GodotHostDockingService : IHostDockingService
             CancelHostActivation(activationToken);
         }
         return activated;
+    }
+
+    private async Task<bool> TryActivateWithoutTokenAsync(CancellationToken ct)
+    {
+        try
+        {
+            bool activated = await _peripheral.ActivateWindowAsync(null, ct).ConfigureAwait(false);
+            if (!activated) Log.Debug("[GodotHostDocking] The editor could not come forward without an activation token.");
+            return activated;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Debug(ex, "[GodotHostDocking] Linux editor activation without a token failed.");
+            return false;
+        }
     }
 
     public void CancelHostActivation(string? activationToken)

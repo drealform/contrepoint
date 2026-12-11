@@ -87,6 +87,8 @@ is sent. The app sends the code a task needs to the model provider of the profil
   minimizes itself and VS Code, normally the window below, comes to the front. If another window does, click VS Code,
   then Ctrl+V. To have VS Code brought forward instead, start it through XWayland (`code --ozone-platform=x11`, or
   add `--ozone-platform=x11` to the `Exec=` line of its `.desktop` file) and turn on `wb.raiseWithCommandLine`.
+- **Restricted Mode:** the extension needs a trusted folder (it edits files and starts the app). In an untrusted one
+  its commands say so and offer **Manage Workspace Trust**; once you trust the folder it starts without a reload.
 - **The app runs where the extension runs:** in a WSL window that is Linux (the app's window shows through WSLg).
   Remote SSH and container windows are not supported.
 - **Unsigned app:** the app is not code-signed yet, so the system may ask once before its first start: on Windows,

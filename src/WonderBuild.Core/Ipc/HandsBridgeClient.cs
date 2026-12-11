@@ -25,12 +25,15 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         return response is { IsSuccess: true, Result: true };
     }
 
-    public async Task<bool> ActivateWindowAsync(string activationToken, CancellationToken ct = default)
+    public async Task<bool> ActivateWindowAsync(string? activationToken, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(activationToken);
+        if (activationToken != null) ArgumentException.ThrowIfNullOrWhiteSpace(activationToken);
         if (!_bridge.IsConnected) return false;
+        // Without a token the editor can only raise itself another way (VS Code's `code -r` under XWayland), which
+        // starts a process: it gets longer than the token's quick answer.
+        object request = activationToken != null ? new { activationToken } : new { };
         var response = await _bridge.SendCommandAsync<object, bool>(
-            ActivateWindowMethod, new { activationToken }, timeoutMs: 2000, ct: ct).ConfigureAwait(false);
+            ActivateWindowMethod, request, timeoutMs: activationToken != null ? 2000 : 5000, ct: ct).ConfigureAwait(false);
         return response is { IsSuccess: true, Result: true };
     }
 

@@ -31,7 +31,7 @@ import { handleGetHostInfo } from './hostInfo';
 import { editQueue } from './editQueue';
 import { receiveCloseAnswer } from '../launcher/closeRequest';
 import { logger } from '../core/logger';
-import { canRaiseWithCommandLine, raiseWithCommandLine } from './raiseWithCli';
+import { canRaiseWithCommandLine, raiseWithCommandLine, whyNotRaiseWithCommandLine } from './raiseWithCli';
 
 const activateWindowCommand = 'workbench.action.activateWindowWithToken';
 
@@ -47,11 +47,12 @@ async function supportsTokenActivation(): Promise<boolean> {
 async function supportsWindowActivation(automationWindow: boolean): Promise<boolean> {
   if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
   if (await supportsTokenActivation()) return true;
-  if (canRaiseWithCommandLine()) {
+  const whyNot = whyNotRaiseWithCommandLine();
+  if (whyNot === null) {
     logger.info('editorFocus', 'VS Code runs through XWayland and wb.raiseWithCommandLine is on: the window is raised with its command line.');
     return true;
   }
-  logger.info('editorFocus', 'The editor did not advertise Wayland activation support.');
+  logger.info('editorFocus', `The editor did not advertise Wayland activation support; no command-line raise: ${whyNot}.`);
   return false;
 }
 
@@ -115,13 +116,15 @@ export function createConfiguredRouter(): CommandRouter {
       return await readReplacedText(payload);
     })
     .register('editor/activateWindow', async (params) => {
+      // The token is optional: the app has one only right after a click. The command-line raise needs none.
       const token: unknown = params?.activationToken;
-      const validatedToken = requireParam(
-        typeof token === 'string' && token.length <= 1024 && !/[\x00-\x1f\x7f]/.test(token) ? token : undefined,
-        'activationToken'
-      );
+      if (token !== undefined && token !== null &&
+        !(typeof token === 'string' && token.length > 0 && token.length <= 1024 && !/[\x00-\x1f\x7f]/.test(token))) {
+        requireParam(undefined, 'activationToken');
+      }
+      const validatedToken = typeof token === 'string' ? token : undefined;
       if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
-      if (await supportsTokenActivation()) {
+      if (validatedToken !== undefined && await supportsTokenActivation()) {
         return await vscode.commands.executeCommand<boolean>(activateWindowCommand, validatedToken) === true;
       }
       // The token is the app's proof of the user's click; `code -r` needs none (XWayland grants it), so it goes unused.

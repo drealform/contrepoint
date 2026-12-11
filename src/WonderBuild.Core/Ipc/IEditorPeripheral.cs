@@ -71,7 +71,7 @@ public interface IEditorPeripheral
         string? action = "ReplaceBlock",
         CancellationToken ct = default);
     Task<bool> ReplaceSelectionAsync(string text, CancellationToken ct = default);
-    Task<bool> ActivateWindowAsync(string activationToken, CancellationToken ct = default) => Task.FromResult(false);
+    Task<bool> ActivateWindowAsync(string? activationToken, CancellationToken ct = default) => Task.FromResult(false);
     Task<bool> SupportsWindowActivationAsync(CancellationToken ct = default) => Task.FromResult(false);
     IpcHealthSnapshot GetHealthSnapshot();
 }

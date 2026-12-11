@@ -15,30 +15,81 @@ export function raiseWithCommandLineEnabled(): boolean {
   return vscode.workspace.getConfiguration('wb').get<boolean>('raiseWithCommandLine', false) === true;
 }
 
-/** The command line of VS Code's main process: the extension host's parent, or an ancestor a few levels up. */
-export function readMainProcessArgs(
-  readFile: (p: string) => string = (p) => fs.readFileSync(p, 'utf8'),
-  startPid: number = process.ppid
-): string[] | null {
-  let pid = startPid;
-  for (let depth = 0; depth < 4 && pid > 1; depth++) {
-    let args: string[];
+/** Reads /proc: a process's command line, and its parent from its stat line. */
+export interface ProcReader {
+  cmdline(pid: number): string[] | null;
+  parent(pid: number): number | null;
+  /** Every pid in /proc, for the search when the parent chain breaks. */
+  pids(): number[];
+  /** The program a process runs (/proc/<pid>/exe), or null when it cannot be read. */
+  exe(pid: number): string | null;
+}
+
+export const realProc: ProcReader = {
+  cmdline: (pid) => {
     try {
-      args = readFile(`/proc/${pid}/cmdline`).split('\0').filter((a) => a.length > 0);
+      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter((a) => a.length > 0);
     } catch {
       return null;
     }
-    // The main process is the one started without --type= (renderers, utility processes and the extension host have one).
-    if (args.length > 0 && !args.some((a) => a.startsWith('--type='))) return args;
+  },
+  parent: (pid) => {
     try {
-      const stat = readFile(`/proc/${pid}/stat`);
-      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-      pid = Number(fields[1]);
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+      return Number.isInteger(ppid) ? ppid : null;
+    } catch {
+      return null;
+    }
+  },
+  pids: () => {
+    try {
+      return fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)).map(Number);
+    } catch {
+      return [];
+    }
+  },
+  exe: (pid) => {
+    try {
+      return fs.realpathSync(`/proc/${pid}/exe`);
     } catch {
       return null;
     }
   }
-  return null;
+};
+
+const isHelper = (args: readonly string[]) => args.some((a) => a.startsWith('--type='));
+
+/**
+ * The command line of VS Code's main process: the first ancestor of the extension host started without --type=
+ * (renderers, zygotes, utility processes and the extension host have one). Electron starts the extension host through
+ * its zygote helpers, so the chain can be long, and a separate process namespace can break it: then the main process
+ * is the one running this same program without --type=, if exactly one does (or all such agree on the platform flag).
+ */
+export function readMainProcessArgs(proc: ProcReader = realProc, startPid: number = process.ppid, program: string | null = safeExecPath()): string[] | null {
+  let pid: number | null = startPid;
+  for (let depth = 0; depth < 12 && pid !== null && pid > 1; depth++) {
+    const args = proc.cmdline(pid);
+    if (args === null) break;
+    if (args.length > 0 && !isHelper(args)) return args;
+    pid = proc.parent(pid);
+  }
+  if (!program) return null;
+  const mains = proc.pids()
+    .filter((p) => proc.exe(p) === program)
+    .map((p) => proc.cmdline(p))
+    .filter((args): args is string[] => args !== null && args.length > 0 && !isHelper(args));
+  if (mains.length === 0) return null;
+  const x11 = mains.map((args) => runsOnX11(args, {}));
+  return x11.every((v) => v === x11[0]) ? mains[0] : null;
+}
+
+function safeExecPath(): string | null {
+  try {
+    return fs.realpathSync(process.execPath);
+  } catch {
+    return null;
+  }
 }
 
 /** True when VS Code draws through XWayland: --ozone-platform=x11 (or the hint) on its command line, or in its environment. */
@@ -67,10 +118,20 @@ function cliPath(): string | null {
   }
 }
 
-/** Whether this window can raise itself with its command line now: the setting is on and VS Code runs through XWayland. */
+/** Why this window cannot raise itself with its command line now, or null when it can. */
+export function whyNotRaiseWithCommandLine(): string | null {
+  if (process.platform !== 'linux') return 'not Linux';
+  if (vscode.env.remoteName) return 'a remote window';
+  if (!raiseWithCommandLineEnabled()) return 'wb.raiseWithCommandLine is off';
+  const mainArgs = readMainProcessArgs();
+  if (!mainArgs) return "VS Code's main process was not found in /proc";
+  if (!runsOnX11(mainArgs)) return 'VS Code runs on native Wayland (no --ozone-platform=x11)';
+  if (!cliPath()) return `the code command was not found beside VS Code (${vscode.env.appRoot})`;
+  return null;
+}
+
 export function canRaiseWithCommandLine(): boolean {
-  return process.platform === 'linux' && !vscode.env.remoteName && raiseWithCommandLineEnabled() &&
-    runsOnX11(readMainProcessArgs()) && cliPath() !== null;
+  return whyNotRaiseWithCommandLine() === null;
 }
 
 /**

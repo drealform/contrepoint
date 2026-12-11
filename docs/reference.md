@@ -216,7 +216,7 @@ The preset is read from the profile's options, so nothing extra is saved; option
 | `wb.advanceOnSave` | on | `Ctrl+S` on the armed change's file marks it applied. Off: only `Ctrl+Alt+S` does. |
 | `wb.appKind` | `wpf` | Which app the extension starts: `wpf` (Windows app) or `godot` (cross-platform app). |
 | `wb.appExecutablePath`, `wb.godotAppExecutablePath` | empty | Where that app's exe is, when it is not found by itself. |
-| `wb.raiseWithCommandLine` | off | GNOME on Wayland: VS Code is brought forward with its command line (`code -r`) instead of the app stepping aside. Works only when VS Code runs through XWayland (started with `--ozone-platform=x11`); otherwise nothing happens. Read when the app connects. |
+| `wb.raiseWithCommandLine` | off | GNOME on Wayland: VS Code is brought forward with its command line (`code -r`) instead of the app stepping aside, for a mouse or keyboard action alike. Works only when VS Code runs through XWayland (started with `--ozone-platform=x11`); otherwise nothing happens, and the extension's log says why. Read when the app connects. |
 | `wb.autoLaunchApp` | off | Start the app when VS Code opens the workspace. |
 | `wb.warmupOnStartup` | `auto` | Outline the workspace in the background at startup, so the first task does not wait. |
 | `wb.knowledgeFiles` | none | Extra Markdown files added to every prompt as workspace knowledge. |
