@@ -42,6 +42,7 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
     private readonly ITaskbarAttention? _taskbarAttention;
     private readonly IDesktopNotificationService? _desktopNotifications;
     private readonly SessionSwitchState? _switchState;
+    private readonly IUserSettingsSource _settings;
 
     /// <summary>How long a run waits for a session switch before it is refused; it never starts during a switch.</summary>
     internal TimeSpan SessionSwitchLimit { get; set; } = TimeSpan.FromMinutes(2);
@@ -116,6 +117,7 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         IPeripheralSyncCoordinator peripheralSync,
         ICodeHighlightingService codeHighlighter,
         IClipboardService clipboard,
+        IUserSettingsSource settings,
         IUserConfirmationService? confirmationService = null,
         ProblemsPromptTracker? problemsTracker = null,
         ICueSoundPlayer? cueSounds = null,
@@ -138,6 +140,7 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         _peripheralSync = peripheralSync ?? throw new ArgumentNullException(nameof(peripheralSync));
         _codeHighlighter = codeHighlighter ?? throw new ArgumentNullException(nameof(codeHighlighter));
         _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _confirmationService = confirmationService;
 
         _telemetry = SystemHealthTelemetryStore.Instance;

@@ -7,6 +7,8 @@ import { arePathsEqual } from '../utils/pathUtils';
 import { isSemanticMatch } from '../core/textMatcher';
 import { findNormalizedAnchorRange } from '../core/locator/normalizedTextScanner';
 import { snapshotOf } from '../adapters/vscodeAdapter';
+import { armedPasteText, comparedLineCount, findIndentMismatch, IndentMismatch, IndentRepair, indentRepairs, leadingBlankLines } from '../core/indentationCheck';
+import { logger } from '../core/logger';
 
 /** Why Hands released an armed change on its own; sent to the Brain as MutationDisarmedEventPayload.reason. */
 export type DisarmReason = 'DocumentClosed' | 'AnchorLost' | 'ClipboardFailed';
@@ -30,6 +32,8 @@ export class EditorDocumentBridge implements vscode.Disposable {
   private readonly savingToAdvance = new Set<vscode.TextDocument>();
   private readonly disposables: vscode.Disposable[] = [];
   private pastedRange: vscode.Range | null = null;
+  /** Where the armed change was pasted, so its indentation is checked again at save; one warning per change. */
+  private pasteCheck: { mutationId: string; startLine: number | null; warned: boolean } | null = null;
   /** The code the armed change replaces, kept in step with edits above it; only an edit touching it is the change. */
   private armedRange: vscode.Range | null = null;
   private fileWatcher: vscode.FileSystemWatcher | null = null;
@@ -55,12 +59,14 @@ export class EditorDocumentBridge implements vscode.Disposable {
       vscode.workspace.onDidCloseTextDocument((doc) => this.onDocClosed(doc)),
       vscode.commands.registerCommand(SAVE_AND_ADVANCE_COMMAND, () => this.saveAndAdvance())
     );
+    this.registerPasteProvider();
 
     context.subscriptions.push(this);
   }
 
   public resetPastedRange(): void {
     this.pastedRange = null;
+    this.pasteCheck = null;
   }
 
   public setArmedRange(range: vscode.Range | null): void {
@@ -158,6 +164,7 @@ export class EditorDocumentBridge implements vscode.Disposable {
       const endCol = lines.length === 1 ? start.character + matched.text.length : lines[lines.length - 1].length;
 
       this.pastedRange = new vscode.Range(start, new vscode.Position(endLine, endCol));
+      this.checkPastedIndent(e.document, matched.text, target.mutationId, target.expectedPayload, start);
       this.stateMachine.notifyPastedOrModified();
       return;
     }
@@ -215,6 +222,107 @@ export class EditorDocumentBridge implements vscode.Disposable {
     }
   }
 
+  /**
+   * A paste over the armed change inserts the armed text when the clipboard holds the same code with other whitespace:
+   * on Wayland the editor's own copy can fail, and the clipboard then holds the app's copy, not yet indented for its
+   * place. One paste, one undo step. Any other clipboard text pastes as it is. (VS Code before 1.97 has no paste
+   * providers; the indent repair below still applies there.)
+   */
+  private registerPasteProvider(): void {
+    const languages = vscode.languages as Partial<typeof vscode.languages> | undefined;
+    if (!languages || typeof languages.registerDocumentPasteEditProvider !== 'function' || !vscode.DocumentDropOrPasteEditKind) return;
+    const kind = vscode.DocumentDropOrPasteEditKind.Text.append('contrepoint', 'armedChange');
+    this.disposables.push(languages.registerDocumentPasteEditProvider({ scheme: 'file' }, {
+      provideDocumentPasteEdits: async (document, ranges, dataTransfer) => {
+        const target = this.stateMachine.currentTarget;
+        if (!target || !this.isTargetFileDocument(document) || ranges.length !== 1) return undefined;
+        const armedRange = this.armedRange;
+        if (armedRange && !touches(ranges[0], armedRange)) return undefined;
+        const clipboard = await dataTransfer.get('text/plain')?.asString();
+        const text = armedPasteText(clipboard, target.expectedPayload);
+        if (text === undefined) return undefined;
+        logger.info('EditorDocumentBridge', `[${target.mutationId}] The clipboard held the change with other whitespace; pasted the armed text.`);
+        return [new vscode.DocumentPasteEdit(text, 'Contrepoint: the armed change', kind)];
+      }
+    }, { providedPasteEditKinds: [kind], pasteMimeTypes: ['text/plain'] }));
+  }
+
+  /**
+   * The pasted change matched the armed text with whitespace ignored; this compares its indentation, which that match
+   * cannot see. A paste whose code is exactly the armed code but whose indentation differs gets the armed indentation
+   * back, merged into the paste's own undo step (seen on Linux: the first line of a doc comment lost its indent, cause
+   * unknown). Never when the code differs (the user's edit) or the user formats on paste (their formatter's choice).
+   */
+  private checkPastedIndent(
+    document: vscode.TextDocument, pasted: string, mutationId: string, expected: string, start: vscode.Position
+  ): void {
+    // A paste starting mid-line cannot be read back line by line at save.
+    this.pasteCheck = { mutationId, startLine: start.character === 0 ? start.line : null, warned: false };
+    const mismatch = findIndentMismatch(pasted, expected);
+    if (!mismatch) return;
+    this.reportIndentMismatch(mutationId, mismatch, start.line + leadingBlankLines(pasted), 'in the paste itself');
+    this.pasteCheck.warned = true;
+
+    const formatOnPaste = vscode.workspace.getConfiguration('editor', document.uri).get<boolean>('formatOnPaste') === true;
+    const repairs = start.character === 0 && !formatOnPaste ? indentRepairs(pasted, expected) : null;
+    if (!repairs || repairs.length === 0) return;
+    void this.restoreIndent(document, start.line, pasted, repairs, mutationId);
+  }
+
+  private async restoreIndent(
+    document: vscode.TextDocument, startLine: number, pasted: string, repairs: IndentRepair[], mutationId: string
+  ): Promise<void> {
+    const pastedLines = pasted.split(/\r?\n|\r/);
+    // Only lines still exactly as pasted: anything typed since is the user's.
+    const stillPasted = repairs.every((r) => {
+      const line = startLine + r.pastedLine;
+      return line < document.lineCount && document.lineAt(line).text === pastedLines[r.pastedLine];
+    });
+    if (!stillPasted) {
+      logger.info('EditorDocumentBridge', `[${mutationId}] Indentation not restored: the pasted lines changed meanwhile.`);
+      return;
+    }
+    const editor = vscode.window.visibleTextEditors.find((ed) => ed.document === document);
+    if (!editor) return;
+    const applied = await editor.edit((builder) => {
+      for (const r of repairs) {
+        const line = startLine + r.pastedLine;
+        builder.replace(new vscode.Range(line, 0, line, r.actualIndentLength), r.expectedIndent);
+      }
+    }, { undoStopBefore: false, undoStopAfter: true });
+    logger.info('EditorDocumentBridge',
+      `[${mutationId}] ${applied ? 'Restored' : 'Could not restore'} the armed indentation of ${repairs.length} pasted line(s).`);
+  }
+
+  /** At save: the pasted lines again, which shows an indent lost after the paste (another extension, a formatter). */
+  private checkSavedIndent(doc: vscode.TextDocument): void {
+    const check = this.pasteCheck;
+    const target = this.stateMachine.currentTarget;
+    if (!check || check.warned || check.startLine === null || !target || target.mutationId !== check.mutationId) return;
+    const expected = target.expectedPayload;
+    const first = check.startLine + leadingBlankLines(expected);
+    const count = comparedLineCount(expected);
+    if (count === 0 || first + count > doc.lineCount) return;
+    const saved: string[] = [];
+    for (let i = first; i < first + count; i++) saved.push(doc.lineAt(i).text);
+    const mismatch = findIndentMismatch(saved.join('\n'), expected);
+    if (mismatch) {
+      this.reportIndentMismatch(check.mutationId, mismatch, first, 'after the paste, before the save');
+      check.warned = true;
+    }
+  }
+
+  /** Logged only: the paste is repaired (above) or the user sees the lines; the log keeps when and how for a report. */
+  private reportIndentMismatch(mutationId: string, m: IndentMismatch, firstLine: number, when: string): void {
+    const editorConfig = vscode.workspace.getConfiguration('editor');
+    const fileLine = firstLine + m.line + 1;
+    logger.warn('EditorDocumentBridge',
+      `[${mutationId}] Indentation changed ${when}: line ${fileLine} has ${m.actualWidth} leading columns, the change has ` +
+      `${m.expectedWidth}. Expected ${JSON.stringify(m.expectedLine)}, found ${JSON.stringify(m.actualLine)}. ` +
+      `formatOnPaste=${editorConfig.get('formatOnPaste')}, autoIndentOnPaste=${editorConfig.get('autoIndentOnPaste')}, ` +
+      `uptime=${Math.round(process.uptime())}s.`);
+  }
+
   /** Moves the armed range with edits above it and grows or shrinks it with edits inside it. */
   private shiftArmedRange(changes: readonly vscode.TextDocumentContentChangeEvent[]): void {
     let range = this.armedRange;
@@ -241,6 +349,10 @@ export class EditorDocumentBridge implements vscode.Disposable {
   }
 
   private onDocSaved(doc: vscode.TextDocument): void {
+    if (this.isTargetFileDocument(doc)) {
+      // A diagnostic only: it must never stand in the save's way.
+      try { this.checkSavedIndent(doc); } catch (err) { logger.warn('EditorDocumentBridge', `Indentation check at save failed: ${String(err)}`); }
+    }
     if (this.savingToAdvance.has(doc) || !advanceOnSave() || !this.isTargetFileDocument(doc)) return;
     this.stateMachine.notifyExplicitSave(doc.getText());
   }

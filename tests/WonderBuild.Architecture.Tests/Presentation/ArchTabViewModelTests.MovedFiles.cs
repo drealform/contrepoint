@@ -1,5 +1,6 @@
 using WonderBuild.Architecture;
 using WonderBuild.Core.Ipc;
+using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Architecture;
 
 namespace WonderBuild.Architecture.Tests.Presentation;
@@ -123,5 +124,34 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.Equal(1, harness.Peripheral.SymbolMapCalls);
         Assert.Single(harness.Peripheral.NavigatedPaths);
         Assert.StartsWith("src/Core/Models.cs is no longer on disk", vm.StatusMessage);
+    }
+
+    /// <summary>Records how the editor was brought forward.</summary>
+    private sealed class SpyDocking : IHostDockingService
+    {
+        public List<bool> StepAsideRequests { get; } = new();
+        public void RequestFocus() { }
+        public void RequestClose() { }
+        public void FocusHost() { }
+        public Task FocusHostOrStepAsideAsync(string? activationToken, bool forPaste, CancellationToken ct = default)
+        {
+            StepAsideRequests.Add(forPaste);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task Open_in_editor_brings_the_editor_forward_the_way_Arm_does_stepping_aside_where_the_desktop_needs_it()
+    {
+        var docking = new SpyDocking();
+        var harness = CreateHarness(enableArchDag: true, hostDocking: docking);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+        harness.Peripheral.IsConnected = true;
+
+        await ((IArchNodeActions)vm).LocateAnchorAsync("src/Core/Engine.cs", "Engine.Run");
+
+        // Not for a paste: the notice, if the app steps aside, says the code is open rather than asking for Ctrl+V.
+        Assert.Equal(new[] { false }, docking.StepAsideRequests);
     }
 }

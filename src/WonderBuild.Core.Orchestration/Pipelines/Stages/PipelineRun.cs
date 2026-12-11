@@ -52,6 +52,15 @@ internal sealed class PipelineRun
     public RunSegment InitialRunSegment { get; }
     public string UserPrompt { get; }
 
+    /// <summary>Asked when usages the task needs could not be looked up; null goes on without them.</summary>
+    public UsageGapPolicy? ResolveUsageGap { get; init; }
+
+    /// <summary>Why usages the task asked for are missing when it went on without them ("the editor has not loaded 3 of 24 C# projects"); null: none missing.</summary>
+    public string? MissingUsages { get; set; }
+
+    /// <summary>Set by a stage that ended the run (the user cancelled at its question): later stages do not run.</summary>
+    public bool Stopped { get; set; }
+
     /// <summary>The symbols whose usage lookup succeeded (Phase 0, then the planned-caller check), so none is asked twice.</summary>
     public List<string> LookedUpUsageSymbols { get; } = new();
 
@@ -110,7 +119,7 @@ internal sealed class PipelineRun
     /// The proxy chat of the Phase 1 pass that produced <see cref="Phase1"/>, which Phase 2 continues; null unless the
     /// profile keeps proxy chats with <see cref="ModelProviderConfig.CacheRunContext"/> on.
     /// </summary>
-    public RunChat? PlanningChat { get; set; }
+    public RunChat? DesignChat { get; set; }
     public SynthesisOutcome? Synthesis { get; set; }
 
     // --- Timings ---

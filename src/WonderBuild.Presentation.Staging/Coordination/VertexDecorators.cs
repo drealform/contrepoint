@@ -45,14 +45,14 @@ public sealed class DirectApplyLimitDecorator : IVertexDecorator, IDisposable
     private readonly Dictionary<TaskStagingSession, CancellationTokenSource> _reopen = new();
     private readonly object _lock = new();
 
-    /// <param name="limitEnabled">Whether the setting is on; defaults to the user's "Limit Direct Apply".</param>
+    /// <param name="limitEnabled">Whether the user's "Limit Direct Apply" setting is on.</param>
     /// <param name="delay">How the re-enable wait is scheduled; defaults to <see cref="Task.Delay(TimeSpan, CancellationToken)"/>. Tests pass a controllable one.</param>
-    public DirectApplyLimitDecorator(DirectApplyGate gate, IUiDispatcher dispatcher, Func<bool>? limitEnabled = null,
+    public DirectApplyLimitDecorator(DirectApplyGate gate, IUiDispatcher dispatcher, Func<bool> limitEnabled,
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _gate = gate ?? throw new ArgumentNullException(nameof(gate));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
-        _limitEnabled = limitEnabled ?? (() => UserSettingsManager.Instance.Current.LimitDirectApply);
+        _limitEnabled = limitEnabled ?? throw new ArgumentNullException(nameof(limitEnabled));
         _delay = delay ?? Task.Delay;
     }
 

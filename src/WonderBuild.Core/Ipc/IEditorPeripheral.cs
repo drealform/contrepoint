@@ -36,6 +36,7 @@ public interface IEditorPeripheral
     /// </param>
     Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default);
     Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default);
+    /// <summary>The usages of the request's symbols. Throws <see cref="System.NotSupportedException"/> when the editor has no such request.</summary>
     Task<ReferenceExcerptsPayload> GetReferenceExcerptsAsync(ReferenceExcerptsRequest request, CancellationToken ct = default);
     /// <summary>
     /// Batched LSP/Roslyn call edges for Architecture DAG L1-Exact Reflexion Divergence, bounded by the request's

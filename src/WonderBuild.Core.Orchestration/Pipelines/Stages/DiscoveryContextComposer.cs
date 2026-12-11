@@ -13,12 +13,12 @@ namespace WonderBuild.Core.Orchestration.Pipelines.Stages;
 
 /// <summary>
 /// What discovery loaded: the composed run context (targeted outline, editor context, then the files and usage
-/// excerpts), the loaded source with the excerpts, the excerpts' log line (null when there is nothing to report) and
-/// each loaded file's text.
+/// excerpts), the loaded source with the excerpts, the excerpts' log line (null when there is nothing to report),
+/// each loaded file's text, and the usages the editor could not look up (null: none missing).
 /// </summary>
 internal sealed record DiscoveredContext(
     string Context, string HydratedContent, string? ExcerptsLog, IReadOnlyList<(string FilePath, string Content)> LoadedFiles,
-    ReferenceExcerptPhase.UsageLookup? UsageLookup = null);
+    ReferenceExcerptPhase.UsageLookup? UsageLookup = null, UsageGap? UsageGap = null);
 
 /// <summary>
 /// Phase 0's work around the discovery call, shared by <see cref="DiscoveryStage"/> and
@@ -80,6 +80,6 @@ internal sealed class DiscoveryContextComposer
         string outline = RunContextExpander.TargetedOutline(
             _astSource, symbolMap, loadPaths, loaded, scopePatterns, limitInventoryToScope, outlineOnlyPaths);
         return new DiscoveredContext(
-            RunContextExpander.ComposeContext(outline, baseSegment.R0_BaseContext, hydrated), hydrated, excerpts.LogMessage, files.Files, excerpts.Lookup);
+            RunContextExpander.ComposeContext(outline, baseSegment.R0_BaseContext, hydrated), hydrated, excerpts.LogMessage, files.Files, excerpts.Lookup, excerpts.Gap);
     }
 }

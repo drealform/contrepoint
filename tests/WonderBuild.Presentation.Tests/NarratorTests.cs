@@ -69,11 +69,12 @@ public class NarratorTests
     [Fact]
     public void UpdateFromSettings_PropagatesVoiceToConfigurableProvider()
     {
+        var manager = TestSettings.NewManager();
         var fakeProvider = new FakeConfigurableVoiceNarratorProvider();
-        var narrator = new Narrator();
+        var narrator = new Narrator(manager);
         narrator.RegisterProvider(fakeProvider);
 
-        var settings = UserSettingsManager.Instance.Current;
+        var settings = manager.Current;
         string originalVoice = settings.EdgeNarratorVoice;
         try
         {
@@ -91,13 +92,14 @@ public class NarratorTests
     [Fact]
     public async Task Fallback_NeverPicksEdgeNeural_WhenTheChosenNarratorIsMissing()
     {
-        var settings = UserSettingsManager.Instance.Current;
+        var manager = TestSettings.NewManager();
+        var settings = manager.Current;
         var previous = settings.SelectedNarrator;
         settings.SelectedNarrator = NarratorType.WindowsOffline;
         try
         {
             var edge = new SpeechRecordingEdgeProvider();
-            using var narrator = new Narrator();
+            using var narrator = new Narrator(manager);
             narrator.RegisterProvider(edge);
 
             await narrator.SpeakAsync("hello");
@@ -117,8 +119,9 @@ public class NarratorTests
     [Fact]
     public void ReRegisteringTheSameProvider_DoesNotDisposeIt()
     {
+        var manager = TestSettings.NewManager();
         var registered = new FakeConfigurableVoiceNarratorProvider();
-        var narrator = new Narrator();
+        var narrator = new Narrator(manager);
 
         narrator.RegisterProvider(registered);
         narrator.RegisterProvider(registered);
@@ -130,11 +133,12 @@ public class NarratorTests
     [Fact]
     public void UpdateFromSettings_PropagatesClampedReadingVolumeToConfigurableProvider()
     {
+        var manager = TestSettings.NewManager();
         var fakeProvider = new FakeConfigurableVoiceNarratorProvider();
-        using var narrator = new Narrator();
+        using var narrator = new Narrator(manager);
         narrator.RegisterProvider(fakeProvider);
 
-        var settings = UserSettingsManager.Instance.Current;
+        var settings = manager.Current;
         int originalVolume = settings.ReadingVolumePercent;
         try
         {
@@ -154,11 +158,12 @@ public class NarratorTests
 
     private static async Task WithNarratorAsync(Func<Narrator, FakePausableVoice, Task> test)
     {
-        var settings = UserSettingsManager.Instance.Current;
+        var manager = TestSettings.NewManager();
+        var settings = manager.Current;
         var previous = settings.SelectedNarrator;
         settings.SelectedNarrator = NarratorType.WindowsOffline;
         var voice = new FakePausableVoice();
-        using var narrator = new Narrator();
+        using var narrator = new Narrator(manager);
         try
         {
             narrator.RegisterProvider(voice);

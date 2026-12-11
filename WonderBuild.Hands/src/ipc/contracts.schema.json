@@ -210,9 +210,20 @@
       "properties": {
         "excerpts": {"type":"array","items":{"$ref":"#/$defs/ReferenceExcerpt"}},
         "unresolvedSymbols": {"type":"array","items":{"type":"string"}},
-        "skippedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]}
+        "skippedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "languageIndex": {"anyOf":[{"$ref":"#/$defs/LanguageIndexStatusPayload"},{"type":"null"}]}
       },
       "required": ["excerpts", "unresolvedSymbols"],
+      "additionalProperties": true
+    },
+    "LanguageIndexStatusPayload": {
+      "type": "object",
+      "properties": {
+        "language": {"type":"string"},
+        "projectCount": {"type":"integer"},
+        "unloadedProjects": {"type":"array","items":{"type":"string"}}
+      },
+      "required": ["language", "projectCount", "unloadedProjects"],
       "additionalProperties": true
     },
     "DiagnosticsRequest": {

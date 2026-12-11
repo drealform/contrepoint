@@ -88,8 +88,8 @@ public sealed class PhaseProfileResolverTests
     [InlineData(null, "Medium")]
     [InlineData("[Use Selected]", "Medium")]
     [InlineData("High", "High")]
-    public void ResolvePlanningReasoningEffort_PlansOnTheOverrideElseTheSelectedLevel(string? planning, string expected)
+    public void ResolvePlanReasoningEffort_PlansOnTheOverrideElseTheSelectedLevel(string? planning, string expected)
     {
-        Assert.Equal(expected, PhaseProfileResolver.ResolvePlanningReasoningEffort(_mainProfile with { PlanningReasoningEffort = planning }, "Medium"));
+        Assert.Equal(expected, PhaseProfileResolver.ResolvePlanReasoningEffort(_mainProfile with { PlanReasoningEffort = planning }, "Medium"));
     }
 }

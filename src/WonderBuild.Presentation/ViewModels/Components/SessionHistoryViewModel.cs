@@ -104,6 +104,8 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
     public bool IsEphemeralFallback => _historyBridge.Service.IsEphemeralFallback;
     public string? FallbackReason => _historyBridge.Service.FallbackReason;
 
+    private readonly UserSettingsManager _settings;
+
     public SessionHistoryViewModel(
         TaskSnapshotCoordinator historyBridge,
         IPeripheralSyncCoordinator peripheralSync,
@@ -112,12 +114,14 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
         WorkspaceCommitCoordinator commits,
         IClipboardService clipboard,
         ISessionManagerDialogService sessionManagerDialog,
+        UserSettingsManager settings,
         IDiagnosticsLogSink? logSink = null,
         ILogger<SessionHistoryViewModel>? logger = null,
         IUserConfirmationService? confirmationService = null,
         SessionSwitchState? switchState = null)
     {
         _switchState = switchState;
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _historyBridge = historyBridge ?? throw new ArgumentNullException(nameof(historyBridge));
         _planTabs = planTabs ?? throw new ArgumentNullException(nameof(planTabs));
         _commits = commits ?? throw new ArgumentNullException(nameof(commits));
@@ -140,8 +144,8 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
         _commits.CommitsChanged += OnCommitsChanged;
         _commits.BusyStateChanged += OnCommitsBusyChanged;
 
-        _isTimelineCollapsed = UserSettingsManager.Instance.Current.IsTimelineCollapsed;
-        UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+        _isTimelineCollapsed = _settings.Current.IsTimelineCollapsed;
+        _settings.SettingsChanged += OnSettingsChanged;
     }
 
     public async Task InitializeAsync(CancellationToken ct = default)
@@ -232,7 +236,7 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
     private void ApplyTaskTabs(SessionRecord activeSession, IReadOnlyList<TaskHeaderRecord> headers)
     {
         var viewingId = _historyBridge.CurrentViewingTaskId ?? activeSession.LatestTaskId;
-        var theme = UserSettingsManager.Instance.Current.GraphTheme;
+        var theme = _settings.Current.GraphTheme;
         TaskTabs.Clear();
         foreach (var h in headers)
         {
@@ -254,7 +258,7 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
 
     public async ValueTask DisposeAsync()
     {
-        UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
+        _settings.SettingsChanged -= OnSettingsChanged;
         _historyBridge.Gate.GateStateChanged -= OnGateStateChanged;
         _historyBridge.Service.ActiveSessionChanged -= OnActiveSessionChanged;
         _historyBridge.Service.ActiveTaskChanged -= OnActiveTaskChanged;

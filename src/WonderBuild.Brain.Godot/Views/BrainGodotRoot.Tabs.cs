@@ -215,6 +215,16 @@ public partial class BrainGodotRoot
         return _commitDialogModal;
     }
 
+    private QuickAddModelModalNode EnsureQuickAddModal()
+    {
+        if (_quickAddModal == null)
+        {
+            _quickAddModal = new QuickAddModelModalNode { Name = "QuickAddModel" };
+            AddChild(_quickAddModal);
+        }
+        return _quickAddModal;
+    }
+
     private SessionManagerModalViewNode EnsureSessionManagerModal()
     {
         if (_sessionManagerModal == null)

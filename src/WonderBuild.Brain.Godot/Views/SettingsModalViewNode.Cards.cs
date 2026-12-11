@@ -279,6 +279,7 @@ public partial class SettingsModalViewNode : Control
         check.SetPressedNoSignal(boolProp.Value);
         body.AddChild(check.WithAutomationId($"Settings.Property.{boolProp.PropertyName}", boolProp.DisplayName));
         AddCardDescription(body, boolProp.Description, 24, 0);
+        AddCardNote(body, boolProp);
 
         void OnToggled(bool val)
         {

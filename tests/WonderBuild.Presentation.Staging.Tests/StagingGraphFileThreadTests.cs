@@ -23,10 +23,10 @@ public sealed class StagingGraphFileThreadTests
             ExecutionOrder: order, DependsOn: dependsOn, Provides: provides, Consumes: consumes);
 
     private static (StagingGraph Graph, List<MutationVertex> Queue) BuildDirect(params MutationTarget[] targets) =>
-        new StagingGraphBuilder().BuildGraph(new PlanBuilder().WithDirectTargets(targets).Build(), ReadOnlyGraphActions.Instance);
+        new StagingGraphBuilder(TestSettings.NewManager()).BuildGraph(new PlanBuilder().WithDirectTargets(targets).Build(), ReadOnlyGraphActions.Instance);
 
     private static (StagingGraph Graph, List<MutationVertex> Queue) Build(ChangeSet plan) =>
-        new StagingGraphBuilder().BuildGraph(plan, ReadOnlyGraphActions.Instance);
+        new StagingGraphBuilder(TestSettings.NewManager()).BuildGraph(plan, ReadOnlyGraphActions.Instance);
 
     private static IEnumerable<StagingEdge> EdgesOf(StagingGraph graph, StagingEdgeKind kind) =>
         graph.Edges.OfType<StagingEdge>().Where(e => e.Kind == kind);

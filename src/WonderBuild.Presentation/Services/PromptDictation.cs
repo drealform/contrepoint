@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using WonderBuild.Core.Audio;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common.Abstractions;
 using WonderBuild.Presentation.ViewModels;
@@ -14,14 +15,16 @@ public sealed class PromptDictation
     private readonly IMicrophoneRecorder _microphone;
     private readonly IUserConfirmationService _confirmation;
     private readonly ICueSoundPlayer? _cueSounds;
+    private readonly IUserSettingsSource _settings;
     private readonly TaskCompletionSource _finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _started;
     private volatile bool _recording;
 
     public PromptDictation(
         WhisperDictation whisper, IMicrophoneRecorder microphone, IUserConfirmationService confirmation,
-        ICueSoundPlayer? cueSounds = null)
+        IUserSettingsSource settings, ICueSoundPlayer? cueSounds = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _whisper = whisper ?? throw new ArgumentNullException(nameof(whisper));
         _microphone = microphone ?? throw new ArgumentNullException(nameof(microphone));
         _confirmation = confirmation ?? throw new ArgumentNullException(nameof(confirmation));
@@ -116,10 +119,10 @@ public sealed class PromptDictation
         }
     }
 
-    private void PlayCue(CueSound cue) => _cueSounds.PlayIfEnabled(cue);
+    private void PlayCue(CueSound cue) => _cueSounds.PlayIfEnabled(_settings.Current, cue);
 
     private Task PlayCueAsync(CueSound cue, CancellationToken cancellationToken) =>
-        _cueSounds.PlayIfEnabledAsync(cue, cancellationToken);
+        _cueSounds.PlayIfEnabledAsync(_settings.Current, cue, cancellationToken);
 
     public static bool IsPromptAvailable(MainWindowViewModel viewModel) =>
         viewModel.CanConfigurePrompt && !viewModel.IsFocusModeActive && !viewModel.IsArmed &&

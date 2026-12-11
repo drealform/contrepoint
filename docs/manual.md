@@ -107,18 +107,18 @@ Contrepoint is built around **quick models**. High-end reasoning is not required
 slow reasoning model would otherwise have to work out. It narrows the context, splits the work into small passes and
 fixes the shape of every answer. A fast model is also what keeps a turn short enough to stay in flow.
 
-* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Muse Ember 1.1, or GPT-6 Luna/Terra. A
-  local Qwen on a fast GPU is suitable too.
+* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Muse Ember 1.1, GPT-6 Luna/Terra, or
+  Qwen 4 on a fast GPU.
 * **Plans and harder tasks:** a stronger model can pay off. Slicing a feature and designing a tricky change are where
   extra reasoning helps most.
-* **Mixing them:** one profile can use a stronger model for planning and a faster, cheaper one for discovery
-  (hydration) and code synthesis. Make the strong model the profile's own, then point its *Discovery Profile* and
-  *Synthesis Profile* at the fast one (Settings → Agent Profiles). *Plan Thinking* sets the reasoning level for the
-  planning call alone.
+* **Mixing them:** one profile can use a stronger model for design (a task's Phase 1) and a faster, cheaper one for
+  discovery (hydration) and code synthesis. Make the strong model the profile's own, then point its *Discovery Profile* and
+  *Synthesis Profile* at the fast one (Settings → Agent Profiles). *Plan Thinking* sets the reasoning level for Plan
+  mode's drafting alone.
 * **Prompt bar versus profile:** the prompt bar picks the active profile and a thinking level. The profile's own
   per-phase settings win over that choice: its *Discovery Profile* and *Synthesis Profile* decide the model for those
-  passes, and the thinking levels set there for discovery, synthesis and planning replace the one in the prompt bar.
-  Leave a per-phase setting empty and the prompt bar's choice applies to that pass.
+  passes, and the thinking levels set there for discovery and synthesis replace the one in the prompt bar. Design always
+  uses the prompt bar's level. Leave a per-phase setting empty and the prompt bar's choice applies to that pass.
 * **Thinking levels:** None, Minimal, Low, Medium and High. *Minimal* is for models that cannot turn thinking off: it
   sends OpenAI's `minimal`, which some OpenAI models and Meta's Muse models accept (Meta's API rejects None). A
   provider with no such level gets its lowest thinking level instead. A model that does not know the level you pick
@@ -126,6 +126,12 @@ fixes the shape of every answer. A fast model is also what keeps a turn short en
 * **Thinking None on Claude:** Claude 5 models think unless told not to. None turns thinking off on Haiku 5.5,
   Sonnet 5 and Opus 5 (and *between tools only* on Sonnet 5.5); Opus 5.5 and Fable cannot turn it off, so there None
   is the lowest effort, like Low.
+
+**Quick add** sets a model up from two fields: pick Gemini, ChatGPT, Claude, Muse or Qwen and enter its API key. The
+profile gets the provider's endpoint, its quick model (Gemini Hydrogen, GPT-6 Luna, Claude Haiku, Muse Ember 1.1, or
+Qwen 4 on a local server at `http://127.0.0.1:8080/v1`, which needs no key) and the matching request preset. The dialog
+opens at start while you have no profile, and from *Quick add…* in Settings → Agent Profiles; every value it sets
+stays editable there.
 
 Each profile needs its model's API key: type it in Settings → Agent Profiles, or set the environment variable named
 under the key box (the [reference](reference.md) has the details).
@@ -169,7 +175,7 @@ you, in the file you already know.
 
 1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the next open change (the armed one, else the one
    after the change you armed or applied last; the first one to start with), then `Space` (**Arm & Locate**).
-   The app puts the new code on the clipboard; VS Code opens the file and selects the code it replaces.
+   The new code goes on the clipboard, indented for its place; VS Code opens the file and selects the code it replaces.
 2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like.
 3. **Save** (`Ctrl+S`). The change is marked applied, focus returns to the app, and the next change is ready.
    Nothing is marked applied until you save.
@@ -471,6 +477,26 @@ graph you can act on instead of a wall of text to parse.
 * **The editor goes away** (you close the folder or the window, or VS Code reloads). The app says *Connection lost*,
   the session bar reads *Not connected*, and Task, Bug and Plan runs wait; Ask still works. When a window with a
   folder is there again, the app asks before it reconnects, even to the same folder.
+
+### Reporting a crash
+
+Open an issue on the project's GitHub page with the **Bug or crash** form. It asks for the version, the app, the
+platform and the error, and nothing more.
+
+* **The logs folder:** **Open logs** on the Health panel opens it. By hand it is `%LOCALAPPDATA%\Contrepoint\Logs` on
+  Windows, `~/.local/share/Contrepoint/Logs` on Linux and `~/Library/Application Support/Contrepoint/Logs` on macOS
+  (or the `Logs` folder in the profile folder, if you started the app with `--profile-root`).
+* **What to copy:** in the newest `brain-<date>.log`, the entry marked `[FTL]` (the app stopped) or `[ERR]`, with the
+  indented `at …` lines under it. They name the file and line, which is what a fix needs.
+* **What never to post:** a whole log file, and never `prompts-<date>.log`. Both hold your prompts, your code and the
+  model's answers. Check what you copy, and replace file or folder names you would rather not show.
+* **The app closed and the log says nothing.** The crash happened below .NET, so the system kept it instead:
+  * **Windows:** Event Viewer › Windows Logs › Application, an *Application Error* entry for `Contrepoint.Wpf.exe` or
+    `Contrepoint.Godot.exe`. Copy its text.
+  * **Linux:** start `./Contrepoint.Godot.x86_64` from a terminal and copy what it prints when it stops.
+  * **macOS:** the Console app › Crash Reports, the newest `Contrepoint` entry (also in
+    `~/Library/Logs/DiagnosticReports`). Copy the part from *Exception Type* to the end of the first thread.
+* **A security problem** goes privately, as `SECURITY.md` in the repository describes, not in an issue.
 
 ---
 

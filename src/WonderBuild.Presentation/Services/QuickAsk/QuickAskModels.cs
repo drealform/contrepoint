@@ -119,11 +119,13 @@ public interface IModelProfileCatalog
 }
 
 /// <summary>The profiles saved in the user's settings.</summary>
-public sealed class ModelProfileCatalog : IModelProfileCatalog
+public sealed class ModelProfileCatalog(IUserSettingsSource settingsSource) : IModelProfileCatalog
 {
+    private readonly IUserSettingsSource _settings = settingsSource ?? throw new ArgumentNullException(nameof(settingsSource));
+
     public ModelProviderConfig? Find(string? profileName)
     {
-        var settings = RunSettings.CaptureCurrent();
+        var settings = RunSettings.Capture(_settings.Current);
         return settings.FindProfile(profileName) ?? settings.ActiveProfile;
     }
 }

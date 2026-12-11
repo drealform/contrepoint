@@ -14,7 +14,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Godot 4.7 top header bar for Kairos Session Management, workspace indicator, inline session rename,
+/// Godot top header bar for Kairos Session Management, workspace indicator, inline session rename,
 /// and workspace filtering. Implements strict lifecycle event symmetry.
 /// </summary>
 public partial class SessionBarViewNode : PanelContainer

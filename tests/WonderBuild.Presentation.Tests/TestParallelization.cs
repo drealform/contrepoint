@@ -1,6 +1,9 @@
 using Xunit;
 
-// The Presentation container shares process-wide singletons (UserSettingsManager.Instance and its SettingsChanged
-// event). A settings save in one test would reach the view models of every test running at the same time and
-// reload their state mid-test, so these tests run one at a time. The whole suite takes about a second.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+namespace WonderBuild.Presentation.Tests;
+
+// Test classes run in parallel: each Presentation container has its own settings (PresentationHost, TestSettings).
+// A class that changes process-wide state (SystemHealthTelemetryStore.Instance, whose dispatches reach every running
+// pipeline context; CommandErrors.UnhandledError) joins this collection, which runs after the others, alone.
+[CollectionDefinition("SystemHealthTelemetryTests", DisableParallelization = true)]
+public sealed class ProcessWideStateCollection;

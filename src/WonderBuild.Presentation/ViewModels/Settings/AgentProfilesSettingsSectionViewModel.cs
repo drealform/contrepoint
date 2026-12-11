@@ -22,6 +22,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     public const string UseSelectedOption = "[Use Selected]";
     private readonly UserSettingsManager _settingsManager;
     private readonly IBenchmarkDialogService? _benchmarkDialogService;
+    private readonly IQuickAddModelDialogService? _quickAddDialogService;
 
     /// <summary>Each profile's name and stored key as loaded or last saved, to write only what changed.</summary>
     private readonly Dictionary<AgentProfileItemViewModel, (string ProfileName, string ApiKey)> _loadedKeys = new();
@@ -60,7 +61,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
     }
 
     /// <summary>The request presets in dropdown order, ending with Custom (keeps the settings and opens the advanced options).</summary>
-    public IReadOnlyList<string> AvailableRequestPresets => ProfileRequestPresets.PresetNames;
+    public IReadOnlyList<string> AvailableProviderPresets => ProviderPresets.PresetNames;
 
     [GenProp]
     private AgentProfileItemViewModel? _selectedProfile;
@@ -72,13 +73,16 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
 
     private bool CanDeleteProfile => SelectedProfile != null && Profiles.Count > 1;
     private bool CanBenchmarkProfile => SelectedProfile != null && _benchmarkDialogService != null;
+    private bool CanQuickAddProfile => _quickAddDialogService != null;
 
     public AgentProfilesSettingsSectionViewModel(
-        UserSettingsManager? settingsManager = null,
-        IBenchmarkDialogService? benchmarkDialogService = null)
+        UserSettingsManager settingsManager,
+        IBenchmarkDialogService? benchmarkDialogService = null,
+        IQuickAddModelDialogService? quickAddDialogService = null)
     {
-        _settingsManager = settingsManager ?? UserSettingsManager.Instance;
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
         _benchmarkDialogService = benchmarkDialogService;
+        _quickAddDialogService = quickAddDialogService;
         Profiles.CollectionChanged += OnProfilesCollectionChanged;
     }
 
@@ -216,10 +220,43 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             PassReasoningEffort = true
         });
 
-        _lastProfileNames[item] = newName;
+        item.ApplyDetectedPreset(); // the catalog entry for the new profile's endpoint
+        AddProfileItem(item);
+    }
+
+    private void AddProfileItem(AgentProfileItemViewModel item)
+    {
+        _lastProfileNames[item] = item.ProfileName;
         item.PropertyChanged += OnProfileItemPropertyChanged;
         Profiles.Add(item);
         SelectedProfile = item;
+    }
+
+    /// <summary>
+    /// Quick add: asks for a model and its key, then adds the profile like "+ Add" does. Nothing is saved until Save.
+    /// Returns whether a profile was added (the Godot view fills its list again then).
+    /// </summary>
+    public async Task<bool> QuickAddProfileAsync()
+    {
+        if (_quickAddDialogService == null) return false;
+        var choice = await _quickAddDialogService.ShowAsync(isFirstStart: false);
+        if (choice == null) return false;
+
+        AddQuickProfile(choice);
+        return true;
+    }
+
+    [GenCommand(nameof(CanQuickAddProfile), Name = "QuickAddProfileCommand")]
+    private Task QuickAddProfile() => QuickAddProfileAsync();
+
+    /// <summary>Adds the profile of a Quick add choice under a free name; the first profile becomes the active one.</summary>
+    public AgentProfileItemViewModel AddQuickProfile(QuickAddChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        var item = QuickAddModels.CreateProfile(choice.Model, choice.ApiKey, Profiles.Select(p => p.ProfileName));
+        AddProfileItem(item);
+        if (Profiles.Count == 1 || string.IsNullOrWhiteSpace(ActiveProfileName)) ActiveProfileName = item.ProfileName;
+        return item;
     }
 
     [GenCommand(nameof(CanDeleteProfile), Name = "DeleteProfileCommand")]
@@ -299,7 +336,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             or nameof(AgentProfileItemViewModel.SynthesisProfileName)
             or nameof(AgentProfileItemViewModel.DiscoveryReasoningEffort)
             or nameof(AgentProfileItemViewModel.SynthesisReasoningEffort)
-            or nameof(AgentProfileItemViewModel.PlanningReasoningEffort))
+            or nameof(AgentProfileItemViewModel.PlanReasoningEffort))
         {
             RefreshThinkingLevelChoices();
         }
@@ -318,7 +355,7 @@ public sealed partial class AgentProfilesSettingsSectionViewModel : ViewModelBas
             item.SetThinkingLevelChoices(
                 ThinkingLevelChoicesFor(discovery.HasNone, discovery.HasMinimal, item.DiscoveryReasoningEffort),
                 ThinkingLevelChoicesFor(synthesis.HasNone, synthesis.HasMinimal, item.SynthesisReasoningEffort),
-                ThinkingLevelChoicesFor(item.HasNone, item.HasMinimal, item.PlanningReasoningEffort));
+                ThinkingLevelChoicesFor(item.HasNone, item.HasMinimal, item.PlanReasoningEffort));
         }
     }
 

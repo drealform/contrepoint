@@ -11,7 +11,7 @@ namespace WonderBuild.Core.Orchestration.Tests.Pipelines;
 /// The planning chat Phase 2 continues belongs to the profile Phase 1 actually ran on: after a fallback that is the
 /// fallback profile, so its setting decides whether the chat is kept, not the run's initial profile's.
 /// </summary>
-public sealed class PlanningChatProfileTests
+public sealed class DesignChatProfileTests
 {
     private static ModelProviderConfig Profile(string name, bool keeps) => new()
     {
@@ -38,10 +38,10 @@ public sealed class PlanningChatProfileTests
     {
         var main = Profile("Main", keeps: false);
         var fallback = Profile("Gateway", keeps: true);
-        var stage = new PlanningStage(null!, null!, main, TestPrompts.Catalog);
-        var kept = new KeptChatHandle("wbchat-Gateway-1", fallback.ProfileName, PipelinePhases.Planning, null);
+        var stage = new DesignStage(null!, null!, main, TestPrompts.Catalog);
+        var kept = new KeptChatHandle("wbchat-Gateway-1", fallback.ProfileName, PipelinePhases.Design, null);
 
-        var chat = stage.PlanningChat(PlanOn(fallback, isFallback: true), kept, "base", Composed(), effort: null);
+        var chat = stage.DesignChat(PlanOn(fallback, isFallback: true), kept, "base", Composed(), effort: null);
 
         Assert.NotNull(chat);
         Assert.Equal("wbchat-Gateway-1", chat!.Handle);
@@ -55,20 +55,20 @@ public sealed class PlanningChatProfileTests
     {
         var main = Profile("Gateway", keeps: true);
         var fallback = Profile("Plain", keeps: false);
-        var stage = new PlanningStage(null!, null!, main, TestPrompts.Catalog);
-        var kept = new KeptChatHandle("wbchat-Plain-1", fallback.ProfileName, PipelinePhases.Planning, null);
+        var stage = new DesignStage(null!, null!, main, TestPrompts.Catalog);
+        var kept = new KeptChatHandle("wbchat-Plain-1", fallback.ProfileName, PipelinePhases.Design, null);
 
-        Assert.Null(stage.PlanningChat(PlanOn(fallback, isFallback: true), kept, "base", Composed(), effort: null));
+        Assert.Null(stage.DesignChat(PlanOn(fallback, isFallback: true), kept, "base", Composed(), effort: null));
     }
 
     [Fact]
     public void WithoutAFallback_TheMainProfilesChatIsOffered()
     {
         var main = Profile("Gateway", keeps: true);
-        var stage = new PlanningStage(null!, null!, main, TestPrompts.Catalog);
-        var kept = new KeptChatHandle("wbchat-Gateway-1", main.ProfileName, PipelinePhases.Planning, null);
+        var stage = new DesignStage(null!, null!, main, TestPrompts.Catalog);
+        var kept = new KeptChatHandle("wbchat-Gateway-1", main.ProfileName, PipelinePhases.Design, null);
 
-        var chat = stage.PlanningChat(PlanOn(main, isFallback: false), kept, "base", Composed(), effort: null);
+        var chat = stage.DesignChat(PlanOn(main, isFallback: false), kept, "base", Composed(), effort: null);
 
         Assert.True(chat!.CanContinue(main));
     }

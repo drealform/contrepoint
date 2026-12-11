@@ -133,7 +133,8 @@ public static class AppRelease
     }
 
     /// <summary>
-    /// The build for this machine (Windows): the WPF host takes the small build when a .NET Desktop Runtime 8+ is
+    /// The build for this machine (Windows): the WPF host takes the small build when a .NET Desktop Runtime
+    /// <see cref="SmallBuildRuntimeMajor"/>+ is
     /// installed, else the one with .NET included; the Godot host takes the Windows Godot build. Zip files only.
     /// </summary>
     public static AppReleaseFile? Select(AppManifest manifest, string host, bool hasDesktopRuntime)
@@ -160,8 +161,14 @@ public static class AppRelease
     public static bool IsGodot(string? host) => string.Equals(host?.Trim(), "godot", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether a .NET Desktop Runtime 8 or later is installed: a folder <c>shared/Microsoft.WindowsDesktop.App/&lt;major&gt;.x.y</c>
-    /// with major ≥ 8 under DOTNET_ROOT or %ProgramFiles%\dotnet. <paramref name="listDirectories"/> gives a folder's
+    /// The lowest .NET Desktop Runtime the small WPF build runs on (it rolls forward to newer majors).
+    /// INVARIANT: the major of ContrepointTargetFramework in Directory.Build.props, which the WPF Brain targets.
+    /// </summary>
+    public const int SmallBuildRuntimeMajor = 10;
+
+    /// <summary>
+    /// Whether a .NET Desktop Runtime <see cref="SmallBuildRuntimeMajor"/> or later is installed: a folder
+    /// <c>shared/Microsoft.WindowsDesktop.App/&lt;major&gt;.x.y</c> with that major or a later one under DOTNET_ROOT or %ProgramFiles%\dotnet. <paramref name="listDirectories"/> gives a folder's
     /// subfolder names (empty when it does not exist).
     /// </summary>
     public static bool HasDesktopRuntime(Func<string, string?> environment, Func<string, IEnumerable<string>> listDirectories)
@@ -174,7 +181,7 @@ public static class AppRelease
             foreach (string name in listDirectories(Path.Combine(root, "shared", "Microsoft.WindowsDesktop.App")))
             {
                 string major = name.Split('.')[0];
-                if (int.TryParse(major, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= 8) return true;
+                if (int.TryParse(major, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= SmallBuildRuntimeMajor) return true;
             }
         }
         return false;
@@ -240,7 +247,7 @@ public static class AppRelease
     {
         string what = file.Kind switch
         {
-            KindWpfSmall => "Windows app (WPF), small: needs the .NET Desktop Runtime 8 or later",
+            KindWpfSmall => $"Windows app (WPF), small: needs the .NET Desktop Runtime {SmallBuildRuntimeMajor} or later",
             KindWpf => "Windows app (WPF), .NET included",
             KindGodot => "Cross-platform app (Godot)",
             _ => file.Kind,

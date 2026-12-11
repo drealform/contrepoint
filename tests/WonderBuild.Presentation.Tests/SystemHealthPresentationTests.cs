@@ -29,6 +29,7 @@ public sealed class SystemHealthPresentationTests
         ISessionRepository? repository = null)
     {
         clipboard = new DummyClipboardService();
+        var settings = TestSettings.NewManager();
         return new SystemHealthViewModel(
             peripheral ?? CreatePeripheral(),
             repository ?? new EphemeralInMemorySessionRepository("Test fallback"),
@@ -36,7 +37,8 @@ public sealed class SystemHealthPresentationTests
             new ImmediateUiDispatcher(),
             new DummyLogAnalysisDialogService(),
             new FakePeripheralSyncCoordinator(),
-            new AgentConfigViewModel(new AgentProfileService(new WonderBuild.Core.Llm.LlmServiceFactory(), UserSettingsManager.Instance)));
+            new AgentConfigViewModel(new AgentProfileService(new WonderBuild.Core.Llm.LlmServiceFactory(settings), settings), settings),
+            settings);
     }
 
     private sealed class FakePeripheralSyncCoordinator: IPeripheralSyncCoordinator

@@ -13,15 +13,14 @@ public sealed class PromptExecutionEngineTests
     [Fact]
     public async Task ExecuteStreamAsync_WhenAstExceedsTheThreshold_AndConfirmationAccepted_ProceedsPastGate()
     {
-        var originalProfiles = UserSettingsManager.Instance.Current.AgentProfiles;
-        UserSettingsManager.Instance.Current.AgentProfiles = new System.Collections.Generic.List<ModelProviderConfig>
+        var settings = TestSettings.NewManager();
+        settings.Current.AgentProfiles = new System.Collections.Generic.List<ModelProviderConfig>
         {
             new() { ProfileName = "TestProfile", ProviderId = "ollama", ModelName = "test-model" }
         };
 
-        try
         {
-            var engine = LargeOutlineFixture.CreateEngine();
+            var engine = LargeOutlineFixture.CreateEngine(settings: settings);
 
             bool confirmationPrompted = false;
 
@@ -45,24 +44,19 @@ public sealed class PromptExecutionEngineTests
             Assert.NotEmpty(results);
             Assert.DoesNotContain(results, r => r.StatusMessage?.Contains("exceeded threshold") == true);
         }
-        finally
-        {
-            UserSettingsManager.Instance.Current.AgentProfiles = originalProfiles;
-        }
     }
 
     [Fact]
     public async Task ExecuteStreamAsync_WhenAstExceedsTheThreshold_AndConfirmationRejected_CancelsWithoutDispatch()
     {
-        var originalProfiles = UserSettingsManager.Instance.Current.AgentProfiles;
-        UserSettingsManager.Instance.Current.AgentProfiles = new System.Collections.Generic.List<ModelProviderConfig>
+        var settings = TestSettings.NewManager();
+        settings.Current.AgentProfiles = new System.Collections.Generic.List<ModelProviderConfig>
         {
             new() { ProfileName = "TestProfile", ProviderId = "ollama", ModelName = "test-model" }
         };
 
-        try
         {
-            var engine = LargeOutlineFixture.CreateEngine();
+            var engine = LargeOutlineFixture.CreateEngine(settings: settings);
 
             bool confirmationPrompted = false;
             int receivedTokens = 0;
@@ -88,10 +82,6 @@ public sealed class PromptExecutionEngineTests
             Assert.Single(results);
             Assert.Contains("exceeded threshold", results[0].StatusMessage);
         }
-        finally
-        {
-            UserSettingsManager.Instance.Current.AgentProfiles = originalProfiles;
-        }
     }
 }
 
@@ -102,7 +92,7 @@ public sealed class PromptExecutionEngineTests
 internal static class LargeOutlineFixture
 {
     /// <param name="beforeReply">Awaited by the editor before it answers the outline request; null answers at once.</param>
-    public static PromptExecutionEngine CreateEngine(int fileCount = 3000, Func<Task>? beforeReply = null)
+    public static PromptExecutionEngine CreateEngine(int fileCount = 3000, Func<Task>? beforeReply = null, UserSettingsManager? settings = null)
     {
         var outlines = new System.Collections.Generic.List<FileSymbolOutline>(fileCount);
         for (int i = 0; i < fileCount; i++)
@@ -133,9 +123,11 @@ internal static class LargeOutlineFixture
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
             new RunSegment(R0_BaseContext: string.Empty));
 
+        settings ??= TestSettings.NewManager();
         return new PromptExecutionEngine(
-            new LlmServiceFactory(),
+            new LlmServiceFactory(settings),
             TestPrompts.Catalog,
+            settings,
             peripheral: peripheral,
             sessionLedger: ledger,
             astSource: new WorkspaceSymbolContextSource(peripheral));

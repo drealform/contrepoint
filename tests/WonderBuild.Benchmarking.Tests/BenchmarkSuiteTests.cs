@@ -365,7 +365,7 @@ public sealed class BenchmarkSuiteTests
     [Fact]
     public void LlmServiceFactory_CreateUncachedClientForProfile_reflects_draft_edits()
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var original = new ModelProviderConfig { ProfileName = "DraftTest", ProviderId = "openai", ModelName = "old-model", ApiKey = "old-key" };
         factory.RegisterProvider(original);
 

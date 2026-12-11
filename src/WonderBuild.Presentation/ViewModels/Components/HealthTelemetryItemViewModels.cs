@@ -34,7 +34,7 @@ public sealed class PromptRetryItemViewModel : ViewModelBase
 }
 
 /// <summary>
-/// Presentation item ViewModel for a missing file requested during Phase 1 planning.
+/// Presentation item ViewModel for a missing file requested during Phase 1 (Design).
 /// </summary>
 public sealed class Phase1MissingFileItemViewModel : ViewModelBase
 {
@@ -50,7 +50,7 @@ public sealed class Phase1MissingFileItemViewModel : ViewModelBase
         Phase1ContextFileStatus.ReadFailed => "Read failed",
         Phase1ContextFileStatus.BlockedByUnresolvedRequest => "Blocked by unresolved file",
         Phase1ContextFileStatus.EditorDisconnected => "Editor disconnected",
-        Phase1ContextFileStatus.TerminalPass => "No further planning pass",
+        Phase1ContextFileStatus.TerminalPass => "No further design pass",
         Phase1ContextFileStatus.Cancelled => "Cancelled",
         Phase1ContextFileStatus.Loaded => "Loaded",
         Phase1ContextFileStatus.AlreadyLoaded => "Already in context",

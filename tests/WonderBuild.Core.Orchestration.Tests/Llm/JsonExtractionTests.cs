@@ -151,7 +151,7 @@ public sealed class JsonExtractionTests
 
         Assert.True(success, error);
         Assert.NotNull(outline);
-        var allTargets = TaskPlanningPhase.ResolveAllTargets(outline);
+        var allTargets = DesignPhase.ResolveAllTargets(outline);
         Assert.Equal(2, allTargets.Count);
         Assert.Equal(MutationAction.ReplaceBlock, allTargets[0].Action);
         Assert.Equal(MutationAction.ReplaceBlock, allTargets[1].Action);
@@ -258,7 +258,7 @@ public sealed class JsonExtractionScanTests(ITestOutputHelper output)
             },
         """;
 
-        bool ok = TaskPlanningPhase.TryParseOutline(truncated, out var outline, out var error);
+        bool ok = DesignPhase.TryParseOutline(truncated, out var outline, out var error);
 
         Assert.False(ok);
         Assert.Null(outline);
@@ -278,10 +278,10 @@ public sealed class JsonExtractionScanTests(ITestOutputHelper output)
         }
         """;
 
-        Assert.True(TaskPlanningPhase.TryParseOutline(looksWhole, out var whole, out var wholeError), wholeError);
+        Assert.True(DesignPhase.TryParseOutline(looksWhole, out var whole, out var wholeError), wholeError);
         Assert.NotNull(whole);
 
-        bool ok = TaskPlanningPhase.TryParseOutline(looksWhole, out var outline, out var error, cutAtOutputLimit: true);
+        bool ok = DesignPhase.TryParseOutline(looksWhole, out var outline, out var error, cutAtOutputLimit: true);
 
         Assert.False(ok);
         Assert.Null(outline);

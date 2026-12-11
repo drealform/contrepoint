@@ -15,7 +15,7 @@ public static partial class AgentProfileMapper
     [MapProperty(nameof(ModelProviderConfig.DiscoveryReasoningEffort), nameof(IAgentProfileModel.DiscoveryReasoningEffort), Use = nameof(MapToViewModelThinkingLevel))]
     [MapProperty(nameof(ModelProviderConfig.SynthesisProfileName), nameof(IAgentProfileModel.SynthesisProfileName), Use = nameof(MapToViewModelOptionName))]
     [MapProperty(nameof(ModelProviderConfig.SynthesisReasoningEffort), nameof(IAgentProfileModel.SynthesisReasoningEffort), Use = nameof(MapToViewModelThinkingLevel))]
-    [MapProperty(nameof(ModelProviderConfig.PlanningReasoningEffort), nameof(IAgentProfileModel.PlanningReasoningEffort), Use = nameof(MapToViewModelThinkingLevel))]
+    [MapProperty(nameof(ModelProviderConfig.PlanReasoningEffort), nameof(IAgentProfileModel.PlanReasoningEffort), Use = nameof(MapToViewModelThinkingLevel))]
     public static partial void ApplyConfigToViewModel(ModelProviderConfig config, IAgentProfileModel viewModel);
 
     [MapperIgnoreTarget(nameof(ModelProviderConfig.ApiKey))]
@@ -27,7 +27,7 @@ public static partial class AgentProfileMapper
     [MapProperty(nameof(IAgentProfileModel.DiscoveryReasoningEffort), nameof(ModelProviderConfig.DiscoveryReasoningEffort), Use = nameof(NormalizeOptionalThinkingLevel))]
     [MapProperty(nameof(IAgentProfileModel.SynthesisProfileName), nameof(ModelProviderConfig.SynthesisProfileName), Use = nameof(NormalizeOptionalName))]
     [MapProperty(nameof(IAgentProfileModel.SynthesisReasoningEffort), nameof(ModelProviderConfig.SynthesisReasoningEffort), Use = nameof(NormalizeOptionalThinkingLevel))]
-    [MapProperty(nameof(IAgentProfileModel.PlanningReasoningEffort), nameof(ModelProviderConfig.PlanningReasoningEffort), Use = nameof(NormalizeOptionalThinkingLevel))]
+    [MapProperty(nameof(IAgentProfileModel.PlanReasoningEffort), nameof(ModelProviderConfig.PlanReasoningEffort), Use = nameof(NormalizeOptionalThinkingLevel))]
     public static partial ModelProviderConfig ToConfigInternal(IAgentProfileModel viewModel);
 
     public static ModelProviderConfig ToConfig(AgentProfileItemViewModel viewModel)

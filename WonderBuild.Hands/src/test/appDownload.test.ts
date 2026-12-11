@@ -9,7 +9,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { AddressInfo } from 'net';
 import {
-    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime8, installFolder, isAllowedUrl,
+    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, installFolder, isAllowedUrl,
     manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
 } from '../launcher/appRelease';
 import { downloadFile, fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
@@ -62,7 +62,7 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(currentPlatform('win32', 'arm64'), null);
     });
 
-    it('picks the small WPF build only when a .NET Desktop Runtime 8 or later is installed', () => {
+    it('picks the small WPF build only when a .NET Desktop Runtime 10 or later is installed', () => {
         const release = manifest([
             { name: 'small.zip', kind: 'app-wpf-small' }, { name: 'full.zip', kind: 'app-wpf' },
             { name: 'g-win.zip', kind: 'app-godot' }, { name: 'g-linux.tar.gz', kind: 'app-godot', platform: 'linux-x64' }
@@ -72,19 +72,22 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(selectFile(release, 'godot', 'win-x64', true)?.name, 'g-win.zip');
         assert.equal(selectFile(release, 'godot', 'linux-x64', false)?.name, 'g-linux.tar.gz');
         assert.equal(selectFile(release, 'wpf', 'linux-x64', true), null);
-        assert.match(describeFile(release.files[0]), /needs the \.NET Desktop Runtime 8/);
+        assert.match(describeFile(release.files[0]), /needs the \.NET Desktop Runtime 10 or later/);
     });
 
-    it('finds the desktop runtime by its folders, 8 or later', () => {
+    it('finds the desktop runtime by its folders, 10 or later', () => {
         const dirs: Record<string, string[]> = {
-            [path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')]: ['6.0.36', '8.0.11']
+            [path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')]: ['6.0.36', '8.0.11', '10.0.1']
         };
         const list = (dir: string) => dirs[dir] ?? [];
-        assert.ok(hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
-        dirs[path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')] = ['6.0.36'];
-        assert.ok(!hasDesktopRuntime8({ ProgramFiles: 'C:\\PF' }, list));
+        assert.ok(hasDesktopRuntime({ ProgramFiles: 'C:\\PF' }, list));
+        // The small build targets .NET 10: a runtime 8 cannot run it.
+        dirs[path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')] = ['6.0.36', '8.0.11'];
+        assert.ok(!hasDesktopRuntime({ ProgramFiles: 'C:\\PF' }, list));
+        dirs[path.join('C:\\PF', 'dotnet', 'shared', 'Microsoft.WindowsDesktop.App')] = ['11.0.0'];
+        assert.ok(hasDesktopRuntime({ ProgramFiles: 'C:\\PF' }, list));
         // A missing or unreadable folder means no runtime there, not an error.
-        assert.ok(!hasDesktopRuntime8({ ProgramFiles: path.join(os.tmpdir(), 'no-such-folder-contrepoint') }));
+        assert.ok(!hasDesktopRuntime({ ProgramFiles: path.join(os.tmpdir(), 'no-such-folder-contrepoint') }));
     });
 
     it('keeps the current version and the one before it', () => {

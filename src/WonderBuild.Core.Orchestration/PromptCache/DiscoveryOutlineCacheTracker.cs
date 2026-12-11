@@ -62,6 +62,52 @@ public sealed class DiscoveryOutlineCacheTracker
     private readonly ConcurrentDictionary<string, LastSend> _last = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, OutlineOrder> _orders = new(StringComparer.OrdinalIgnoreCase);
 
+    // The outline prefix last warmed up per key (RunContextWarmUp), misses of warmed Phase 0s in a row, and keys whose
+    // warm-ups stopped paying off (warming resumes after CacheLifetime).
+    private sealed record Warmed(string Hash, int Tokens, DateTimeOffset At);
+    private readonly ConcurrentDictionary<string, Warmed> _warmed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _warmMisses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _warmOffUntil = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Warmed Phase 0s in a row that found less than half the warmed outline cached before warming pauses.</summary>
+    public const int MaxWarmMisses = 2;
+
+    /// <summary>
+    /// Whether the outline prefix <paramref name="prefixHash"/> needs a warm-up: it was never warmed for this key, the
+    /// base outline changed, or the last warm-up is older than <see cref="CacheLifetime"/>. False while warming is paused.
+    /// </summary>
+    public bool NeedsWarmUp(string key, string prefixHash, DateTimeOffset now)
+    {
+        if (_warmOffUntil.TryGetValue(key, out var until) && now < until) return false;
+        return !_warmed.TryGetValue(key, out var w) || w.Hash != prefixHash || now - w.At > CacheLifetime;
+    }
+
+    public void RecordWarmUp(string key, string prefixHash, int estimatedTokens, DateTimeOffset now) =>
+        _warmed[key] = new Warmed(prefixHash, estimatedTokens, now);
+
+    /// <summary>
+    /// What a Phase 0 after a warm-up of <paramref name="prefixHash"/> found cached. Less than half the warmed prefix: the
+    /// cache is gone, so the next Phase 0 warms again; after <see cref="MaxWarmMisses"/> such misses in a row warming
+    /// pauses for <see cref="CacheLifetime"/>, so a provider whose cache does not work this way is not charged for
+    /// warm-ups task after task. Nothing when the provider reports no cached tokens.
+    /// </summary>
+    public bool RecordWarmedPhase0(string key, string prefixHash, int? cachedTokens, DateTimeOffset now)
+    {
+        if (cachedTokens == null || !_warmed.TryGetValue(key, out var w) || w.Hash != prefixHash) return false;
+        if (cachedTokens >= w.Tokens / 2)
+        {
+            _warmMisses.TryRemove(key, out _);
+            return false;
+        }
+
+        _warmed.TryRemove(key, out _);
+        int misses = _warmMisses.AddOrUpdate(key, 1, (_, m) => m + 1);
+        if (misses < MaxWarmMisses) return false;
+        _warmMisses.TryRemove(key, out _);
+        _warmOffUntil[key] = now + CacheLifetime;
+        return true;
+    }
+
     /// <summary>The outline's chunks for this profile's Phase 0, laid out against its last one, which this replaces.</summary>
     public ArrangedOutline Arrange(string key, string? outline, DateTimeOffset now, int chunkTokens = DiscoveryOutlineChunker.ChunkTokens)
     {

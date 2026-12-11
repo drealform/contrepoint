@@ -48,6 +48,25 @@ public sealed class HandsBridgeClientNotificationTests
         Assert.Equal(7, receivedVersion);
     }
 
+    [Fact]
+    public async Task Dispatch_LanguageIndexChanged_KeepsTheStatus_AndRaisesItsEvent()
+    {
+        await using var client = new HandsBridgeClient();
+        LanguageIndexStatusPayload? received = null;
+        client.LanguageIndexChanged += status => received = status;
+
+        // The params as Hands' pipeServer.notify sends them: the payload itself, no wrapper.
+        bool handled = client.DispatchNotificationForTesting("workspace/languageIndexChanged",
+            ParseJson("{\"language\":\"csharp\",\"projectCount\":24,\"unloadedProjects\":[\"tests/Core.Tests/Core.Tests.csproj\"]}"));
+
+        Assert.True(handled);
+        Assert.NotNull(received);
+        Assert.Equal("csharp", received.Language);
+        Assert.Equal(24, received.ProjectCount);
+        Assert.Equal(new[] { "tests/Core.Tests/Core.Tests.csproj" }, received.UnloadedProjects);
+        Assert.Same(received, client.LanguageIndex);
+    }
+
     [Theory]
     [InlineData("editor/mutationStatusChanged", "{\"payload\":{\"mutationId\":\"mut-1\",\"state\":\"Active\",\"filePath\":\"src/App.cs\"}}")]
     [InlineData("MUTATION_STATUS_CHANGED", "{\"mutationId\":\"mut-1\",\"state\":\"Active\",\"filePath\":\"src/App.cs\"}")]

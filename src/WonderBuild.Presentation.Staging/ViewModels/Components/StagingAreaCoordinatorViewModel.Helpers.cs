@@ -215,7 +215,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
             _owner._dispatcher.Invoke(() => _owner._selected.ServicesFor(_session).Actions.RestoreRejected(() => _owner.NotifyGraphChanged(_session)));
 
         public void Clear() => _owner.Clear(_session);
-        public void ShowLoadingGraph() => StagingAreaCoordinatorViewModel.ShowLoadingGraph(_session);
+        public void ShowLoadingGraph() => _owner.ShowLoadingGraph(_session);
 
         public ChangeSet? AcceptPayload(
             object payload,

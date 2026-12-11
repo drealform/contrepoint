@@ -67,7 +67,7 @@ public sealed class PromptDictationTests : IDisposable
         var whisper = new WhisperDictation(_tempDir);
         var recorder = new SpyRecorder();
         var confirmation = new StubConfirmation(choice: 1);
-        var dictation = new PromptDictation(whisper, recorder, confirmation);
+        var dictation = new PromptDictation(whisper, recorder, confirmation, TestSettings.NewManager());
         var statuses = new List<string>();
 
         string? result = await dictation.RunAsync(() => true, statuses.Add, CancellationToken.None);
@@ -82,7 +82,7 @@ public sealed class PromptDictationTests : IDisposable
     public async Task RunAsync_CalledTwiceOnSameInstance_ThrowsInvalidOperationException()
     {
         var whisper = new WhisperDictation(_tempDir);
-        var dictation = new PromptDictation(whisper, new SpyRecorder(), new StubConfirmation(choice: 1));
+        var dictation = new PromptDictation(whisper, new SpyRecorder(), new StubConfirmation(choice: 1), TestSettings.NewManager());
 
         await dictation.RunAsync(() => true, _ => { }, CancellationToken.None);
 
@@ -94,7 +94,7 @@ public sealed class PromptDictationTests : IDisposable
     public void Stop_WhenNotRecording_DoesNotThrow()
     {
         var whisper = new WhisperDictation(_tempDir);
-        var dictation = new PromptDictation(whisper, new SpyRecorder(), new StubConfirmation(choice: 1));
+        var dictation = new PromptDictation(whisper, new SpyRecorder(), new StubConfirmation(choice: 1), TestSettings.NewManager());
 
         dictation.Stop();
 
@@ -107,7 +107,7 @@ public sealed class PromptDictationTests : IDisposable
         var events = new List<string>();
         var recorder = new LoggingRecorder(events, cancel: null);
         var dictation = new PromptDictation(
-            new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), new SpyCueSounds(events));
+            new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), TestSettings.NewManager(), new SpyCueSounds(events));
 
         await dictation.RecordAsync(_ => { }, CancellationToken.None);
 
@@ -121,7 +121,7 @@ public sealed class PromptDictationTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var recorder = new LoggingRecorder(events, cancel: cancellation);
         var dictation = new PromptDictation(
-            new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), new SpyCueSounds(events));
+            new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), TestSettings.NewManager(), new SpyCueSounds(events));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => dictation.RecordAsync(_ => { }, cancellation.Token));
@@ -132,39 +132,29 @@ public sealed class PromptDictationTests : IDisposable
     [Fact]
     public async Task RecordAsync_WhenSoundsAreOff_PlaysNoCues()
     {
-        var settings = UserSettingsManager.Instance.Current;
-        bool original = settings.UseSounds;
-        settings.UseSounds = false;
-        try
+        var settings = SoundsSetTo(false);
         {
             var events = new List<string>();
             var dictation = new PromptDictation(
-                new WhisperDictation(_tempDir), new LoggingRecorder(events, cancel: null), new StubConfirmation(choice: 1),
+                new WhisperDictation(_tempDir), new LoggingRecorder(events, cancel: null), new StubConfirmation(choice: 1), settings,
                 new SpyCueSounds(events));
 
             await dictation.RecordAsync(_ => { }, CancellationToken.None);
 
             Assert.Equal(["record"], events);
         }
-        finally
-        {
-            settings.UseSounds = original;
-        }
     }
 
     [Fact]
     public async Task RecordAsync_WaitsForStartCueToFinishBeforeRecordingAndReportingListening()
     {
-        var settings = UserSettingsManager.Instance.Current;
-        bool original = settings.UseSounds;
-        settings.UseSounds = true;
-        try
+        var settings = SoundsSetTo(true);
         {
             var events = new List<string>();
             var cueSounds = new GatingCueSounds(events);
             var recorder = new LoggingRecorder(events, cancel: null);
             var dictation = new PromptDictation(
-                new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), cueSounds);
+                new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), settings, cueSounds);
 
             var recordTask = dictation.RecordAsync(status => events.Add($"status:{status}"), CancellationToken.None);
 
@@ -179,26 +169,19 @@ public sealed class PromptDictationTests : IDisposable
                 ["cue-start:DictationStart", "cue-end:DictationStart", "status:Listening…", "record", "cue:DictationEnd"],
                 events);
         }
-        finally
-        {
-            settings.UseSounds = original;
-        }
     }
 
     [Fact]
     public async Task RecordAsync_WhenCancelledDuringStartCue_DoesNotRecordOrPlayEndCue()
     {
-        var settings = UserSettingsManager.Instance.Current;
-        bool original = settings.UseSounds;
-        settings.UseSounds = true;
-        try
+        var settings = SoundsSetTo(true);
         {
             var events = new List<string>();
             using var cancellation = new CancellationTokenSource();
             var cueSounds = new GatingCueSounds(events);
             var recorder = new LoggingRecorder(events, cancel: null);
             var dictation = new PromptDictation(
-                new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), cueSounds);
+                new WhisperDictation(_tempDir), recorder, new StubConfirmation(choice: 1), settings, cueSounds);
 
             var recordTask = dictation.RecordAsync(status => events.Add($"status:{status}"), cancellation.Token);
             cancellation.Cancel();
@@ -207,10 +190,13 @@ public sealed class PromptDictationTests : IDisposable
             Assert.False(dictation.CanStop);
             Assert.Equal(["cue-start:DictationStart"], events);
         }
-        finally
-        {
-            settings.UseSounds = original;
-        }
+    }
+
+    private static UserSettingsManager SoundsSetTo(bool useSounds)
+    {
+        var settings = TestSettings.NewManager();
+        settings.Current.UseSounds = useSounds;
+        return settings;
     }
 
     private sealed class LoggingRecorder(List<string> events, CancellationTokenSource? cancel) : IMicrophoneRecorder

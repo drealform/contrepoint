@@ -60,7 +60,7 @@ internal static class ChangeSetMechanicalEvaluator
             driftFlags.Add("malformed_change_list_shape");
         }
 
-        // Drop targets without a path (mirroring TaskPlanningPhase) and sanitize null/blank ids so malformed items
+        // Drop targets without a path (mirroring DesignPhase) and sanitize null/blank ids so malformed items
         // never crash scoring and are explicitly penalized instead.
         outline = GeneratedFileTargetFilter.DropTargetsWithoutPath(outline, out var droppedNoPath);
         if (droppedNoPath.Count > 0)
@@ -113,11 +113,11 @@ internal static class ChangeSetMechanicalEvaluator
                 cap = MechanicalScoring.MinCap(cap, 3.5);
             }
 
-            var fabricatedTargets = TaskPlanningPhase.ResolveAllTargets(outline)
+            var fabricatedTargets = DesignPhase.ResolveAllTargets(outline)
                 .Where(t => expectedMissing.Contains(MechanicalScoring.NormalizePath(t.FilePath), StringComparer.OrdinalIgnoreCase))
                 .ToList();
             // INVARIANT: a guess at a file the answer also requests costs the same wherever it stands. On an eject the app
-            // plans again with the file loaded (TaskPlanningPhase) and drops the whole answer, changes before or after
+            // plans again with the file loaded (DesignPhase) and drops the whole answer, changes before or after
             // missing_files alike (the early draft holds only level and notes); scored by key order, a model that writes
             // keys alphabetically was capped as if it never asked, and one that wrote missing_files first went free.
             // Guessing is still against the prompt (rule 5) and lands in the plan on the final pass, where nothing is loaded.
@@ -191,7 +191,7 @@ internal static class ChangeSetMechanicalEvaluator
             cap = MechanicalScoring.MinCap(cap, UnneededRequestCap);
         }
 
-        var targets = TaskPlanningPhase.ResolveAllTargets(outline);
+        var targets = DesignPhase.ResolveAllTargets(outline);
         bool hasTargets = targets.Count > 0;
         checks.Add(new BenchmarkCheckOutcome(
             "Non-empty change targets",

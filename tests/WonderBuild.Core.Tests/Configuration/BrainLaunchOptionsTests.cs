@@ -198,6 +198,16 @@ public sealed class BrainLaunchOptionsTests
         Assert.NotEqual(a.InstanceMutexName, b.InstanceMutexName);
     }
 
+    [Fact]
+    public void HashPath_KeepsCaseWhereTheFileSystemDoes()
+    {
+        var lower = Path.Combine(Path.GetTempPath(), "profiles", "work");
+        var upper = Path.Combine(Path.GetTempPath(), "profiles", "WORK");
+
+        Assert.Equal(BrainLaunchOptions.HashPath(lower, ignoreCase: true), BrainLaunchOptions.HashPath(upper, ignoreCase: true));
+        Assert.NotEqual(BrainLaunchOptions.HashPath(lower, ignoreCase: false), BrainLaunchOptions.HashPath(upper, ignoreCase: false));
+    }
+
     public static TheoryData<string[]> InvalidArguments => new()
     {
         new[] { "--automation-pipe", "p" },

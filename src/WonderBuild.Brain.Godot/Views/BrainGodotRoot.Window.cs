@@ -166,7 +166,7 @@ public partial class BrainGodotRoot
             if (!cancellationToken.IsCancellationRequested)
             {
                 _windowPlacement?.Save();
-                GetTree().Quit();
+                QuitApp();
             }
         }
         catch (Exception ex)
@@ -203,6 +203,7 @@ public partial class BrainGodotRoot
         }
 
         _lifetime.Cancel();
+        _stallWatchdog?.Dispose();
         _windowPlacement?.Dispose();
         TeardownAll();
         _fontSizes.Dispose();
@@ -211,4 +212,7 @@ public partial class BrainGodotRoot
         _lifetime.Dispose();
         base._ExitTree();
     }
+
+    /// <summary>Quits the app; every quit goes through here, the window's close included.</summary>
+    private void QuitApp(int exitCode = 0) => GetTree().Quit(exitCode);
 }

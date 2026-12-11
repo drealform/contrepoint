@@ -1,4 +1,5 @@
 #nullable enable
+using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
 
 namespace WonderBuild.Presentation.Staging.Coordination;
@@ -21,6 +22,7 @@ internal sealed class StagingSessionServices : IDisposable
         DirectApplyLimitDecorator directApplyLimit,
         IUiDispatcher dispatcher,
         IClipboardService clipboard,
+        IUserSettingsSource settings,
         ICueSoundPlayer? cueSounds,
         Action notifyGraphChanged,
         Action<string>? statusReported = null,
@@ -29,7 +31,7 @@ internal sealed class StagingSessionServices : IDisposable
         Status = status ?? throw new ArgumentNullException(nameof(status));
         _statusReported = statusReported;
         if (_statusReported != null) Status.Reported += _statusReported;
-        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, cueSounds, directlyApplied);
+        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, settings, cueSounds, directlyApplied);
         Results = new SynthesisResults(session, status, dispatcher, notifyGraphChanged);
         Branches = new AlternativeBranches(session, dispatcher, notifyGraphChanged);
         AskAnswers = new AskResponsePresenter(session, dispatcher, clipboard);

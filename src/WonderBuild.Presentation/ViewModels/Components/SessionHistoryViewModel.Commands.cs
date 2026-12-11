@@ -352,7 +352,7 @@ public sealed partial class SessionHistoryViewModel
     {
         IsTimelineCollapsed = !IsTimelineCollapsed;
         bool collapsed = IsTimelineCollapsed;
-        await UserSettingsManager.Instance.UpdateAsync(settings => settings.IsTimelineCollapsed = collapsed);
+        await _settings.UpdateAsync(settings => settings.IsTimelineCollapsed = collapsed);
     }
 
     [GenCommand(nameof(CanCommitAllChanges), Name = "CommitAllChangesCommand")]

@@ -75,9 +75,9 @@ public sealed class StoredApiKeyTests : IDisposable
         var manager = new UserSettingsManager(_root, new LockedStore());
         manager.Current.AgentProfiles = [new ModelProviderConfig { ProfileName = _profile, ProviderId = "openai", ModelName = "m" }];
         manager.Current.ActiveProfileName = _profile;
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(manager);
 
-        await factory.InitializeFromSettingsAsync(manager);
+        await factory.InitializeFromSettingsAsync();
 
         var client = Assert.IsType<UnreadableKeyClient>(factory.Current);
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GenerateAsync(new LlmRequest([])));

@@ -165,6 +165,37 @@ internal sealed class DiscoveryStage : IPipelineStage
                 run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
                 outlineOnlyPaths);
             ct.ThrowIfCancellationRequested();
+
+            // INVARIANT: usages the task asked for are required, not an enrichment: planned without them, a rename or
+            // delete left its callers and tests behind. When the editor could not look them up the user decides.
+            while (loaded.UsageGap is { } gap && run.ResolveUsageGap != null)
+            {
+                yield return PipelineLog.Log("USAGE EXCERPTS", $"The usages of {string.Join(", ", gap.Symbols)} are needed, but {gap.Reason}. Asking what to do.");
+                var choice = await run.ResolveUsageGap(gap, ct);
+                ct.ThrowIfCancellationRequested();
+                if (choice == UsageGapChoice.Cancel)
+                {
+                    run.Stopped = true;
+                    yield return new PromptExecutionProgress(
+                        string.Empty,
+                        StatusMessage: $"{PromptExecutionEngine.CancelledBeforeStartPrefix} the usages this task needs could not be looked up ({gap.Reason}).",
+                        LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [WARN] Task cancelled by user: the usages of {string.Join(", ", gap.Symbols)} could not be looked up ({gap.Reason}).");
+                    yield break;
+                }
+
+                if (choice == UsageGapChoice.ContinueWithout)
+                {
+                    yield return PipelineLog.Log("USAGE EXCERPTS", "Going on without the missing usages, as the user chose.");
+                    break;
+                }
+
+                loaded = await _composer.LoadAsync(
+                    run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
+                    outlineOnlyPaths);
+                ct.ThrowIfCancellationRequested();
+            }
+
+            run.MissingUsages = loaded.UsageGap?.Reason;
             // Only a lookup that succeeded counts, with every usage it returned: the planned-caller check after the plan
             // evaluates them again, and asks again for a symbol whose lookup failed.
             if (loaded.UsageLookup is { } lookup) run.RecordUsageLookup(lookup);

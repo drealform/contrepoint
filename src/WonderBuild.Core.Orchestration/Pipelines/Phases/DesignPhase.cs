@@ -33,7 +33,7 @@ public sealed record Phase1Result(
     string? Answer = null
 );
 
-public sealed class TaskPlanningPhase
+public sealed class DesignPhase
 {
     private readonly StageFailoverExecutor _executor;
     private readonly JsonSerializerOptions _jsonOptions;
@@ -46,7 +46,7 @@ public sealed class TaskPlanningPhase
     /// on the second (terminal) pass. With a folder scope (<paramref name="scopePatterns"/>), the scope line follows the
     /// rules: plan inside it, and a change needed outside it is planned and named in 'risks' (it is marked, never blocked).
     /// </summary>
-    public static string BuildPlannerDirective(
+    public static string BuildDesignDirective(
         IPromptCatalog prompts, bool isQuickMode, bool isTerminalPass = false, string? extraRulesId = null, IReadOnlyList<string>? scopePatterns = null)
     {
         ArgumentNullException.ThrowIfNull(prompts);
@@ -66,7 +66,10 @@ public sealed class TaskPlanningPhase
             : baseRole;
     }
 
-    public TaskPlanningPhase(StageFailoverExecutor executor, IPromptCatalog prompts, JsonSerializerOptions? jsonOptions = null)
+    /// <summary>Sends the prompt-cache warm-up on the profile Phase 1 starts on (<see cref="RunContextWarmUp"/>).</summary>
+    public System.Threading.Tasks.Task WarmRunContextAsync(LlmRequest request, CancellationToken ct) => _executor.WarmAsync(request, ct);
+
+    public DesignPhase(StageFailoverExecutor executor, IPromptCatalog prompts, JsonSerializerOptions? jsonOptions = null)
     {
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
@@ -103,7 +106,7 @@ public sealed class TaskPlanningPhase
         await foreach (var item in _executor.ExecuteStageWithFailoverAsync(
             "PHASE 1",
             composed.Messages,
-            composed.OutputSpec ?? throw new ArgumentException("A planning prompt must carry its output spec.", nameof(composed)),
+            composed.OutputSpec ?? throw new ArgumentException("A design prompt must carry its output spec.", nameof(composed)),
             reasoningEffort,
             cachedContentName,
             linkedCts.Token,
@@ -115,7 +118,7 @@ public sealed class TaskPlanningPhase
                 if (pkg.Result.ChatHandle is { } handle)
                 {
                     // Only the profile that made the chat can continue it, so the handle names the one actually used.
-                    yield return new PromptExecutionProgress(string.Empty, KeptChat: new KeptChatHandle(handle, pkg.Profile.ProfileName, PipelinePhases.Planning, ChangeKey: null));
+                    yield return new PromptExecutionProgress(string.Empty, KeptChat: new KeptChatHandle(handle, pkg.Profile.ProfileName, PipelinePhases.Design, ChangeKey: null));
                 }
             }
             else
@@ -171,7 +174,7 @@ public sealed class TaskPlanningPhase
         // 1. Defend against NullReferenceException if StageFailoverExecutor exhausted attempts or timed out
         if (outlineResult == null || client == null || profile == null)
         {
-            Serilog.Log.Warning("[PHASE 1] Planning stage completed with no valid result (attempts failed or timed out).");
+            Serilog.Log.Warning("[PHASE 1] Design completed with no valid result (attempts failed or timed out).");
             yield break;
         }
 
@@ -248,7 +251,7 @@ public sealed class TaskPlanningPhase
             isFallback,
             profile.ProfileName,
             StructuredPayload: outline,
-            LogMessage: $"[{GetTimestamp()}] [PHASE 1 DONE] Planning verified in {sw.Elapsed.TotalSeconds:0.00}s (Difficulty: {outline.ChallengeLevel.ToString().ToUpperInvariant()}).\n" +
+            LogMessage: $"[{GetTimestamp()}] [PHASE 1 DONE] Design verified in {sw.Elapsed.TotalSeconds:0.00}s (Difficulty: {outline.ChallengeLevel.ToString().ToUpperInvariant()}).\n" +
                         $"[{GetTimestamp()}] [PHASE 1 SUMMARY] Identified {allTargets.Count} targets across {outline.Alternatives?.Count ?? 0} alternatives with {outline.Challenges?.Count ?? 0} challenges.");
     }    
 

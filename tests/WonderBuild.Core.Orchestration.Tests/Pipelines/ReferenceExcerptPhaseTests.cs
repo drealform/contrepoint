@@ -66,6 +66,41 @@ public sealed class ReferenceExcerptPhaseTests
     }
 
     [Fact]
+    public async Task FetchAsync_WhenTheEditorHasNotLoadedEveryProject_TellsTheModelAndTheLog_EvenWithoutExcerpts()
+    {
+        var index = new LanguageIndexStatusPayload("csharp", 24, new[] { "tests/WonderBuild.Core.Tests/WonderBuild.Core.Tests.csproj" });
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), new[] { "SimulatedHandsServer" }, Array.Empty<string>(), index))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { "SimulatedHandsServer" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.StartsWith("=== USAGE EXCERPTS", result.Context);
+        Assert.Contains("Note: the editor has not loaded 1 of 24 C# projects (tests/WonderBuild.Core.Tests/WonderBuild.Core.Tests.csproj)", result.Context);
+        Assert.Contains("Do not conclude that a changed symbol has no callers or tests in those projects.", result.Context);
+        Assert.Contains("the editor has not loaded 1 of 24 C# projects, their usages are missing", result.LogMessage);
+    }
+
+    [Fact]
+    public async Task FetchAsync_WithACompleteIndexAndNoExcerpts_AddsNothingToThePrompt()
+    {
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), Array.Empty<string>(), Array.Empty<string>(), new LanguageIndexStatusPayload("csharp", 24, Array.Empty<string>())))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { "SourceCodeFormatter.Format" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.Equal(string.Empty, result.Context);
+        Assert.DoesNotContain("not loaded", result.LogMessage);
+    }
+
+    [Fact]
     public async Task FetchAsync_ReturnsEveryUsageOfASuccessfulLookup_AndNoLookupWhenItFailed()
     {
         var all = new[]
@@ -120,6 +155,56 @@ public sealed class ReferenceExcerptPhaseTests
 
         Assert.Equal(string.Empty, result.Context);
         Assert.Contains("Hands could not resolve references: timeout.", result.LogMessage); // the editor's reason is reported
+    }
+
+    [Fact]
+    public async Task FetchAsync_ReportsAGap_WhenProjectsAreNotLoaded_EvenWhenEverySymbolResolved()
+    {
+        var index = new LanguageIndexStatusPayload("csharp", 24, new[] { "tests/Core.Tests/Core.Tests.csproj" });
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                new[] { Excerpt("c:/ws/src/A.cs", "A.Run") }, Array.Empty<string>(), Array.Empty<string>(), index))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(new[] { "A.B" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.NotNull(result.Gap);
+        Assert.Equal(new[] { "A.B" }, result.Gap!.Symbols);
+        Assert.Equal(index.UnloadedProjects, result.Gap.UnloadedProjects);
+        Assert.Equal("the editor has not loaded 1 of 24 C# projects", result.Gap.Reason);
+    }
+
+    [Fact]
+    public async Task FetchAsync_ReportsAGap_WhenTheLookupFails()
+    {
+        var peripheral = new FakeEditorPeripheral { GetReferenceExcerptsHandler = (_, _) => throw new TimeoutException("no answer in 30 s") };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(new[] { "A.B" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.NotNull(result.Gap);
+        Assert.Contains("no answer in 30 s", result.Gap!.Reason);
+        Assert.Empty(result.Gap.UnloadedProjects);
+    }
+
+    [Fact]
+    public async Task FetchAsync_ReportsNoGap_ForAnEditorWithoutTheLookup_ACompleteIndex_OrNothingAsked()
+    {
+        var unsupported = new FakeEditorPeripheral { GetReferenceExcerptsHandler = (_, _) => throw new NotSupportedException("no such request") };
+        var complete = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), new[] { "A.B" }, Array.Empty<string>(), new LanguageIndexStatusPayload("csharp", 24, Array.Empty<string>())))
+        };
+
+        var fromUnsupported = await new ReferenceExcerptPhase(unsupported).FetchAsync(new[] { "A.B" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+        var fromComplete = await new ReferenceExcerptPhase(complete).FetchAsync(new[] { "A.B" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+        var nothingAsked = await new ReferenceExcerptPhase(complete).FetchAsync(Array.Empty<string>(), Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.Null(fromUnsupported.Gap);
+        Assert.Contains("Skipped: no such request", fromUnsupported.LogMessage); // still reported, just not a gap
+        Assert.Null(fromComplete.Gap);                                           // a symbol not found in a complete index
+        Assert.Null(nothingAsked.Gap);
     }
 
     [Fact]

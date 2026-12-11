@@ -45,11 +45,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public SettingsViewModel(
         LlmServiceFactory llmFactory,
         IEnumerable<ISettingsSectionViewModel> sections,
-        UserSettingsManager? settingsManager = null,
+        UserSettingsManager settingsManager,
         IUserConfirmationService? confirmation = null)
     {
         _llmFactory = llmFactory ?? throw new ArgumentNullException(nameof(llmFactory));
-        _settingsManager = settingsManager ?? UserSettingsManager.Instance;
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
         _confirmation = confirmation;
         _sections = (sections ?? Enumerable.Empty<ISettingsSectionViewModel>()).ToList();
 
@@ -120,7 +120,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             }
         }
 
-        await _llmFactory.InitializeFromSettingsAsync(_settingsManager);
+        await _llmFactory.InitializeFromSettingsAsync();
         Narrator.Instance.UpdateFromSettings();
 
         if (HasSaveError) return;

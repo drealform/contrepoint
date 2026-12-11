@@ -122,7 +122,7 @@ public partial class StagingGraphViewNode
         if (!string.IsNullOrWhiteSpace(root.ArchitecturalNotes))
         {
             // At most 15 lines ("…"); Copy all has the rest.
-            var notes = CreateWrappedLabel(root.ArchitecturalNotesShown, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont(root.DescriptionFontFamily));
+            var notes = CreateWrappedLabel(root.ArchitecturalNotesShown, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont());
             notes.AddThemeConstantOverride("line_spacing", 3);
             vbox.AddChild(notes);
             if (root.OffersCopyArchitecturalNotes)
@@ -365,7 +365,7 @@ public partial class StagingGraphViewNode
 
         var descriptionBox = CreateInsetPanel(brushes, brushes.CanvasBackground, brushes.BorderDark, 8, 8);
         var description = CreateWrappedLabel(
-            challenge.Description, brushes.AccentWarning, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont(challenge.DescriptionFontFamily));
+            challenge.Description, brushes.AccentWarning, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont());
         description.AddThemeConstantOverride("line_spacing", 2);
         descriptionBox.AddChild(description);
         vbox.AddChild(descriptionBox);
@@ -473,7 +473,7 @@ public partial class StagingGraphViewNode
 
         if (!string.IsNullOrWhiteSpace(alt.Description))
         {
-            var description = CreateWrappedLabel(alt.Description, brushes.TextSecondary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont(alt.DescriptionFontFamily));
+            var description = CreateWrappedLabel(alt.Description, brushes.TextSecondary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont());
             description.HorizontalAlignment = HorizontalAlignment.Fill;
             vbox.AddChild(description);
         }

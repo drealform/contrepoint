@@ -34,6 +34,7 @@ public sealed class PromptExecutionEngine
     private readonly IEditorPeripheral? _peripheral;
     private readonly PromptContextCoordinator _contextCoordinator;
     private readonly IPromptCatalog _prompts;
+    private readonly IUserSettingsSource _settings;
 
     public PromptCacheLedger? PromptLedger => _contextCoordinator.PromptLedger;
     public PromptContextCoordinator ContextCoordinator => _contextCoordinator;
@@ -41,11 +42,13 @@ public sealed class PromptExecutionEngine
     public PromptExecutionEngine(
         LlmServiceFactory llmFactory,
         IPromptCatalog prompts,
+        IUserSettingsSource settings,
         IEditorPeripheral? peripheral = null,
         PromptCacheLedger? sessionLedger = null,
         WorkspaceSymbolContextSource? astSource = null,
         ConversationJournalCoordinator? journalCoordinator = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _llmFactory = llmFactory ?? throw new ArgumentNullException(nameof(llmFactory));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
         _peripheral = peripheral;
@@ -66,7 +69,7 @@ public sealed class PromptExecutionEngine
         ArgumentNullException.ThrowIfNull(options);
 
         // Read once: a settings change made while the task runs does not reach it half-way.
-        var settings = options.Settings ?? RunSettings.CaptureCurrent();
+        var settings = options.Settings ?? RunSettings.Capture(_settings.Current);
         var (profile, client, configError) = ResolveProfileAndClient(settings);
         if (configError != null || profile == null || client == null)
         {
@@ -255,10 +258,10 @@ public sealed class PromptExecutionEngine
             _llmFactory,
             _prompts,
             profile,
+            settings,
             _peripheral,
             _contextCoordinator.PromptLedger,
             _contextCoordinator.AstSource,
-            settings,
             TaskPromptSet.For(options.PromptType, options.ListsProblems, useCraftStub: settings.EnableCraftMode && options.UseCraftStub));
 
         await foreach (var progress in orchestrator.ExecutePipelineAsync(
@@ -274,6 +277,7 @@ public sealed class PromptExecutionEngine
             precomputedSymbolMap: resolvedContext.PrecomputedSymbolMap,
             predecessorSymbols: options.PredecessorSymbols,
             archSelection: settings.EnableArchitectureDag ? options.ArchSelection : null,
+            resolveUsageGap: options.ResolveUsageGap,
             ct: ct).WithCancellation(ct))
         {
             yield return progress;
@@ -312,7 +316,7 @@ public sealed class PromptExecutionEngine
     {
         var runSegment = await WithLeanOutlineAsync(resolvedContext, options, ct);
         // The profile may plan on another thinking level than the one selected; the tasks keep the selected one.
-        string? reasoningEffort = PhaseProfileResolver.ResolvePlanningReasoningEffort(profile, options.ReasoningEffort);
+        string? reasoningEffort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, options.ReasoningEffort);
         bool forcedToolChoice = profile.UsesForcedToolChoice(reasoningEffort);
         // Plan drafting loads no files, so the scope only needs its T1 text; anchors are checked against the map when known.
         string? archScopeText = settings.EnableArchitectureDag

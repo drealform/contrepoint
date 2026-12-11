@@ -51,9 +51,9 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     {
         var settingsMgr = new UserSettingsManager(_settingsDir);
         settingsMgr.Current.EnableArchitectureDag = true;
-        var profileService = new AgentProfileService(new LlmServiceFactory(), settingsMgr);
-        using var agentConfig = new AgentConfigViewModel(profileService, settingsManager: settingsMgr);
-        var catalog = new ModelProfileCatalog();
+        var profileService = new AgentProfileService(new LlmServiceFactory(settingsMgr), settingsMgr);
+        using var agentConfig = new AgentConfigViewModel(profileService, settingsMgr);
+        var catalog = new ModelProfileCatalog(settingsMgr);
         using var bridge = new ArchHostBridge(agentConfig, catalog);
 
         int scopeNotifications = 0;
@@ -78,11 +78,10 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     [Fact]
     public void A_focus_goes_to_the_next_Plan_run_only_and_is_dropped_by_its_clear_or_leaving_Plan_mode()
     {
-        var original = UserSettingsManager.Instance.Current.EnableArchitectureDag;
-        UserSettingsManager.Instance.Current.EnableArchitectureDag = true;
-        try
+        var settings = TestSettings.NewManager();
+        settings.Current.EnableArchitectureDag = true;
         {
-            var sp = PresentationHost.Create();
+            var sp = PresentationHost.Create(s => s.AddSingleton(settings));
             var agentConfig = sp.GetRequiredService<AgentConfigViewModel>();
             var bridge = sp.GetRequiredService<IArchHostBridge>();
             var pipeline = sp.GetRequiredService<PromptExecutionViewModel>().PipelineCoordinator;
@@ -128,20 +127,15 @@ public sealed class ArchHostAndSettingsTests : IDisposable
             agentConfig.SelectedPromptType = PromptType.Plan;
             Assert.Null(pipeline.BeginExecution("Plan it", null, AttachmentPhases.Default).ArchSelection);
         }
-        finally
-        {
-            UserSettingsManager.Instance.Current.EnableArchitectureDag = original;
-        }
     }
 
     [Fact]
     public void Task_here_focuses_the_next_Task_run_only_and_leaving_Task_mode_drops_it()
     {
-        var original = UserSettingsManager.Instance.Current.EnableArchitectureDag;
-        UserSettingsManager.Instance.Current.EnableArchitectureDag = true;
-        try
+        var settings = TestSettings.NewManager();
+        settings.Current.EnableArchitectureDag = true;
         {
-            var sp = PresentationHost.Create();
+            var sp = PresentationHost.Create(s => s.AddSingleton(settings));
             var agentConfig = sp.GetRequiredService<AgentConfigViewModel>();
             var bridge = sp.GetRequiredService<IArchHostBridge>();
             var pipeline = sp.GetRequiredService<PromptExecutionViewModel>().PipelineCoordinator;
@@ -166,20 +160,15 @@ public sealed class ArchHostAndSettingsTests : IDisposable
             agentConfig.SelectedPromptType = PromptType.Plan;
             Assert.False(agentConfig.ArchScope.HasPendingFocus);
         }
-        finally
-        {
-            UserSettingsManager.Instance.Current.EnableArchitectureDag = original;
-        }
     }
 
     [Fact]
     public void FocusNextRun_prefills_an_empty_prompt_leaves_typed_text_and_asks_for_the_prompt_box()
     {
-        var original = UserSettingsManager.Instance.Current.EnableArchitectureDag;
-        UserSettingsManager.Instance.Current.EnableArchitectureDag = true;
-        try
+        var settings = TestSettings.NewManager();
+        settings.Current.EnableArchitectureDag = true;
         {
-            var sp = PresentationHost.Create();
+            var sp = PresentationHost.Create(s => s.AddSingleton(settings));
             var bridge = sp.GetRequiredService<IArchHostBridge>();
             var prompt = sp.GetRequiredService<PromptExecutionViewModel>();
             bridge.SetActiveArchitecture(ArchWithTwoProjects());
@@ -195,10 +184,6 @@ public sealed class ArchHostAndSettingsTests : IDisposable
             bridge.FocusNextRun(PromptType.Task, new[] { "sub:core" });
             Assert.Equal("Add retries", prompt.UserPrompt);
             Assert.Equal(2, focusRequests);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.EnableArchitectureDag = original;
         }
     }
 
@@ -220,9 +205,9 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     {
         var settingsMgr = new UserSettingsManager(_settingsDir);
         settingsMgr.Current.EnableArchitectureDag = true;
-        var profileService = new AgentProfileService(new LlmServiceFactory(), settingsMgr);
-        using var agentConfig = new AgentConfigViewModel(profileService, settingsManager: settingsMgr);
-        using var bridge = new ArchHostBridge(agentConfig, new ModelProfileCatalog());
+        var profileService = new AgentProfileService(new LlmServiceFactory(settingsMgr), settingsMgr);
+        using var agentConfig = new AgentConfigViewModel(profileService, settingsMgr);
+        using var bridge = new ArchHostBridge(agentConfig, new ModelProfileCatalog(settingsMgr));
         int scopeNotifications = 0;
         bridge.ScopeSelectionChanged += () => scopeNotifications++;
 
@@ -243,9 +228,9 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     {
         var settingsMgr = new UserSettingsManager(_settingsDir);
         settingsMgr.Current.EnableArchitectureDag = true;
-        var profileService = new AgentProfileService(new LlmServiceFactory(), settingsMgr);
-        using var agentConfig = new AgentConfigViewModel(profileService, settingsManager: settingsMgr);
-        using var bridge = new ArchHostBridge(agentConfig, new ModelProfileCatalog());
+        var profileService = new AgentProfileService(new LlmServiceFactory(settingsMgr), settingsMgr);
+        using var agentConfig = new AgentConfigViewModel(profileService, settingsMgr);
+        using var bridge = new ArchHostBridge(agentConfig, new ModelProfileCatalog(settingsMgr));
 
         int scopeNotifications = 0;
         bridge.ScopeSelectionChanged += () => scopeNotifications++;

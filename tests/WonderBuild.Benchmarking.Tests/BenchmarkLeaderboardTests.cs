@@ -83,6 +83,20 @@ public sealed class BenchmarkLeaderboardTests
     }
 
     [Fact]
+    public void After_a_reset_only_later_runs_count_and_the_earlier_ones_are_named()
+    {
+        var runs = new[] { Run("Meta", "Low", 3.5, at: 1), Run("Meta", "Low", 4.0, at: 2), Run("Meta", "Low", 6.9, at: 5) };
+        var resetAt = new DateTime(2026, 11, 1, 3, 0, 0, DateTimeKind.Utc);
+
+        var board = BenchmarkLeaderboard.Build(runs, Fixtures, countSinceUtc: resetAt);
+
+        Assert.Equal(1, board.CountedRuns);
+        Assert.Equal(6.9, Assert.Single(board.Entries).AverageQuality);
+        Assert.Equal(new[] { "2 runs from before the leaderboard reset" }, board.LeftOut);
+        Assert.Equal(3, BenchmarkLeaderboard.Build(runs, Fixtures).CountedRuns); // no reset: every run counts
+    }
+
+    [Fact]
     public void Minimal_is_a_level_of_its_own_between_None_and_Low()
     {
         Assert.Equal("Minimal", BenchmarkLeaderboard.LevelOf(Run("x", " minimal ", 1, at: 1)));

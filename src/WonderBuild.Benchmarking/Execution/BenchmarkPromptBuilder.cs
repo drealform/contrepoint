@@ -96,7 +96,7 @@ public sealed class BenchmarkPromptBuilder
         string r0 = BuildOutlineContext(fixture, includeHydratedFiles: true);
         var runSegment = new RunSegment(R0_BaseContext: r0);
         var outputSpec = OrchestrationToolSpecs.SubmitChangeSet(_prompts);
-        string directive = TaskPlanningPhase.BuildPlannerDirective(_prompts, fixture.IsQuickMode, isTerminalPass: terminalPass);
+        string directive = DesignPhase.BuildDesignDirective(_prompts, fixture.IsQuickMode, isTerminalPass: terminalPass);
         if (fixture.HydratedFiles is { Count: > 0 })
         {
             string loadedList = string.Join(", ", fixture.HydratedFiles.Keys);
@@ -111,8 +111,8 @@ public sealed class BenchmarkPromptBuilder
         return PromptLayoutComposer.Compose(
             ledger, runSegment, tail,
             supportsForcedTools: forcedTools,
-            phaseId: terminalPass ? PipelinePhases.PlanningPass2 : PipelinePhases.Planning,
-            phaseName: terminalPass ? PipelinePhases.PlanningPass2Name : PipelinePhases.PlanningName,
+            phaseId: terminalPass ? PipelinePhases.DesignPass2 : PipelinePhases.Design,
+            phaseName: terminalPass ? PipelinePhases.DesignPass2Name : PipelinePhases.DesignName,
             sendJsonSchemaInPrompt: sendSchemaInPrompt);
     }
 

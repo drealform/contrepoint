@@ -17,7 +17,7 @@ public static class PhaseProfileResolver
 
     public static ModelProviderConfig ResolveDiscoveryProfile(
         ModelProviderConfig currentProfile,
-        IEnumerable<ModelProviderConfig>? profiles = null)
+        IEnumerable<ModelProviderConfig> profiles)
     {
         ArgumentNullException.ThrowIfNull(currentProfile);
 
@@ -26,7 +26,7 @@ public static class PhaseProfileResolver
             return currentProfile;
         }
 
-        var list = profiles ?? UserSettingsManager.Instance.Current.AgentProfiles;
+        var list = profiles ?? throw new ArgumentNullException(nameof(profiles));
         var matched = list.FirstOrDefault(p =>
             string.Equals(p.ProfileName, currentProfile.DiscoveryProfileName, StringComparison.OrdinalIgnoreCase));
 
@@ -48,18 +48,18 @@ public static class PhaseProfileResolver
     }
 
     /// <summary>The planning call's thinking level: the profile's planning override, else the selected level.</summary>
-    public static string? ResolvePlanningReasoningEffort(
+    public static string? ResolvePlanReasoningEffort(
         ModelProviderConfig currentProfile,
         string? selectedReasoningEffort)
     {
         ArgumentNullException.ThrowIfNull(currentProfile);
 
-        return IsConfigured(currentProfile.PlanningReasoningEffort) ? currentProfile.PlanningReasoningEffort : selectedReasoningEffort;
+        return IsConfigured(currentProfile.PlanReasoningEffort) ? currentProfile.PlanReasoningEffort : selectedReasoningEffort;
     }
 
     public static ModelProviderConfig ResolveSynthesisProfile(
         ModelProviderConfig currentProfile,
-        IEnumerable<ModelProviderConfig>? profiles = null)
+        IEnumerable<ModelProviderConfig> profiles)
     {
         ArgumentNullException.ThrowIfNull(currentProfile);
 
@@ -68,7 +68,7 @@ public static class PhaseProfileResolver
             return currentProfile;
         }
 
-        var list = profiles ?? UserSettingsManager.Instance.Current.AgentProfiles;
+        var list = profiles ?? throw new ArgumentNullException(nameof(profiles));
         var matched = list.FirstOrDefault(p =>
             string.Equals(p.ProfileName, currentProfile.SynthesisProfileName, StringComparison.OrdinalIgnoreCase));
 

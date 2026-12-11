@@ -5,7 +5,8 @@ using WonderBuild.Brain.Godot.Themes;
 namespace WonderBuild.Brain.Godot.Views.Components;
 
 /// <summary>
-/// 26px context-window usage ring (track + clockwise progress arc from 12 o'clock) with a host-supplied popover tooltip.
+/// 26px context-window usage ring (track + clockwise progress arc from 12 o'clock) with a host-supplied popover tooltip;
+/// a left click raises <see cref="Pressed"/>.
 /// </summary>
 public partial class PromptBarContextRing : Control
 {
@@ -18,6 +19,8 @@ public partial class PromptBarContextRing : Control
     private Color _progressColor = WpfColors.AccentSuccess;
 
     public Func<Control?>? TooltipFactory { get; set; }
+
+    public event Action? Pressed;
 
     public override void _Ready()
     {
@@ -43,6 +46,15 @@ public partial class PromptBarContextRing : Control
         _fraction = clamped;
         _progressColor = progressColor;
         QueueRedraw();
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+        {
+            AcceptEvent();
+            Pressed?.Invoke();
+        }
     }
 
     public override GodotObject _MakeCustomTooltip(string forText)

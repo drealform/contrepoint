@@ -40,7 +40,7 @@ public enum StagingLayoutOrientation
 
 /// <summary>
 /// Pure .NET hierarchical Sugiyama-style DAG layout calculator for StagingGraph.
-/// Enables non-WPF frontends (such as Godot 4.7) to lay out the architectural plan DAG
+/// Enables non-WPF frontends (such as Godot) to lay out the architectural plan DAG
 /// cleanly without depending on WPF GraphShape controls.
 /// </summary>
 public static class StagingDagLayoutCalculator

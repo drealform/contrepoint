@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Brain.Godot.Themes;
 
 /// <summary>
-/// Godot 4.7 implementation of <see cref="IGraphThemeService"/> backed by <see cref="CelestialThemePalette"/>.
+/// Godot implementation of <see cref="IGraphThemeService"/> backed by <see cref="CelestialThemePalette"/>.
 /// </summary>
 public sealed class GodotGraphThemeService : IGraphThemeService
 {

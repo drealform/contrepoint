@@ -99,8 +99,11 @@ public sealed class AgentConfigViewModelTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static AgentConfigViewModel NewVm(FakeExclusionRepo repo, FakePeripheralSync? peripheral = null) =>
-        new(new AgentProfileService(new LlmServiceFactory(), UserSettingsManager.Instance), repo, peripheral);
+    private static AgentConfigViewModel NewVm(FakeExclusionRepo repo, FakePeripheralSync? peripheral = null)
+    {
+        var settings = TestSettings.NewManager();
+        return new(new AgentProfileService(new LlmServiceFactory(settings), settings), settings, repo, peripheral);
+    }
 
     [Fact]
     public async Task GetActiveScopePatterns_ReturnsNull_WhenEmptyOrCleared()
@@ -162,8 +165,8 @@ public sealed class AgentConfigViewModelTests
         {
             var settingsMgr = new UserSettingsManager(tempDir);
             var repo = new FakeExclusionRepo();
-            var llmFactory = new LlmServiceFactory();
-            using var vm = new AgentConfigViewModel(new AgentProfileService(llmFactory, settingsMgr), repo, settingsManager: settingsMgr);
+            var llmFactory = new LlmServiceFactory(settingsMgr);
+            using var vm = new AgentConfigViewModel(new AgentProfileService(llmFactory, settingsMgr), settingsMgr, repo);
 
             settingsMgr.Current.IsQuickMode = true;
             vm.RefreshFromSettings();

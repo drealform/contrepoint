@@ -21,12 +21,13 @@ public interface IAgentProfileModel
     bool KeepProxyChats { get; set; }
     bool CacheRunContext { get; set; }
     bool CacheDiscoveryOutline { get; set; }
+    bool WarmRunContextCache { get; set; }
     string? FallbackProfileName { get; set; }
     string? DiscoveryProfileName { get; set; }
     string? DiscoveryReasoningEffort { get; set; }
     string? SynthesisProfileName { get; set; }
     string? SynthesisReasoningEffort { get; set; }
-    string? PlanningReasoningEffort { get; set; }
+    string? PlanReasoningEffort { get; set; }
     int MaxConcurrentRequests { get; set; }
     int StallTimeoutSeconds { get; set; }
     double Phase0LatencyWarningSeconds { get; set; }

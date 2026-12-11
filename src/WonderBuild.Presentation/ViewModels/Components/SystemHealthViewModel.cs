@@ -71,7 +71,7 @@ public sealed partial class LlmDispatchTelemetryViewModel : ViewModelBase
     public bool IsSlowWarning => LatencySeverity == "Warning";
     public bool IsSlowDanger => LatencySeverity == "Danger";
 
-    public LlmDispatchTelemetryViewModel(LlmDispatchTelemetry telemetry, WonderBuild.Core.Configuration.UserSettings? settings = null)
+    public LlmDispatchTelemetryViewModel(LlmDispatchTelemetry telemetry, WonderBuild.Core.Configuration.UserSettings settings)
     {
         ArgumentNullException.ThrowIfNull(telemetry);
         DispatchId = telemetry.DispatchId;
@@ -91,7 +91,7 @@ public sealed partial class LlmDispatchTelemetryViewModel : ViewModelBase
         IsFallback = telemetry.IsFallback;
         ErrorMessage = telemetry.ErrorMessage;
 
-        settings ??= WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
+        ArgumentNullException.ThrowIfNull(settings);
         // The profile that made the call sets what is slow for it; a profile since removed reads as the defaults.
         var profile = settings.AgentProfiles.FirstOrDefault(p =>
             string.Equals(p.ProfileName, telemetry.ProfileName, StringComparison.OrdinalIgnoreCase)) ?? DefaultProfile;
@@ -429,6 +429,8 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
         TasksCountDisplay = _taskLedgerUnavailableText ?? count;
     }
 
+    private readonly IUserSettingsSource _settings;
+
     public SystemHealthViewModel(
         IEditorPeripheral peripheral,
         ISessionRepository sessionRepository,
@@ -436,8 +438,10 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
         IUiDispatcher dispatcher,
         ILogAnalysisDialogService logAnalysisDialog,
         IPeripheralSyncCoordinator peripheralSync,
-        AgentConfigViewModel agentConfig)
+        AgentConfigViewModel agentConfig,
+        IUserSettingsSource settings)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _peripheral = peripheral ?? throw new ArgumentNullException(nameof(peripheral));
         _sessionRepository = sessionRepository ?? throw new ArgumentNullException(nameof(sessionRepository));
         _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
@@ -574,7 +578,7 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
             sb.AppendLine($"- {r.SummaryText}");
         }
         sb.AppendLine();
-        sb.AppendLine($"## 7. Planning Context Requests ({MissingFilesCountDisplay})");
+        sb.AppendLine($"## 7. Design Context Requests ({MissingFilesCountDisplay})");
         foreach (var mf in RecentMissingFiles)
         {
             string path = mf.WorkspacePath == null ? string.Empty : $" → {mf.WorkspacePath}";
@@ -663,7 +667,7 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
         ContextRequestsTabText = missingRecords.Count == 0 ? "Context requests" : $"Context requests ({missingRecords.Count})";
         MissingFilesCountDisplay = missingRecords.Count == 0
             ? "No context requests recorded"
-            : $"Showing {RecentMissingFiles.Count} requested file entries from {missingRecords.Count} of {Phase1MissingFilesCount} planning requests since launch";
+            : $"Showing {RecentMissingFiles.Count} requested file entries from {missingRecords.Count} of {Phase1MissingFilesCount} design requests since launch";
     }
 
     private void SyncDispatchLedger()
@@ -676,7 +680,7 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
         LatencyAnomalies.Clear();
         foreach (var d in dispatches)
         {
-            var vm = new LlmDispatchTelemetryViewModel(d);
+            var vm = new LlmDispatchTelemetryViewModel(d, _settings.Current);
             RecentDispatches.Add(vm);
             if (vm.IsSlowWarning || vm.IsSlowDanger)
             {

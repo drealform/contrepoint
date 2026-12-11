@@ -7,11 +7,16 @@ namespace WonderBuild.Brain.Godot.Views.Components;
 
 /// <summary>
 /// The errors pill of the prompt's bottom row, mirroring the WPF one: a copy segment (red dot, "Errors", count) and a
-/// "Warns" toggle. Shown only while the view model has something to copy; Ctrl+Shift+E goes through the intent router.
+/// "Warns" toggle, shown only while the view model has something to copy (Ctrl+Shift+E goes through the intent router);
+/// then the language-index warning, shown while the editor has not loaded every project. Each part shows on its own.
 /// </summary>
-public partial class ProblemsPillNode : PanelContainer
+public partial class ProblemsPillNode : HBoxContainer
 {
     private ProblemsPillViewModel? _viewModel;
+    private readonly PanelContainer _pill;
+    private readonly PanelContainer _indexBadge;
+    private readonly Label _indexIcon;
+    private readonly Label _indexText;
     private readonly Button _copyBtn;
     private readonly HBoxContainer _content;
     private readonly Label _dot;
@@ -25,11 +30,13 @@ public partial class ProblemsPillNode : PanelContainer
         Name = "ProblemsPill";
         Visible = false;
         SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        CustomMinimumSize = new Vector2(0, 26);
+        AddThemeConstantOverride("separation", 6);
 
+        _pill = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, 26), Visible = false };
+        AddChild(_pill);
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", 0);
-        AddChild(row);
+        _pill.AddChild(row);
 
         _copyBtn = new Button
         {
@@ -59,6 +66,16 @@ public partial class ProblemsPillNode : PanelContainer
         _warnsToggle = new WarnsToggle();
         row.AddChild(_warnsToggle);
 
+        _indexBadge = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, 26), Visible = false };
+        var badgeRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        badgeRow.AddThemeConstantOverride("separation", 6);
+        _indexIcon = CreateLabel("\u26A0", 11);
+        _indexText = CreateLabel(string.Empty, 11);
+        badgeRow.AddChild(_indexIcon);
+        badgeRow.AddChild(_indexText);
+        _indexBadge.AddChild(badgeRow);
+        AddChild(_indexBadge);
+
         ApplyTheme();
     }
 
@@ -83,7 +100,13 @@ public partial class ProblemsPillNode : PanelContainer
 
     public void ApplyTheme()
     {
-        AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 4, 0, 0));
+        _pill.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 4, 0, 0));
+        var badgeBox = GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.AccentWarning, 4, 0, 0);
+        badgeBox.ContentMarginLeft = 8;
+        badgeBox.ContentMarginRight = 8;
+        _indexBadge.AddThemeStyleboxOverride("panel", badgeBox);
+        _indexIcon.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
+        _indexText.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         GodotStyleFactory.ApplyWpfButton(_copyBtn, WpfButtonKind.PillSegment, 0);
         _dot.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
         _caption.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
@@ -133,7 +156,11 @@ public partial class ProblemsPillNode : PanelContainer
     private void Sync()
     {
         if (_viewModel == null) return;
-        Visible = _viewModel.IsVisible;
+        _pill.Visible = _viewModel.IsVisible;
+        _indexBadge.Visible = _viewModel.HasIndexWarning;
+        _indexText.Text = _viewModel.IndexWarningText;
+        _indexBadge.TooltipText = _viewModel.IndexWarningToolTip;
+        Visible = _pill.Visible || _indexBadge.Visible;
         _count.Text = _viewModel.ErrorCount.ToString();
         _copyBtn.TooltipText = _viewModel.ToolTipText;
         _warnsToggle.SetPressedNoSignal(_viewModel.IncludeWarnings);

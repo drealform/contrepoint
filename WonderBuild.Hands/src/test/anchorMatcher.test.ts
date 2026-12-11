@@ -215,6 +215,30 @@ describe('anchorMatcher - Replace naming a symbol that does not exist (rename pl
     lsp(tree());
     await assert.rejects(rename('return code ?? string.Empty;'), /could not be resolved|no language-server range/);
   });
+
+  // Roslyn starts a member's range below its doc comment; an anchor copied from the file often starts above it.
+  it('resolves the declaration when the anchor starts at its doc comment', async () => {
+    const documented = [
+      'public static class Formatter',
+      '{',
+      '    /// <summary>',
+      '    /// Normalizes.',
+      '    /// </summary>',
+      '    public static string Normalize(string? code)',
+      '    {',
+      '        return code ?? string.Empty;',
+      '    }',
+      '}'
+    ].join('\n');
+    lsp([sym('Formatter', vscode.SymbolKind.Class, [0, 0, 9, 1],
+      [sym('Normalize(string?) : string', vscode.SymbolKind.Method, [5, 4, 8, 5], [], [5, 25, 5, 34])], [0, 20, 0, 29])]);
+    const anchor = documented.split('\n').slice(2, 8).join('\n');
+
+    const resolution = await resolve(documented, { targetSymbol: 'AlignHeader', action: 'ReplaceSymbol', anchor }, { filePath: '/Formatter.cs' });
+
+    assert.equal(resolution.resolvedTargetSymbol, 'Normalize(string?) : string');
+    assert.deepEqual(lines(resolution), [5, 8]); // the server's range; the edit plan adds the doc comment above it
+  });
 });
 
 describe('anchorMatcher - same-name symbols are told apart by the anchor', () => {

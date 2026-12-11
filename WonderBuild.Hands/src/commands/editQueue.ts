@@ -13,6 +13,7 @@ export const EDIT_TIME_LIMIT_MS = 30_000;
  */
 export class EditTicket {
   private committed: boolean;
+  private expired = false;
 
   constructor(private readonly deadline: number, private readonly now: () => number = Date.now, committed = false) {
     this.committed = committed;
@@ -29,13 +30,24 @@ export class EditTicket {
 
   /** True while the command may still change the editor: it has committed, or its time limit has not passed. */
   public get isLive(): boolean {
-    return this.committed || this.now() <= this.deadline;
+    return this.committed || (!this.expired && this.now() <= this.deadline);
   }
 
   public tryCommit(): boolean {
     if (this.committed) return true;
-    if (this.now() > this.deadline) return false;
+    if (this.expired || this.now() > this.deadline) return false;
     this.committed = true;
+    return true;
+  }
+
+  /**
+   * Ends the ticket's time unless it has committed; true when it did. The queue calls it before it starts the next
+   * command, so which came first is decided here and not by the clock: the timer can fire while Date.now() still reads
+   * the deadline, and a late tryCommit in that millisecond was let through after the next command had started.
+   */
+  public expire(): boolean {
+    if (this.committed) return false;
+    this.expired = true;
     return true;
   }
 }
@@ -63,7 +75,7 @@ export class EditQueue {
       const ticket = new EditTicket(deadline, this.now, !abortable);
       let timer: ReturnType<typeof setTimeout> | undefined;
       if (abortable) {
-        timer = setTimeout(() => { if (!ticket.isCommitted) release(); }, Math.max(0, deadline - this.now()) + 1);
+        timer = setTimeout(() => { if (ticket.expire()) release(); }, Math.max(0, deadline - this.now()) + 1);
       }
 
       const running = Promise.resolve().then(() => command(ticket));

@@ -1,18 +1,17 @@
 using System;
 using Godot;
-using WonderBuild.Core.Configuration;
 
 namespace WonderBuild.Brain.Godot.Effects;
 
 /// <summary>
-/// Gamification visual effects helper providing Godot 4.7 Tweens and CpuParticles2D emitters
+/// Gamification visual effects helper providing Godot Tweens and CpuParticles2D emitters
 /// with strict lifecycle event symmetry.
 /// </summary>
 public static class GodotVfxHelper
 {
     public static readonly Color FlatBackdropColor = new(0.02f, 0.03f, 0.06f, 0.84f);
 
-    public static bool AreEffectsEnabled => !UserSettingsManager.Instance.Current.DisableVisualEffects;
+    public static bool AreEffectsEnabled => WonderBuild.Presentation.Common.VisualEffects.IsEnabled(WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current);
 
     public static void ApplySpotlightBackdrop(ColorRect backdrop)
     {

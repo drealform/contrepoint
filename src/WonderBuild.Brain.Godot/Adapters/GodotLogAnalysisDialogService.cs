@@ -7,7 +7,7 @@ using WonderBuild.Presentation.ViewModels;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Opens the Log Tail Analysis modal overlay inside the Godot 4.7 scene tree.
+/// Opens the Log Tail Analysis modal overlay inside the Godot scene tree.
 /// </summary>
 public sealed class GodotLogAnalysisDialogService : ILogAnalysisDialogService
 {

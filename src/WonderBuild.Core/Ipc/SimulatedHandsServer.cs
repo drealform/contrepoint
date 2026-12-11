@@ -190,7 +190,7 @@ public sealed class SimulatedHandsServer : IAsyncDisposable
                                     ProblemsPush: false,
                                     DiagnosticsForUnopenedFiles: true,
                                     WindowReload: false,
-                                    ClipboardPaste: true)
+                                    ClipboardPaste: false)
                             }),
 
                         "workspace/getWorkspaceInfo" => new JsonRpcResponse<object>(

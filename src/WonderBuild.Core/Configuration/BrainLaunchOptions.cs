@@ -117,7 +117,7 @@ public sealed class BrainLaunchOptions
     /// </summary>
     public string InstanceMutexName => ProfileRoot == null
         ? DefaultInstanceMutexName
-        : $"{DefaultInstanceMutexName}_{HashPath(ProfileRoot)}";
+        : $"{DefaultInstanceMutexName}_{HashPath(ProfileRoot, ignoreCase: !OperatingSystem.IsLinux())}";
 
     private BrainLaunchOptions(string? automationPipeName, string? automationAgentPath, string? profileRoot, string handsPipeName, bool isUnattended, bool isSelfTest)
     {
@@ -199,9 +199,14 @@ public sealed class BrainLaunchOptions
         }
     }
 
-    private static string HashPath(string path)
+    /// <summary>
+    /// A short hash of <paramref name="path"/>'s full form. Case is ignored where the file system usually ignores it
+    /// (Windows, macOS): on Linux two profile folders that differ only in case are two profiles.
+    /// </summary>
+    internal static string HashPath(string path, bool ignoreCase)
     {
-        var normalized = Path.GetFullPath(path).TrimEnd('\\', '/').ToUpperInvariant();
+        var full = Path.GetFullPath(path).TrimEnd('\\', '/');
+        var normalized = ignoreCase ? full.ToUpperInvariant() : full;
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return Convert.ToHexString(hash, 0, 8);
     }

@@ -15,7 +15,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Lazy-loaded Architecture DAG workspace tab for Godot 4.7, mirroring WPF's <c>ArchitectureTabView</c>: the header
+/// Lazy-loaded Architecture DAG workspace tab for Godot, mirroring WPF's <c>ArchitectureTabView</c>: the header
 /// (where am I, issues, the one primary action, the "⋯" menu), the canvas (<see cref="StagingGraphViewNode"/> +
 /// <see cref="DagEdgeRendererNode"/>) or the reading-order list, the inspector on the right, the empty state and
 /// legend over the canvas, and the compact Level 0 foundations / tests strip. LLM calls use the prompt bar's model.

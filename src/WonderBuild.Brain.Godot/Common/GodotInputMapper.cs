@@ -5,7 +5,7 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Brain.Godot.Common;
 
 /// <summary>
-/// Maps Godot 4.7 <see cref="InputEventKey"/> events into platform-agnostic <see cref="IntentShortcut"/> models.
+/// Maps Godot <see cref="InputEventKey"/> events into platform-agnostic <see cref="IntentShortcut"/> models.
 /// </summary>
 public static class GodotInputMapper
 {

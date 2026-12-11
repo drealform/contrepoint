@@ -37,7 +37,7 @@ public sealed class HandsOptions : DialogPage
 
     [Category("Cross-platform app (Godot)")]
     [DisplayName("Godot editor")]
-    [Description("The Godot 4.7 .NET editor that runs the cross-platform app (Godot) from source. Empty: the GODOT environment variable.")]
+    [Description("The Godot 4.8 .NET editor that runs the cross-platform app (Godot) from source. Empty: the GODOT environment variable.")]
     public string GodotEditorPath { get; set; } = "";
 
     [Category("Cross-platform app (Godot)")]

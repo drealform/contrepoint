@@ -10,7 +10,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// System Health &amp; Telemetry Rack Control for Godot 4.7.
+/// System Health &amp; Telemetry Rack Control for Godot.
 /// Displays IPC bridge, LiteDB storage, LLM dispatch telemetry, CRT speed readouts, and recent tasks ledger.
 /// </summary>
 public partial class HealthViewNode : VBoxContainer

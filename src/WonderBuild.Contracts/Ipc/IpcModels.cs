@@ -151,13 +151,28 @@ public sealed record ReferenceExcerpt(
 
 /// <summary>
 /// SkippedFiles: files the editor's index still named for a usage that no longer exist anywhere (deleted since the index
-/// loaded them), so their usages are not in Excerpts. Absent from an older Hands.
+/// loaded them), so their usages are not in Excerpts. Absent from an older Hands. LanguageIndex: the editor's last
+/// project-index check, sent when it found projects not loaded (their usages cannot be in Excerpts); absent otherwise.
 /// </summary>
 [GenerateTypeScript]
 public sealed record ReferenceExcerptsPayload(
     [property: JsonPropertyName("excerpts")] IReadOnlyList<ReferenceExcerpt> Excerpts,
     [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols,
-    [property: JsonPropertyName("skippedFiles")] IReadOnlyList<string>? SkippedFiles = null
+    [property: JsonPropertyName("skippedFiles")] IReadOnlyList<string>? SkippedFiles = null,
+    [property: JsonPropertyName("languageIndex")] LanguageIndexStatusPayload? LanguageIndex = null
+);
+
+/// <summary>
+/// Whether the editor's language server has loaded the workspace's projects (workspace-wide symbol and reference search
+/// need them; a per-file outline does not). One file per project is probed: a type it declares must be found by the
+/// workspace symbol search. UnloadedProjects are workspace-relative project files. Pushed as workspace/languageIndexChanged
+/// when it changes (and once per connection).
+/// </summary>
+[GenerateTypeScript]
+public sealed record LanguageIndexStatusPayload(
+    [property: JsonPropertyName("language")] string Language,
+    [property: JsonPropertyName("projectCount")] int ProjectCount,
+    [property: JsonPropertyName("unloadedProjects")] IReadOnlyList<string> UnloadedProjects
 );
 
 /// <summary>Asks Hands for the error diagnostics of files (workspace-relative POSIX paths) once the language server settles.</summary>

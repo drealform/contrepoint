@@ -287,6 +287,7 @@ public partial class App : Application
         services.AddSingleton<ISessionManagerDialogService, WpfSessionManagerDialogService>();
         services.AddSingleton<ILogAnalysisDialogService, WpfLogAnalysisDialogService>();
         services.AddSingleton<IBenchmarkDialogService, WpfBenchmarkDialogService>();
+        services.AddSingleton<IQuickAddModelDialogService, WpfQuickAddModelDialogService>();
         services.AddSingleton<ITextViewerService, WpfTextViewerService>();
         services.AddSingleton<WonderBuild.Presentation.Services.IQuickAskWindowService, WpfQuickAskWindowService>();
         services.AddSingleton<WpfCueSoundPlayer>();

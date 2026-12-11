@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
+using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.ViewModels.Components;
@@ -278,7 +279,7 @@ public sealed class PromptCompositionViewModelTests
     }
 
     [Fact]
-    public void UpdateActualCachedTokens_SetsCacheVerdict_AndPreservesVialAndSegmentState()
+    public void UpdateCallUsage_SetsCacheVerdict_AndPreservesVialAndSegmentState()
     {
         var clipboard = new DummyClipboardService();
         var vm = new PromptCompositionViewModel(clipboard);
@@ -297,7 +298,7 @@ public sealed class PromptCompositionViewModelTests
         Assert.Equal(2, vm.Segments.Count);
 
         // When task finishes and actual tokens are reported (full cache hit)
-        vm.UpdateActualCachedTokens("Phase_1", 1000);
+        vm.UpdateCallUsage("Phase_1", new TokenUsageInfo(4000, 300, 4300, CachedTokens: 1000, IsFinal: true), 200_000);
 
         Assert.True(vm.IsCacheHit);
         Assert.NotEqual("Awaiting Execution", vm.CacheVerdict);
@@ -305,10 +306,11 @@ public sealed class PromptCompositionViewModelTests
         Assert.Equal(2, vm.VialSegments.Count);
         Assert.Equal(2, vm.Segments.Count);
         Assert.Equal("test_hash", vm.SessionPrefixHash);
+        Assert.Equal((4000, 300, 200_000), (vm.PhaseCompositions[0].InputTokens, vm.PhaseCompositions[0].OutputTokens, vm.PhaseCompositions[0].ContextWindow));
     }
 
     [Fact]
-    public void UpdateActualCachedTokens_AttributesToReportingPhase_AndIgnoresUnknownPhases()
+    public void UpdateCallUsage_AttributesToReportingPhase_AndIgnoresUnknownPhases()
     {
         var vm = new PromptCompositionViewModel(new DummyClipboardService());
         var phase0 = new PromptCompositionRecord(PhaseId: "Phase 0", PhaseName: "Phase 0", ExpectedCacheableTokens: 800);
@@ -316,8 +318,8 @@ public sealed class PromptCompositionViewModelTests
         vm.SetCompositions(new[] { phase0, phase1 });
         vm.SelectedPhaseComposition = vm.PhaseCompositions[0];
 
-        vm.UpdateActualCachedTokens("Phase 1", 700);
-        vm.UpdateActualCachedTokens("Phase 2", 900);
+        vm.UpdateCallUsage("Phase 1", new TokenUsageInfo(2000, 100, 2100, CachedTokens: 700, IsFinal: true), 0);
+        vm.UpdateCallUsage("Phase 2", new TokenUsageInfo(2000, 100, 2100, CachedTokens: 900, IsFinal: true), 0);
 
         Assert.Equal("Phase 0", vm.SelectedPhaseComposition?.PhaseId);
         Assert.Equal(0, vm.PhaseCompositions[0].ActualCachedTokens);
@@ -359,7 +361,7 @@ public sealed class PromptCompositionRunContextSplitTests
     }
 
     [Fact]
-    public void SplitRunContext_OrdersCodeAboveAstAboveCachedTiers_AndFeedsBreakdownPercents()
+    public void SplitRunContext_OrdersCodeAboveAstAboveCachedTiers()
     {
         var vm = Show(
             new PromptSegmentItem(Id: "T0", Bytes: 100, PercentOfTotal: 20.0),
@@ -369,8 +371,6 @@ public sealed class PromptCompositionRunContextSplitTests
 
         Assert.Equal(new[] { "T1", "RC", "RA", "T0" }, vm.Segments.Select(s => s.Id));
         Assert.Equal("RC", vm.SelectedSegment?.Id);
-        Assert.Equal("30.0%", vm.AstPercentDisplay);
-        Assert.Equal("40.0%", vm.FilesPercentDisplay);
         Assert.False(vm.Segments.Single(s => s.Id == "RA").IsCachedTier);
         Assert.True(vm.Segments.Single(s => s.Id == "T0").IsCachedTier);
         Assert.Equal("outline\n\ncode", vm.HydrationSegmentSummary);
@@ -385,7 +385,6 @@ public sealed class PromptCompositionRunContextSplitTests
 
         Assert.Equal("R", vm.SelectedSegment?.Id);
         Assert.Equal("legacy context", vm.HydrationSegmentSummary);
-        Assert.Equal("0.0%", vm.AstPercentDisplay);
     }
 }
 

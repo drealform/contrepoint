@@ -377,7 +377,7 @@ public sealed class WorkspaceCommitCoordinator
         }
 
         unavailableReason = null;
-        string? effort = PhaseProfileResolver.ResolvePlanningReasoningEffort(profile, profiles.SelectedReasoningLevel);
+        string? effort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, profiles.SelectedReasoningLevel);
         return async token =>
         {
             string changes = await _git.DescribeChangesAsync(root, CommitMessageDrafter.MaxChangeChars, token);

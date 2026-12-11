@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-    AppHost, AppPlatform, ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime8, installFolder,
+    AppHost, AppPlatform, ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime, installFolder,
     manifestUrl, fileUrl, parseManifest, releaseBaseUrl, selectFile
 } from './appRelease';
 import { fetchText, installRelease, removeOldVersions } from './appInstall';
@@ -105,7 +105,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         return pick === USE_OWN ? await useOwnApp(context, host, platform, choiceKey, log) : null;
     }
 
-    const selected = selectFile(manifest, host, platform, platform === 'win-x64' && hasDesktopRuntime8());
+    const selected = selectFile(manifest, host, platform, platform === 'win-x64' && hasDesktopRuntime());
     const file = selected ? { ...selected, url: fileUrl(releaseBaseUrl(), version, selected.name) } : null;
     if (!file) {
         vscode.window.showWarningMessage(`The Contrepoint release ${version} has no ${host === 'wpf' ? 'Windows (WPF)' : 'cross-platform (Godot)'} app for this system.`);

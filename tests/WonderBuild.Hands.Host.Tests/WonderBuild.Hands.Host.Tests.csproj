@@ -2,7 +2,7 @@
 
   <!-- Tests for the editor-neutral Hands host (src/WonderBuild.Hands.Host), against a fake editor. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>$(ContrepointTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>

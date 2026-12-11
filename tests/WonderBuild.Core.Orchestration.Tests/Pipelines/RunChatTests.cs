@@ -108,7 +108,7 @@ public sealed class RunChatTests
     }
 
     [Fact]
-    public async Task Batch_ContinuesThePlanningChat_WithOnlyItsOwnPart()
+    public async Task Batch_ContinuesTheDesignChat_WithOnlyItsOwnPart()
     {
         var client = new GatewayClient(_ => BatchAnswer);
         var chat = new RunChat(Handle, "Gateway", RunChat.FilesIn(PlannedContext));

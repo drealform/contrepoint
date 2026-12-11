@@ -9,6 +9,7 @@ namespace WonderBuild.Brain.Godot.Views;
 public partial class SettingsModalViewNode : Control
 {
     private Button? _benchmarkProfileBtn;
+    private Button? _quickAddProfileBtn;
 
     private void WireProfilesTabEvents()
     {
@@ -57,6 +58,42 @@ public partial class SettingsModalViewNode : Control
             _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(benchmarkBtn)) benchmarkBtn.Pressed -= OnBenchmarkProfile; });
         }
 
+        // Its own row under Add / Delete: a fourth button in that row would widen the list column.
+        var profileListColumn = profileActionsParent?.GetParent();
+        if (profileActionsParent != null && profileListColumn != null && profileListColumn.GetNodeOrNull<Button>("QuickAddProfileBtn") == null)
+        {
+            var quickAddBtn = new Button
+            {
+                Name = "QuickAddProfileBtn",
+                Text = "Quick add…",
+                CustomMinimumSize = new Vector2(0, 28),
+                TooltipText = "Add Gemini, ChatGPT, Claude, Muse or Qwen with its endpoint, default model and request preset: pick the model and enter its API key."
+            };
+            profileListColumn.AddChild(quickAddBtn.WithAutomationId("Settings.QuickAddProfile", "Quick add a model"));
+            profileListColumn.MoveChild(quickAddBtn, profileActionsParent.GetIndex() + 1);
+            _quickAddProfileBtn = quickAddBtn;
+            StyleStaticButton(quickAddBtn, "#1B2434", "#38BDF8", "#E6EDF3");
+
+            // The dialog is an overlay: the list is filled again once it closed with a model.
+            async void OnQuickAddProfile()
+            {
+                if (_viewModel?.ProfilesSection is not { } section) return;
+                try
+                {
+                    if (await section.QuickAddProfileAsync() && GodotObject.IsInstanceValid(this) && ReferenceEquals(_viewModel?.ProfilesSection, section))
+                    {
+                        PopulateProfilesTab();
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Serilog.Log.Error(ex, "[Settings] Quick add failed.");
+                }
+            }
+            quickAddBtn.Pressed += OnQuickAddProfile;
+            _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(quickAddBtn)) quickAddBtn.Pressed -= OnQuickAddProfile; });
+        }
+
         void OnNameChanged(string val)
         {
             if (!_suppressCallbacks && _viewModel?.ProfilesSection.SelectedProfile != null)
@@ -75,7 +112,7 @@ public partial class SettingsModalViewNode : Control
             if (idx >= 0 && idx < provs.Count)
             {
                 _viewModel.ProfilesSection.SelectedProfile.ProviderId = provs[(int)idx];
-                UpdateCacheShapeNote(_viewModel.ProfilesSection.SelectedProfile);
+                RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile); // the detected preset may have changed the flags
             }
         }
         _providerDropdown.ItemSelected += OnProvSelected;
@@ -107,6 +144,7 @@ public partial class SettingsModalViewNode : Control
             if (!_suppressCallbacks && _viewModel?.ProfilesSection.SelectedProfile != null)
             {
                 _viewModel.ProfilesSection.SelectedProfile.BaseUrl = string.IsNullOrWhiteSpace(val) ? null : val;
+                RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile); // the detected preset may have changed the flags
             }
         }
         _baseUrlInput.TextChanged += OnUrlChanged;
@@ -211,10 +249,10 @@ public partial class SettingsModalViewNode : Control
         void OnPlanReasoningSelected(long idx)
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
-            var levels = _viewModel.ProfilesSection.SelectedProfile.PlanningThinkingLevels;
+            var levels = _viewModel.ProfilesSection.SelectedProfile.PlanThinkingLevels;
             if (idx >= 0 && idx < levels.Count)
             {
-                _viewModel.ProfilesSection.SelectedProfile.PlanningReasoningEffort = levels[(int)idx];
+                _viewModel.ProfilesSection.SelectedProfile.PlanReasoningEffort = levels[(int)idx];
             }
         }
         _planReasoningDropdown.ItemSelected += OnPlanReasoningSelected;
@@ -225,20 +263,21 @@ public partial class SettingsModalViewNode : Control
             if (!_suppressCallbacks && _viewModel?.ProfilesSection.SelectedProfile != null)
             {
                 _viewModel.ProfilesSection.SelectedProfile.UseStreaming = val;
+                RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile); // the preset name follows every flag
             }
         }
         _streamingCheck.Toggled += OnStreamToggled;
         _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_streamingCheck)) _streamingCheck.Toggled -= OnStreamToggled; });
 
-        // A preset writes the structured-output, proxy-chat and cache flags; Custom keeps them and unfolds the advanced options.
+        // A provider preset writes every request flag; Custom keeps them and unfolds the advanced options.
         void OnRequestPresetSelected(long idx)
         {
             var sel = _viewModel?.ProfilesSection.SelectedProfile;
             if (_suppressCallbacks || sel == null) return;
-            var names = _viewModel!.ProfilesSection.AvailableRequestPresets;
+            var names = _viewModel!.ProfilesSection.AvailableProviderPresets;
             if (idx >= 0 && idx < names.Count)
             {
-                sel.RequestPresetName = names[(int)idx];
+                sel.ProviderPresetName = names[(int)idx];
             }
             RefreshRequestControls(sel);
         }
@@ -278,6 +317,7 @@ public partial class SettingsModalViewNode : Control
             if (!_suppressCallbacks && _viewModel?.ProfilesSection.SelectedProfile != null)
             {
                 _viewModel.ProfilesSection.SelectedProfile.PassReasoningEffort = val;
+                RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile);
             }
         }
         _passReasoningEffortCheck.Toggled += OnPassReasoningEffortToggled;
@@ -288,7 +328,7 @@ public partial class SettingsModalViewNode : Control
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
             _viewModel.ProfilesSection.SelectedProfile.HasNone = val;
-            RefillThinkingLevelDropdowns();
+            RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile); // also refills the thinking dropdowns
         }
         _hasNoneCheck.Toggled += OnHasNoneToggled;
         _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_hasNoneCheck)) _hasNoneCheck.Toggled -= OnHasNoneToggled; });
@@ -297,7 +337,7 @@ public partial class SettingsModalViewNode : Control
         {
             if (_suppressCallbacks || _viewModel?.ProfilesSection.SelectedProfile == null) return;
             _viewModel.ProfilesSection.SelectedProfile.HasMinimal = val;
-            RefillThinkingLevelDropdowns();
+            RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile);
         }
         _hasMinimalCheck.Toggled += OnHasMinimalToggled;
         _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_hasMinimalCheck)) _hasMinimalCheck.Toggled -= OnHasMinimalToggled; });
@@ -339,6 +379,15 @@ public partial class SettingsModalViewNode : Control
         column.AddChild(_cacheDiscoveryOutlineCheck.WithAutomationId("Settings.CacheDiscoveryOutline", outlineLabel));
         column.MoveChild(_cacheDiscoveryOutlineCheck, _cacheRunContextCheck.GetIndex() + 1);
 
+        const string warmLabel = "Warm the prompt cache before Design (Phase 1)";
+        _warmRunContextCacheCheck = new CheckBox
+        {
+            Text = warmLabel,
+            TooltipText = AgentProfileItemViewModel.WarmRunContextCacheToolTip
+        };
+        column.AddChild(_warmRunContextCacheCheck.WithAutomationId("Settings.WarmRunContextCache", warmLabel));
+        column.MoveChild(_warmRunContextCacheCheck, _cacheDiscoveryOutlineCheck.GetIndex() + 1);
+
         _cacheShapeNote = new Label
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -348,7 +397,18 @@ public partial class SettingsModalViewNode : Control
         _cacheShapeNote.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
         _cacheShapeNote.AddThemeFontSizeOverride("font_size", 11);
         column.AddChild(_cacheShapeNote.WithAutomationId("Settings.CacheShapeNote", "Prompt cache note"));
-        column.MoveChild(_cacheShapeNote, _cacheDiscoveryOutlineCheck.GetIndex() + 1);
+        column.MoveChild(_cacheShapeNote, _warmRunContextCacheCheck.GetIndex() + 1);
+
+        void OnWarmRunContextCacheToggled(bool val)
+        {
+            if (!_suppressCallbacks && _viewModel?.ProfilesSection.SelectedProfile != null)
+            {
+                _viewModel.ProfilesSection.SelectedProfile.WarmRunContextCache = val;
+                RefreshRequestControls(_viewModel.ProfilesSection.SelectedProfile);
+            }
+        }
+        _warmRunContextCacheCheck.Toggled += OnWarmRunContextCacheToggled;
+        _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_warmRunContextCacheCheck)) _warmRunContextCacheCheck.Toggled -= OnWarmRunContextCacheToggled; });
 
         void OnCacheDiscoveryOutlineToggled(bool val)
         {

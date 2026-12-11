@@ -52,7 +52,7 @@ public static class MutationSynthesisPromptFormatter
         ArgumentNullException.ThrowIfNull(outline);
 
         var lookup = new Dictionary<string, TargetChangeItem>(StringComparer.OrdinalIgnoreCase);
-        foreach (var planTarget in TaskPlanningPhase.ResolveAllTargets(outline))
+        foreach (var planTarget in DesignPhase.ResolveAllTargets(outline))
         {
             lookup[planTarget.Id] = planTarget;
         }

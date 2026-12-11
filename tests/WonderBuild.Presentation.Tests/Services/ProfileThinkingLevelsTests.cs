@@ -64,7 +64,7 @@ public sealed class ProfileThinkingLevelsTests : IDisposable
         };
         settings.Current.ActiveProfileName = "Flash";
         settings.Current.LastReasoningLevel = "None";
-        var profiles = new AgentProfileService(new LlmServiceFactory(), settings);
+        var profiles = new AgentProfileService(new LlmServiceFactory(settings), settings);
         using var vm = new AgentConfigViewModel(profiles, settingsManager: settings);
         vm.RefreshFromSettings();
         Assert.Equal(ThinkingLevels.All, vm.AvailableReasoningLevels);
@@ -132,7 +132,7 @@ public sealed class ProfileThinkingLevelsTests : IDisposable
             ActiveProfileName = "Main",
             AgentProfiles =
             {
-                new ModelProviderConfig { ProfileName = "Main", HasMinimal = false, DiscoveryProfileName = "Lite", PlanningReasoningEffort = "Minimal" },
+                new ModelProviderConfig { ProfileName = "Main", HasMinimal = false, DiscoveryProfileName = "Lite", PlanReasoningEffort = "Minimal" },
                 new ModelProviderConfig { ProfileName = "Lite", HasNone = false },
             },
         });
@@ -142,7 +142,7 @@ public sealed class ProfileThinkingLevelsTests : IDisposable
         Assert.Equal(new[] { useSelected, "Minimal", "Low", "Medium", "High" }, main.DiscoveryThinkingLevels); // Lite's
         Assert.Equal(new[] { useSelected, "None", "Low", "Medium", "High" }, main.SynthesisThinkingLevels); // its own
         // The level set stays offered though the model lacks it, so opening Settings never drops it.
-        Assert.Equal(new[] { useSelected, "None", "Minimal", "Low", "Medium", "High" }, main.PlanningThinkingLevels);
+        Assert.Equal(new[] { useSelected, "None", "Minimal", "Low", "Medium", "High" }, main.PlanThinkingLevels);
 
         section.Profiles.Single(p => p.ProfileName == "Lite").HasNone = true;
         Assert.Equal(ThinkingLevels.All.Prepend(useSelected), main.DiscoveryThinkingLevels);

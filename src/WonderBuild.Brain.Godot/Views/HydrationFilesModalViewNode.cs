@@ -11,7 +11,7 @@ using WonderBuild.Presentation.ViewModels;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Context &amp; Phase 0 Hydration Files Modal Overlay for Godot 4.7.
+/// Context &amp; Phase 0 Hydration Files Modal Overlay for Godot.
 /// Binds to <see cref="HydrationFilesViewModel"/> with per-file Copy and Copy All clipboard actions.
 /// </summary>
 public partial class HydrationFilesModalViewNode : Control

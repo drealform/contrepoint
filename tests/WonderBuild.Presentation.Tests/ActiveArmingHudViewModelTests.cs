@@ -54,7 +54,7 @@ public sealed class ActiveArmingHudViewModelTests
         var dispatcher = new FakeMutationStagingDispatcher();
         var engine = new MutationWorkflowEngine(dispatcher);
         var uiDispatcher = new ImmediateUiDispatcher();
-        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher);
+        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher, TestSettings.NewManager());
 
         var item = CreateItem("m1", filePath: Path.Combine(Path.GetTempPath(), "Projects", "Engine.cs"), anchor: "  void Execute() \n  { }");
         engine.InitializeChangeSet(new[] { item });
@@ -79,7 +79,7 @@ public sealed class ActiveArmingHudViewModelTests
         var dispatcher = new FakeMutationStagingDispatcher();
         var engine = new MutationWorkflowEngine(dispatcher);
         var uiDispatcher = new ImmediateUiDispatcher();
-        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher);
+        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher, TestSettings.NewManager());
         AssertUnarmed(hud);
 
         var item = CreateItem("m1");
@@ -98,7 +98,7 @@ public sealed class ActiveArmingHudViewModelTests
         var dispatcher = new FakeMutationStagingDispatcher();
         var engine = new MutationWorkflowEngine(dispatcher);
         var uiDispatcher = new ImmediateUiDispatcher();
-        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher);
+        using var hud = new ActiveArmingHudViewModel(engine, uiDispatcher, TestSettings.NewManager());
 
         var item1 = CreateItem("m1");
         var item2 = CreateItem("m2");
@@ -135,7 +135,7 @@ public sealed class ActiveArmingHudViewModelTests
         var dispatcher = new FakeMutationStagingDispatcher();
         var engine = new MutationWorkflowEngine(dispatcher);
         var uiDispatcher = new ImmediateUiDispatcher();
-        var hud = new ActiveArmingHudViewModel(engine, uiDispatcher);
+        var hud = new ActiveArmingHudViewModel(engine, uiDispatcher, TestSettings.NewManager());
 
         hud.Dispose();
 
@@ -159,7 +159,8 @@ public sealed class ActiveArmingHudViewModelTests
             sp.GetRequiredService<IStagingBranchSynthesisService>(),
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
-            sp.GetRequiredService<ICodeHighlightingService>());
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>());
         var uiDispatcher = new ImmediateUiDispatcher();
         using var modal = new InspectionFocusModalViewModel(coord, uiDispatcher);
 
@@ -172,7 +173,7 @@ public sealed class ActiveArmingHudViewModelTests
         coord.AcceptPayload(new WonderBuild.Core.Orchestration.Schemas.MutationCodeResult("m1", ReplacementCode: "void Run1() { }", Succeeded: true));
         coord.AcceptPayload(new WonderBuild.Core.Orchestration.Schemas.MutationCodeResult("m2", ReplacementCode: "void Run2() { }", Succeeded: true));
 
-        using var hud = new ActiveArmingHudViewModel(coord.WorkflowEngine, uiDispatcher, coord, modal);
+        using var hud = new ActiveArmingHudViewModel(coord.WorkflowEngine, uiDispatcher, sp.GetRequiredService<IUserSettingsSource>(), coord, modal);
 
         var m1 = coord.OrderedMutationQueue[0];
         var m2 = coord.OrderedMutationQueue[1];

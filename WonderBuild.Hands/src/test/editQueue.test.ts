@@ -41,6 +41,31 @@ describe('edit queue', () => {
     assert.equal(committedLate, false);
   });
 
+  it('refuses a late commit once the next command started, even while the clock still reads the deadline', async () => {
+    // CI (2026-12-10): the timer fired while Date.now() still equalled the deadline, and the late command committed
+    // after the next one had started. A clock frozen at its start shows it every time.
+    const queue = new EditQueue(10, () => 1_000);
+    const stuck = gate();
+    let committedLate: boolean | undefined;
+    let liveLate: boolean | undefined;
+
+    const a = queue.run(async (ticket) => { await stuck.promise; liveLate = ticket.isLive; committedLate = ticket.tryCommit(); }, true);
+    await queue.run(() => undefined, true);
+
+    stuck.open();
+    await a;
+    assert.equal(liveLate, false);
+    assert.equal(committedLate, false);
+  });
+
+  it('a ticket that committed is not expired', () => {
+    const ticket = new EditTicket(Number.POSITIVE_INFINITY);
+    assert.equal(ticket.tryCommit(), true);
+    assert.equal(ticket.expire(), false);
+    assert.equal(ticket.isLive, true);
+    assert.equal(ticket.tryCommit(), true);
+  });
+
   it('holds the next command while a committed one finishes past its time limit', async () => {
     const queue = new EditQueue(20);
     const saving = gate();

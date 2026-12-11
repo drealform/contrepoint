@@ -76,6 +76,11 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     /// </summary>
     public Func<WorkspaceInfoPayload?, bool>? AdmitWorkspace { get; set; }
     public event Action<ProblemsSummaryPayload>? ProblemsSummaryChanged;
+    public event Action<LanguageIndexStatusPayload?>? LanguageIndexChanged;
+
+    /// <summary>The editor's last project-index check; null before one arrives and after a disconnect.</summary>
+    public LanguageIndexStatusPayload? LanguageIndex => _languageIndex;
+    private volatile LanguageIndexStatusPayload? _languageIndex;
 
     public HandsBridgeClient(string pipeName = WonderBuild.Core.Configuration.BrainLaunchOptions.DefaultHandsPipeName)
     {
@@ -138,6 +143,8 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         HostInfo = HandsProtocol.LegacyVsCodeHost;
         ConnectionStatusChanged?.Invoke("Peripheral host disconnected.", false);
         ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(0, 0));
+        _languageIndex = null;
+        LanguageIndexChanged?.Invoke(null);
     }
 
     private void NotifyStatus(string message, bool isConnected)
@@ -307,6 +314,18 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
 
     [JsonRpcMethod("workspace/problemsChanged")]
     private void HandleProblemsChanged(ProblemsSummaryPayload summary) => ProblemsSummaryChanged?.Invoke(summary);
+
+    [JsonRpcMethod("workspace/languageIndexChanged")]
+    private void HandleLanguageIndexChanged(LanguageIndexStatusPayload status)
+    {
+        _languageIndex = status;
+        if (status.UnloadedProjects is { Count: > 0 } unloaded)
+        {
+            Serilog.Log.Warning("[LANGUAGE INDEX] {Unloaded} of {Total} {Language} projects are not loaded in the editor: {Projects}",
+                unloaded.Count, status.ProjectCount, status.Language, unloaded);
+        }
+        LanguageIndexChanged?.Invoke(status);
+    }
 
     /// <summary>The editor's reply to editor/navigateAndSelect (older editors may send none: then the request counts).</summary>
     private sealed record NavigateAndSelectReply(
@@ -614,9 +633,12 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
             return new ReferenceExcerptsPayload(
                 payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(),
                 payload.UnresolvedSymbols ?? Array.Empty<string>(),
-                payload.SkippedFiles ?? Array.Empty<string>());
+                payload.SkippedFiles ?? Array.Empty<string>(),
+                payload.LanguageIndex);
         }
 
+        // An editor without the request (an older Hands) looks nothing up: not a failure the user could retry.
+        if (res?.Error?.Code == -32601) throw new NotSupportedException("The editor does not look up usages (workspace/findReferenceExcerpts).");
         throw new InvalidOperationException($"Hands could not resolve references: {res?.Error?.Message ?? "empty response"}.");
     }
 

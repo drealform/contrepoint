@@ -41,6 +41,15 @@ public static class PlannedCallerCheck
     /// Whether two usage symbols name the same thing: equal, or one is a bare member name the other qualifies
     /// ("GetExcerpts" and "Bridge.GetExcerpts").
     /// </summary>
+    /// <summary>
+    /// The log line when no usage lies outside the plan. INVARIANT: with usages the editor could not look up
+    /// (<paramref name="missingUsages"/>: projects not loaded), "none" is only what was found, never a clean result.
+    /// </summary>
+    public static string NoneOutsideThePlan(IReadOnlyList<string> changed, string? missingUsages, string? failed) =>
+        missingUsages == null
+            ? $"Usages of {string.Join(", ", changed)}: none outside the plan{failed}."
+            : $"Usages of {string.Join(", ", changed)}: none found outside the plan, but {missingUsages}, so usages there are unknown{failed}.";
+
     internal static bool SameSymbol(string a, string b)
     {
         if (string.Equals(a, b, StringComparison.Ordinal)) return true;

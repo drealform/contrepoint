@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Orchestration.Pipelines;
@@ -26,6 +27,7 @@ namespace WonderBuild.Presentation.Staging.Services;
 public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisService
 {
     private readonly LlmServiceFactory _llmFactory;
+    private readonly IUserSettingsSource _settings;
     private readonly IEditorPeripheral? _peripheral;
     private readonly PromptCacheLedger? _promptLedger;
     private readonly IPromptCatalog _prompts;
@@ -45,9 +47,11 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
         LlmServiceFactory llmFactory,
         IPromptCatalog prompts,
         IEditorPeripheral? peripheral,
+        IUserSettingsSource settings,
         IDiagnosticsLogSink? logSink = null,
         PromptCacheLedger? sessionLedger = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _llmFactory = llmFactory ?? throw new ArgumentNullException(nameof(llmFactory));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
         _peripheral = peripheral;
@@ -113,7 +117,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 return;
             }
 
-            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile);
+            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile, _settings.Current.AgentProfiles);
             var client = CreateClientOrNull(profile, baseProfile, out var clientError);
             if (client == null)
             {
@@ -152,7 +156,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 new[] { retryTarget }
             );
 
-            // The planning run's context while it is this change set's, else its files read again (ResolveContextAsync).
+            // The design run's context while it is this change set's, else its files read again (ResolveContextAsync).
             LedgerSnapshot ledger;
             RunSegment runSegment;
             FileBaseline? generatedFrom = null;
@@ -195,6 +199,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                     cachedContentName: ledger.SessionPrefixHash,
                     snippetLookup: snippetLookup,
                     reasoningEffort: PhaseProfileResolver.ResolveSynthesisReasoningEffort(baseProfile, agentConfig.SelectedReasoningLevel),
+                    synthesisMode: _settings.Current.MutationSynthesisMode,
                     ct: ct))
                 {
                     if (progress.StructuredPayload is MutationCodeResult mutResult)
@@ -286,7 +291,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 return;
             }
 
-            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile);
+            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile, _settings.Current.AgentProfiles);
             var client = CreateClientOrNull(profile, baseProfile, out var clientError);
             if (client == null)
             {
@@ -346,6 +351,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                     cachedContentName: ledger.SessionPrefixHash,
                     snippetLookup: snippetLookup,
                     reasoningEffort: PhaseProfileResolver.ResolveSynthesisReasoningEffort(baseProfile, agentConfig.SelectedReasoningLevel),
+                    synthesisMode: _settings.Current.MutationSynthesisMode,
                     ct: ct))
                 {
                     if (progress.StructuredPayload is MutationCodeResult mutResult)
@@ -417,7 +423,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 return;
             }
 
-            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile);
+            var profile = PhaseProfileResolver.ResolveSynthesisProfile(baseProfile, _settings.Current.AgentProfiles);
             var client = CreateClientOrNull(profile, baseProfile, out var clientError);
             if (client == null)
             {
@@ -455,7 +461,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 targetsDto
             );
 
-            // The planning run's context while it is this change set's, else its files read again (ResolveContextAsync);
+            // The design run's context while it is this change set's, else its files read again (ResolveContextAsync);
             // with no file known at all, the cached context or the active editor's document as before.
             LedgerSnapshot ledger;
             RunSegment runSegment;
@@ -504,7 +510,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
 
             try
             {
-                string contextNote = resolved == null ? "no file context" : resolved.ReadFiles.Count > 0 ? $"{resolved.ReadFiles.Count} file(s) read again" : "the planning run's context";
+                string contextNote = resolved == null ? "no file context" : resolved.ReadFiles.Count > 0 ? $"{resolved.ReadFiles.Count} file(s) read again" : "the design run's context";
                 _logSink?.AppendLog($"[{DateTime.Now:HH:mm:ss}] Synthesizing {mutations.Count} mutation(s) for '{taskTitle}' ({contextNote})...");
 
                 await foreach (var progress in synthesisPhase.ExecuteAsync(
@@ -519,6 +525,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                     cachedContentName: ledger.SessionPrefixHash,
                     snippetLookup: snippetLookup,
                     reasoningEffort: PhaseProfileResolver.ResolveSynthesisReasoningEffort(baseProfile, agentConfig.SelectedReasoningLevel),
+                    synthesisMode: _settings.Current.MutationSynthesisMode,
                     ct: ct))
                 {
                     if (progress.StructuredPayload is MutationCodeResult mutResult)

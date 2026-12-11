@@ -27,7 +27,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     private bool IsSelected(TaskStagingSession session) => ReferenceEquals(_sessions.Selected, session);
 
     private StagingSessionServices CreateServices(TaskStagingSession session) =>
-        new(session, new StagingStatus(_logSink), _directApplyLimit, _dispatcher, _clipboard, _cueSounds,
+        new(session, new StagingStatus(_logSink), _directApplyLimit, _dispatcher, _clipboard, _settings, _cueSounds,
             () => NotifyGraphChanged(session), status => OnSessionStatus(session, status), OnDirectlyApplied);
 
     /// <summary>Another task's session is shown: redraw it (its events already come through the tracker).</summary>
@@ -100,12 +100,12 @@ public sealed partial class StagingAreaCoordinatorViewModel
         NotifyQueueChanged(session);
     }
 
-    private static void ShowLoadingGraph(TaskStagingSession session)
+    private void ShowLoadingGraph(TaskStagingSession session)
     {
         session.ClearQueue();
         session.PreferredOrientation = null;
         session.BookmarkedChange = null;
-        var settings = UserSettingsManager.Instance.Current;
+        var settings = _settings.Current;
         session.Graph = LoadingGraphFactory.Create(settings.SpinnerIntensity, settings.GraphTheme);
     }
 

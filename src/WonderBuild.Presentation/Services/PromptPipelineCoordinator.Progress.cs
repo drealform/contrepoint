@@ -89,7 +89,7 @@ public sealed partial class PromptPipelineCoordinator
         else if (progress.StructuredPayload is PlanDraftOutcome draft)
         {
             SetResponse(context, PlanDraftSummary.ToMarkdown(draft));
-            if (draft.Succeeded) _cueSounds.PlayIfEnabled(CueSound.DesignArrived);
+            if (draft.Succeeded) _cueSounds.PlayIfEnabled(_settings.Current, CueSound.DesignArrived);
             if (IsShown(context)) _diagnostics.UpdateRawPlan(context.Display.AgentResponse);
             PlanDrafted?.Invoke(new PlanDraftReceived(
                 context.TaskId,
@@ -107,7 +107,7 @@ public sealed partial class PromptPipelineCoordinator
 
             if (plan != null)
             {
-                if (!context.HasLoadedChangeSet) _cueSounds.PlayIfEnabled(CueSound.DesignArrived);
+                if (!context.HasLoadedChangeSet) _cueSounds.PlayIfEnabled(_settings.Current, CueSound.DesignArrived);
                 context.HasLoadedChangeSet = true;
                 ChangeSetMaterialized?.Invoke(plan, progress.ContentSnapshot ?? string.Empty);
             }
@@ -162,8 +162,8 @@ public sealed partial class PromptPipelineCoordinator
 
         if (usage.IsFinal && context.ActiveCompositionPhaseId is { } phaseId)
         {
-            display.UpdateComposition(phaseId, record => PromptCompositionViewModel.WithActualCachedTokens(record, usage.CachedTokens));
-            if (shown) _diagnostics.UpdateActualCachedTokens(phaseId, usage.CachedTokens);
+            display.UpdateComposition(phaseId, record => PromptCompositionViewModel.WithCallUsage(record, usage, display.ContextLimit));
+            if (shown) _diagnostics.UpdateCallUsage(phaseId, usage, display.ContextLimit);
         }
     }
 
@@ -242,9 +242,10 @@ public sealed partial class PromptPipelineCoordinator
 
             if (context.HasLoadedChangeSet)
             {
-                _cueSounds.PlayIfEnabled(CueSound.CodingDone);
-                _taskbarAttention.FlashOnTaskSynthesizedIfEnabled();
+                _cueSounds.PlayIfEnabled(_settings.Current, CueSound.CodingDone);
+                _taskbarAttention.FlashOnTaskSynthesizedIfEnabled(_settings.Current);
                 _desktopNotifications.NotifyTaskSynthesizedIfEnabled(
+                    _settings.Current,
                     context.PromptText,
                     finalizedSnapshot?.Mutations?.Count ?? 0);
             }
@@ -271,7 +272,7 @@ public sealed partial class PromptPipelineCoordinator
             // A Plan answer already played its cue when the draft arrived; an Ask (or a Task answered in prose) plays it now.
             if (context.Status == TaskRunStatus.Completed && context.PromptType != PromptType.Plan)
             {
-                _cueSounds.PlayIfEnabled(CueSound.DesignArrived);
+                _cueSounds.PlayIfEnabled(_settings.Current, CueSound.DesignArrived);
             }
 
             var askSnapshot = new TaskGraphSnapshot

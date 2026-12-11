@@ -56,7 +56,8 @@ public sealed partial class PlanCoordinator
             {
                 ct.ThrowIfCancellationRequested();
                 if (current.PreviousRun is { } previous) _sessions.Remove(previous); // a retried or revised task's old run
-                string prompt = PlanTaskPrompt.Compose(current.Task.Prompt, current.Plan.Challenges);
+                string prompt = PlanTaskPrompt.Compose(current.Task.Prompt, current.Plan.Challenges,
+                    hasLaterTasks: current.Plan.Tasks.Any(t => t.Order > current.Task.Order));
                 if (current.Task.Id == first && revisionNote != null) prompt = ChangeSetRevisionPrompt.Compose(prompt, revisionNote);
                 // INVARIANT: the predecessor section comes last; the journal cuts a prompt from its heading on.
                 // Regenerate without earlier changes: this one run is written against the files as they are.

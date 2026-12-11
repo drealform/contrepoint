@@ -70,7 +70,8 @@ public abstract class ArchTabTestBase : IDisposable
         bool tabActive = true,
         IEditorWorkspaceActions? workspaceActions = null,
         ArchLevel1ExtractionService? extraction = null,
-        ModelProviderConfig? profile = null)
+        ModelProviderConfig? profile = null,
+        IHostDockingService? hostDocking = null)
     {
         var settingsMgr = new UserSettingsManager(_settingsDir);
         settingsMgr.Current.EnableArchitectureDag = enableArchDag;
@@ -91,6 +92,7 @@ public abstract class ArchTabTestBase : IDisposable
             git: git,
             extractionService: extraction,
             workspaceActions: workspaceActions,
+            hostDocking: hostDocking,
             confirmation: _confirmation);
         vm.IsTabActive = tabActive;
 

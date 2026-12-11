@@ -38,9 +38,6 @@ public sealed record RunSettings(
             settings.EnableCraftMode);
     }
 
-    /// <summary>Snapshot of the current settings, for a run that was not given one.</summary>
-    public static RunSettings CaptureCurrent() => Capture(UserSettingsManager.Instance.Current);
-
     public ModelProviderConfig? FindProfile(string? name) =>
         string.IsNullOrWhiteSpace(name)
             ? null

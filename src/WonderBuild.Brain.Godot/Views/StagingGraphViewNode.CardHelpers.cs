@@ -154,6 +154,13 @@ public partial class StagingGraphViewNode
         return label;
     }
 
+    /// <summary>The graph cards' description font: the "Graph description font" setting, Segoe UI when it is empty.</summary>
+    private Font? ResolveDescriptionFont()
+    {
+        string family = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.GraphDescriptionFontFamily;
+        return ResolveDescriptionFont(string.IsNullOrWhiteSpace(family) ? "Segoe UI" : family);
+    }
+
     private Font? ResolveDescriptionFont(string? family)
     {
         if (string.IsNullOrWhiteSpace(family)) return null;

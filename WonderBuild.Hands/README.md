@@ -8,31 +8,32 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
 
 ## Requirements
 
-- **The Contrepoint app.** This extension starts it and connects to it, but does not include it. Download it from the
-  [releases page](https://github.com/drealform/contrepoint/releases), unpack it anywhere, and point your **user**
-  settings at it:
-  - **Windows 10 or 11, x64:** `contrepoint-wpf-win-x64.zip` runs as is; `contrepoint-wpf-win-x64-small.zip` is
-    smaller and needs the .NET Desktop Runtime 8 or later. Set `wb.appExecutablePath` to its `Contrepoint.Wpf.exe`.
-  - **Linux x64 (experimental):** `contrepoint-godot-linux-x64.tar.gz`. Set `wb.appKind` to `godot` and
-    `wb.godotAppExecutablePath` to its `Contrepoint.Godot.x86_64`. API keys need a Secret Service keyring (GNOME
-    Keyring or KWallet) with `secret-tool`, or an environment variable.
-  - **macOS (experimental, not tested on a Mac yet):** `contrepoint-godot-macos.zip`. The app is not signed by a
-    developer account, so allow it once in System Settings > Privacy & Security. Set `wb.appKind` to `godot` and
-    `wb.godotAppExecutablePath` to the program in the app's `Contents/MacOS` folder.
+- **VS Code 1.128 or later**, or a fork built on it (Cursor, VSCodium, Windsurf). A fork numbers its own releases;
+  its Help › About shows the VS Code version it is built on.
+- **The Contrepoint app.** This extension starts it and connects to it, but does not include it. The first time you
+  open it, the extension shows which app it would download for your system (version, size, source and SHA-256) and
+  asks. On **Download and verify** it fetches the app of its own version from the project's
+  [releases page](https://github.com/drealform/contrepoint/releases), checks the hash, unpacks it and starts it:
+  - **Windows 10 or 11, x64:** the Windows app; the small one when the .NET Desktop Runtime 10 or later is installed.
+  - **Linux x64:** the cross-platform app. API keys need a Secret Service keyring (GNOME Keyring or KWallet) with
+    `secret-tool`, or an environment variable.
+  - **macOS (experimental, not yet run on a real Mac):** the cross-platform app (Apple Silicon and Intel).
 
-  Each download is listed with its SHA-256 in the release's `checksums.sha256`, and
-  `gh attestation verify <file> --repo drealform/contrepoint` shows it was built by the project's GitHub Actions from
-  the public source. You can also build the app yourself: see the
-  [repository's README](https://github.com/drealform/contrepoint#readme).
+  Have the app already, or built it yourself? Choose **Use an app I have…**, or set `wb.appExecutablePath` (Windows
+  app) or `wb.godotAppExecutablePath` (cross-platform app) in your **user** settings. Each release file is listed with
+  its SHA-256 in the release's `checksums.sha256`, and `gh attestation verify <file> --repo drealform/contrepoint`
+  shows it was built by the project's GitHub Actions from the public source.
 - A model profile in the app's settings, such as your own API key for a model provider. The key is kept by your
   operating system's key store (DPAPI, Keychain or Secret Service), never in a settings file, and is sent only to that
   provider.
-- For C#: a C# extension that provides document symbols and references.
+- For each language you work in, an extension whose language server provides document symbols and references; the
+  language's usual extension does.
 
 ## Getting started
 
-1. Download the app and set its path (see Requirements), then open a folder or workspace.
-2. Run **Contrepoint: Show or Open App**. The app starts and connects to this window.
+1. Open a folder or workspace.
+2. Run **Contrepoint: Show or Open App**. The first time, accept the download (see Requirements); the app starts and
+   connects to this window.
 3. Describe a change in the app. It plans the edits, and the extension applies each one in the editor and checks the result.
 
 Closing the window, reloading it or opening another folder leaves the app open. The next window that opens connects to
@@ -62,10 +63,11 @@ is read.
 | `wb.warmupOnStartup` | `auto` | When to build the workspace's symbol outline in the background |
 | `wb.knowledgeFiles` | none | Extra Markdown files to include in the app's context |
 | `wb.appExecutablePath` | none | The Windows app to start (`Contrepoint.Wpf.exe`) |
-| `wb.appKind` | `wpf` | Start the Windows app (WPF) or the cross-platform app (Godot); Linux needs `godot` |
-| `wb.godotEditorPath` | `GODOT` variable | The Godot 4.7 .NET editor that runs the cross-platform app from source |
+| `wb.appKind` | `wpf` | On Windows, start the Windows app (WPF) or the cross-platform app (Godot); Linux and macOS always use the cross-platform app |
+| `wb.godotEditorPath` | `GODOT` variable | The Godot 4.8 .NET editor that runs the cross-platform app from source |
 | `wb.godotProjectPath` | none | The Godot project folder to run (`src/WonderBuild.Brain.Godot` in the repository) |
 | `wb.godotAppExecutablePath` | none | A built cross-platform app to start instead of running it from source |
+| `wb.raiseWithCommandLine` | off | GNOME on Wayland: bring VS Code forward with `code -r` instead of the app minimizing itself; needs VS Code started with `--ozone-platform=x11` |
 
 Settings that name a program the extension starts (`wb.appExecutablePath` and the `wb.godot…Path` settings) count
 only in your user settings: a workspace's `.vscode/settings.json` cannot set them, so opening a repository never makes
@@ -73,17 +75,22 @@ the extension run a program of the repository's choosing.
 
 ## Privacy
 
-This extension sends nothing over the network: it talks only to the app, over a named pipe on your machine. The
-app sends the code a task needs to the model provider of the profile you choose.
+This extension talks to the app over a named pipe (a Unix socket on Linux and macOS) on your machine. Its only
+network use is the app download you accept, from the project's GitHub Releases page; nothing about you or your code
+is sent. The app sends the code a task needs to the model provider of the profile you choose, or to a local model.
 
 ## Limits
 
 - **Windows x64; Linux and macOS experimental:** the Linux app has run on a real desktop only from source; the macOS
   app has run only in automated builds.
+- **GNOME on Wayland:** the desktop does not let the app bring VS Code forward, so after Arm & Locate and Open in editor the app
+  minimizes itself and VS Code, normally the window below, comes to the front. If another window does, click VS Code,
+  then Ctrl+V. To have VS Code brought forward instead, start it through XWayland (`code --ozone-platform=x11`, or
+  add `--ozone-platform=x11` to the `Exec=` line of its `.desktop` file) and turn on `wb.raiseWithCommandLine`.
 - **The app runs where the extension runs:** in a WSL window that is Linux (the app's window shows through WSLg).
   Remote SSH and container windows are not supported.
-- **Unsigned app:** the app is not code-signed yet, so Windows SmartScreen or macOS Gatekeeper may ask before its
-  first start.
+- **Unsigned app:** the app is not code-signed yet, so the system may ask once before its first start: on Windows,
+  SmartScreen (*More info › Run anyway*); on macOS, Gatekeeper (System Settings › Privacy & Security › *Open Anyway*).
 
 ## No warranty, no guaranteed support
 

@@ -254,7 +254,7 @@ public sealed class AskContextTests : IDisposable
     private async Task<List<PromptExecutionProgress>> RunAsync(FakeEditorPeripheral peripheral, AskContextRequest? ask, ScriptedClient? client = null)
     {
         var astSource = new WorkspaceSymbolContextSource(peripheral) { LargeAstTokenThreshold = 1 };
-        var engine = new PromptExecutionEngine(FactoryWith(_profile, client ?? _client), TestPrompts.Catalog, peripheral, sessionLedger: _ledger, astSource: astSource);
+        var engine = new PromptExecutionEngine(FactoryWith(_profile, client ?? _client), TestPrompts.Catalog, TestSettings.NewManager(), peripheral, sessionLedger: _ledger, astSource: astSource);
         var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
         var options = new PromptExecutionOptions(
             "What does AlphaService do?",
@@ -271,7 +271,7 @@ public sealed class AskContextTests : IDisposable
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the run off the network.
     private static LlmServiceFactory FactoryWith(ModelProviderConfig profile, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         ((ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profile.ProfileName] = client;

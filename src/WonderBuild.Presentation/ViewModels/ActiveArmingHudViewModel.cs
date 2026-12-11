@@ -54,23 +54,27 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     [GenProp]
     private string _anchorPreviewLine = string.Empty;
 
-    public bool AreVisualEffectsEnabled => !UserSettingsManager.Instance.Current.DisableVisualEffects;
+    private readonly IUserSettingsSource _settings;
+
+    public bool AreVisualEffectsEnabled => VisualEffects.IsEnabled(_settings.Current);
 
     public ActiveArmingHudViewModel(
         IMutationWorkflowEngine workflowEngine,
         IUiDispatcher dispatcher,
+        IUserSettingsSource settings,
         IStagingAreaCoordinator? staging = null,
         IInspectionFocusModal? focusModal = null,
         ArmChain? armChain = null)
     {
         _workflowEngine = workflowEngine ?? throw new ArgumentNullException(nameof(workflowEngine));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _staging = staging;
         _focusModal = focusModal;
         _chain = armChain;
 
         _workflowEngine.ArmedItemChanged += OnArmedItemChanged;
-        UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+        _settings.SettingsChanged += OnSettingsChanged;
         if (_staging != null)
         {
             _staging.OnMutationQueueStateChanged += OnQueueStateChanged;
@@ -227,7 +231,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
 
     public void Dispose()
     {
-        UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
+        _settings.SettingsChanged -= OnSettingsChanged;
         _workflowEngine.ArmedItemChanged -= OnArmedItemChanged;
         if (_staging != null)
         {

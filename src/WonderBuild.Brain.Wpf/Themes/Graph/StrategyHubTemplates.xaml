@@ -359,7 +359,7 @@
                 <TextBlock Text="{Binding ArchitecturalNotesShown}"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            FontSize="{DynamicResource AppFontSize.GraphDescription}"
-                           FontFamily="{Binding DescriptionFontFamily}"
+                           FontFamily="{DynamicResource GraphDescriptionFontFamily}"
                            TextWrapping="Wrap"
                            TextAlignment="Left" />
                 <Button AutomationProperties.AutomationId="Graph.Root.CopyNotes"
@@ -647,7 +647,7 @@
                         CornerRadius="{DynamicResource NodeInnerCornerRadius}"
                         Padding="8">
                     <TextBlock Text="{Binding Description}" 
-                               FontFamily="{Binding DescriptionFontFamily}"
+                               FontFamily="{DynamicResource GraphDescriptionFontFamily}"
                                FontSize="{DynamicResource AppFontSize.GraphDescription}"
                                Foreground="{DynamicResource AccentWarningBrush}" 
                                TextWrapping="Wrap" 

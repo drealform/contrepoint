@@ -95,11 +95,11 @@ public sealed class AppInstallerTests : IDisposable
         Assert.Equal("app-wpf-small", AppRelease.Select(manifest, "wpf", hasDesktopRuntime: true)?.Kind);
         Assert.Equal("app-wpf", AppRelease.Select(manifest, "wpf", hasDesktopRuntime: false)?.Kind);
         Assert.Equal("contrepoint-godot-win-x64-0.9.0.zip", AppRelease.Select(manifest, "godot", hasDesktopRuntime: true)?.Name);
-        Assert.Contains("small: needs the .NET Desktop Runtime 8", AppRelease.Describe(AppRelease.Select(manifest, "wpf", true)!));
+        Assert.Contains("small: needs the .NET Desktop Runtime 10 or later", AppRelease.Describe(AppRelease.Select(manifest, "wpf", true)!));
     }
 
     [Fact]
-    public void A_desktop_runtime_counts_from_version_8_under_dotnet_root_or_program_files()
+    public void A_desktop_runtime_counts_from_version_10_under_dotnet_root_or_program_files()
     {
         var env = new Dictionary<string, string?> { ["ProgramFiles"] = @"C:\PF", ["DOTNET_ROOT"] = @"D:\dn" };
         var folders = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
@@ -108,7 +108,10 @@ public sealed class AppInstallerTests : IDisposable
         Assert.False(Has());
         folders[Path.Combine(@"C:\PF", "dotnet", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "6.0.36", "7.0.20" };
         Assert.False(Has());
+        // The small build targets .NET 10: a runtime 8 cannot run it.
         folders[Path.Combine(@"D:\dn", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "8.0.11" };
+        Assert.False(Has());
+        folders[Path.Combine(@"D:\dn", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "8.0.11", "10.0.5" };
         Assert.True(Has());
         folders.Clear();
         folders[Path.Combine(@"C:\PF", "dotnet", "shared", "Microsoft.WindowsDesktop.App")] = new[] { "10.0.1" };

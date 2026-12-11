@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     {
         if (_viewModel.IsFocusModeActive)
         {
-            App.Services?.GetService<ICueSoundPlayer>().PlayIfEnabled(CueSound.FocusReturn);
+            App.Services?.GetService<ICueSoundPlayer>().PlayIfEnabled(UserSettingsManager.Instance.Current, CueSound.FocusReturn);
         }
     }
 

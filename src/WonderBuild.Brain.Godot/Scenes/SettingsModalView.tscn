@@ -195,10 +195,10 @@ _codeGenReasoningDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent 
 _planReasoningDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PlanReasoningRow/PlanReasoningDropdown")
 _requestPresetDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetRow/RequestPresetDropdown")
 _requestPresetHint = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetHint")
-_streamingCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/StreamingCheck")
-_passReasoningEffortCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/PassReasoningEffortCheck")
-_hasNoneCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HasNoneCheck")
-_hasMinimalCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/HasMinimalCheck")
+_streamingCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/StreamingCheck")
+_passReasoningEffortCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/PassReasoningEffortCheck")
+_hasNoneCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/HasNoneCheck")
+_hasMinimalCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/HasMinimalCheck")
 _supportsForcedToolChoiceCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/SupportsForcedToolChoiceCheck")
 _toolsOnlyWithoutReasoningCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/ToolsOnlyWithoutReasoningCheck")
 _strictJsonCheck = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol/StrictJsonCheck")
@@ -606,14 +606,14 @@ custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
 theme_override_font_sizes/font_size = 12
-text = "Request Preset:"
+text = "Provider Preset:"
 
 [node name="RequestPresetDropdown" type="OptionButton" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/RequestPresetRow"]
-accessibility_name = "Request preset"
+accessibility_name = "Provider preset"
 custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Sets how structured output is requested, kept proxy chats and the prompt cache for a kind of endpoint. Custom keeps the current settings and opens the advanced options to set each one."
+tooltip_text = "Sets every request option for a provider: structured output, streaming, thinking levels, kept proxy chats and the prompt cache. It is chosen by itself for a new profile or a new provider or base URL, unless the options are Custom. Custom keeps the current settings and opens the advanced options to set each one."
 metadata/automation_id = "Settings.RequestPreset"
 
 [node name="RequestPresetHint" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
@@ -623,30 +623,6 @@ theme_override_colors/font_color = Color(0.580392, 0.639216, 0.721569, 1)
 theme_override_font_sizes/font_size = 11
 autowrap_mode = 3
 
-[node name="StreamingCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
-layout_mode = 2
-tooltip_text = "Stream model tokens progressively in real time. Disable for models/proxies that fail to format JSON reliably when streaming."
-text = "Enable Streaming Responses (SSE)"
-metadata/automation_id = "Settings.Streaming"
-
-[node name="PassReasoningEffortCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
-layout_mode = 2
-tooltip_text = "Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
-text = "Pass Reasoning Effort / Thinking Parameter"
-metadata/automation_id = "Settings.PassReasoningEffort"
-
-[node name="HasNoneCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
-layout_mode = 2
-tooltip_text = "The model can run with thinking off. Unchecked, None is left out of the effort pickers while this profile is chosen."
-text = "Has None (thinking off)"
-metadata/automation_id = "Settings.HasNone"
-
-[node name="HasMinimalCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
-layout_mode = 2
-tooltip_text = "The model takes the Minimal level. Unchecked, Minimal is left out of the effort pickers while this profile is chosen."
-text = "Has Minimal"
-metadata/automation_id = "Settings.HasMinimal"
-
 [node name="AdvancedRequestFold" type="FoldableContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol"]
 layout_mode = 2
 folded = true
@@ -655,6 +631,30 @@ metadata/automation_id = "Settings.AdvancedRequestOptions"
 
 [node name="AdvancedRequestCol" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold"]
 layout_mode = 2
+
+[node name="StreamingCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Stream model tokens progressively in real time. Disable for models/proxies that fail to format JSON reliably when streaming."
+text = "Enable Streaming Responses (SSE)"
+metadata/automation_id = "Settings.Streaming"
+
+[node name="PassReasoningEffortCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "Sends reasoning_effort or thinking level parameters to the provider. Disable if the provider or model rejects reasoning parameters."
+text = "Pass Reasoning Effort / Thinking Parameter"
+metadata/automation_id = "Settings.PassReasoningEffort"
+
+[node name="HasNoneCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "The model can run with thinking off. Unchecked, None is left out of the effort pickers while this profile is chosen."
+text = "Has None (thinking off)"
+metadata/automation_id = "Settings.HasNone"
+
+[node name="HasMinimalCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
+layout_mode = 2
+tooltip_text = "The model takes the Minimal level. Unchecked, Minimal is left out of the effort pickers while this profile is chosen."
+text = "Has Minimal"
+metadata/automation_id = "Settings.HasMinimal"
 
 [node name="SupportsForcedToolChoiceCheck" type="CheckBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Agent Profiles/RightScroll/RightCol/AdvancedRequestFold/AdvancedRequestCol"]
 layout_mode = 2
@@ -1031,7 +1031,7 @@ theme_override_font_sizes/font_size = 11
 layout_mode = 2
 theme_override_colors/font_color = Color(0.615686, 0.654902, 0.701961, 1)
 theme_override_font_sizes/font_size = 11
-text = "Godot 4.7 Edition — powered by platform-agnostic .NET Presentation & Core orchestration layers, custom canvas_item shaders, procedural particle emitters, and reactive Tween animations."
+text = "Godot Edition — powered by platform-agnostic .NET Presentation & Core orchestration layers, custom canvas_item shaders, procedural particle emitters, and reactive Tween animations."
 autowrap_mode = 3
 
 [node name="DisclaimerLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot"]

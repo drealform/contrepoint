@@ -553,7 +553,7 @@ public sealed class ArchPipelineScopeAndCacheTests
 
     private static LlmServiceFactory FactoryWith(ModelProviderConfig profile, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)!;
         ((ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profile.ProfileName] = client;
         return factory;

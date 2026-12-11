@@ -13,7 +13,8 @@ namespace WonderBuild.Presentation.ViewModels.Components;
 
 /// <summary>
 /// The errors pill below the prompt: shown while the editor's Problems list has errors (or warnings, with Warns on),
-/// and appends them below the prompt text (Ctrl+Shift+E).
+/// and appends them below the prompt text (Ctrl+Shift+E). Beside it, a warning while the editor has not loaded every
+/// project: usages and tests in those projects cannot be looked up, so a change may miss its callers.
 /// </summary>
 [GenViewModel]
 public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
@@ -44,15 +45,25 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     [AlsoNotify(nameof(ToolTipText))]
     private bool _includeWarnings;
 
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(HasIndexWarning))]
+    [AlsoNotify(nameof(IndexWarningText))]
+    [AlsoNotify(nameof(IndexWarningToolTip))]
+    private LanguageIndexStatusPayload? _incompleteIndex;
+
+    private readonly UserSettingsManager _settings;
+
     public ProblemsPillViewModel(
         IWorkspaceProblemsSource problems,
         PromptExecutionViewModel promptExecution,
         IUiDispatcher dispatcher,
         IUserConfirmationService confirmation,
         ProblemsPromptTracker tracker,
+        UserSettingsManager settings,
         IDiagnosticsLogSink? log = null,
         ICueSoundPlayer? cueSounds = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
         _problems = problems ?? throw new ArgumentNullException(nameof(problems));
         _promptExecution = promptExecution ?? throw new ArgumentNullException(nameof(promptExecution));
@@ -60,8 +71,29 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         _confirmation = confirmation ?? throw new ArgumentNullException(nameof(confirmation));
         _log = log;
         _cueSounds = cueSounds;
-        _includeWarnings = UserSettingsManager.Instance.Current.IncludeWarningsInProblemsPill;
+        _includeWarnings = _settings.Current.IncludeWarningsInProblemsPill;
         _problems.ProblemsSummaryChanged += OnProblemsSummaryChanged;
+        _incompleteIndex = Incomplete(_problems.LanguageIndex);
+        _problems.LanguageIndexChanged += OnLanguageIndexChanged;
+    }
+
+    public bool HasIndexWarning => IncompleteIndex != null;
+
+    public string IndexWarningText => IncompleteIndex == null
+        ? string.Empty
+        : $"{LanguageName(IncompleteIndex.Language)} index: {IncompleteIndex.UnloadedProjects.Count}/{IncompleteIndex.ProjectCount} not loaded";
+
+    public string IndexWarningToolTip
+    {
+        get
+        {
+            if (IncompleteIndex is not { } index) return string.Empty;
+            string language = LanguageName(index.Language);
+            return $"The editor has not loaded {index.UnloadedProjects.Count} of {index.ProjectCount} {language} projects:{Environment.NewLine}"
+                + string.Join(Environment.NewLine, index.UnloadedProjects.Select(p => "  " + p)) + Environment.NewLine + Environment.NewLine
+                + "Usages and tests in them cannot be looked up, so a change may miss its callers. "
+                + $"In the editor, check the {language} output and C# Doctor; an outdated .NET SDK is a common cause.";
+        }
     }
 
     /// <summary>INVARIANT: the pill shows exactly when Copy has something to append.</summary>
@@ -135,15 +167,27 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         RaiseCommandStates();
         if (!wasVisible && ErrorCount > 0)
         {
-            _cueSounds.PlayIfEnabled(CueSound.ErrorsPillAppeared);
+            _cueSounds.PlayIfEnabled(_settings.Current, CueSound.ErrorsPillAppeared);
         }
     });
+
+    private void OnLanguageIndexChanged(LanguageIndexStatusPayload? status) => _ = _dispatcher.InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        IncompleteIndex = Incomplete(status);
+    });
+
+    private static LanguageIndexStatusPayload? Incomplete(LanguageIndexStatusPayload? status) =>
+        status is { UnloadedProjects.Count: > 0 } ? status : null;
+
+    private static string LanguageName(string language) =>
+        string.Equals(language, "csharp", StringComparison.OrdinalIgnoreCase) ? "C#" : language;
 
     private async Task PersistIncludeWarningsAsync(bool value)
     {
         try
         {
-            await UserSettingsManager.Instance.UpdateIfChangedAsync(settings =>
+            await _settings.UpdateIfChangedAsync(settings =>
             {
                 settings.IncludeWarningsInProblemsPill = value;
                 return true;
@@ -161,5 +205,6 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     {
         _disposed = true;
         _problems.ProblemsSummaryChanged -= OnProblemsSummaryChanged;
+        _problems.LanguageIndexChanged -= OnLanguageIndexChanged;
     }
 }

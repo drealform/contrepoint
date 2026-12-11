@@ -235,7 +235,7 @@ public sealed class BrainLauncher
         {
             foreach (string configuration in new[] { "Debug", "Release" })
             {
-                candidates.Add(Path.Combine(_repositoryRoot, "src", "WonderBuild.Brain.Wpf", "bin", configuration, "net8.0-windows", "Contrepoint.Wpf.exe"));
+                candidates.Add(Path.Combine(_repositoryRoot, "src", "WonderBuild.Brain.Wpf", "bin", configuration, "Contrepoint.Wpf.exe"));
             }
         }
 

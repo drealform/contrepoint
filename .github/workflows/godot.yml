@@ -94,10 +94,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
+            10.0.x
             11.0.x
 
-      # INVARIANT: the Godot editor and templates are the version Godot.NET.Sdk names (4.7.0 is Godot 4.7, 4.7.1 is 4.7.1).
+      # INVARIANT: the Godot editor and templates are the version Godot.NET.Sdk names (4.8.0 is Godot 4.8, 4.8.1 is 4.8.1).
       - name: Read the Godot version
         id: godot
         run: |
@@ -149,6 +149,10 @@ jobs:
 
       - name: Export
         id: export
+        # INVARIANT: no shared compiler server: the build Godot runs leaves one alive holding the console exe's output
+        # pipe, and the exe then waits for it after the export is done (scripts/export-godot.ps1 hung the same way).
+        env:
+          UseSharedCompilation: 'false'
         run: |
           $editorDir = Join-Path $env:RUNNER_TEMP 'godot/editor'
           # The console build of the editor prints the export log on Windows; the GUI build would print nothing.

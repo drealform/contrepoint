@@ -20,6 +20,8 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     [GenProp]
     [AlsoNotify(nameof(CacheShapeNote))]
     [AlsoNotify(nameof(HasCacheShapeNote))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private string _providerId = "ollama";
 
     [GenProp]
@@ -63,6 +65,8 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     }
 
     [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private string? _baseUrl;
 
     [GenProp]
@@ -75,37 +79,45 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     private int? _maxOutputTokens;
 
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _useStrictJsonSchema = true;
 
     [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _useStreaming = true;
 
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _supportsForcedToolChoice = true;
 
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _forcedToolChoiceOnlyWithoutReasoning;
 
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _sendJsonSchemaInPrompt = true;
 
     [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _passReasoningEffort = true;
 
     /// <summary>The model can run with thinking off; unchecked, None leaves the effort pickers while this profile is chosen.</summary>
     [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _hasNone = true;
 
     /// <summary>The model takes the Minimal level; unchecked, Minimal leaves the effort pickers while this profile is chosen.</summary>
     [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     private bool _hasMinimal = true;
 
     /// <summary>What the Phase 0 thinking dropdown offers: the levels of the profile Phase 0 runs on (set by the section).</summary>
@@ -115,7 +127,7 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     public IReadOnlyList<string> SynthesisThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
 
     /// <summary>What the plan thinking dropdown offers: this profile's levels (set by the section).</summary>
-    public IReadOnlyList<string> PlanningThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
+    public IReadOnlyList<string> PlanThinkingLevels { get; private set; } = AgentProfilesSettingsSectionViewModel.ThinkingLevelChoices;
 
     internal void SetThinkingLevelChoices(IReadOnlyList<string> discovery, IReadOnlyList<string> synthesis, IReadOnlyList<string> planning)
     {
@@ -129,17 +141,17 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
             SynthesisThinkingLevels = synthesis;
             OnPropertyChanged(nameof(SynthesisThinkingLevels));
         }
-        if (!PlanningThinkingLevels.SequenceEqual(planning))
+        if (!PlanThinkingLevels.SequenceEqual(planning))
         {
-            PlanningThinkingLevels = planning;
-            OnPropertyChanged(nameof(PlanningThinkingLevels));
+            PlanThinkingLevels = planning;
+            OnPropertyChanged(nameof(PlanThinkingLevels));
         }
     }
 
     /// <summary>The endpoint is a local proxy that keeps chats (wb_keep_chat / wb_continue_chat).</summary>
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     [AlsoNotify(nameof(ShowsChatConcurrencyWarning))]
     [AlsoNotify(nameof(CacheShapeNote))]
     [AlsoNotify(nameof(HasCacheShapeNote))]
@@ -147,8 +159,8 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
 
     /// <summary>Phase 2 reuses Phase 1's run context: the Phase 1 proxy chat, or the API prompt cache.</summary>
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     [AlsoNotify(nameof(ShowsChatConcurrencyWarning))]
     [AlsoNotify(nameof(CacheShapeNote))]
     [AlsoNotify(nameof(HasCacheShapeNote))]
@@ -156,11 +168,19 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
 
     /// <summary>API profiles: Phase 0 sends its outline in chunks so the next task's Phase 0 hits the prompt cache.</summary>
     [GenProp]
-    [AlsoNotify(nameof(RequestPresetName))]
-    [AlsoNotify(nameof(RequestPresetDescription))]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
     [AlsoNotify(nameof(CacheShapeNote))]
     [AlsoNotify(nameof(HasCacheShapeNote))]
     private bool _cacheDiscoveryOutline;
+
+    /// <summary>Before Phase 1, a 1-token request of the shared start so Phase 1 and Phase 2 extend it (Meta's API).</summary>
+    [GenProp]
+    [AlsoNotify(nameof(ProviderPresetName))]
+    [AlsoNotify(nameof(ProviderPresetDescription))]
+    [AlsoNotify(nameof(CacheShapeNote))]
+    [AlsoNotify(nameof(HasCacheShapeNote))]
+    private bool _warmRunContextCache;
 
     [GenProp]
     private string? _fallbackProfileName;
@@ -183,9 +203,9 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     [AlsoNotify(nameof(HasCacheShapeNote))]
     private string? _synthesisReasoningEffort;
 
-    /// <summary>The planning call's thinking level; "use selected" plans on the prompt bar's level.</summary>
+    /// <summary>Plan Thinking: the plan-drafting call's level; "use selected" drafts on the prompt bar's level.</summary>
     [GenProp]
-    private string? _planningReasoningEffort;
+    private string? _planReasoningEffort;
 
     /// <summary>Code-generation requests sent at once; 1 sends them one after another.</summary>
     [GenProp]
@@ -222,7 +242,9 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
 
     public AgentProfileItemViewModel(ModelProviderConfig config)
     {
+        _loading = true;
         AgentProfileMapper.ApplyConfigToViewModel(config, this);
+        _loading = false;
         if (!_useStrictJsonSchema)
         {
             _sendJsonSchemaInPrompt = true;
@@ -246,39 +268,60 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
         }
     }
 
+    // Set while a saved profile loads: its flags are kept as saved, never replaced by a detected preset.
+    private bool _loading;
+
+    partial void OnProviderIdChanged(string value) => ApplyDetectedPreset();
+
+    partial void OnBaseUrlChanged(string? value) => ApplyDetectedPreset();
+
+    /// <summary>
+    /// A new profile, or a new provider or base URL: the catalog entry for that endpoint replaces the flags, unless they
+    /// are Custom (chosen by hand or matching no entry), which are never overwritten.
+    /// </summary>
+    public void ApplyDetectedPreset()
+    {
+        if (_loading || _customChosen || ProviderPresets.Match(this) == null) return;
+        var detected = ProviderPresets.Detect(ProviderId, BaseUrl);
+        if (ProviderPresets.HasFlagsOf(this, detected)) return;
+        ProviderPresets.Apply(this, detected);
+        OnPropertyChanged(nameof(ProviderPresetName));
+        OnPropertyChanged(nameof(ProviderPresetDescription));
+    }
+
     // Custom was picked in this dialog: the selector keeps showing Custom even while the checkboxes still match a preset.
     // Not saved; reopening the settings reads the preset from the flags again.
     private bool _customChosen;
 
     /// <summary>
-    /// The request preset these settings match, or <see cref="ProfileRequestPresets.CustomName"/>. Setting a preset writes
-    /// its flags; setting Custom keeps the flags and opens the advanced options, where each one is a checkbox.
+    /// The provider preset these settings match, or <see cref="ProviderPresets.CustomName"/>. Setting a preset writes its
+    /// flags; setting Custom keeps the flags and opens the advanced options, where each one is a checkbox.
     /// </summary>
-    public string RequestPresetName
+    public string ProviderPresetName
     {
         get => _customChosen
-            ? ProfileRequestPresets.CustomName
-            : ProfileRequestPresets.Match(this)?.Name ?? ProfileRequestPresets.CustomName;
+            ? ProviderPresets.CustomName
+            : ProviderPresets.Match(this)?.Name ?? ProviderPresets.CustomName;
         set
         {
-            var preset = ProfileRequestPresets.FindPreset(value);
+            var preset = ProviderPresets.FindPreset(value);
             _customChosen = preset == null;
             if (preset != null)
             {
-                ProfileRequestPresets.Apply(this, preset);
+                ProviderPresets.Apply(this, preset);
             }
             else
             {
                 ShowAdvancedRequestOptions = true;
             }
             OnPropertyChanged();
-            OnPropertyChanged(nameof(RequestPresetDescription));
+            OnPropertyChanged(nameof(ProviderPresetDescription));
         }
     }
 
-    public string RequestPresetDescription => _customChosen
-        ? ProfileRequestPresets.CustomDescription
-        : ProfileRequestPresets.Match(this)?.Description ?? ProfileRequestPresets.CustomDescription;
+    public string ProviderPresetDescription => _customChosen
+        ? ProviderPresets.CustomDescription
+        : ProviderPresets.Match(this)?.Description ?? ProviderPresets.CustomDescription;
 
     /// <summary>Whether the advanced request options (the checkboxes a preset sets) are unfolded. Not saved.</summary>
     [GenProp]
@@ -303,6 +346,14 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
         + "message that Phase 1 and Phase 2 send unchanged, and Phase 2 keeps the whole outline, so the provider's prompt "
         + "cache covers it (Claude, and OpenAI's own API). Phase 2 can reuse Phase 1's cache only on the same profile with "
         + "the same thinking level; a note below says when the settings prevent it.";
+
+    public const string WarmRunContextCacheToolTip =
+        "For providers that reuse an earlier request only up to where it ended (Meta's API). A request with one output "
+        + "token sends a start later requests share, about 2 s, so they extend it. Phase 0: the outline, once and again "
+        + "only when it changes, so every task's Phase 0 reuses it (needs \"Cache the Phase 0 outline across tasks\"). "
+        + "Design: the run context before each task's Phase 1, reused by Phase 1 and every Phase 2 call, only when Design "
+        + "and Coding use the same thinking level and plain JSON (strict JSON schema off). A note below says what the "
+        + "settings allow.";
 
     public const string CacheDiscoveryOutlineToolTip =
         "API profiles only. Phase 0 sends its outline in chunks, each its own message, so the next task's Phase 0 reuses "

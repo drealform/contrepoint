@@ -22,17 +22,24 @@ public sealed class StageFailoverExecutor
 {
     private readonly LlmServiceFactory _factory;
     private readonly ModelProviderConfig _initialProfile;
-    private readonly IReadOnlyList<ModelProviderConfig>? _profiles;
+    private readonly IReadOnlyList<ModelProviderConfig> _profiles;
 
-    /// <param name="profiles">The run's profiles, where fallbacks are looked up; null reads the current settings.</param>
-    public StageFailoverExecutor(LlmServiceFactory factory, ModelProviderConfig initialProfile, IReadOnlyList<ModelProviderConfig>? profiles = null)
+    /// <param name="profiles">The run's profiles, where fallbacks are looked up.</param>
+    public StageFailoverExecutor(LlmServiceFactory factory, ModelProviderConfig initialProfile, IReadOnlyList<ModelProviderConfig> profiles)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _initialProfile = initialProfile ?? throw new ArgumentNullException(nameof(initialProfile));
-        _profiles = profiles;
+        _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
     }
 
     private static string GetTimestamp() => DateTime.Now.ToString("HH:mm:ss.fff");
+
+    /// <summary>Sends the prompt-cache warm-up (<see cref="RunContextWarmUp"/>) on the stage's own profile, never its fallback.</summary>
+    public System.Threading.Tasks.Task WarmAsync(LlmRequest request, CancellationToken ct)
+    {
+        var client = _factory.CreateClientForProfile(_initialProfile);
+        return client == null ? System.Threading.Tasks.Task.CompletedTask : RunContextWarmUp.SendAsync(client, _initialProfile, request, ct);
+    }
 
     public IAsyncEnumerable<PromptExecutionProgress> ExecuteStageWithFailoverAsync(
         string stageName,
@@ -212,8 +219,7 @@ public sealed class StageFailoverExecutor
         var fallbackName = currentProfile.FallbackProfileName;
         if (string.IsNullOrWhiteSpace(fallbackName) || fallbackName.StartsWith('[')) return null;
 
-        var profiles = _profiles ?? UserSettingsManager.Instance.Current.AgentProfiles;
-        return profiles.FirstOrDefault(p =>
+        return _profiles.FirstOrDefault(p =>
             string.Equals(p.ProfileName, fallbackName, StringComparison.OrdinalIgnoreCase));
     }
 }

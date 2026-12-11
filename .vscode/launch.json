@@ -54,7 +54,7 @@
       "name": "Launch WPF Brain (.NET)",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/src/WonderBuild.Brain.Wpf/bin/Debug/net8.0-windows/Contrepoint.Wpf.dll",
+      "program": "${workspaceFolder}/src/WonderBuild.Brain.Wpf/bin/Debug/Contrepoint.Wpf.dll",
       "args": ["--simulate-hands"],
       "cwd": "${workspaceFolder}/src/WonderBuild.Brain.Wpf",
       "stopAtEntry": false,

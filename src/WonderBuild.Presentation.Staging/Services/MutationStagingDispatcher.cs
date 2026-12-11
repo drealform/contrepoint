@@ -134,7 +134,9 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             // The clipboard and the locate go together: what is pasted must be the change that is armed.
             var located = await OneAtATimeAsync(async () =>
             {
-                // A delete or an empty new file has nothing to paste, so the clipboard is left alone.
+                // A delete or an empty new file has nothing to paste, so the clipboard is left alone. The editor copies
+                // the change too, indented for its place; on Wayland its copy can fail, and this one is what a paste gets
+                // then: the editor's paste handler inserts the indented change for it.
                 if (!isDeleteAction && !(isCreateFile && string.IsNullOrWhiteSpace(formattedSnippet)))
                 {
                     try
@@ -161,7 +163,7 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             if (located.Success && bringEditorForward && _dockingService != null)
             {
                 tokenHandedOver = true;
-                await _dockingService.FocusHostAsync(activationToken, ct);
+                await _dockingService.FocusHostOrStepAsideAsync(activationToken, forPaste: true, ct);
             }
 
             return located;

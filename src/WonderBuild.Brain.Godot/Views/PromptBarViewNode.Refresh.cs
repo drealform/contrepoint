@@ -22,6 +22,11 @@ public partial class PromptBarViewNode
         {
             RefreshContextRing();
         }
+        else if (e.PropertyName is nameof(TokenBudgetViewModel.HasProviderUsage) or nameof(TokenBudgetViewModel.ProviderUsageDisplay)
+                 && _contextPopup is { Visible: true })
+        {
+            RefreshContextPopup();
+        }
     }
 
     private void RefreshAll()

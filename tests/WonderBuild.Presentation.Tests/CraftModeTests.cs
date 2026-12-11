@@ -37,7 +37,7 @@ public sealed class CraftModeTests : IDisposable
     public async Task AgentConfig_ShowsCraftStubToggleOnlyInTaskModeWhenCraftModeEnabled()
     {
         using var vm = new AgentConfigViewModel(
-            new AgentProfileService(new LlmServiceFactory(), _settingsManager),
+            new AgentProfileService(new LlmServiceFactory(_settingsManager), _settingsManager),
             settingsManager: _settingsManager);
 
         Assert.False(vm.IsCraftModeEnabled);
@@ -220,10 +220,8 @@ public sealed class CraftModeTests : IDisposable
         var agentConfig = sp.GetRequiredService<AgentConfigViewModel>();
         var coordinator = sp.GetRequiredService<PromptExecutionViewModel>().PipelineCoordinator;
 
-        bool previousCraftSetting = UserSettingsManager.Instance.Current.EnableCraftMode;
-        try
         {
-            UserSettingsManager.Instance.Current.EnableCraftMode = true;
+            sp.GetRequiredService<UserSettingsManager>().Current.EnableCraftMode = true;
             agentConfig.RefreshFromSettings();
             agentConfig.SelectedPromptType = PromptType.Task;
             agentConfig.IsCraftStubEnabled = true;
@@ -250,10 +248,6 @@ public sealed class CraftModeTests : IDisposable
             completed.MarkCompleted();
             coordinator.EndExecution(completed);
             Assert.False(agentConfig.IsCraftStubEnabled);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.EnableCraftMode = previousCraftSetting;
         }
     }
 

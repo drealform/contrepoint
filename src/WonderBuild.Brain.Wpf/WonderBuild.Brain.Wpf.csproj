@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>$(ContrepointTargetFramework)-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -12,9 +12,12 @@
     <Product>Contrepoint</Product>
     <AssemblyTitle>Contrepoint</AssemblyTitle>
     <ApplicationIcon>..\Assets\wb.ico</ApplicationIcon>
-    <!-- The small (framework-dependent) build runs on .NET 8 when installed, else on the lowest newer runtime.
-         No effect when .NET 8 is present or the runtime is bundled. -->
+    <!-- The small (framework-dependent) build runs on the .NET it targets when installed, else on the lowest newer
+         runtime. No effect when that .NET is present or the runtime is bundled. -->
     <RollForward>Major</RollForward>
+    <!-- bin/<Configuration>/ with no framework folder: Hands, the scripts, launch.json and the automation runner find
+         the Debug exe there, so a .NET move changes no path. -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
   <!-- Every published Brain carries the licence and the third-party notices (publish only; the Debug output is unchanged). -->
@@ -44,9 +47,9 @@
     <PackageReference Include="GraphShape.Controls" Version="1.2.2" />
     <PackageReference Include="QuikGraph" Version="2.5.0" />
 
-    <PackageReference Include="System.Speech" Version="8.0.0" />
+    <PackageReference Include="System.Speech" Version="10.0.16" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />    
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />    
   </ItemGroup>
 
   <ItemGroup>

@@ -37,7 +37,7 @@ public sealed class LlmServiceFactoryTests
     [Fact]
     public void SetActiveProfile_UnregisteredProfile_ThrowsArgumentException()
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
 
         var ex = Assert.Throws<ArgumentException>(() => factory.SetActiveProfile("NonExistentProfile"));
         Assert.Contains("NonExistentProfile", ex.Message);

@@ -1,3 +1,4 @@
+using WonderBuild.Core.Configuration;
 using QuikGraph;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;
@@ -48,6 +49,8 @@ internal sealed class PlanGraphOverlay
 
     private IPlanGraphSource? _plan;
     private StagingGraph? _display;
+    private readonly IStagingGraphBuilder _graphBuilder;
+    private readonly IUserSettingsSource _settings;
 
     // Show Minor on the plan's own challenges hub, which every recompose builds anew; reset when another plan is shown.
     private bool _rootShowMinor;
@@ -61,8 +64,12 @@ internal sealed class PlanGraphOverlay
         Action<IPlanTaskNode> openTask,
         Func<IPlanTaskNode, StagingGraph?> liveGraphOf,
         Action<MutationVertex> toggleBookmark,
+        IStagingGraphBuilder graphBuilder,
+        IUserSettingsSource settings,
         Action<MutationVertex>? inspectMutation = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _graphBuilder = graphBuilder ?? throw new ArgumentNullException(nameof(graphBuilder));
         _toggleBookmark = toggleBookmark ?? throw new ArgumentNullException(nameof(toggleBookmark));
         _inspectMutation = inspectMutation;
         _openTask = openTask ?? throw new ArgumentNullException(nameof(openTask));
@@ -164,6 +171,7 @@ internal sealed class PlanGraphOverlay
                     plan.IsPassedToTasks(challenge),
                     plan.CanPassChallengesToTasks,
                     pass => plan.SetPassedToTasks(challenge, pass))),
+            _settings.Current,
             showMinor: _rootShowMinor,
             showMinorChanged: show => _rootShowMinor = show);
 
@@ -372,7 +380,7 @@ internal sealed class PlanGraphOverlay
             var snapshot = await _snapshots.LoadAsync(taskRecordId);
             if (snapshot?.ChangeSet is not { } plan) return null;
 
-            var (graph, mutations) = new StagingGraphBuilder().BuildGraph(plan, new ReadOnlyGraphActions(_toggleBookmark, _inspectMutation));
+            var (graph, mutations) = _graphBuilder.BuildGraph(plan, new ReadOnlyGraphActions(_toggleBookmark, _inspectMutation));
             var queue = new MutationQueueStore();
             queue.SetActiveQueue(mutations);
             StagingGraphSnapshotHandler.Restore(graph, snapshot, queue);

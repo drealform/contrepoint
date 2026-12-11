@@ -44,8 +44,8 @@ public static class PromptLayoutComposer
         PhaseTail tail,
         bool supportsForcedTools = true,
         int actualCachedTokens = 0,
-        string phaseId = PipelinePhases.Planning,
-        string phaseName = PipelinePhases.PlanningName,
+        string phaseId = PipelinePhases.Design,
+        string phaseName = PipelinePhases.DesignName,
         IPrefixHashTracker? hashTracker = null,
         bool sendJsonSchemaInPrompt = true,
         ContextChunks? contextChunks = null)
@@ -258,9 +258,22 @@ public static class PromptLayoutComposer
             ));
         }
 
+        // A marker caches everything before it, so the cacheable prefix runs to the last marked chunk: unmarked chunks
+        // before it count, chunks after it do not.
+        int markedContextTokens = 0;
+        if (chunked)
+        {
+            int lastMarked = chunks!.FindLastIndex(c => c.Marked);
+            for (int i = 0; i <= lastMarked; i++)
+            {
+                markedContextTokens += TokenEstimator.EstimateTokens(Normalize(chunks[i].Text));
+            }
+        }
+
         int expectedCacheTokens = (supportsForcedTools ? TokenEstimator.EstimateTokens(t0Content) : 0)
                     + TokenEstimator.EstimateTokens(l0Content)
-                    + TokenEstimator.EstimateTokens(l1Content);
+                    + TokenEstimator.EstimateTokens(l1Content)
+                    + markedContextTokens;
 
         var effectiveTracker = hashTracker ?? ledger.HashTracker;
         var (verdict, detail, isHit) = EvaluateCacheVerdict(

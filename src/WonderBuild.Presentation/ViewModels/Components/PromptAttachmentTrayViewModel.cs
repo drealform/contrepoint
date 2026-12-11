@@ -39,6 +39,7 @@ public sealed partial class PromptAttachmentTrayViewModel : ViewModelBase
     public bool CanClear => HasAttachments;
 
     public PromptAttachmentTrayViewModel(
+        IUserSettingsSource settingsSource,
         IAttachmentIngestionService? ingestionService = null,
         IFileFolderPickerService? filePicker = null,
         IDiagnosticsLogSink? logSink = null)
@@ -47,7 +48,7 @@ public sealed partial class PromptAttachmentTrayViewModel : ViewModelBase
         _filePicker = filePicker;
         _logSink = logSink;
 
-        var settings = UserSettingsManager.Instance.Current;
+        var settings = (settingsSource ?? throw new ArgumentNullException(nameof(settingsSource))).Current;
         _passAttachmentsToDiscovery = settings.DefaultPassAttachmentsToDiscovery;
         _passAttachmentsToCodeGen = settings.DefaultPassAttachmentsToCodeGen;
     }

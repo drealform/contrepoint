@@ -19,9 +19,10 @@ where you see it happen, then checks the result.
 ## Requirements
 
 - **Visual Studio 2022 17.14 or later** (Community, Professional or Enterprise), on Windows x64.
-- **The Contrepoint app.** This extension does not include it. Download it from the
-  [releases page](https://github.com/drealform/contrepoint/releases) (`contrepoint-wpf-win-x64.zip` runs as is;
-  `contrepoint-wpf-win-x64-small.zip` needs the .NET Desktop Runtime 8 or later), or build it from source. Then set its
+- **The Contrepoint app.** This extension does not include it. The first time you open it, the extension shows which
+  app it would download (version, size, source and SHA-256) and asks; it then fetches the app of its own version from
+  the project's [releases page](https://github.com/drealform/contrepoint/releases), checks the hash and starts it (the
+  small app when the .NET Desktop Runtime 10 or later is installed). Have one already, or built it from source? Set its
   path in **Tools > Options > Contrepoint > App**.
 - **A model profile** in the app's settings, such as your own API key for a model provider. The key is kept by
   Windows (DPAPI), never in a settings file, and is sent only to that provider.
@@ -29,8 +30,8 @@ where you see it happen, then checks the result.
 ## Getting started
 
 1. Open a solution or folder.
-2. Run **Tools > Contrepoint > Show or Open Contrepoint App** (Ctrl+Alt+D). The app starts and connects to this
-   Visual Studio window.
+2. Run **Tools > Contrepoint > Show or Open Contrepoint App** (Ctrl+Alt+D). The first time, accept the download;
+   the app starts and connects to this Visual Studio window.
 3. Describe a change in the app. It plans the edits, and the extension applies each one in the editor and checks the
    result.
 
@@ -54,13 +55,14 @@ All under **Tools > Contrepoint**:
 | Windows app (WPF) executable | Path to `Contrepoint.Wpf.exe` |
 | Open the Contrepoint app when Visual Studio starts | Starts the app as soon as the extension is ready |
 | Exported cross-platform app (Godot) | Path to an exported Godot app, used instead of running it from source |
-| Godot editor, Godot project folder | Run the cross-platform app from source with the Godot 4.7 .NET editor |
+| Godot editor, Godot project folder | Run the cross-platform app from source with the Godot 4.8 .NET editor |
 | Knowledge files | More Markdown files for the app's workspace knowledge, separated by `;` |
 
 ## Privacy and trust
 
-- **This extension sends nothing over the network.** It talks only to the app, over a named pipe on your machine.
-  The app sends the code a task needs to the model provider of the profile you choose, or to a local model.
+- **This extension talks to the app over a named pipe on your machine.** Its only network use is the app download
+  you accept, from the project's GitHub Releases page; nothing about you or your code is sent. The app sends the code
+  a task needs to the model provider of the profile you choose, or to a local model.
 - **No server of ours, no telemetry.**
 - **The whole source is public.** Release builds are made by GitHub Actions from a tagged commit, with a SHA-256
   checksum and a build attestation for every file:

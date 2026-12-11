@@ -38,7 +38,7 @@ public sealed class StagingActionsCueTests
         var cues = new SpyCueSounds();
         var actions = new StagingActions(
             session, new StagingStatus(null), new DirectApplyLimitDecorator(DirectApplyGate.Shared, dispatcher, () => false),
-            dispatcher, cues);
+            dispatcher, TestSettings.NewManager(), cues);
         return (actions, change, cues);
     }
 

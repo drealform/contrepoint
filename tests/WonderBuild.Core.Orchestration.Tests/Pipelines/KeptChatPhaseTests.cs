@@ -18,7 +18,7 @@ public sealed class KeptChatPhaseTests
     private const string PlanJson = """{"level":"Low","notes":"n","changes":[]}""";
 
     [Fact]
-    public async Task Phase1_OnAProfileThatKeepsChats_ReportsThePlanningChat()
+    public async Task Phase1_OnAProfileThatKeepsChats_ReportsTheDesignChat()
     {
         var gateway = Profile("Gateway", keeps: true);
         var client = new ScriptedClient(_ => PlanJson);
@@ -27,7 +27,7 @@ public sealed class KeptChatPhaseTests
 
         Assert.True(Assert.Single(client.Requests).KeepChat);
         var kept = Assert.Single(progress, p => p.KeptChat != null).KeptChat!;
-        Assert.Equal(new KeptChatHandle("wbchat-Gateway-1", gateway.ProfileName, PipelinePhases.Planning, null), kept);
+        Assert.Equal(new KeptChatHandle("wbchat-Gateway-1", gateway.ProfileName, PipelinePhases.Design, null), kept);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class KeptChatPhaseTests
         ModelProviderConfig initial, params (ModelProviderConfig Profile, ScriptedClient Client)[] clients)
     {
         var profiles = clients.Select(c => c.Profile).ToList();
-        var phase = new TaskPlanningPhase(new StageFailoverExecutor(FactoryWith(clients), initial, profiles), TestPrompts.Catalog);
+        var phase = new DesignPhase(new StageFailoverExecutor(FactoryWith(clients), initial, profiles), TestPrompts.Catalog);
         var composed = PromptLayoutComposer.Compose(
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
             new RunSegment(R0_BaseContext: "base"),
@@ -174,7 +174,7 @@ public sealed class KeptChatPhaseTests
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the run off the network.
     private static LlmServiceFactory FactoryWith(params (ModelProviderConfig Profile, ScriptedClient Client)[] clients)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         var cache = (ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!;

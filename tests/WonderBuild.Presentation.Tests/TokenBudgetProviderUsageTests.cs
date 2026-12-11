@@ -92,6 +92,17 @@ public sealed class TokenBudgetProviderUsageTests
         Assert.Equal(0, budget.RuntimeTotalTokens);
     }
 
+    [Fact]
+    public void The_context_tooltip_states_the_percent_used_with_one_decimal()
+    {
+        var budget = new TokenBudgetViewModel();
+
+        budget.UpdateDisplays(new TokenUsageInfo(37_000, 440, 37_440), 100_000, "ProfileA");
+
+        Assert.StartsWith("Context Window: 37,440 / 100,000 tokens (37.4% used)", budget.ContextUsageTooltip, StringComparison.Ordinal);
+        Assert.Equal(100_000, budget.ContextLimit);
+    }
+
     private static ProviderUsageLimits Limits(params (string Name, double Used)[] windows) =>
         new(Array.ConvertAll(windows, w => new ProviderUsageWindow(w.Name, w.Used)), DateTime.UtcNow);
 }

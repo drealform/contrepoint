@@ -35,8 +35,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public ActiveArmingHudViewModel ArmingHud { get; }
     public ILinearManuscriptCoordinator LinearManuscript { get; }
 
+    private readonly UserSettingsManager _settings;
+
     public bool IsArmed => ArmingHud.IsArmed;
-    public bool AreVisualEffectsEnabled => !UserSettingsManager.Instance.Current.DisableVisualEffects;
+    public bool AreVisualEffectsEnabled => VisualEffects.IsEnabled(_settings.Current);
 
     // Forwarded Active Focus Properties
     public bool IsFocusModeActive
@@ -188,6 +190,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public PromptCompositionViewModel Composition => Diagnostics.Composition;
 
+    /// <summary>The Context window card of the prompt bar.</summary>
+    public ContextWindowViewModel ContextWindow { get; }
+
     public string DisplayedDiagnosticsText => Diagnostics.DisplayedDiagnosticsText;
     public ICommand ClearDiagnosticsLogCommand => Diagnostics.ClearDiagnosticsLogCommand;
     public ICommand CopyDiagnosticsLogCommand => Diagnostics.CopyDiagnosticsLogCommand;
@@ -253,7 +258,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         index >= (architectureEnabled ? ArchitectureTabIndex : GraphTabIndex) && index <= LastWorkspaceTabIndex;
 
     /// <summary>Master switch for the Architecture DAG tab and cross-tab chips.</summary>
-    public bool IsArchitectureDagEnabled => UserSettingsManager.Instance.Current.EnableArchitectureDag;
+    public bool IsArchitectureDagEnabled => _settings.Current.EnableArchitectureDag;
 
     /// <summary>Lazy-loaded Architecture DAG workspace tab ViewModel.</summary>
     public IArchTabCoordinator? Architecture { get; }
@@ -270,7 +275,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (value == ArchitectureTabIndex && IsArchitectureDagEnabled && Architecture != null) _ = Architecture.EnsureLoadedAsync();
 
         string name = WorkspaceTabNames[value];
-        _ = UserSettingsManager.Instance.UpdateIfChangedAsync(settings =>
+        _ = _settings.UpdateIfChangedAsync(settings =>
         {
             if (string.Equals(settings.SelectedWorkspaceTab, name, StringComparison.Ordinal)) return false;
             settings.SelectedWorkspaceTab = name;
@@ -326,12 +331,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         PlanTabProgress planTabProgress,
         ReadingPillViewModel readingPill,
         ProblemsPillViewModel problemsPill,
+        ContextWindowViewModel contextWindow,
+        UserSettingsManager settings,
         IArchTabCoordinator? architecture = null,
         HostAttachCoordinator? hostAttach = null,
         WonderBuild.Presentation.Licensing.LicenseService? license = null,
-        LicenseReminderViewModel? licenseReminder = null)
+        LicenseReminderViewModel? licenseReminder = null,
+        FirstStartQuickAdd? firstStartQuickAdd = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        ContextWindow = contextWindow ?? throw new ArgumentNullException(nameof(contextWindow));
         Architecture = architecture;
+        _firstStartQuickAdd = firstStartQuickAdd;
         _license = license;
         LicenseReminder = licenseReminder;
         // Get a key on the reminder: the checkout opens in the browser and Settings › Licence here, ready for the key.
@@ -381,7 +392,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Health.OpenTaskRequested += OnHealthTaskOpenRequested;
         AgentConfig.ActiveProfileChanged += OnActiveProfileChanged;
 
-        _selectedWorkspaceTabIndex = ResolveSavedWorkspaceTab(UserSettingsManager.Instance.Current);
+        _selectedWorkspaceTabIndex = ResolveSavedWorkspaceTab(_settings.Current);
         // Health / Architecture refresh only when shown; a restored tab bypasses OnSelectedWorkspaceTabIndexChanged.
         if (_selectedWorkspaceTabIndex == HealthTabIndex) _ = Health.RefreshHealthAsync();
         if (_selectedWorkspaceTabIndex == ArchitectureTabIndex && IsArchitectureDagEnabled && Architecture != null) _ = Architecture.EnsureLoadedAsync();
@@ -393,8 +404,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Staging.ChangeSetSettled += OnStagingChangeSetSettled;
         Staging.SelectedSessionChanged += OnStagingSelectedSessionChanged;
         Plan.PlanOpened += OnPlanOpened;
-        _architectureDagEnabled = UserSettingsManager.Instance.Current.EnableArchitectureDag;
-        UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+        _architectureDagEnabled = _settings.Current.EnableArchitectureDag;
+        _settings.SettingsChanged += OnSettingsChanged;
     }
 
     /// <summary>The Architecture switch as of the last settings change; its overlays are recomputed only when it flips.</summary>
@@ -429,6 +440,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         catch (Exception ex)
         {
             Serilog.Log.Error(ex, "[MainWindowViewModel] Settings could not be opened or its changes taken up.");
+        }
+    }
+
+    // First start (no profile yet): offers Quick add once the window is up; null where it is not registered (tests).
+    private readonly FirstStartQuickAdd? _firstStartQuickAdd;
+
+    /// <summary>
+    /// With no profile in the settings, shows Quick add and takes up the profile it saved. Never under --self-test,
+    /// which has nobody to answer a dialog.
+    /// </summary>
+    private async Task OfferFirstStartQuickAddAsync()
+    {
+        if (_firstStartQuickAdd == null || WonderBuild.Core.Configuration.BrainLaunchOptions.Current.IsSelfTest) return;
+        try
+        {
+            if (!await _firstStartQuickAdd.OfferWhenNoProfilesAsync()) return;
+            await _dispatcher.InvokeAsync(() =>
+            {
+                AgentConfig.RefreshFromSettings();
+                UpdateStatusFromCurrentClient();
+                if (_firstStartQuickAdd.KeyError is { } keyError)
+                    Status = $"The model was added, but its API key was not saved: {keyError} Enter it in Settings.";
+            });
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[MainWindowViewModel] Quick add at first start failed.");
         }
     }
 
@@ -520,6 +558,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _startupPrompt = UserPrompt ?? string.Empty;
         });
         StartupTimeline.Mark("InitializeAsync done");
+
+        // Not awaited: startup is done, and the dialog stays up for as long as the user takes.
+        _ = _dispatcher.InvokeAsync(() => { _ = OfferFirstStartQuickAddAsync(); });
     }
 
     public bool HandleIntent(UserIntentAction action) => Intents.TryExecuteIntent(action);
@@ -827,7 +868,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         History.PropertyChanged -= OnHistoryPropertyChanged;
         Health.OpenTaskRequested -= OnHealthTaskOpenRequested;
         AgentConfig.ActiveProfileChanged -= OnActiveProfileChanged;
-        UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
+        _settings.SettingsChanged -= OnSettingsChanged;
         Plan.PlanOpened -= OnPlanOpened;
         Staging.ChangeSetSettled -= OnStagingChangeSetSettled;
         Staging.SelectedSessionChanged -= OnStagingSelectedSessionChanged;

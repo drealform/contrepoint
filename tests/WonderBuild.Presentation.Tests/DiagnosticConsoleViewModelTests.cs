@@ -4,6 +4,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 
 namespace WonderBuild.Presentation.Tests;
 
+[Collection("SystemHealthTelemetryTests")] // records into the process-wide telemetry store
 public sealed class DiagnosticConsoleViewModelTests
 {
     [Fact]

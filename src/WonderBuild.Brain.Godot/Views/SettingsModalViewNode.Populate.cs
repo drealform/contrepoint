@@ -163,7 +163,7 @@ public partial class SettingsModalViewNode : Control
     {
         FillThinkingLevelDropdown(_hydrationReasoningDropdown, sel.DiscoveryThinkingLevels, sel.DiscoveryReasoningEffort);
         FillThinkingLevelDropdown(_codeGenReasoningDropdown, sel.SynthesisThinkingLevels, sel.SynthesisReasoningEffort);
-        FillThinkingLevelDropdown(_planReasoningDropdown, sel.PlanningThinkingLevels, sel.PlanningReasoningEffort);
+        FillThinkingLevelDropdown(_planReasoningDropdown, sel.PlanThinkingLevels, sel.PlanReasoningEffort);
     }
 
     private static void FillThinkingLevelDropdown(OptionButton dropdown, IReadOnlyList<string> levels, string? selected)

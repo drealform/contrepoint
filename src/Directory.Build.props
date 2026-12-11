@@ -1,6 +1,14 @@
 <Project>
+  <!-- The .NET version (ContrepointTargetFramework) lives in the root Directory.Build.props. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
+  </PropertyGroup>
+
+  <!-- Release builds keep their symbols inside the assembly: the WPF single-file exe bundles them, so its crash log
+       has file and line. The Godot export builds ExportRelease and keeps its .pdb files beside the assemblies. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>

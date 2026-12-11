@@ -84,7 +84,7 @@ public sealed class BrainLauncherTests : IDisposable
     public void The_wpf_brain_is_the_setting_else_the_installed_one_else_the_repositorys_build()
     {
         string repo = _editor.Root;
-        string debug = _editor.Write("src/WonderBuild.Brain.Wpf/bin/Debug/net8.0-windows/Contrepoint.Wpf.exe", "");
+        string debug = _editor.Write("src/WonderBuild.Brain.Wpf/bin/Debug/Contrepoint.Wpf.exe", "");
         var settings = new BrainSettings();
         var launcher = new BrainLauncher(() => settings, extensionDirectory: _editor.PathOf("ext"), repositoryRoot: repo, _ => { });
 

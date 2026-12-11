@@ -6,8 +6,10 @@ using WonderBuild.Core.Orchestration.Pipelines;
 
 namespace WonderBuild.Presentation.Staging.Services;
 
-public sealed class StagingGraphBuilder : IStagingGraphBuilder
+public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStagingGraphBuilder
 {
+    private readonly IUserSettingsSource _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
     public (StagingGraph Graph, List<MutationVertex> Mutations) BuildGraph(
         ChangeSet plan,
         IMutationGraphActionHandler actionHandler)
@@ -45,7 +47,8 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         BuildChallengesLayer(graph, root, plan.Challenges,
             challenge => new ChallengeAction(
                 root.Revision is { } revision ? new RelayCommand(() => revision.AddChallenge(challenge.Description)) : null,
-                "Push back"));
+                "Push back"),
+            _settings.Current);
 
         // 2. Alternatives & Mutation Layers
         if (plan.Alternatives is { Count: > 0 })
@@ -119,12 +122,11 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         IStagingVertex root,
         IReadOnlyList<PlanChallenge> challenges,
         Func<PlanChallenge, ChallengeAction> actionFor,
+        UserSettings settings,
         bool showMinor = false,
         Action<bool>? showMinorChanged = null)
     {
         if (challenges is not { Count: > 0 }) return;
-
-        var settings = UserSettingsManager.Instance.Current;
 
         var hub = new ChallengesHubVertex
         {
@@ -216,7 +218,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         List<MutationVertex> QueueOrder,
         List<StagingEdge> Edges);
 
-    private static void AttachTargetChanges(
+    private void AttachTargetChanges(
         StagingGraph graph,
         IStagingVertex parentNode,
         IReadOnlyList<MutationTarget> targets,
@@ -240,7 +242,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
     /// Builds a scope's files and changes: each file under <paramref name="parentNode"/> (Structure), its changes in apply
     /// order in <see cref="FileGroupVertex.Mutations"/>, and one Dependency edge per cross-file prerequisite.
     /// </summary>
-    private static ScopeChanges? BuildScope(
+    private ScopeChanges? BuildScope(
         IStagingVertex parentNode,
         IReadOnlyList<MutationTarget>? targets,
         string scopeId,
@@ -326,7 +328,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         return shared.Count > 0 ? "needs " + string.Join(", ", shared) : $"needs {prerequisite.TargetSymbol}";
     }
 
-    private static void BuildAlternativesLayer(
+    private void BuildAlternativesLayer(
         StagingGraph graph,
         ChangeSetRootVertex root,
         IReadOnlyList<PlanAlternative> alternatives,
@@ -418,7 +420,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         }
     }
 
-    private static void AttachAlternativeTargetChanges(
+    private void AttachAlternativeTargetChanges(
         StagingGraph graph,
         AlternativeVertex altVertex,
         IReadOnlyList<MutationTarget>? targets,
@@ -439,7 +441,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
         if (startExpanded) StagingGraphMutationManipulator.AddAlternativeSubTree(graph, altVertex);
     }
 
-    private static MutationVertex CreateMutationVertex(
+    private MutationVertex CreateMutationVertex(
         MutationTarget target,
         ScopedMutationId scopedId,
         IMutationGraphActionHandler actionHandler,
@@ -462,7 +464,7 @@ public sealed class StagingGraphBuilder : IStagingGraphBuilder
             ChallengeLevel = target.ChallengeLevel,
             Kind = target.Kind,
             IsReadOnly = isReadOnly,
-            IsDetailExpanded = MutationKinds.ShouldAutoExpand(target.Kind, UserSettingsManager.Instance.Current.DefaultMutationExpandThreshold),
+            IsDetailExpanded = MutationKinds.ShouldAutoExpand(target.Kind, _settings.Current.DefaultMutationExpandThreshold),
             DependsOn = target.DependsOn ?? Array.Empty<string>(),
             State = MutationState.Pending,
             ReplacementCode = needsNoCode ? string.Empty : null,

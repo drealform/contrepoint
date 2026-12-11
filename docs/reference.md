@@ -216,6 +216,7 @@ The preset is read from the profile's options, so nothing extra is saved; option
 | `wb.advanceOnSave` | on | `Ctrl+S` on the armed change's file marks it applied. Off: only `Ctrl+Alt+S` does. |
 | `wb.appKind` | `wpf` | Which app the extension starts: `wpf` (Windows app) or `godot` (cross-platform app). |
 | `wb.appExecutablePath`, `wb.godotAppExecutablePath` | empty | Where that app's exe is, when it is not found by itself. |
+| `wb.raiseWithCommandLine` | off | GNOME on Wayland: VS Code is brought forward with its command line (`code -r`) instead of the app stepping aside. Works only when VS Code runs through XWayland (started with `--ozone-platform=x11`); otherwise nothing happens. Read when the app connects. |
 | `wb.autoLaunchApp` | off | Start the app when VS Code opens the workspace. |
 | `wb.warmupOnStartup` | `auto` | Outline the workspace in the background at startup, so the first task does not wait. |
 | `wb.knowledgeFiles` | none | Extra Markdown files added to every prompt as workspace knowledge. |
@@ -329,9 +330,20 @@ can be turned off in Settings → Sounds & Narrator.
 
 ## 6. Platforms
 
-> **Linux (experimental):** the cross-platform app (Godot) runs from source with the Godot editor, checked in WSL with
-> WSLg. Known gaps: no ready-made Linux build, and dictation may not find a
-> microphone in WSL. Window focusing and desktop integration on a full
-> X11 or Wayland desktop are not tested yet.
+> **Linux (experimental):** each release has a Linux x64 build of the cross-platform app (Godot), checked by CI (it
+> starts and keeps an API key in the Secret Service keyring) and run end to end on Ubuntu with GNOME on Wayland: the
+> editor connection, a task, and the change pasted, saved and marked applied. It also runs in WSL with WSLg, where
+> dictation may not find a microphone. On GNOME with Wayland the desktop does not let the app bring the editor
+> forward, so after **Arm & Locate** and **Open in editor** the app steps aside (minimizes) and the desktop gives the focus to the window
+> below, normally the editor; the first time, a notification says so, in case the focus went elsewhere. The app comes
+> back when the change is applied. To have VS Code brought forward instead, run it through XWayland (start it with
+> `code --ozone-platform=x11`, or add `--ozone-platform=x11` to the `Exec=` line of its `.desktop` file, usually a copy
+> in `~/.local/share/applications/`) and turn on `wb.raiseWithCommandLine`; GNOME then lets VS Code's own `code -r`
+> raise the window. On KDE Plasma, Sway and X11 desktops the app brings the editor forward itself (not yet tried on a
+> real one).
+> Without a graphics driver (a virtual machine, or Mesa's llvmpipe software renderer) the app turns its visual effects
+> off, since each would pause it for seconds the first time it is drawn; Settings > General says so under **Disable
+> Visual Effects**. The first start can still pause a few seconds while the renderer prepares itself.
 >
-> **macOS:** not tested yet.
+> **macOS (experimental):** each release has a macOS build (Apple Silicon and Intel), checked by CI only (it starts and
+> keeps an API key in the Keychain); it has not run on a real Mac yet.

@@ -59,8 +59,8 @@ public sealed class WorkspaceDiscoveryPhase
         string phase0Ast,
         ModelProviderConfig activeProfile,
         string? reasoningEffort,
-        string? conversationJournal = null,
-        IReadOnlyList<ModelProviderConfig>? profiles = null,
+        string? conversationJournal,
+        IReadOnlyList<ModelProviderConfig> profiles,
         CancellationToken ct = default,
         string scopePromptId = PromptIds.TaskDiscoveryScope,
         string? dispatchPhaseName = null,
@@ -69,6 +69,7 @@ public sealed class WorkspaceDiscoveryPhase
         string? workspaceRoot = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
+        ArgumentNullException.ThrowIfNull(profiles);
         var sw = Stopwatch.StartNew();
         
         var effectiveProfile = PhaseProfileResolver.ResolveDiscoveryProfile(activeProfile, profiles);
@@ -142,6 +143,11 @@ public sealed class WorkspaceDiscoveryPhase
             }
         }
 
+        // The outline warm-up (WarmRunContextCache): its base chunks sent once, so this and later tasks' Phase 0s extend them.
+        string? warmedPrefix = cacheOutline && arranged != null
+            ? await WarmOutlineAsync(client, effectiveProfile, cacheKey, composed.Messages, arranged, outputSpec, effectiveEffort, effectiveCacheKey, ct).ConfigureAwait(false)
+            : null;
+
         // A requisition whose JSON was salvaged from an EOF truncation carries a
         // silently shortened file list; re-dispatch once instead of hydrating a
         // partial context. Small repairable mistakes (unescaped quotes, commas)
@@ -178,6 +184,12 @@ public sealed class WorkspaceDiscoveryPhase
 
             sw.Stop();
             usage = SumUsage(usage, lastUsage);
+            if (warmedPrefix != null
+                && DiscoveryOutlineCacheTracker.Shared.RecordWarmedPhase0(cacheKey, warmedPrefix, lastUsage?.CachedTokens, DateTimeOffset.UtcNow))
+            {
+                Serilog.Log.Information("[PHASE 0 WARM-UP] {Profile}: Phase 0 missed the warmed outline {Misses} times in a row; warming pauses for {Hours}h.",
+                    effectiveProfile.ProfileName, DiscoveryOutlineCacheTracker.MaxWarmMisses, DiscoveryOutlineCacheTracker.CacheLifetime.TotalHours);
+            }
             if (padsToLast && lastUsage is { InputTokens: > 0 })
             {
                 DiscoveryOutlineCacheTracker.Shared.RecordPrompt(cacheKey, lastUsage.InputTokens,
@@ -251,4 +263,40 @@ public sealed class WorkspaceDiscoveryPhase
     /// that deserializes with no list at all (score 0 is rejected by the extractor).
     /// </summary>
     internal static int ScoreRequisition(FileRequisitionSchema r) => r.RequiredFiles == null ? 0 : r.RequiredFiles.Count + 1;
+
+    /// <summary>
+    /// Warms the outline's base chunks for <paramref name="cacheKey"/> when the profile asks for it and they are not warm
+    /// yet (<see cref="DiscoveryOutlineCacheTracker.NeedsWarmUp"/>), at Phase 0's own thinking level and response format,
+    /// and waits for it (at most <see cref="RunContextWarmUp.MaxWait"/>). Returns the warmed prefix's hash, or null when no
+    /// warm-up applies. Not in tool mode: the warm-up sends no tools, and Phase 0's tools would make its start differ.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<string?> WarmOutlineAsync(
+        ILlmClient client, ModelProviderConfig profile, string cacheKey, IReadOnlyList<LlmChatMessage> messages,
+        ArrangedOutline arranged, StructuredOutputSpec output, string? effort, string requestCacheKey, CancellationToken ct)
+    {
+        if (!profile.WarmRunContextCache || profile.UsesForcedToolChoice(effort)) return null;
+        var prefix = RunContextWarmUp.OutlinePrefix(messages, arranged);
+        var request = prefix == null ? null : RunContextWarmUp.ForPrefix(profile, prefix, output, effort, requestCacheKey);
+        if (request == null) return null;
+
+        string hash = RunContextWarmUp.PrefixHash(request.Messages);
+        var tracker = DiscoveryOutlineCacheTracker.Shared;
+        if (!tracker.NeedsWarmUp(cacheKey, hash, DateTimeOffset.UtcNow)) return hash;
+        try
+        {
+            if (!await RunContextWarmUp.SendAsync(client, profile, request, ct, "PHASE 0 WARM-UP").WaitAsync(RunContextWarmUp.MaxWait, ct).ConfigureAwait(false))
+            {
+                return null;
+            }
+        }
+        catch (TimeoutException)
+        {
+            Serilog.Log.Information("[PHASE 0 WARM-UP] Still running after {Seconds}s on {Profile}; Phase 0 starts without waiting.",
+                RunContextWarmUp.MaxWait.TotalSeconds, profile.ProfileName);
+            return null;
+        }
+
+        tracker.RecordWarmUp(cacheKey, hash, TokenEstimator.EstimateTokens(request.Messages), DateTimeOffset.UtcNow);
+        return hash;
+    }
 }

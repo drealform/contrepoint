@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
@@ -385,11 +386,11 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
         });
     }
 
-    public void UpdateActualCachedTokens(string phaseId, int actualCachedTokens)
+    public void UpdateCallUsage(string phaseId, TokenUsageInfo usage, int contextWindow)
     {
         _dispatcher.Invoke(() =>
         {
-            Composition.UpdateActualCachedTokens(phaseId, actualCachedTokens);
+            Composition.UpdateCallUsage(phaseId, usage, contextWindow);
         });
     }
 

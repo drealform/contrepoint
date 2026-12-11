@@ -116,7 +116,7 @@ public sealed class AskContextModeTests
         try
         {
             var settings = new UserSettingsManager(folder);
-            using var vm = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(), settings), settingsManager: settings);
+            using var vm = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(settings), settings), settingsManager: settings);
             Assert.Equal("Outline", settings.Current.LastAskContextMode);
             Assert.Equal(AskContextMode.Outline, vm.SelectedAskContextMode);
 
@@ -124,7 +124,7 @@ public sealed class AskContextModeTests
             await Eventually.WaitAsync(() => SavedSettings.Read(folder)?.LastAskContextMode == "SelectedTaskContext");
 
             var restoredSettings = new UserSettingsManager(folder);
-            using var restored = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(), restoredSettings), settingsManager: restoredSettings);
+            using var restored = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(restoredSettings), restoredSettings), settingsManager: restoredSettings);
             restored.RefreshFromSettings();
             Assert.Equal(AskContextMode.SelectedTaskContext, restored.SelectedAskContextMode);
         }
@@ -141,7 +141,7 @@ public sealed class AskContextModeTests
         try
         {
             var settings = new UserSettingsManager(folder);
-            using var vm = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(), settings), settingsManager: settings);
+            using var vm = new AgentConfigViewModel(new AgentProfileService(new LlmServiceFactory(settings), settings), settingsManager: settings);
             vm.SelectedAskContextMode = AskContextMode.ContinueChat;
             await Eventually.WaitAsync(() => SavedSettings.Read(folder)?.LastAskContextMode == "ContinueChat");
 

@@ -10,7 +10,7 @@ namespace WonderBuild.Core.Audio;
 
 public sealed class Narrator : INarrationControl, IDisposable
 {
-    private static readonly Lazy<Narrator> _instance = new(() => new Narrator());
+    private static readonly Lazy<Narrator> _instance = new(() => new Narrator(UserSettingsManager.Instance));
     public static Narrator Instance => _instance.Value;
 
     private readonly Dictionary<NarratorType, INarratorVoiceProvider> _providers = new();
@@ -31,8 +31,12 @@ public sealed class Narrator : INarrationControl, IDisposable
     /// <summary>Reading started, ended, was stopped, paused or resumed. May be raised on any thread.</summary>
     public event Action? StateChanged;
 
-    public Narrator()
+    private readonly IUserSettingsSource _settings;
+
+    // INVARIANT: the app-wide narrator (Instance) is built from the app-wide settings; tests build their own.
+    public Narrator(IUserSettingsSource settings)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         // Cross-platform providers available everywhere (WPF & Godot)
         var builtIn = new LlmAudioApiNarratorProvider();
         _ownedProviders.Add(builtIn);
@@ -59,7 +63,7 @@ public sealed class Narrator : INarrationControl, IDisposable
     public void UpdateFromSettings()
     {
         Stop();
-        var settings = UserSettingsManager.Instance.Current;
+        var settings = _settings.Current;
         var selectedType = settings.SelectedNarrator;
 
         foreach (var p in _providers.Values)

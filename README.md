@@ -7,12 +7,12 @@ An AI workbench for building software in flow. The model carries the plumbing; t
 **Trust, in short** (details in [Security and trust](#security-and-trust)):
 
 - **The whole source is here.** Release builds are made by GitHub Actions from a tagged commit, with a hash and a
-  build attestation for every file (the release workflow is being set up).
+  build attestation for every file.
 - **Your API keys stay with your operating system:** DPAPI on Windows, the Keychain on macOS, the Secret Service
   keyring on Linux. Never in a settings file, a log or a URL.
 - **No server of ours, no telemetry.** Your code goes only to the model provider you pick, or to a local model; the
-  optional voice features are listed below. The only call made for us will be a one-time licence key check (through
-  Polar), once licensing ships.
+  optional voice features are listed below. The only call made for us is a one-time licence key check (through
+  Polar), when you register a key.
 - **Nothing silent:** each change lands in your editor when you paste it or apply it, never in the background.
 - **No hidden prompts:** every instruction the model gets is a plain file you can read and edit, and every request
   is written in full to a local log.
@@ -71,9 +71,10 @@ Pay what you want includes $0.
 
 Contrepoint has two parts on your machine:
 
-- **The app:** a desktop app (.NET 8; WPF on Windows, Godot 4 on Windows, Linux and macOS) where you write the
+- **The app:** a desktop app (.NET 10; WPF on Windows, Godot 4 on Windows, Linux and macOS) where you write the
   prompt, review the design and decide what lands.
-- **The editor extension** (VS Code, VSCodium, Cursor, Windsurf; Visual Studio 2022 17.14 and later): reads
+- **The editor extension** (VS Code 1.128 and later, or VSCodium, Cursor or Windsurf built on it; Visual Studio 2022
+  17.14 and later): reads
   the workspace through the editor's language server, finds where each change goes, places it in the file and checks
   it afterwards.
 
@@ -104,7 +105,7 @@ control for harder work). After a Direct Apply, the extension checks the file's 
 | | Windows 10/11 x64 | Linux x64 | macOS |
 |---|---|---|---|
 | App | WPF or Godot | Godot | Godot (experimental) |
-| Editors | VS Code, VSCodium, Cursor, Windsurf, Visual Studio 2022 17.14+ | VS Code and its forks | VS Code and its forks |
+| Editors | VS Code 1.128+ and its forks (VSCodium, Cursor, Windsurf), Visual Studio 2022 17.14+ | VS Code 1.128+ and its forks | VS Code 1.128+ and its forks |
 | Also needed | — | a desktop session, and a Secret Service keyring with `secret-tool` (libsecret) to store API keys | — |
 
 A model you can reach: an API key for a hosted provider, or a local model through Ollama or any OpenAI-compatible
@@ -112,22 +113,24 @@ server. In VS Code and its forks, an extension for each language you work in who
 symbols and references; the language's usual extension does.
 
 **Status:** Contrepoint is used daily on Windows. The release workflow also builds the Linux and macOS apps and checks
-that each one starts and can keep an API key; the macOS app is checked by CI only, not on a real Mac.
+that each one starts and can keep an API key. **macOS is experimental:** the app is checked by CI only, not on a real
+Mac yet; reports through the **Bug or crash** issue form are welcome.
 
 ## Install
 
 Until the first release is published, build from source (below).
 
 1. **Install the extension** (publisher `drealform`):
-   - VS Code, VSCodium, Cursor, Windsurf: **Contrepoint** in the Extensions view, or `contrepoint-vscode.vsix` from
-     the Releases page (Extensions › … › Install from VSIX).
+   - VS Code 1.128+, VSCodium, Cursor, Windsurf (a fork's Help › About shows the VS Code version it is built on):
+     **Contrepoint** in the Extensions view, or `contrepoint-vscode.vsix` from the Releases page (Extensions › … ›
+     Install from VSIX).
    - Visual Studio 2022 17.14+: Extensions › Manage Extensions, or open `contrepoint-visualstudio.vsix` from the
      Releases page.
 2. **Start the app:** open a folder and run **Contrepoint: Show or Open App** (**Ctrl+Alt+D** on Windows, **Cmd+Alt+D**
    on macOS, **Ctrl+Alt+Shift+D** on Linux; Tools › Contrepoint in Visual Studio). The first time, the extension shows
    which app it will download (version, size, source, SHA-256) and asks. It then downloads the app of its own version
    from the Releases page, checks the hash and starts it. On Windows it takes the small app when the .NET Desktop
-   Runtime 8 or later is installed; on Linux and macOS, the cross-platform app.
+   Runtime 10 or later is installed; on Linux and macOS, the cross-platform app.
 3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
 
 Have the app already, or built it yourself? Choose **Use an app I have** in that question, or set
@@ -269,7 +272,7 @@ the app and the editor says Contrepoint, and so do the files it reads in your wo
 
 ### Building from source (Windows)
 
-Needs the .NET 8 SDK, Node.js 18 or later with npm, and VS Code. Optional: the Godot 4.7 .NET editor for the Godot app,
+Needs the .NET 10 SDK, Node.js 18 or later with npm, and VS Code. Optional: the Godot 4.8 .NET editor for the Godot app,
 and Visual Studio 2022 with the extension development workload for Visual
 Studio extension (`scripts/build-hands-vs.ps1`).
 

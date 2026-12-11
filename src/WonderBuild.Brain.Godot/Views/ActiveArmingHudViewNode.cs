@@ -11,7 +11,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Active Arming HUD Banner for Godot 4.7, mirroring the WPF ActiveArmingHudView.
+/// Active Arming HUD Banner for Godot, mirroring the WPF ActiveArmingHudView.
 /// Combines the shader wave backing with the WPF outer glow pulse (1.2s auto-reverse) and quick actions
 /// (Locate Again, Disarm, Mark Done, Discard).
 /// </summary>

@@ -31,6 +31,14 @@ public interface IHostDockingService
         FocusHost();
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Brings the editor forward when the user asked to go there: to paste an armed change (Arm &amp; Locate,
+    /// <paramref name="forPaste"/>) or to see code (Open in editor). Where the desktop will not let the app raise the
+    /// editor (GNOME on Wayland), the app steps aside instead, so the editor below it comes to the front; elsewhere the
+    /// same as <see cref="FocusHostAsync"/>.
+    /// </summary>
+    Task FocusHostOrStepAsideAsync(string? activationToken, bool forPaste, CancellationToken ct = default) => FocusHostAsync(activationToken, ct);
     void SetHostWorkspace(string? workspaceName) { }
 
     /// <summary>

@@ -29,16 +29,16 @@ public sealed class SovereignPipelineOrchestrator
         LlmServiceFactory llmFactory,
         IPromptCatalog prompts,
         ModelProviderConfig initialProfile,
+        RunSettings settings,
         IEditorPeripheral? peripheral = null,
         PromptCacheLedger? sessionLedger = null,
         WorkspaceSymbolContextSource? astSource = null,
-        RunSettings? settings = null,
         TaskPromptSet? promptSet = null)
     {
         ArgumentNullException.ThrowIfNull(llmFactory);
         ArgumentNullException.ThrowIfNull(prompts);
         ArgumentNullException.ThrowIfNull(initialProfile);
-        _settings = settings ?? RunSettings.CaptureCurrent();
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         promptSet ??= TaskPromptSet.Task;
 
         var jsonOptions = OrchestrationJsonContext.Default.Options;
@@ -49,7 +49,7 @@ public sealed class SovereignPipelineOrchestrator
         _stages = new IPipelineStage[]
         {
             new DiscoveryStage(peripheral, symbols, new WorkspaceDiscoveryPhase(llmFactory, prompts, jsonOptions), hydration, new ReferenceExcerptPhase(peripheral), context, initialProfile, promptSet),
-            new PlanningStage(new TaskPlanningPhase(new StageFailoverExecutor(llmFactory, initialProfile, _settings.AgentProfiles), prompts, jsonOptions), context, initialProfile, prompts, promptSet),
+            new DesignStage(new DesignPhase(new StageFailoverExecutor(llmFactory, initialProfile, _settings.AgentProfiles), prompts, jsonOptions), context, initialProfile, prompts, promptSet),
             new SynthesisStage(new MutationSynthesisPhase(jsonOptions, prompts, keepChats: true, promptSet: promptSet), context, llmFactory, initialProfile,
                 new ReferenceExcerptPhase(peripheral), prompts),
             new CompletionStage(peripheral, new ChangeSetAssemblyService(), initialProfile)
@@ -69,6 +69,7 @@ public sealed class SovereignPipelineOrchestrator
         IReadOnlyList<string>? predecessorSymbols = null,
         WorkspaceSymbolMapPayload? precomputedSymbolMap = null,
         ArchScopeSelection? archSelection = null,
+        UsageGapPolicy? resolveUsageGap = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var run = new PipelineRun(
@@ -77,7 +78,8 @@ public sealed class SovereignPipelineOrchestrator
         {
             PredecessorSymbols = predecessorSymbols,
             PrecomputedSymbolMap = precomputedSymbolMap,
-            ArchSelection = _settings.EnableArchitectureDag ? archSelection : null
+            ArchSelection = _settings.EnableArchitectureDag ? archSelection : null,
+            ResolveUsageGap = resolveUsageGap
         };
 
         foreach (var stage in _stages)
@@ -86,6 +88,8 @@ public sealed class SovereignPipelineOrchestrator
             {
                 yield return progress;
             }
+
+            if (run.Stopped) yield break;
         }
     }
 }

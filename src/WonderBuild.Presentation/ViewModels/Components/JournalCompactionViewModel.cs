@@ -64,7 +64,7 @@ public sealed partial class JournalCompactionViewModel : ViewModelBase
         StatusText = "Compacting the journal...";
         try
         {
-            string? effort = PhaseProfileResolver.ResolvePlanningReasoningEffort(profile, profiles.SelectedReasoningLevel);
+            string? effort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, profiles.SelectedReasoningLevel);
             var (result, count) = await _compactor.CompactAsync(profile, effort);
             StatusText = result switch
             {

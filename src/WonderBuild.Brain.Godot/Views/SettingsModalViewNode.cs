@@ -9,7 +9,7 @@ using WonderBuild.Presentation.ViewModels.Settings;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Gamified Multi-Tab Settings Modal Overlay for Godot 4.7.
+/// Gamified Multi-Tab Settings Modal Overlay for Godot.
 /// Binds to <see cref="SettingsViewModel"/> (General, Agent Profiles, Pipeline &amp; Reasoning, Sounds &amp; Narrator, Workspace, Appearance, About).
 /// </summary>
 public partial class SettingsModalViewNode : Control
@@ -29,6 +29,7 @@ public partial class SettingsModalViewNode : Control
     // Built in code below "Keep proxy chats" (BuildCacheChecks).
     private CheckBox _cacheRunContextCheck = null!;
     private CheckBox _cacheDiscoveryOutlineCheck = null!;
+    private CheckBox _warmRunContextCacheCheck = null!;
     // Under the cache checks: phase settings that keep the caches from holding (PromptCacheShape.SettingsNotes).
     private Label _cacheShapeNote = null!;
     private FoldableContainer _latencyFold = null!;

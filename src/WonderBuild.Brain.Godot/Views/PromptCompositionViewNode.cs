@@ -14,7 +14,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Alchemical Prompt Composition &amp; Prefix Parity Inspector for Godot 4.7, mirroring the WPF PromptCompositionView:
+/// Alchemical Prompt Composition &amp; Prefix Parity Inspector for Godot, mirroring the WPF PromptCompositionView:
 /// proof card (phase medallions, cache verdict badge, prefix / total / expected / verified metrics), shader-animated
 /// glass phial with rounded-bulb clipping and labelled strata, Codex register table, brass splitter and segment inspector.
 /// </summary>

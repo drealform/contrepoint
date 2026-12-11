@@ -203,16 +203,16 @@ public sealed class PlanDraftingPhaseTests
     public void TaskPromptSet_AppliesCraftPromptsOnlyToTaskRuns()
     {
         var craft = WonderBuild.Core.Prompts.TaskPromptSet.For(WonderBuild.Core.Llm.PromptType.Task, listsProblems: true, useCraftStub: true);
-        Assert.Equal(WonderBuild.Core.Prompts.PromptIds.TaskCraftPlanning, craft.PlanningExtraId);
+        Assert.Equal(WonderBuild.Core.Prompts.PromptIds.TaskCraftPlanning, craft.DesignExtraId);
         Assert.Equal(WonderBuild.Core.Prompts.PromptIds.TaskCraftSynthesis, craft.SynthesisExtraId);
         Assert.Equal(WonderBuild.Core.Prompts.PromptIds.TaskCraftCorrection, craft.CorrectionExtraId);
         Assert.Equal(WonderBuild.Core.Prompts.PromptIds.TaskDiscoveryProblems, craft.DiscoveryProblemsId);
 
         var bug = WonderBuild.Core.Prompts.TaskPromptSet.For(WonderBuild.Core.Llm.PromptType.Bug, useCraftStub: true);
-        Assert.Equal(WonderBuild.Core.Prompts.PromptIds.BugPlanning, bug.PlanningExtraId);
+        Assert.Equal(WonderBuild.Core.Prompts.PromptIds.BugPlanning, bug.DesignExtraId);
 
         var plain = WonderBuild.Core.Prompts.TaskPromptSet.For(WonderBuild.Core.Llm.PromptType.Task, useCraftStub: false);
-        Assert.Null(plain.PlanningExtraId);
+        Assert.Null(plain.DesignExtraId);
         Assert.Null(plain.SynthesisExtraId);
     }
 

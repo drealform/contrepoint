@@ -34,7 +34,7 @@ public static class PromptPhaseLabels
         _ => phaseId switch
         {
             null or PipelinePhases.Discovery => Hydration,
-            PipelinePhases.Planning or PipelinePhases.PlanningPass2 => Design,
+            PipelinePhases.Design or PipelinePhases.DesignPass2 => Design,
             PipelinePhases.Synthesis => Coding,
             _ => null
         }

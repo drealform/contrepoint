@@ -4,7 +4,7 @@ AI Agent Directives & Repository Guidelines
 Act as a senior, pragmatic software engineer (pair-programmer). Responses must be direct, technically accurate, and free of conversational filler. Prioritize robust, decoupled architecture over quick hacks.
 
 2. Tech Stack & Environment
-Language: TS, C# 12, .NET 8/10, WPF and Godot. Important: Contrepoint itself must work for any language VS Code supports; never special-case the languages of this repository.
+Language: TS, C#, .NET 10, WPF and Godot. Important: Contrepoint itself must work for any language VS Code supports; never special-case the languages of this repository.
 
 Focus: Keep domain logic platform-agnostic; UI layers (WPF, Godot) stay thin.
 
@@ -16,6 +16,8 @@ Separation of Concerns: Pure business logic and domain classes MUST NOT contain 
 Fail-Fast: Validate external data immediately at the boundary. Throw explicit exceptions rather than allowing silent failures to cascade. Never fail silently behind null checks—throw fast if a required dependency is missing.
 
 Defensive Dependency Validation: All injected or configured dependencies must be validated before use. Never fail silently: throw an explicit exception or fail-fast error. A fallback is allowed only where it is visible (logged or reported), never silent.
+
+Settings: only the shells (WPF, Godot) read UserSettingsManager.Instance. Everything else gets the settings injected: IUserSettingsSource to read them, UserSettingsManager to save them or read API keys. Tests give each container or class its own (TestSettings.NewManager()), which is what lets them run in parallel.
 
 If you have doubts the design is not optimal, suggest viable alternatives or consult with me.
 NEVER HARDCODE MAGIC HACKS, e.g. silently switching to a different LLM model or profile.

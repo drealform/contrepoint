@@ -96,7 +96,7 @@ public static class BuildInfo
 
     /// <summary>
     /// The runtime and system the app runs on, for the first lines of the log: a bug report from a machine nobody here
-    /// has says which .NET and which OS (".NET 8.0.11 on Microsoft Windows 10.0.26300, X64 process on X64").
+    /// has says which .NET and which OS (".NET 10.0.15 on Microsoft Windows 10.0.26300, X64 process on X64").
     /// </summary>
     public static string GetRuntimeString() =>
         $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} on " +

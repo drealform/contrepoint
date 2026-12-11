@@ -95,13 +95,11 @@ public class ProblemsPillViewModelTests
     [InlineData(false)]
     public void PlaysAnErrorCueOnlyWhenThePillAppearsWithErrors(bool useSounds)
     {
-        var settings = UserSettingsManager.Instance.Current;
-        bool previous = settings.UseSounds;
-        settings.UseSounds = useSounds;
-        try
+        var settings = TestSettings.NewManager();
+        settings.Current.UseSounds = useSounds;
         {
             var sounds = new RecordingCueSounds();
-            var (vm, source, _, _) = Create(cueSounds: sounds);
+            var (vm, source, _, _) = Create(cueSounds: sounds, settings: settings);
             using (vm)
             {
                 vm.IncludeWarnings = true;
@@ -118,10 +116,6 @@ public class ProblemsPillViewModelTests
                 source.Push(2, 0);
                 Assert.Equal(useSounds ? [CueSound.ErrorsPillAppeared, CueSound.ErrorsPillAppeared] : Array.Empty<CueSound>(), sounds.Cues);
             }
-        }
-        finally
-        {
-            settings.UseSounds = previous;
         }
     }
 
@@ -209,6 +203,42 @@ public class ProblemsPillViewModelTests
     }
 
     [Fact]
+    public void IndexWarning_ShowsWhileTheEditorHasNotLoadedEveryProject_AndClearsOnACompleteIndexOrADisconnect()
+    {
+        var (vm, source, _, _) = Create();
+        Assert.False(vm.HasIndexWarning);
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 24, ["tests/Core.Tests/Core.Tests.csproj", "src/Core/Core.csproj"]));
+
+        Assert.True(vm.HasIndexWarning);
+        Assert.False(vm.IsVisible); // the errors pill keeps its own visibility
+        Assert.Equal("C# index: 2/24 not loaded", vm.IndexWarningText);
+        Assert.Contains("The editor has not loaded 2 of 24 C# projects:", vm.IndexWarningToolTip);
+        Assert.Contains("  tests/Core.Tests/Core.Tests.csproj", vm.IndexWarningToolTip);
+        Assert.Contains("a change may miss its callers", vm.IndexWarningToolTip);
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 24, []));
+        Assert.False(vm.HasIndexWarning);
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 24, ["src/Core/Core.csproj"]));
+        source.PushIndex(null);
+        Assert.False(vm.HasIndexWarning);
+        Assert.Equal(string.Empty, vm.IndexWarningText);
+    }
+
+    [Fact]
+    public void IndexWarning_ReadsTheStatusAlreadyReportedWhenCreated()
+    {
+        var sp = PresentationHost.Create();
+        var source = new FakeProblemsSource { LanguageIndex = new LanguageIndexStatusPayload("csharp", 3, ["a/A.csproj"]) };
+        var vm = new ProblemsPillViewModel(source, sp.GetRequiredService<PromptExecutionViewModel>(), new ImmediateUiDispatcher(),
+            new ChoosingConfirmation(), new ProblemsPromptTracker(), sp.GetRequiredService<UserSettingsManager>());
+
+        Assert.True(vm.HasIndexWarning);
+        Assert.Equal("C# index: 1/3 not loaded", vm.IndexWarningText);
+    }
+
+    [Fact]
     public void Shortcut_CtrlShiftE_RunsTheCopy_OnlyWhileThePillShows()
     {
         var source = new FakeProblemsSource();
@@ -224,14 +254,14 @@ public class ProblemsPillViewModelTests
     }
 
     private static (ProblemsPillViewModel Vm, FakeProblemsSource Source, PromptExecutionViewModel Prompt, ChoosingConfirmation Confirm) Create(
-        ProblemsPromptTracker? tracker = null, ICueSoundPlayer? cueSounds = null)
+        ProblemsPromptTracker? tracker = null, ICueSoundPlayer? cueSounds = null, UserSettingsManager? settings = null)
     {
         var sp = PresentationHost.Create();
         var prompt = sp.GetRequiredService<PromptExecutionViewModel>();
         prompt.UserPrompt = string.Empty;
         var source = new FakeProblemsSource();
         var confirm = new ChoosingConfirmation();
-        var vm = new ProblemsPillViewModel(source, prompt, new ImmediateUiDispatcher(), confirm, tracker ?? new ProblemsPromptTracker(), cueSounds: cueSounds)
+        var vm = new ProblemsPillViewModel(source, prompt, new ImmediateUiDispatcher(), confirm, tracker ?? new ProblemsPromptTracker(), settings ?? sp.GetRequiredService<UserSettingsManager>(), cueSounds: cueSounds)
         {
             IncludeWarnings = false
         };
@@ -264,6 +294,15 @@ public class ProblemsPillViewModelTests
         public event Action<ProblemsSummaryPayload>? ProblemsSummaryChanged;
 
         public void Push(int errors, int warnings) => ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(errors, warnings));
+
+        public LanguageIndexStatusPayload? LanguageIndex { get; set; }
+        public event Action<LanguageIndexStatusPayload?>? LanguageIndexChanged;
+
+        public void PushIndex(LanguageIndexStatusPayload? status)
+        {
+            LanguageIndex = status;
+            LanguageIndexChanged?.Invoke(status);
+        }
 
         public Task<ProblemsPayload> GetProblemsAsync(ProblemsRequest request, CancellationToken ct = default)
         {

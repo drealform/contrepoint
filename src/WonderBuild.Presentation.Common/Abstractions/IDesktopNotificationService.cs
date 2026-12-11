@@ -13,10 +13,11 @@ public static class DesktopNotificationExtensions
     /// <summary>Shows a desktop notification when a Task's Phase 2 (coding) finished, unless disabled in settings; a missing service does nothing.</summary>
     public static void NotifyTaskSynthesizedIfEnabled(
         this IDesktopNotificationService? notifications,
+        UserSettings settings,
         string? taskOrPromptText,
         int changeCount = 0)
     {
-        if (notifications == null || !UserSettingsManager.Instance.Current.NotifyOnTaskSynthesized)
+        if (notifications == null || !settings.NotifyOnTaskSynthesized)
         {
             return;
         }

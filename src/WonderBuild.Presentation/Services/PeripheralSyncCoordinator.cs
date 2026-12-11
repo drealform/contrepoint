@@ -24,6 +24,9 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
     private volatile bool _disposed;
     private int _disposeStarted;
     private volatile bool _hasConnected;
+    private long _statusSequence;
+    // Read and written on the main thread only.
+    private long _appliedStatusSequence;
     private int _reconnectLoopRunning;
 
     // INVARIANT: while parked, the Brain does not reconnect on its own: the editor said it is leaving
@@ -331,8 +334,20 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
 
         // Read when the status arrives: a switch or a close may have ended by the time the dispatcher runs this.
         bool expectedDrop = _switching || _disposed || Volatile.Read(ref _closeRequested) == 1;
+        long sequence = Interlocked.Increment(ref _statusSequence);
 
-        _dispatcher.Invoke(async () =>
+        // Posted, never waited for: the bridge reports its status from its own thread, and a busy main thread must not
+        // fail the handshake (a blocking call timed out and ended it). A post can run after a later status already
+        // applied on the main thread, so only the newest status applies.
+        _ = _dispatcher.InvokeAsync(() => { _ = ApplyConnectionStatusAsync(statusMessage, isConnected, expectedDrop, sequence); });
+    }
+
+    private async Task ApplyConnectionStatusAsync(string statusMessage, bool isConnected, bool expectedDrop, long sequence)
+    {
+        if (sequence <= _appliedStatusSequence) return;
+        _appliedStatusSequence = sequence;
+
+        try
         {
             bool wasConnected = IsConnected;
             // IsConnected first: listeners of ConnectionStatus (command states, the title) read it.
@@ -373,7 +388,11 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
                     ScheduleReconnect();
                 }
             }
-        });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "[PeripheralSyncCoordinator] Applying the connection status failed.");
+        }
     }
 
     private void ScheduleReconnect()

@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Abstractions;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Platform confirmation service for Godot 4.7. Delegates to the root overlay's dialogs. A question with no dialog
+/// Platform confirmation service for Godot. Delegates to the root overlay's dialogs. A question with no dialog
 /// registered to ask it throws: nobody was asked, so it has no answer.
 /// </summary>
 public sealed class GodotUserConfirmationService : IUserConfirmationService

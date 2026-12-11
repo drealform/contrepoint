@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
 
 namespace WonderBuild.Core.Orchestration;
 
@@ -39,7 +40,10 @@ public sealed record PromptExecutionOptions(
     ArchScopeSelection? ArchSelection = null,
 
     // Craftsman's Stub: scaffold types and wiring while leaving the core algorithmic body stubbed (Task mode only, gated on EnableCraftMode).
-    bool UseCraftStub = false
+    bool UseCraftStub = false,
+
+    // Asked when usages the task needs could not be looked up (Task and Bug runs). Null: go on without them.
+    UsageGapPolicy? ResolveUsageGap = null
 )
 {
     public static PromptExecutionOptions Create(

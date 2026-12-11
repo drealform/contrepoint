@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Orchestration.Pipelines;
 using WonderBuild.Presentation.Abstractions;
@@ -90,27 +91,6 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
             }
         }
 
-    public string CacheHitRatioDisplay
-    {
-        get
-        {
-            if (_currentRecord == null) return "0.0%";
-            int totalEst = TotalEstimatedTokens;
-            if (totalEst <= 0) return "0.0%";
-            if (_currentRecord.ActualCachedTokens > 0)
-            {
-                double actualPct = Math.Clamp((double)_currentRecord.ActualCachedTokens / totalEst * 100.0, 0.0, 100.0);
-                return $"{actualPct:0.0}%";
-            }
-            if (_currentRecord.ExpectedCacheableTokens > 0)
-            {
-                double expPct = Math.Clamp((double)_currentRecord.ExpectedCacheableTokens / totalEst * 100.0, 0.0, 100.0);
-                return $"~{expPct:0.0}%";
-            }
-            return "0.0%";
-        }
-    }
-
     public string HydrationSegmentSummary
     {
         get
@@ -125,12 +105,6 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         }
     }
 
-    [GenProp]
-    private string _astPercentDisplay = "0.0%";
-
-    [GenProp]
-    private string _filesPercentDisplay = "0.0%";
-    
     public PromptCompositionViewModel(
         IClipboardService clipboard, IPrefixHashTracker? hashTracker = null, JournalCompactionViewModel? journal = null)
     {
@@ -157,8 +131,12 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         return ReferenceEquals(name, record.PhaseName) ? record : record with { PhaseName = name };
     }
 
+    /// <summary>A new run starts in the shown session: the prompts of the run it replaces, raised before they are cleared.</summary>
+    public event Action<IReadOnlyList<PromptCompositionRecord>>? RunReplaced;
+
     public void ResetForNewRun()
     {
+        if (PhaseCompositions.Count > 0) RunReplaced?.Invoke(PhaseCompositions.ToList());
         PhaseCompositions.Clear();
         _currentRecord = null;
         RefreshDisplayedSegments();
@@ -229,8 +207,24 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         SelectPhaseRecord(target, forceRefresh: true);
     }
 
-    public void UpdateActualCachedTokens(string phaseId, int actualCachedTokens) =>
-        ReplacePhaseRecord(phaseId, record => WithActualCachedTokens(record, actualCachedTokens));
+    /// <summary>Puts a finished call's figures on the record of its phase (see <see cref="WithCallUsage"/>).</summary>
+    public void UpdateCallUsage(string phaseId, TokenUsageInfo usage, int contextWindow) =>
+        ReplacePhaseRecord(phaseId, record => WithCallUsage(record, usage, contextWindow));
+
+    /// <summary>
+    /// <paramref name="record"/> with what its finished call used, the cache verdict that gives, and the context window
+    /// of the run's profile.
+    /// </summary>
+    public static PromptCompositionRecord WithCallUsage(PromptCompositionRecord record, TokenUsageInfo usage, int contextWindow)
+    {
+        ArgumentNullException.ThrowIfNull(usage);
+        return WithActualCachedTokens(record, usage.CachedTokens) with
+        {
+            InputTokens = Math.Max(0, usage.InputTokens),
+            OutputTokens = Math.Max(0, usage.OutputTokens),
+            ContextWindow = Math.Max(0, contextWindow)
+        };
+    }
 
     /// <summary><paramref name="record"/> with the provider's cached token count and the cache verdict it gives.</summary>
     public static PromptCompositionRecord WithActualCachedTokens(PromptCompositionRecord record, int actualCachedTokens)
@@ -399,24 +393,14 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
             ?? Segments.FirstOrDefault(s => s.Id == LegacyRunContextSegmentId)
             ?? Segments.FirstOrDefault();
 
-        AstPercentDisplay = FormatSegmentPercent(StructureSegmentId);
-        FilesPercentDisplay = FormatSegmentPercent(SourceCodeSegmentId);
-
         OnPropertyChanged(nameof(VialSegments));
         OnPropertyChanged(nameof(Segments));
         OnPropertyChanged(nameof(SelectedSegment));
     }
 
-    private const string StructureSegmentId = "RA";
     private const string SourceCodeSegmentId = "RC";
     // Records persisted before the run context was split keep their single combined segment.
     private const string LegacyRunContextSegmentId = "R";
-
-    private string FormatSegmentPercent(string segmentId)
-    {
-        var seg = Segments.FirstOrDefault(s => string.Equals(s.Id, segmentId, StringComparison.OrdinalIgnoreCase));
-        return $"{seg?.PercentOfTotal ?? 0.0:0.0}%";
-    }
 
     private void NotifyMetricsChanged()
     {
@@ -432,7 +416,6 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalEstimatedTokens));
         OnPropertyChanged(nameof(TotalContextBytes));
         OnPropertyChanged(nameof(TotalContextSizeDisplay));        
-        OnPropertyChanged(nameof(CacheHitRatioDisplay));
         OnPropertyChanged(nameof(HydrationSegmentSummary));
     }
 }

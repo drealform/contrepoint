@@ -89,10 +89,9 @@ public sealed class MutationVertexDetailTests
     [Fact]
     public void BuildGraph_AutoExpandsByMutationKindThreshold_AndRestoreCollapsesSettled()
     {
-        var original = UserSettingsManager.Instance.Current.DefaultMutationExpandThreshold;
-        try
+        var settings = TestSettings.NewManager();
         {
-            UserSettingsManager.Instance.Current.DefaultMutationExpandThreshold = MutationExpandThreshold.Presentation;
+            settings.Current.DefaultMutationExpandThreshold = MutationExpandThreshold.Presentation;
 
             var plan = new ChangeSet(
                 ChallengeLevel: "Moderate",
@@ -108,7 +107,7 @@ public sealed class MutationVertexDetailTests
                     new MutationTarget("m-null", "src/B.cs", "Legacy", "Old", MutationAction.ReplaceSymbol, "void Old()")
                 });
 
-            var builder = new StagingGraphBuilder();
+            var builder = new StagingGraphBuilder(settings);
             var handler = new StubActionHandler();
             var (graph, mutations) = builder.BuildGraph(plan, handler);
 
@@ -134,10 +133,6 @@ public sealed class MutationVertexDetailTests
 
             StagingGraphSnapshotHandler.Restore(graph, snapshot, new MutationQueueStore());
             Assert.False(core.IsDetailExpanded);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.DefaultMutationExpandThreshold = original;
         }
     }
 

@@ -9,7 +9,7 @@ using WonderBuild.Core.Llm;
 
 namespace WonderBuild.Core.Configuration;
 
-public sealed class UserSettingsManager
+public sealed class UserSettingsManager : IUserSettingsSource
 {
     private static readonly Lazy<UserSettingsManager> _lazy = new(() => new UserSettingsManager(BrainLaunchOptions.Current.ProfileRoot));
     public static UserSettingsManager Instance => _lazy.Value;

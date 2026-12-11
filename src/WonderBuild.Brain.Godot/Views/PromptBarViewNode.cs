@@ -16,7 +16,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Bottom LLM Prompt Composition &amp; Execution Bar for Godot 4.7, mirroring the WPF PromptBarView,
+/// Bottom LLM Prompt Composition &amp; Execution Bar for Godot, mirroring the WPF PromptBarView,
 /// PromptModeHeaderView and PromptActionBarView: external mode header (Task/Ask segments, Scope dropdown with Quick mode, status),
 /// unified prompt container (auto-expanding input, attachment chips, attach/context pill, context-window ring,
 /// model &amp; effort popup) and the Dagaz focus (drawn by PromptBarDagazGlyph, as the WPF Path) / Tiwaz `ᛏ` launch actions with particle burst.
@@ -54,8 +54,6 @@ public partial class PromptBarViewNode : PanelContainer
     private static Color PopoverEmpty => WpfColors.TextMuted;
     private static Color PopoverTrack => WpfColors.ControlDarkBackground;
     private static readonly Color PopoverFill = GodotStyleFactory.ParseHex("#3B82F6");
-    private static Color AstPercentColor => WpfColors.AccentSuccess;
-    private static Color FilesPercentColor => WpfColors.AccentWarning;
     private static Color ChipBg => WpfColors.SecondaryButtonBackground;
     private static Color ChipBorder => WpfColors.BorderMuted;
     private static Color SizeBadgeBg => WpfColors.ControlDarkBackground;
@@ -178,6 +176,7 @@ public partial class PromptBarViewNode : PanelContainer
         _agentConfig = viewModel.AgentConfig ?? throw new InvalidOperationException("MainWindowViewModel.AgentConfig is required by the prompt bar.");
         _attachmentTray = viewModel.PromptExecution?.AttachmentTray ?? throw new InvalidOperationException("PromptExecution.AttachmentTray is required by the prompt bar.");
         _tokenBudget = viewModel.TokenBudget ?? throw new InvalidOperationException("MainWindowViewModel.TokenBudget is required by the prompt bar.");
+        _contextWindow = viewModel.ContextWindow ?? throw new InvalidOperationException("MainWindowViewModel.ContextWindow is required by the prompt bar.");
 
         _modelEffortPicker.Bind(_agentConfig, () => _viewModel is { CanConfigurePrompt: true });
         _scopePicker.Bind(_agentConfig, () => _viewModel is { CanConfigurePrompt: true });
@@ -193,6 +192,7 @@ public partial class PromptBarViewNode : PanelContainer
         _attachmentTray.PropertyChanged += OnAttachmentTrayPropertyChanged;
         _attachmentTray.Items.CollectionChanged += OnAttachmentsCollectionChanged;
         _tokenBudget.PropertyChanged += OnTokenBudgetPropertyChanged;
+        _contextWindow.PropertyChanged += OnContextWindowChanged;
         _focusFirstCommand = _viewModel.FocusFirstMutationCommand;
         _focusFirstCommand.CanExecuteChanged += OnFocusFirstCanExecuteChanged;
 
@@ -210,6 +210,13 @@ public partial class PromptBarViewNode : PanelContainer
         CancelDictation();
         _createDictation = null;
         ShowDictationStatus(string.Empty);
+
+        if (_contextPopup is { Visible: true }) _contextPopup.Hide();
+        if (_contextWindow != null)
+        {
+            _contextWindow.PropertyChanged -= OnContextWindowChanged;
+            _contextWindow = null;
+        }
 
         if (_tokenBudget != null)
         {
@@ -336,6 +343,7 @@ public partial class PromptBarViewNode : PanelContainer
         _stopBtn.Pressed += OnStopPressed;
 
         _contextRing.TooltipFactory = BuildContextWindowPopover;
+        _contextRing.Pressed += OnContextRingPressed;
 
         AttachJuice(_taskModeBtn, _bugModeBtn, _askModeBtn, _planModeBtn, _attachBtn, _openFileBtn, _scopeMenuButton, _hydrationFilesBtn, _focusFirstBtn, _dictateBtn);
         _vfxTeardowns.Add(GodotVfxHelper.AttachButtonJuice(_sendBtn, 0.94f));
@@ -373,6 +381,8 @@ public partial class PromptBarViewNode : PanelContainer
         _stopBtn.Pressed -= OnStopPressed;
 
         _contextRing.TooltipFactory = null;
+        _contextRing.Pressed -= OnContextRingPressed;
+        DisposeContextPopup();
     }
 
     private void AttachJuice(params Button[] buttons)

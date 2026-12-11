@@ -10,7 +10,7 @@ using WonderBuild.Presentation.Common.Interop;
 
 namespace WonderBuild.Brain.Godot.Adapters;
 
-/// <summary>Host window requests for Godot 4.7: focus, focus host editor, and close. The Brain is a standalone window; it never docks.</summary>
+/// <summary>Host window requests for Godot: focus, focus host editor, and close. The Brain is a standalone window; it never docks.</summary>
 public sealed class GodotHostDockingService : IHostDockingService
 {
     private readonly Func<Window?> _windowAccessor;
@@ -31,10 +31,17 @@ public sealed class GodotHostDockingService : IHostDockingService
     // DisplayServer can only be read on the main thread, but FocusHost is often called from a pool thread (an await
     // with ConfigureAwait(false)), so the backend is read once on the main thread and kept.
     private string? _displayBackend;
+    private readonly Action<string, string>? _notifyIfUnfocused;
+    // One notice a run for each reason the app steps aside.
+    private int _pasteNoticeShown;
+    private int _showCodeNoticeShown;
+    // The window's mode before it stepped aside for a paste, so coming back restores a maximized window as maximized.
+    private Window.ModeEnum? _modeBeforeStepAside;
 
-    public GodotHostDockingService(Func<Window?> windowAccessor, Action requestClose, IEditorPeripheral peripheral, bool suppressFocusRequests = false, Func<Task<bool>>? confirmClose = null)
+    public GodotHostDockingService(Func<Window?> windowAccessor, Action requestClose, IEditorPeripheral peripheral, bool suppressFocusRequests = false, Func<Task<bool>>? confirmClose = null, Action<string, string>? notifyIfUnfocused = null)
     {
         _confirmClose = confirmClose;
+        _notifyIfUnfocused = notifyIfUnfocused;
         _windowAccessor = windowAccessor ?? throw new ArgumentNullException(nameof(windowAccessor));
         _requestClose = requestClose ?? throw new ArgumentNullException(nameof(requestClose));
         _peripheral = peripheral ?? throw new ArgumentNullException(nameof(peripheral));
@@ -145,8 +152,9 @@ public sealed class GodotHostDockingService : IHostDockingService
 
             if (window != null && GodotObject.IsInstanceValid(window) && window.Mode == Window.ModeEnum.Minimized)
             {
-                window.Mode = Window.ModeEnum.Windowed;
+                window.Mode = _modeBeforeStepAside is { } before && before != Window.ModeEnum.Minimized ? before : Window.ModeEnum.Windowed;
             }
+            _modeBeforeStepAside = null;
 
             DisplayServer.WindowMoveToForeground(windowId);
             if (!DisplayServer.WindowIsFocused(windowId))
@@ -247,13 +255,85 @@ public sealed class GodotHostDockingService : IHostDockingService
             return;
         }
 
+        if (await TryActivateWithTokenAsync(activationToken, ct).ConfigureAwait(false)) return;
+
+        ct.ThrowIfCancellationRequested();
+        FocusHost();
+    }
+
+    /// <inheritdoc/>
+    public async Task FocusHostOrStepAsideAsync(string? activationToken, bool forPaste, CancellationToken ct = default)
+    {
+        if (!OperatingSystem.IsLinux() || _suppressFocusRequests || !IsWaylandSession())
+        {
+            await FocusHostAsync(activationToken, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (activationToken != null && await TryActivateWithTokenAsync(activationToken, ct).ConfigureAwait(false)) return;
+        ct.ThrowIfCancellationRequested();
+
+        string? workspace;
+        HostEditorProfile profile;
+        lock (_windowGate) (workspace, profile) = (_workspaceName, _hostProfile);
+        string? backend = Volatile.Read(ref _displayBackend);
+        bool focused;
+        try
+        {
+            focused = await Task.Run(() => UnixHostWindowFocus.FocusHostWindow(workspace, backend, profile), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Debug(ex, "[GodotHostDocking] Failed to focus host editor window.");
+            focused = false;
+        }
+        if (focused) return;
+
+        // GNOME on Wayland lets no app raise another's window, and stock VS Code takes no activation token: the app
+        // steps aside instead, so the desktop gives the focus to the window below it, normally the editor.
+        Callable.From(() => StepAside(forPaste)).CallDeferred();
+    }
+
+    private static bool IsWaylandSession() =>
+        !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
+        string.Equals(System.Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+
+    private void StepAside(bool forPaste)
+    {
+        try
+        {
+            var window = _windowAccessor();
+            if (window == null || !GodotObject.IsInstanceValid(window) || window.Mode == Window.ModeEnum.Minimized) return;
+
+            _modeBeforeStepAside = window.Mode;
+            window.Mode = Window.ModeEnum.Minimized;
+            Log.Information("[GodotHostDocking] The desktop does not let the app bring the editor forward: the app stepped aside ({Purpose}).",
+                forPaste ? "for the paste" : "to show the editor");
+
+            // Once a run, and only when the focus went somewhere: the minimize has to settle before the app is unfocused.
+            if (_notifyIfUnfocused != null && Interlocked.Exchange(ref forPaste ? ref _pasteNoticeShown : ref _showCodeNoticeShown, 1) == 0)
+            {
+                window.GetTree()?.CreateTimer(0.5).Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() => _notifyIfUnfocused(
+                    forPaste ? "Paste the change in your editor" : "The code is open in your editor",
+                    "This desktop does not let Contrepoint bring the editor forward, so the app stepped aside. If the editor is not in front, click it"
+                        + (forPaste ? ", then press Ctrl+V." : "."))));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "[GodotHostDocking] Failed to step aside.");
+        }
+    }
+
+    /// <summary>Hands the token to the editor; true when the editor came forward with it. Ends an unused token.</summary>
+    private async Task<bool> TryActivateWithTokenAsync(string activationToken, CancellationToken ct)
+    {
         bool activated = false;
         try
         {
             ct.ThrowIfCancellationRequested();
             activated = await _peripheral.ActivateWindowAsync(activationToken, ct).ConfigureAwait(false);
-            if (activated) return;
-            Log.Debug("[GodotHostDocking] The editor declined the Linux activation request.");
+            if (!activated) Log.Debug("[GodotHostDocking] The editor declined the Linux activation request.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -261,12 +341,11 @@ public sealed class GodotHostDockingService : IHostDockingService
         }
         finally
         {
-            // An unused token keeps the desktop's busy cursor until its timeout. Ending a used one is harmless.
-            if (!activated) CancelHostActivation(activationToken);
+            // An unused token keeps the desktop's busy cursor until its timeout; ending a used one is harmless. The
+            // editor may also come forward without using it (VS Code raised by its command line under XWayland).
+            CancelHostActivation(activationToken);
         }
-
-        ct.ThrowIfCancellationRequested();
-        FocusHost();
+        return activated;
     }
 
     public void CancelHostActivation(string? activationToken)

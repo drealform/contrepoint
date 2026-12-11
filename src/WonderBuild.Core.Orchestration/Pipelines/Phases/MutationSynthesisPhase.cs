@@ -59,7 +59,7 @@ public sealed class MutationSynthesisPhase
         var strategy = mode == MutationSynthesisMode.Batch ? _batchStrategy : _parallelStrategy;
         // A lone alternative is staged in the direct scope, just like direct changes.
         string? scopeId = outline.Alternatives is { Count: > 1 }
-            ? TaskPlanningPhase.SelectSynthesisAlternative(outline)?.Id?.Trim()
+            ? DesignPhase.SelectSynthesisAlternative(outline)?.Id?.Trim()
             : ScopedMutationId.DirectScope;
 
         await foreach (var progress in strategy.SynthesizeAsync(
@@ -86,8 +86,8 @@ public sealed class MutationSynthesisPhase
     }
 
     /// <summary>
-    /// Backward-compatible overload for branch re-synthesis without attachments. That happens outside a pipeline run,
-    /// so it uses the current synthesis mode.
+    /// Overload for branch re-synthesis without attachments. That happens outside a pipeline run, so the caller passes
+    /// the current synthesis mode.
     /// </summary>
     public IAsyncEnumerable<PromptExecutionProgress> ExecuteAsync(
         ILlmClient client,
@@ -101,6 +101,7 @@ public sealed class MutationSynthesisPhase
         string? cachedContentName,
         Dictionary<string, string> snippetLookup,
         string? reasoningEffort,
+        MutationSynthesisMode synthesisMode,
         CancellationToken ct)
     {
         return ExecuteAsync(
@@ -116,7 +117,7 @@ public sealed class MutationSynthesisPhase
             cachedContentName,
             snippetLookup,
             reasoningEffort,
-            UserSettingsManager.Instance.Current.MutationSynthesisMode,
+            synthesisMode,
             ct);
     }
 }

@@ -64,7 +64,8 @@ public static class BenchmarkLeaderboard
         IReadOnlyList<BenchmarkFixture> currentFixtures,
         string group = AllGroups,
         string thinkingLevel = AllLevels,
-        BenchmarkLeaderboardMetric rankBy = BenchmarkLeaderboardMetric.Quality)
+        BenchmarkLeaderboardMetric rankBy = BenchmarkLeaderboardMetric.Quality,
+        DateTime? countSinceUtc = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(currentFixtures);
@@ -83,7 +84,10 @@ public static class BenchmarkLeaderboard
             if (!IsAll(thinkingLevel) && !string.Equals(level, thinkingLevel, StringComparison.OrdinalIgnoreCase)) continue;
             if (groupFixtures.Count == 0) continue;
 
-            string? reason = LeftOutReason(run, groupFixtures, out var cases);
+            List<BenchmarkCaseResult> cases = new();
+            string? reason = run.ExecutedAtUtc < countSinceUtc
+                ? "run{s} from before the leaderboard reset"
+                : LeftOutReason(run, groupFixtures, out cases);
             if (reason != null)
             {
                 leftOut[reason] = leftOut.GetValueOrDefault(reason) + 1;

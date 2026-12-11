@@ -19,7 +19,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Interactive 2D Celestial Graph &amp; Heliocentric Solar System viewport for Godot 4.7.
+/// Interactive 2D Celestial Graph &amp; Heliocentric Solar System viewport for Godot.
 /// Features a custom shader celestial coordinate grid, smooth Tween camera pan/zoom,
 /// dashed Bezier DAG filaments with traveling energy pulses, and vertex plates mirroring the WPF graph templates.
 /// </summary>

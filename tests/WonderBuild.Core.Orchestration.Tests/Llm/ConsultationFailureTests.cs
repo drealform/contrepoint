@@ -74,13 +74,13 @@ public sealed class ConsultationFailureTests
             GetActiveEditorContextHandler = _ => Task.FromResult<ActiveFileData?>(null),
             GetWorkspaceKnowledgeHandler = _ => Task.FromResult<IReadOnlyList<WorkspaceKnowledgeFile>>(Array.Empty<WorkspaceKnowledgeFile>()),
         };
-        return new PromptExecutionEngine(FactoryWith(_profile.ProfileName, _client), TestPrompts.Catalog, editor, astSource: new WorkspaceSymbolContextSource(editor));
+        return new PromptExecutionEngine(FactoryWith(_profile.ProfileName, _client), TestPrompts.Catalog, TestSettings.NewManager(), editor, astSource: new WorkspaceSymbolContextSource(editor));
     }
 
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the run off the network.
     private static LlmServiceFactory FactoryWith(string profileName, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         ((ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profileName] = client;

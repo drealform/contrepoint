@@ -95,6 +95,10 @@ public partial class BrainGodotRoot
                 return svc;
             });
 
+            var quickAddService = new GodotQuickAddModelDialogService(dispatcher);
+            quickAddService.RegisterModalHost(isFirstStart => EnsureQuickAddModal().ShowAsync(isFirstStart));
+            services.AddSingleton<IQuickAddModelDialogService>(quickAddService);
+
             var commitDialogService = new GodotCommitDialogService(dispatcher);
             commitDialogService.RegisterModalHost(vm => EnsureCommitDialogModal().OpenModal(vm));
             services.AddSingleton<ICommitDialogService>(commitDialogService);
@@ -115,7 +119,8 @@ public partial class BrainGodotRoot
                 CloseFromHost,
                 sp.GetRequiredService<IEditorPeripheral>(),
                 suppressFocusRequests: BrainLaunchOptions.Current.IsAutomationEnabled,
-                confirmClose: ConfirmExitAsync));
+                confirmClose: ConfirmExitAsync,
+                notifyIfUnfocused: (title, message) => sp.GetService<IDesktopNotificationService>()?.NotifyIfUnfocused(title, message)));
             services.AddSingleton<IFileFolderPickerService, GodotFileFolderPickerService>();
 
             var quickAskService = new GodotQuickAskWindowService(dispatcher);
@@ -157,8 +162,8 @@ public partial class BrainGodotRoot
                     _taskStrip.RefreshFontSizes();
                 }
                 themeService.ApplyTheme(settings.GraphTheme);
-                _stagingGraphView.ApplyVisualEffects(!settings.DisableVisualEffects);
-                _architectureView?.ApplyVisualEffects(!settings.DisableVisualEffects);
+                _stagingGraphView.ApplyVisualEffects(!settings.DisableVisualEffects && !WonderBuild.Presentation.Common.VisualEffects.SoftwareRendering);
+                _architectureView?.ApplyVisualEffects(!settings.DisableVisualEffects && !WonderBuild.Presentation.Common.VisualEffects.SoftwareRendering);
                 _stagingGraphView.ApplyEdgeEffects(!settings.DisableEdgeEffects);
                 _architectureView?.ApplyEdgeEffects(!settings.DisableEdgeEffects);
                 ApplyArchitectureTabVisibility(settings.EnableArchitectureDag);
@@ -167,7 +172,7 @@ public partial class BrainGodotRoot
         }
         catch (Exception ex)
         {
-            Log.Fatal(ex, "[BrainGodotRoot] Failed to initialize Godot 4.7 Brain UI.");
+            Log.Fatal(ex, "[BrainGodotRoot] Failed to initialize Godot Brain UI.");
             throw;
         }
     }

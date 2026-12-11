@@ -50,6 +50,8 @@ public sealed partial class ModelBenchmarkModalViewNode
         GodotStyleFactory.ApplyWpfButton(_rejudgeFlaggedBtn, WpfButtonKind.Secondary, padX: 10, padY: 3, fontSize: BodySize);
         GodotStyleFactory.ApplyWpfButton(_copyBtn, WpfButtonKind.Secondary, padX: 12, padY: 4, fontSize: BodySize);
         GodotStyleFactory.ApplyWpfButton(_closeBtn, WpfButtonKind.Secondary, padX: 16, padY: 4, fontSize: BodySize);
+        GodotStyleFactory.ApplyWpfButton(_boardResetBtn, WpfButtonKind.Secondary, padX: 10, padY: 3, fontSize: BodySize);
+        GodotStyleFactory.ApplyWpfButton(_boardCountAllBtn, WpfButtonKind.Secondary, padX: 10, padY: 3, fontSize: BodySize);
 
         foreach (var opt in _dropdowns)
         {
@@ -503,6 +505,7 @@ public sealed partial class ModelBenchmarkModalViewNode
         _boardChart.Visible = rows.Count > 0;
         _boardEmptyLabel.Visible = rows.Count == 0;
         _boardNote.Text = _viewModel.LeaderboardNote;
+        _boardCountAllBtn.Visible = _viewModel.HasLeaderboardReset;
 
         foreach (Node child in _boardLegend.GetChildren())
         {

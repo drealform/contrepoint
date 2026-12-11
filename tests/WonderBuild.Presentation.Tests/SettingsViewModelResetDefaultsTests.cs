@@ -45,7 +45,7 @@ public sealed class SettingsViewModelResetDefaultsTests : IDisposable
 
     private SettingsViewModel Build(IUserConfirmationService? confirmation)
     {
-        var vm = new SettingsViewModel(new LlmServiceFactory(), new ISettingsSectionViewModel[] { _pipeline, _prompts, _profiles }, Manager, confirmation);
+        var vm = new SettingsViewModel(new LlmServiceFactory(Manager), new ISettingsSectionViewModel[] { _pipeline, _prompts, _profiles }, Manager, confirmation);
         _profiles.LoadFrom(new UserSettings
         {
             ActiveProfileName = "Mine",

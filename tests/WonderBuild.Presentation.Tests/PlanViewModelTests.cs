@@ -27,7 +27,7 @@ public sealed class PlanViewModelTests : IDisposable
         _plans = new PlanCoordinator(_store, _executor, new NoSessions(), _executor, new NoPredecessorDelta(),
             new FixedPlanStartPolicy(new SequentialStartPolicy()), new NoPlanCompletionCheck());
         _history = new FakeHistory(_session);
-        _vm = new PlanViewModel(_plans, new PlanDrafts(_store, _plans), _drafts, new ImmediateDispatcher(), _history, new ObservableCollection<string> { "Flash", "Pro" }, saveDelay: TimeSpan.FromMilliseconds(25));
+        _vm = new PlanViewModel(_plans, new PlanDrafts(_store, _plans), _drafts, new ImmediateDispatcher(), _history, new ObservableCollection<string> { "Flash", "Pro" }, TestSettings.NewManager(), saveDelay: TimeSpan.FromMilliseconds(25));
     }
 
     public void Dispose()
@@ -250,7 +250,9 @@ public sealed class PlanViewModelTests : IDisposable
 
         Assert.True(_vm.IsApproved);
         Assert.All(_vm.Tasks, t => Assert.False(t.IsEditable));
-        Assert.Equal(new[] { "Add OutlineCache.", "Read outlines through OutlineCache.", "Test OutlineCache eviction.", "Document the cache." }, _executor.Ran);
+        // Every task but the last is told to keep to its step.
+        string scoped(string prompt) => PlanTaskPrompt.Compose(prompt, null, hasLaterTasks: true);
+        Assert.Equal(new[] { scoped("Add OutlineCache."), scoped("Read outlines through OutlineCache."), scoped("Test OutlineCache eviction."), "Document the cache." }, _executor.Ran);
         Assert.All(_vm.Tasks, t => Assert.Equal(PlanTaskStatus.Applied, t.Status));
         Assert.Equal(PlanState.Approved, (await _store.GetPlanAsync(received.PlanId))!.State);
         Assert.Equal("Flash", _executor.Runs[0].ProfileName);
@@ -586,7 +588,7 @@ public sealed class PlanViewModelTests : IDisposable
     {
         var confirmation = new FakeConfirmation(confirmed);
         using var vm = new PlanViewModel(_plans, new PlanDrafts(_store, _plans), _drafts, new ImmediateDispatcher(), _history,
-            new ObservableCollection<string> { "Flash" }, confirmation: confirmation);
+            new ObservableCollection<string> { "Flash" }, TestSettings.NewManager(), confirmation: confirmation);
         var staged = PlanTestData.Task(0, "Staged", PlanTaskStatus.Staged, taskRecordId: Guid.NewGuid(), title: "Staged");
         var plan = PlanTestData.Plan(new[] { staged }, sessionId: _session, state: PlanState.Approved);
         await _store.SavePlanAsync(plan);
@@ -896,7 +898,7 @@ public sealed class PlanViewModelTests : IDisposable
             new FixedPlanStartPolicy(new SequentialStartPolicy()), new NoPlanCompletionCheck());
         var history = new FakeHistory(Guid.NewGuid());
         using var vm = new PlanViewModel(plans, new PlanDrafts(gated, plans), _drafts, new ImmediateDispatcher(), history,
-            new ObservableCollection<string> { "Flash" });
+            new ObservableCollection<string> { "Flash" }, TestSettings.NewManager());
         await SettledAsync(vm);
 
         history.ActiveSessionId = a;

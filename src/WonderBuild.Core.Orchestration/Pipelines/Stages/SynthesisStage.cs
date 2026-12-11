@@ -201,21 +201,25 @@ internal sealed class SynthesisStage : IPipelineStage
         if (changed.Count == 0) return null;
 
         string? failed = null;
+        // Projects the editor had not loaded: from this lookup, else from Phase 0's (the user chose to go on without them).
+        string? missing = run.MissingUsages;
         var symbols = PlannedCallerCheck.SymbolsToLookUp(allTargets, run.LookedUpUsageSymbols);
         if (symbols.Count > 0)
         {
             var (payload, failure) = await _excerpts.LookUpAsync(symbols, ct).ConfigureAwait(false);
             if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(symbols, payload.Excerpts));
             else if (failure != null) failed = $" (the lookup of {string.Join(", ", symbols)} failed: {failure})";
+            if (payload?.LanguageIndex is { UnloadedProjects.Count: > 0 } index) missing = ReferenceExcerptPhase.IndexSummary(index);
         }
 
         var check = PlannedCallerCheck.Evaluate(run.UsageExcerpts, allTargets, RunContextExpander.WorkspaceRoots(run.SymbolMap));
-        if (check.Callers == null) return $"Usages of {string.Join(", ", changed)}: none outside the plan{failed}.";
+        if (check.Callers == null) return PlannedCallerCheck.NoneOutsideThePlan(changed, missing, failed);
 
         outcome.PlannedCallers = _prompts.Format(PromptIds.TaskSynthesisPlannedCallers, ("callers", check.Callers));
         foreach (var (id, warning) in check.Warnings) outcome.CallerWarnings[id] = warning;
         Serilog.Log.Warning("[PLANNED CALLERS] {Count} usage(s) outside the plan: {Warnings}", check.UncoveredCount, check.Warnings.Values);
-        return $"{check.UncoveredCount} usage(s) of {string.Join(", ", changed)} outside the plan: shown to the code step to keep them compiling; " +
+        string unknown = missing == null ? string.Empty : $" ({missing}, so usages there are unknown)";
+        return $"{check.UncoveredCount} usage(s) of {string.Join(", ", changed)} outside the plan{unknown}: shown to the code step to keep them compiling; " +
                string.Join(" | ", check.Warnings.Values) + (failed ?? string.Empty);
     }
 
@@ -239,7 +243,7 @@ internal sealed class SynthesisStage : IPipelineStage
             codegen.Effort,
             run.Settings.MutationSynthesisMode,
             ct,
-            run.PlanningChat,
+            run.DesignChat,
             // Code generation gets the pinned invariants and target folders plus the invariants of the nodes these changes
             // land on (compact, repeated per call), then the callers outside the plan: this text goes into every call's
             // own tail, fresh or continuing the planning chat, which only adds new files from the run context.
@@ -309,7 +313,7 @@ internal sealed class SynthesisStage : IPipelineStage
         }
 
         string why = phase1Cached ? $"Phase 2 cannot reuse Phase 1's prompt cache: {mismatch}" : "Phase 1 did not cache the run context";
-        if (PlanningStage.UsesPromptCacheForRunContext(model.Profile) && !string.IsNullOrWhiteSpace(run.RunSegment.R0_BaseContext))
+        if (DesignStage.UsesPromptCacheForRunContext(model.Profile) && !string.IsNullOrWhiteSpace(run.RunSegment.R0_BaseContext))
         {
             string outline = run.Settings.NarrowPhase2Outline ? " with a narrowed outline" : string.Empty;
             return new RunContextCache(RunContextCacheMode.Own, $"{why}. Phase 2 caches its own calls{outline}.");

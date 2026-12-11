@@ -160,4 +160,16 @@ public sealed class PlannedCallerCheckTests
         Assert.Equal("consumes not found: X; callers outside the plan: a.cs", merged["ipc"]);
         Assert.Equal("callers outside the plan: b.cs", merged["phase"]);
     }
+    [Fact]
+    public void NoneOutsideThePlan_SaysUsagesAreUnknown_WhenProjectsWereNotLoaded()
+    {
+        var changed = new[] { "SourceCodeFormatter.Normalize" };
+
+        string clean = PlannedCallerCheck.NoneOutsideThePlan(changed, missingUsages: null, failed: null);
+        string unknown = PlannedCallerCheck.NoneOutsideThePlan(changed, "the editor has not loaded 3 of 24 C# projects", failed: null);
+
+        Assert.Equal("Usages of SourceCodeFormatter.Normalize: none outside the plan.", clean);
+        Assert.DoesNotContain("none outside the plan", unknown);
+        Assert.Contains("none found outside the plan, but the editor has not loaded 3 of 24 C# projects, so usages there are unknown", unknown);
+    }
 }

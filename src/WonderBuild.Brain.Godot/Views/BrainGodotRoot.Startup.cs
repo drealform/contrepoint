@@ -51,18 +51,18 @@ public partial class BrainGodotRoot
             if (options.IsSelfTest)
             {
                 GD.PrintErr($"SELF-TEST FAILED: the app did not start: {ex.Message}");
-                GetTree().Quit(SelfTestFailedExitCode);
+                QuitApp(SelfTestFailedExitCode);
                 return;
             }
             if (options.IsUnattended)
             {
                 // Nobody is there to close an alert (WB_UNATTENDED=1): report and exit like WPF does.
                 GD.PrintErr($"STARTUP FAILED: {ex.Message}");
-                GetTree().Quit(SelfTestFailedExitCode);
+                QuitApp(SelfTestFailedExitCode);
                 return;
             }
             OS.Alert($"{ex.Message}\n\nLogs: {AppLogger.LogPath}", "Contrepoint – startup failed");
-            GetTree().Quit(1);
+            QuitApp(1);
         }
     }
 
@@ -80,7 +80,7 @@ public partial class BrainGodotRoot
             cancellationToken.ThrowIfCancellationRequested();
             if (choice == InstanceConflictChoice.Exit)
             {
-                GetTree().Quit();
+                QuitApp();
                 return;
             }
         }
@@ -102,7 +102,7 @@ public partial class BrainGodotRoot
         if (!await LoadPromptsAsync(options, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            GetTree().Quit();
+            QuitApp();
             return;
         }
         cancellationToken.ThrowIfCancellationRequested();
@@ -135,7 +135,7 @@ public partial class BrainGodotRoot
         {
             Log.Error("[SelfTest] Failed: {Problem}", startupProblem);
             GD.PrintErr($"SELF-TEST FAILED: {startupProblem}");
-            GetTree().Quit(SelfTestFailedExitCode);
+            QuitApp(SelfTestFailedExitCode);
             return;
         }
 
@@ -146,13 +146,13 @@ public partial class BrainGodotRoot
                 ? "[SelfTest] Passed: started (key store not checked)."
                 : "[SelfTest] Passed: started, and the key store kept, read and deleted a probe key.");
             GD.Print("SELF-TEST PASSED");
-            GetTree().Quit(0);
+            QuitApp(0);
         }
         else
         {
             Log.Error("[SelfTest] Failed: the key store: {Problem}", keyStoreProblem);
             GD.PrintErr($"SELF-TEST FAILED: the key store: {keyStoreProblem}");
-            GetTree().Quit(SelfTestFailedExitCode);
+            QuitApp(SelfTestFailedExitCode);
         }
     }
 

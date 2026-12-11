@@ -60,7 +60,7 @@ public sealed partial class SessionHistoryViewModel
                 }
                 else
                 {
-                    TaskTabs.Add(new TaskTabViewModel(task) { TimelineTheme = UserSettingsManager.Instance.Current.GraphTheme });
+                    TaskTabs.Add(new TaskTabViewModel(task) { TimelineTheme = _settings.Current.GraphTheme });
                 }
 
                 var viewingId = _historyBridge.CurrentViewingTaskId ?? task.Id;

@@ -35,7 +35,10 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddBrainPresentation(this IServiceCollection services)
     {
         // 1. Core Configuration, Caching & AST Services
-        services.AddSingleton(UserSettingsManager.Instance);
+        // INVARIANT: one settings object per process, the app's UserSettingsManager.Instance; readers get it as
+        // IUserSettingsSource. TryAdd lets a test container bring its own (guarded by SettingsRegistrationTests).
+        services.TryAddSingleton(_ => UserSettingsManager.Instance);
+        services.TryAddSingleton<IUserSettingsSource>(sp => sp.GetRequiredService<UserSettingsManager>());
         services.AddSingleton<LlmServiceFactory>();
         services.AddSingleton<PromptCacheLedger>();
         services.AddSingleton<ConversationJournalCoordinator>();
@@ -84,6 +87,8 @@ public static class ServiceCollectionExtensions
             BenchmarkFixtureLoader.UserFixturesFolderIn(sp.GetRequiredService<UserSettingsManager>().AppFolder)));
         services.TryAddSingleton<BenchmarkSuiteRunner>();
         services.TryAddSingleton<IBenchmarkDialogService, NoOpBenchmarkDialogService>();
+        services.TryAddSingleton<IQuickAddModelDialogService, NoOpQuickAddModelDialogService>();
+        services.TryAddSingleton<FirstStartQuickAdd>();
         // Construct ModelBenchmarkViewModel via ActivatorUtilities rather than registering an IDisposable transient in
         // the root ServiceProvider (which would retain every opened window/VM until app exit).
         services.AddTransient<Func<ModelBenchmarkViewModel>>(sp =>
@@ -121,13 +126,14 @@ public static class ServiceCollectionExtensions
         {
             var exclusionRepo = sp.GetService<IWorkspaceExclusionRepository>();
             var peripheralSync = sp.GetService<IPeripheralSyncCoordinator>();
-            return new AgentConfigViewModel(sp.GetRequiredService<AgentProfileService>(), exclusionRepo, peripheralSync,
-                sp.GetRequiredService<UserSettingsManager>());
+            return new AgentConfigViewModel(sp.GetRequiredService<AgentProfileService>(), sp.GetRequiredService<UserSettingsManager>(),
+                exclusionRepo, peripheralSync);
         });
         services.AddSingleton(sp => new JournalCompactionViewModel(
             sp.GetRequiredService<JournalCompactor>(), sp.GetRequiredService<IUserConfirmationService>(),
             () => sp.GetRequiredService<IAgentProfileProvider>()));
         services.AddSingleton<PromptCompositionViewModel>();
+        services.AddSingleton<ContextWindowViewModel>();
         services.AddSingleton<DiagnosticConsoleViewModel>();
         services.TryAddSingleton<ILogAnalysisDialogService, NoOpLogAnalysisDialogService>();
         services.AddSingleton<SystemHealthViewModel>();
@@ -266,6 +272,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<IPlanHistorySource>(),
             sp.GetRequiredService<AgentConfigViewModel>().AvailableProfiles,
+            sp.GetRequiredService<UserSettingsManager>(),
             sp.GetService<IDiagnosticsLogSink>(),
             sp.GetService<IUserConfirmationService>()));
         // Quick Ask (docs/quick-ask.md): a question on the side, never part of a run or of history.

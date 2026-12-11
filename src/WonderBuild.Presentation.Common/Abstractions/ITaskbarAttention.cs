@@ -9,9 +9,9 @@ public interface ITaskbarAttention
 public static class TaskbarAttentionExtensions
 {
     /// <summary>Flashes when a Task's Phase 2 (coding) finished, unless the "Flash on Task Synthesized" setting is off; a missing service does nothing.</summary>
-    public static void FlashOnTaskSynthesizedIfEnabled(this ITaskbarAttention? attention)
+    public static void FlashOnTaskSynthesizedIfEnabled(this ITaskbarAttention? attention, WonderBuild.Core.Configuration.UserSettings settings)
     {
-        if (attention != null && WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.FlashOnTaskSynthesized)
+        if (attention != null && settings.FlashOnTaskSynthesized)
         {
             attention.FlashIfUnfocused();
         }

@@ -32,9 +32,6 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
     private string _ringDashArray = "0 100";
 
     [GenProp]
-    private double _progressBarFillWidth = 0.0;
-
-    [GenProp]
     private bool _hasProviderUsage;
 
     [GenProp]
@@ -50,6 +47,9 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
     private long _runtimeCachedTokens;
     private int _currentContextLimit = 16384;
     private string? _currentProfileName;
+
+    /// <summary>The context window the displays are measured against: the shown run's profile, or the selected one.</summary>
+    public int ContextLimit => _currentContextLimit > 0 ? _currentContextLimit : 16384;
 
     public long RuntimeInputTokens => _runtimeInputTokens + (_currentRunUsage?.InputTokens ?? 0);
     public long RuntimeOutputTokens => _runtimeOutputTokens + (_currentRunUsage?.OutputTokens ?? 0);
@@ -95,10 +95,10 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
     private void Display(TokenUsageInfo usage, int contextLimit, string? profileName)
     {
         _lastUsage = usage;
-        if (contextLimit > 0) _currentContextLimit = contextLimit;
+        SetContextLimit(contextLimit);
         if (profileName != null) _currentProfileName = profileName;
 
-        int limit = _currentContextLimit > 0 ? _currentContextLimit : 16384;
+        int limit = ContextLimit;
         int total = usage.TotalTokens > 0 ? usage.TotalTokens : (usage.InputTokens + usage.OutputTokens);
         double percentUsed = limit > 0 ? Math.Clamp((double)total / limit * 100.0, 0, 100) : 0;
 
@@ -141,7 +141,7 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
             return;
         }
 
-        int limit = _currentContextLimit > 0 ? _currentContextLimit : 16384;
+        int limit = ContextLimit;
         int total = _lastUsage is { TotalTokens: > 0 } u
             ? u.TotalTokens
             : estimatedTokens;
@@ -152,7 +152,7 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
 
     public void RefreshContextLimitDisplay(int contextLimit, string? profileName)
     {
-        if (contextLimit > 0) _currentContextLimit = contextLimit;
+        SetContextLimit(contextLimit);
         if (profileName != null) _currentProfileName = profileName;
 
         if (_lastUsage != null)
@@ -161,11 +161,10 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
             return;
         }
 
-        int limit = _currentContextLimit > 0 ? _currentContextLimit : 16384;
+        int limit = ContextLimit;
         string limitStr = FormatCompactTokens(limit);
         ContextUsagePercent = 0.0;
         RingDashArray = "0 100";
-        ProgressBarFillWidth = 0.0;
         ContextUsageDisplay = $"0 / {limitStr} (0.0%)";
         ContextUsageColor = "#4EC9B0";
         ContextUsageTooltip = $"Context Window Limit: {limit:N0} tokens\nProfile: {_currentProfileName ?? "Default"}";
@@ -190,7 +189,7 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
         {
             var window = limits.Windows[i];
             fullest = Math.Max(fullest, window.UsedPercent);
-            parts[i] = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{window.Name} {window.UsedPercent:0.#}%");
+            parts[i] = $"{window.Name} {window.UsedPercent:0.#}%";
         }
 
         ProviderUsageDisplay = string.Join(" · ", parts);
@@ -206,15 +205,21 @@ public sealed partial class TokenBudgetViewModel : ViewModelBase
         ContextUsagePercent = percentUsed;
         double visualRatio = total > 0 ? Math.Max(0.08, percentUsed / 100.0) : 0.0;
         RingDashArray = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(visualRatio * RingCircumferenceInThicknessUnits, 2)} 100");
-        ProgressBarFillWidth = total > 0 ? Math.Max(6.0, Math.Round((percentUsed / 100.0) * 204.0, 1)) : 0.0;
 
         ContextUsageDisplay = $"{usedStr}/{limitStr} ({percentUsed:0.0}%)";
         ContextUsageColor = percentUsed >= 90.0 ? "#F14C4C" : percentUsed >= 75.0 ? "#E5C07B" : "#38BDF8";
-        ContextUsageTooltip = $"Context Window: {total:N0} / {limit:N0} tokens ({percentUsed:0.1}% used)\n" +
+        ContextUsageTooltip = $"Context Window: {total:N0} / {limit:N0} tokens ({percentUsed:0.0}% used)\n" +
                               $"Profile: {profileName ?? "Default"} (Limit: {limit:N0} tokens)";
     }
 
-    private static string FormatCompactTokens(long tokens)
+    private void SetContextLimit(int contextLimit)
+    {
+        if (contextLimit <= 0 || contextLimit == _currentContextLimit) return;
+        _currentContextLimit = contextLimit;
+        OnPropertyChanged(nameof(ContextLimit));
+    }
+
+    internal static string FormatCompactTokens(long tokens)
     {
         if (tokens >= 1_000_000)
         {

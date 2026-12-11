@@ -42,7 +42,7 @@ public sealed class PlanCoordinatorTests : IDisposable
     private readonly Dictionary<string, TaskGraphSnapshot> _changeSets = new();
 
     private TaskGraphSnapshot? SnapshotOf(Guid run) =>
-        _executor.TaskIds.IndexOf(run) is var i and >= 0 && _changeSets.TryGetValue(_executor.Runs[i].Prompt, out var snapshot) ? snapshot : null;
+        _executor.TaskIds.IndexOf(run) is var i and >= 0 && _changeSets.TryGetValue(FakeExecutor.Key(_executor.Runs[i].Prompt), out var snapshot) ? snapshot : null;
 
     private sealed class TestSnapshots(PlanCoordinatorTests owner) : IPredecessorSnapshots
     {
@@ -1595,7 +1595,10 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         public List<PlanTaskRun> Runs { get; } = new();
         public List<Guid> TaskIds { get; } = new();
-        public IEnumerable<string> Ran => Runs.Select(r => r.Prompt);
+        public IEnumerable<string> Ran => Runs.Select(r => Key(r.Prompt));
+
+        /// <summary>The prompt without the scope line every task but the last gets (PlanTaskPrompt), as the tests name it.</summary>
+        internal static string Key(string prompt) => System.Text.RegularExpressions.Regex.Replace(prompt, @"(\r?\n){2}" + System.Text.RegularExpressions.Regex.Escape(PlanTaskPrompt.ScopeLine), string.Empty);
         public bool HitsLargeOutline { get; set; }
         public int ConfirmationsAsked { get; private set; }
         public bool CancelCalled { get; private set; }
@@ -1693,7 +1696,7 @@ public sealed class PlanCoordinatorTests : IDisposable
                 return Outcome(taskId, TaskRunStatus.Cancelled, null);
             }
 
-            if (_blocking.Contains(run.Prompt))
+            if (_blocking.Contains(Key(run.Prompt)))
             {
                 _blocked.TrySetResult();
                 try { await System.Threading.Tasks.Task.Delay(Timeout.Infinite, ct); }
@@ -1701,10 +1704,10 @@ public sealed class PlanCoordinatorTests : IDisposable
                 return Outcome(taskId, TaskRunStatus.Cancelled, null);
             }
 
-            if (_throwing.Contains(run.Prompt)) throw new InvalidOperationException("the run broke before it began");
-            if (_failing.Contains(run.Prompt)) return Outcome(taskId, TaskRunStatus.Failed, null);
+            if (_throwing.Contains(Key(run.Prompt))) throw new InvalidOperationException("the run broke before it began");
+            if (_failing.Contains(Key(run.Prompt))) return Outcome(taskId, TaskRunStatus.Failed, null);
 
-            if (_staging.TryGetValue(run.Prompt, out var files))
+            if (_staging.TryGetValue(Key(run.Prompt), out var files))
             {
                 _runFiles[taskId] = files;
                 if (run.InOwnSession)

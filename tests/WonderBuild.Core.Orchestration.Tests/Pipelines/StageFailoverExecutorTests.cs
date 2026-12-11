@@ -8,7 +8,7 @@ using WonderBuild.Core.Telemetry;
 
 namespace WonderBuild.Core.Orchestration.Tests.Pipelines;
 
-// UserSettingsTests: one case reads fallbacks from UserSettingsManager.Instance; the class also clears the telemetry singleton.
+// UserSettingsTests: the class clears the telemetry singleton.
 // Every profile uses MaxErrorRetriesBeforeFallback <= 1 unless the attempt is cancelled: the executor waits a fixed real
 // 1.5 s between primary attempts (Task.Delay(1500 * attempt)), which these tests do not sit through.
 [Collection("UserSettingsTests")]
@@ -24,8 +24,9 @@ public sealed class StageFailoverExecutorTests : IDisposable
     [Fact]
     public void Constructor_RejectsMissingFactoryOrProfile()
     {
-        Assert.Throws<ArgumentNullException>(() => new StageFailoverExecutor(null!, Profile("P")));
-        Assert.Throws<ArgumentNullException>(() => new StageFailoverExecutor(new LlmServiceFactory(), null!));
+        Assert.Throws<ArgumentNullException>(() => new StageFailoverExecutor(null!, Profile("P"), []));
+        Assert.Throws<ArgumentNullException>(() => new StageFailoverExecutor(new LlmServiceFactory(TestSettings.NewManager()), null!, []));
+        Assert.Throws<ArgumentNullException>(() => new StageFailoverExecutor(new LlmServiceFactory(TestSettings.NewManager()), Profile("P"), null!));
     }
 
     [Fact]
@@ -177,53 +178,20 @@ public sealed class StageFailoverExecutorTests : IDisposable
     }
 
     [Fact]
-    public async Task WithoutRunProfiles_FallbackIsLookedUpInCurrentSettings()
-    {
-        var backup = Profile("Backup");
-        var primary = Profile("Primary", fallback: backup.ProfileName);
-        var backupClient = new ScriptedClient(Ok("from-settings-backup"));
-        var originalProfiles = UserSettingsManager.Instance.Current.AgentProfiles;
-        UserSettingsManager.Instance.Current.AgentProfiles = new List<ModelProviderConfig> { primary, backup };
-
-        try
-        {
-            var progress = await RunAsync(new StageFailoverExecutor(
-                FactoryWith((primary, new ScriptedClient(Fail("primary down"))), (backup, backupClient)),
-                primary));
-
-            Assert.Equal(backup, SinglePackage(progress).Profile);
-            Assert.Equal(1, backupClient.Calls);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.AgentProfiles = originalProfiles;
-        }
-    }
-
-    [Fact]
-    public async Task RunProfiles_TakePrecedenceOverCurrentSettings()
+    public async Task AFallbackMissingFromTheRunProfiles_IsNotTried()
     {
         var backup = Profile("Backup");
         var primary = Profile("Primary", fallback: backup.ProfileName);
         var backupClient = new ScriptedClient(Ok("unused"));
-        var originalProfiles = UserSettingsManager.Instance.Current.AgentProfiles;
-        UserSettingsManager.Instance.Current.AgentProfiles = new List<ModelProviderConfig> { primary, backup };
 
-        try
-        {
-            // The run captured its profiles before the fallback existed; a later settings change must not reach it.
-            var progress = await RunAsync(new StageFailoverExecutor(
-                FactoryWith((primary, new ScriptedClient(Fail("primary down"))), (backup, backupClient)),
-                primary,
-                new[] { primary }));
+        // The run captured its profiles before the fallback existed; it is looked up only there.
+        var progress = await RunAsync(new StageFailoverExecutor(
+            FactoryWith((primary, new ScriptedClient(Fail("primary down"))), (backup, backupClient)),
+            primary,
+            new[] { primary }));
 
-            Assert.DoesNotContain(progress, p => p.StructuredPayload is StageAttemptPackage);
-            Assert.Equal(0, backupClient.Calls);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.AgentProfiles = originalProfiles;
-        }
+        Assert.DoesNotContain(progress, p => p.StructuredPayload is StageAttemptPackage);
+        Assert.Equal(0, backupClient.Calls);
     }
 
     [Fact]
@@ -342,7 +310,7 @@ public sealed class StageFailoverExecutorTests : IDisposable
     // and CreateClientForProfile returns a cached client as is. Seeding that cache keeps every call off the network.
     private static LlmServiceFactory FactoryWith(params (ModelProviderConfig Profile, ILlmClient Client)[] entries)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         var clients = (ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!;

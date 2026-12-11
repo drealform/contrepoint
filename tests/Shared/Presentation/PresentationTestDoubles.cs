@@ -44,6 +44,20 @@ internal sealed class DummyHostDockingService : IHostDockingService
     public void RequestClose() => CloseRequested = true;
     public void FocusHost() => HostFocused = true;
 
+    /// <summary>Whether the editor was brought forward for a paste (Arm &amp; Locate), which may step the app aside.</summary>
+    public bool HostFocusedForPaste { get; private set; }
+
+    /// <summary>Whether the editor was brought forward to show code (Open in editor), which may step the app aside.</summary>
+    public bool HostFocusedToShowCode { get; private set; }
+
+    public Task FocusHostOrStepAsideAsync(string? activationToken, bool forPaste, CancellationToken ct = default)
+    {
+        if (forPaste) HostFocusedForPaste = true;
+        else HostFocusedToShowCode = true;
+        FocusHost();
+        return Task.CompletedTask;
+    }
+
     /// <summary>What the user answers the exit question with (an editor's close request).</summary>
     public bool ConfirmCloseAnswer { get; set; } = true;
     public int ConfirmCloseCount { get; private set; }

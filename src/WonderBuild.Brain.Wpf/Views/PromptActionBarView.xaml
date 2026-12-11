@@ -191,203 +191,60 @@
                 </StackPanel>
             </Border>
 
-            <!-- ================= LOGICAL BLOCK: CONTEXT WINDOW RING INDICATOR WITH HOVER BREAKDOWN ================= -->
-            <Border Background="{DynamicResource SecondaryButtonBackgroundBrush}"
-                    BorderBrush="{DynamicResource BorderMutedBrush}"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Width="26"
-                    Height="26"
-                    Margin="0,0,6,0"
-                    VerticalAlignment="Center"
-                    Cursor="Hand"
-                    ToolTipService.InitialShowDelay="80"
-                    ToolTipService.ShowDuration="30000"
-                    SnapsToDevicePixels="True">
-                <Grid Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <!-- Track Circle -->
-                    <Ellipse Stroke="{DynamicResource BorderSubtleBrush}" StrokeThickness="2.2"/>
-                    <!-- Active Usage Progress Ring -->
-                    <Ellipse Stroke="{Binding TokenBudget.ContextUsageColor}"
-                             StrokeThickness="2.2"
-                             StrokeDashCap="Round"
-                             StrokeDashArray="{Binding TokenBudget.RingDashArray}"
-                             RenderTransformOrigin="0.5,0.5">
-                        <Ellipse.RenderTransform>
-                            <RotateTransform Angle="-90"/>
-                        </Ellipse.RenderTransform>
-                    </Ellipse>
-                </Grid>
+            <!-- ================= LOGICAL BLOCK: CONTEXT WINDOW RING (hover shows the card; a click pins it with the prompt switcher) ================= -->
+            <Grid Margin="0,0,6,0" VerticalAlignment="Center">
+                <!-- Ring button -->
+                <ToggleButton x:Name="ContextWindowToggle"
+                              AutomationProperties.AutomationId="Prompt.ContextWindow"
+                              AutomationProperties.Name="Context window"
+                              Width="26"
+                              Height="26"
+                              Padding="0"
+                              Style="{DynamicResource SecondaryDarkToggleButtonStyle}"
+                              Unchecked="OnContextWindowToggleUnchecked"
+                              PreviewMouseLeftButtonDown="OnContextWindowTogglePreviewMouseLeftButtonDown"
+                              ToolTipService.InitialShowDelay="80"
+                              ToolTipService.ShowDuration="30000">
+                    <Grid Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <!-- Track Circle -->
+                        <Ellipse Stroke="{DynamicResource BorderSubtleBrush}" StrokeThickness="2.2"/>
+                        <!-- Active Usage Progress Ring -->
+                        <Ellipse Stroke="{Binding TokenBudget.ContextUsageColor}"
+                                 StrokeThickness="2.2"
+                                 StrokeDashCap="Round"
+                                 StrokeDashArray="{Binding TokenBudget.RingDashArray}"
+                                 RenderTransformOrigin="0.5,0.5">
+                            <Ellipse.RenderTransform>
+                                <RotateTransform Angle="-90"/>
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                    </Grid>
 
-                <!-- Hover Popover Card: Context Window & Last Prompt Fill Breakdown -->
-                <Border.ToolTip>
-                    <ToolTip Placement="Top"
-                             VerticalOffset="-6"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Padding="0"
-                             HasDropShadow="True">
-                        <Border Background="{DynamicResource PanelBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderMutedBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="14,12"
-                                Width="234"
-                                SnapsToDevicePixels="True">
-                            <StackPanel>
-                                <!-- Header: Context windows + Used/Limit (%) -->
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock Text="Context window"
-                                               FontWeight="SemiBold"
-                                               FontSize="{DynamicResource AppFontSize.12}"
-                                               Foreground="{DynamicResource TextBrightBrush}"
-                                               DockPanel.Dock="Left"
-                                               VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding TokenBudget.ContextUsageDisplay}"
-                                               FontFamily="Consolas"
-                                               FontSize="{DynamicResource AppFontSize.11}"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               DockPanel.Dock="Right"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center"/>
-                                </DockPanel>
+                    <!-- Hover card -->
+                    <ToggleButton.ToolTip>
+                        <ToolTip Placement="Top"
+                                 VerticalOffset="-6"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="0"
+                                 HasDropShadow="True">
+                            <local:ContextWindowCardView/>
+                        </ToolTip>
+                    </ToggleButton.ToolTip>
+                </ToggleButton>
 
-                                <!-- Horizontal Context Fill Progress Bar -->
-                                <Grid Height="6" Margin="0,0,0,10">
-                                    <Border Background="{DynamicResource ControlDarkBackgroundBrush}" CornerRadius="3"/>
-                                    <Border Background="{DynamicResource AccentPrimaryBrush}"
-                                            CornerRadius="3"
-                                            HorizontalAlignment="Left"
-                                            Width="{Binding TokenBudget.ProgressBarFillWidth}"/>
-                                </Grid>
-
-                                <!-- Prompt Composition Segments Breakdown List -->
-                                <ItemsControl ItemsSource="{Binding Composition.Segments}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <DockPanel Margin="0,3">
-                                                <Ellipse Width="7" Height="7"
-                                                         Fill="{Binding TierColorHex}"
-                                                         DockPanel.Dock="Left"
-                                                         VerticalAlignment="Center"
-                                                         Margin="0,0,8,0"/>
-                                                <TextBlock Text="{Binding PercentOfTotal, StringFormat='{}{0:0.#}%'}"
-                                                           FontFamily="Consolas"
-                                                           FontWeight="SemiBold"
-                                                           FontSize="{DynamicResource AppFontSize.11}"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           DockPanel.Dock="Right"
-                                                           HorizontalAlignment="Right"
-                                                           VerticalAlignment="Center"/>
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontSize="{DynamicResource AppFontSize.11}"
-                                                           Foreground="{DynamicResource TextMutedBrush}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,0,8,0"/>
-                                            </DockPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <!-- AST & Files % Breakdown Lines -->
-                                <DockPanel Margin="0,3">
-                                    <TextBlock Text="AST Outline"
-                                                FontSize="{DynamicResource AppFontSize.11}"
-                                                Foreground="{DynamicResource TextMutedBrush}"
-                                                DockPanel.Dock="Left"
-                                                VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Composition.AstPercentDisplay}"
-                                                FontFamily="Consolas"
-                                                FontWeight="SemiBold"
-                                                FontSize="{DynamicResource AppFontSize.11}"
-                                                Foreground="{DynamicResource AccentSuccessBrush}"
-                                                DockPanel.Dock="Right"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,3">
-                                    <TextBlock Text="Context Files"
-                                                FontSize="{DynamicResource AppFontSize.11}"
-                                                Foreground="{DynamicResource TextMutedBrush}"
-                                                DockPanel.Dock="Left"
-                                                VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Composition.FilesPercentDisplay}"
-                                                FontFamily="Consolas"
-                                                FontWeight="SemiBold"
-                                                FontSize="{DynamicResource AppFontSize.11}"
-                                                Foreground="{DynamicResource AccentWarningBrush}"
-                                                DockPanel.Dock="Right"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <!-- Empty State Notice when no prompt has been executed yet -->
-                                <TextBlock Text="Execute a prompt to inspect tier breakdown."
-                                           FontSize="{DynamicResource AppFontSize.10.5}"
-                                           FontStyle="Italic"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           Margin="0,2,0,4">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Composition.Segments.Count}" Value="0">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-
-                                <Separator Background="{DynamicResource BorderDarkBrush}" Margin="0,8,0,6"/>
-
-                                <!-- Footer: Cache Hit Ratio -->
-                                <DockPanel>
-                                    <TextBlock Text="Prefix cache ratio"
-                                               FontSize="{DynamicResource AppFontSize.11}"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               DockPanel.Dock="Left"
-                                               VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Composition.CacheHitRatioDisplay}"
-                                               FontFamily="Consolas"
-                                               FontWeight="SemiBold"
-                                               FontSize="{DynamicResource AppFontSize.11}"
-                                               Foreground="{DynamicResource TextBrightBrush}"
-                                               DockPanel.Dock="Right"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <!-- Footer: Provider Usage Limits, from the last response's headers (hidden when the provider reports none) -->
-                                <DockPanel Margin="0,6,0,0">
-                                    <DockPanel.Style>
-                                        <Style TargetType="DockPanel">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding TokenBudget.HasProviderUsage}" Value="False">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </DockPanel.Style>
-                                    <TextBlock Text="Usage limits"
-                                               FontSize="{DynamicResource AppFontSize.11}"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               DockPanel.Dock="Left"
-                                               VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding TokenBudget.ProviderUsageDisplay}"
-                                               FontFamily="Consolas"
-                                               FontWeight="SemiBold"
-                                               FontSize="{DynamicResource AppFontSize.11}"
-                                               Foreground="{Binding TokenBudget.ProviderUsageColor}"
-                                               DockPanel.Dock="Right"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-                    </ToolTip>
-                </Border.ToolTip>
-            </Border>
+                <!-- Pinned card: stays until a click outside or Esc; Left, Right and End step through the prompts -->
+                <Popup IsOpen="{Binding IsChecked, ElementName=ContextWindowToggle, Mode=TwoWay}"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PlacementTarget="{Binding ElementName=ContextWindowToggle}"
+                       Placement="Top"
+                       VerticalOffset="-6"
+                       Opened="OnContextWindowPopupOpened"
+                       Closed="OnContextWindowPopupClosed">
+                    <local:ContextWindowCardView x:Name="ContextWindowPinnedCard" IsPinned="True" KeyDown="OnContextWindowCardKeyDown"/>
+                </Popup>
+            </Grid>
 
             <!-- ================= LOGICAL BLOCK: COMBINED MODEL & THINKING EFFORT PICKER (shared with Quick Ask) ================= -->
             <ContentControl IsEnabled="{Binding CanConfigurePrompt}" Focusable="False" VerticalAlignment="Center" Margin="0,0,6,0">
@@ -487,6 +344,26 @@
                             </TextBlock>
                         </CheckBox.ToolTip>
                     </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- ================= LOGICAL BLOCK: LANGUAGE INDEX WARNING (EDITOR HAS NOT LOADED EVERY PROJECT) ================= -->
+            <Border DataContext="{Binding ProblemsPill}"
+                    Visibility="{Binding HasIndexWarning, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    ToolTip="{Binding IndexWarningToolTip}"
+                    ToolTipService.ShowDuration="60000"
+                    Background="{DynamicResource ControlDarkBackgroundBrush}"
+                    BorderBrush="{DynamicResource AccentWarningBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Height="26"
+                    Padding="8,2"
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center"
+                    SnapsToDevicePixels="True">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#x26A0;" FontSize="11" Foreground="{DynamicResource AccentWarningBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Text="{Binding IndexWarningText}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
         </WrapPanel>

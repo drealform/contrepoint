@@ -142,6 +142,13 @@ export interface ReferenceExcerptsPayload {
   excerpts: ReferenceExcerpt[];
   unresolvedSymbols: string[];
   skippedFiles?: string[] | null;
+  languageIndex?: LanguageIndexStatusPayload | null;
+}
+
+export interface LanguageIndexStatusPayload {
+  language: string;
+  projectCount: number;
+  unloadedProjects: string[];
 }
 
 export interface DiagnosticsRequest {

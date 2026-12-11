@@ -125,7 +125,21 @@ export class TabInputNotebookDiff {
   constructor(public readonly original: any, public readonly modified: any, public readonly notebookType = 'jupyter-notebook') {}
 }
 
+/** The paste-provider API (VS Code 1.97+): kinds as strings, edits as plain records. */
+export const DocumentDropOrPasteEditKind = {
+  Text: { append: (...parts: string[]) => `text.${parts.join('.')}` }
+};
+
+export class DocumentPasteEdit {
+  constructor(public insertText: string, public title: string, public kind: unknown) {}
+}
+
 export const mockVscode = {
+  DocumentDropOrPasteEditKind,
+  DocumentPasteEdit,
+  languages: {
+    registerDocumentPasteEditProvider: (..._args: any[]) => ({ dispose: () => {} })
+  },
   TabInputText,
   TabInputTextDiff,
   TabInputCustom,

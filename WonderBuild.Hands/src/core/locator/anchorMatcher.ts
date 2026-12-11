@@ -397,16 +397,21 @@ function isClosingBraceAnchor(anchor: string): boolean {
   return trimmed === '}' || trimmed === '};';
 }
 
-/** The innermost declaration whose header (start of its range through its name) contains the anchor's unique match. */
+/**
+ * The innermost declaration whose header (its doc comment, then the start of its range through its name) contains the
+ * anchor's unique match. INVARIANT: the doc comment counts: Roslyn starts a member's range below it, and an anchor
+ * copied from the file starts above it (a rename's declaration was refused when its anchor began at '/// <summary>').
+ */
 function findDeclarationAtAnchor(document: TextSnapshot, anchor: string, symbols: SymbolNode[]): SymbolNode | undefined {
   const span = findNormalizedAnchorRange(document, anchor, 0, document.lineCount - 1, { strict: true });
   if (!span || (span.matchCount ?? 1) > 1) return undefined;
 
   const line = span.startPos.line;
+  const lineText = (at: number) => document.lineAt(at).text;
   let header: SymbolNode | undefined;
   const visit = (nodes: SymbolNode[] | undefined) => {
     for (const node of nodes ?? []) {
-      if (node.range.start.line <= line && line <= node.selectionRange.end.line) header = node;
+      if (startIncludingDocComment(lineText, node.range.start.line) <= line && line <= node.selectionRange.end.line) header = node;
       visit(node.children);
     }
   };

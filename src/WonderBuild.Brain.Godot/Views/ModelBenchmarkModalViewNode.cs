@@ -99,6 +99,8 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
     private LeaderboardBarChart _boardChart = null!;
     private Label _boardEmptyLabel = null!;
     private Label _boardNote = null!;
+    private Button _boardResetBtn = null!;
+    private Button _boardCountAllBtn = null!;
 
     private Button _copyBtn = null!;
     private Button _closeBtn = null!;
@@ -348,9 +350,25 @@ public sealed partial class ModelBenchmarkModalViewNode : Control
         _boardEmptyLabel.HorizontalAlignment = HorizontalAlignment.Center;
         body.AddChild(_boardEmptyLabel);
 
+        // Reset counts only runs from now on (saved runs are kept); Count all runs undoes it.
+        var footer = new HBoxContainer();
+        footer.AddThemeConstantOverride("separation", 8);
+        body.AddChild(footer);
+
         _boardNote = Caption(string.Empty);
         _boardNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        body.AddChild(_boardNote);
+        _boardNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        footer.AddChild(_boardNote);
+
+        _boardResetBtn = CreateWiredButton("Reset leaderboard", "Benchmark.Leaderboard.Reset", () => _viewModel?.ResetLeaderboardCommand.Execute(null));
+        _boardResetBtn.TooltipText = "Count only runs from now on, e.g. after a prompt or scoring change. Saved runs are kept.";
+        _boardResetBtn.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        footer.AddChild(_boardResetBtn);
+
+        _boardCountAllBtn = CreateWiredButton("Count all runs", "Benchmark.Leaderboard.CountAll", () => _viewModel?.CountAllRunsCommand.Execute(null));
+        _boardCountAllBtn.TooltipText = "Count every saved run again, including those from before the reset.";
+        _boardCountAllBtn.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        footer.AddChild(_boardCountAllBtn);
 
         return page;
     }

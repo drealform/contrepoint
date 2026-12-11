@@ -1,4 +1,6 @@
 <Project>
+  <!-- The .NET version (ContrepointTargetFramework) lives in the root Directory.Build.props. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <!-- Every *.Tests project runs against a temporary profile folder, never the developer's real settings. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\TestProfileIsolation.cs" Link="Shared\TestProfileIsolation.cs" />
@@ -17,6 +19,11 @@
   <!-- The default prompts (bin\Prompts) for tests that compose or send prompts; also registers the tool specs. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Core.Orchestration.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Architecture.Tests'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\Prompts\*.cs" LinkBase="Shared\Prompts" />
+  </ItemGroup>
+
+  <!-- A settings object of a test's own (TestSettings), for the projects whose code under test gets its settings injected. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'WonderBuild.Presentation.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Presentation.Staging.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Core.Orchestration.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Architecture.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Core.Tests' Or '$(MSBuildProjectName)' == 'WonderBuild.Benchmarking.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\Settings\*.cs" LinkBase="Shared\Settings" />
   </ItemGroup>
 
   <!-- Shared Presentation test kit: doubles and container builder. Only the two Presentation test projects. -->

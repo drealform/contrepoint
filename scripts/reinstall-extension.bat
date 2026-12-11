@@ -47,7 +47,7 @@ powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -F
 
 :: 3. Build Brain based on selected mode. Debug installs record the exe location in a marker file shipped with the
 :: extension, because an installed extension cannot locate the repo build output on its own.
-set "DEBUG_EXE=!ROOT!\src\WonderBuild.Brain.Wpf\bin\Debug\net8.0-windows\Contrepoint.Wpf.exe"
+set "DEBUG_EXE=!ROOT!\src\WonderBuild.Brain.Wpf\bin\Debug\Contrepoint.Wpf.exe"
 set "DEBUG_PATH_FILE=!ROOT!\WonderBuild.Hands\brain-debug-path.txt"
 if "!BUILD_MODE!"=="Release" (
     echo [3/4] Publishing standalone Release Brain [win-x64]...

@@ -165,6 +165,10 @@ public partial class SettingsModalViewNode : Control
         {
             ReStyleStaticButton(_benchmarkProfileBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         }
+        if (_quickAddProfileBtn != null && GodotObject.IsInstanceValid(_quickAddProfileBtn))
+        {
+            ReStyleStaticButton(_quickAddProfileBtn, light ? "#E0F2FE" : "#1B2434", light ? "#0284C7" : "#38BDF8", light ? "#0369A1" : "#E6EDF3");
+        }
         ReStyleStaticButton(_addExclusionBtn, light ? "#E0F2FE" : "#1B2434", light ? "#0284C7" : "#38BDF8", light ? "#0369A1" : "#E6EDF3");
         ReStyleStaticButton(_browseFileBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         ReStyleStaticButton(_browseFolderBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");

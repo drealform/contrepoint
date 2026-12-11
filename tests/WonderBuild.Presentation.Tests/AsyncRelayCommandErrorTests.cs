@@ -1,7 +1,7 @@
 namespace WonderBuild.Presentation.Tests;
 
-// CommandErrors.UnhandledError is process-wide; assembly-wide DisableTestParallelization (TestParallelization.cs)
-// already keeps these tests from running alongside others.
+// CommandErrors.UnhandledError is process-wide: the collection runs alone (TestParallelization.cs).
+[Collection("SystemHealthTelemetryTests")]
 public sealed class AsyncRelayCommandErrorTests
 {
     [Fact]

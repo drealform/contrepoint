@@ -17,6 +17,7 @@ public sealed class ShowAppliedInEditorTests : IDisposable
     private readonly DummyHostDockingService _docking = new();
     private readonly FakeEditorPeripheral _peripheral;
     private readonly MutationStagingDispatcher _dispatcher;
+    private readonly DummyClipboardService _clipboard = new();
 
     public ShowAppliedInEditorTests()
     {
@@ -31,7 +32,7 @@ public sealed class ShowAppliedInEditorTests : IDisposable
                 return Task.FromResult(NavigateFinds(anchor));
             },
         };
-        _dispatcher = new MutationStagingDispatcher(_peripheral, new DummyClipboardService(), _docking);
+        _dispatcher = new MutationStagingDispatcher(_peripheral, _clipboard, _docking);
     }
 
     /// <summary>Which anchors the editor finds; all of them unless a test says otherwise.</summary>
@@ -77,6 +78,29 @@ public sealed class ShowAppliedInEditorTests : IDisposable
         Assert.True(shown);
         Assert.Equal(("int y = 1;", "Widget.Run", (string?)null), Assert.Single(_navigations));
         Assert.True(_docking.HostFocused);
+        Assert.False(_docking.HostFocusedForPaste);
+    }
+
+    [Fact]
+    public async Task ArmAndLocate_BringsTheEditorForwardForAPaste()
+    {
+        _peripheral.LocateMutationHandler = (_, _) => Task.FromResult(true);
+
+        var located = await _dispatcher.StageAndLocateAsync(Item(MutationAction.ReplaceBlock), Guid.NewGuid());
+
+        Assert.True(located.Success);
+        Assert.True(_docking.HostFocusedForPaste);
+    }
+
+    [Fact]
+    public async Task ArmChain_LeavesTheEditorBehind_SoTheAppNeverStepsAside()
+    {
+        _peripheral.LocateMutationHandler = (_, _) => Task.FromResult(true);
+
+        await _dispatcher.StageAndLocateAsync(Item(MutationAction.ReplaceBlock), Guid.NewGuid(), bringEditorForward: false);
+
+        Assert.False(_docking.HostFocusedForPaste);
+        Assert.False(_docking.HostFocused);
     }
 
     [Fact]

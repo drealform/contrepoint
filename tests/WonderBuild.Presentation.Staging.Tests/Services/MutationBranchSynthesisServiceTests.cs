@@ -23,15 +23,13 @@ namespace WonderBuild.Presentation.Staging.Tests.Services;
 /// Drives <see cref="MutationBranchSynthesisService"/> through the real synthesis phase (parallel mode) with a fake
 /// <see cref="ILlmClient"/> at the transport boundary and a recording <see cref="IStagingSynthesisTarget"/>.
 /// </summary>
-public sealed class MutationBranchSynthesisServiceTests : IDisposable
+public sealed class MutationBranchSynthesisServiceTests
 {
     private const string MainProfile = "Main";
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
-    private readonly MutationSynthesisMode _originalMode;
-    private readonly List<ModelProviderConfig> _originalProfiles;
-
-    private readonly LlmServiceFactory _factory = new();
+    private readonly UserSettingsManager _settings = TestSettings.NewManager();
+    private readonly LlmServiceFactory _factory;
     private readonly FakeLlmClient _client = new();
     private readonly FakeEditorPeripheral _peripheral = new();
     private readonly TestDiagnosticsLogSink _log = new();
@@ -40,24 +38,14 @@ public sealed class MutationBranchSynthesisServiceTests : IDisposable
 
     public MutationBranchSynthesisServiceTests()
     {
-        // The phase overload the service calls reads the synthesis mode from the global settings.
-        var settings = UserSettingsManager.Instance.Current;
-        _originalMode = settings.MutationSynthesisMode;
-        _originalProfiles = settings.AgentProfiles;
-        settings.MutationSynthesisMode = MutationSynthesisMode.Parallel;
-
+        // The service passes its settings' synthesis mode to the phase.
+        _settings.Current.MutationSynthesisMode = MutationSynthesisMode.Parallel;
+        _factory = new LlmServiceFactory(_settings);
         SeedClient(_factory, MainProfile, _client);
     }
 
-    public void Dispose()
-    {
-        var settings = UserSettingsManager.Instance.Current;
-        settings.MutationSynthesisMode = _originalMode;
-        settings.AgentProfiles = _originalProfiles;
-    }
-
     private MutationBranchSynthesisService CreateService(PromptCacheLedger? ledger = null) =>
-        new(_factory, TestPrompts.Catalog, _peripheral, _log, ledger);
+        new(_factory, TestPrompts.Catalog, _peripheral, _settings, _log, ledger);
 
     // ================= RETRY =================
 
@@ -343,7 +331,7 @@ public sealed class MutationBranchSynthesisServiceTests : IDisposable
     {
         var synthClient = new FakeLlmClient();
         SeedClient(_factory, "Synth", synthClient);
-        UserSettingsManager.Instance.Current.AgentProfiles = new List<ModelProviderConfig>
+        _settings.Current.AgentProfiles = new List<ModelProviderConfig>
         {
             new() { ProfileName = "Synth", ModelName = "synth-model" }
         };

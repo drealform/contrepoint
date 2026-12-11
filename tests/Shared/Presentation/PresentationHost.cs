@@ -31,6 +31,8 @@ internal static class PresentationHost
         services.AddSingleton<ISessionManagerDialogService, FakeSessionManagerDialogService>();
         services.AddSingleton<IPromptDraftStore, InMemoryPromptDraftStore>();
         services.AddSingleton(WonderBuild.Tests.Shared.TestPrompts.Catalog);
+        // Each container its own settings, so tests that save settings do not reach each other (they run in parallel).
+        services.AddSingleton(WonderBuild.Tests.Shared.TestSettings.NewManager());
         configure?.Invoke(services);
         services.AddBrainPresentationStaging();
         services.AddBrainPresentationArchitecture();

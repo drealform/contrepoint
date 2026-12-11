@@ -99,8 +99,14 @@ export function currentPlatform(platform: NodeJS.Platform = process.platform, ar
     return null;
 }
 
-/** Whether a .NET Desktop Runtime 8 or later is installed, from its runtime folders (as the small WPF build needs). */
-export function hasDesktopRuntime8(
+/**
+ * The lowest .NET Desktop Runtime the small WPF build runs on (it rolls forward to newer majors).
+ * INVARIANT: the major of ContrepointTargetFramework in Directory.Build.props, which the WPF Brain targets.
+ */
+export const SMALL_BUILD_RUNTIME_MAJOR = 10;
+
+/** Whether the .NET Desktop Runtime the small WPF build needs, or a later one, is installed, from its runtime folders. */
+export function hasDesktopRuntime(
     env: NodeJS.ProcessEnv = process.env,
     listDir: (dir: string) => string[] = (dir) => {
         try {
@@ -115,23 +121,23 @@ export function hasDesktopRuntime8(
     return roots.some((root) =>
         listDir(path.join(root, 'shared', 'Microsoft.WindowsDesktop.App')).some((version) => {
             const major = Number.parseInt(version.split('.')[0], 10);
-            return Number.isFinite(major) && major >= 8;
+            return Number.isFinite(major) && major >= SMALL_BUILD_RUNTIME_MAJOR;
         })
     );
 }
 
 /** The release file this machine needs, or null when the release has none for it. */
-export function selectFile(manifest: ReleaseManifest, host: AppHost, platform: AppPlatform, desktopRuntime8: boolean): ReleaseFile | null {
+export function selectFile(manifest: ReleaseManifest, host: AppHost, platform: AppPlatform, desktopRuntime: boolean): ReleaseFile | null {
     const find = (kind: string) => manifest.files.find((file) => file.kind === kind && file.platform === platform) ?? null;
     if (host === 'godot') return find('app-godot');
     if (platform !== 'win-x64') return null;
-    return (desktopRuntime8 ? find('app-wpf-small') : null) ?? find('app-wpf');
+    return (desktopRuntime ? find('app-wpf-small') : null) ?? find('app-wpf');
 }
 
 export function describeFile(file: ReleaseFile): string {
     const megabytes = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
     switch (file.kind) {
-        case 'app-wpf-small': return `Windows app (WPF), small: needs the .NET Desktop Runtime 8 or later — ${megabytes}`;
+        case 'app-wpf-small': return `Windows app (WPF), small: needs the .NET Desktop Runtime ${SMALL_BUILD_RUNTIME_MAJOR} or later — ${megabytes}`;
         case 'app-wpf': return `Windows app (WPF), .NET included — ${megabytes}`;
         case 'app-godot': return `Cross-platform app (Godot) — ${megabytes}`;
         default: return `${file.kind} — ${megabytes}`;

@@ -31,17 +31,28 @@ import { handleGetHostInfo } from './hostInfo';
 import { editQueue } from './editQueue';
 import { receiveCloseAnswer } from '../launcher/closeRequest';
 import { logger } from '../core/logger';
+import { canRaiseWithCommandLine, raiseWithCommandLine } from './raiseWithCli';
 
 const activateWindowCommand = 'workbench.action.activateWindowWithToken';
 
-async function supportsWindowActivation(automationWindow: boolean): Promise<boolean> {
-  if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
+/** Whether VS Code itself takes an activation token (no release does yet). */
+async function supportsTokenActivation(): Promise<boolean> {
   try {
     return await vscode.commands.executeCommand<boolean>(activateWindowCommand) === true;
   } catch {
-    logger.info('editorFocus', 'The editor did not advertise Wayland activation support.');
     return false;
   }
+}
+
+async function supportsWindowActivation(automationWindow: boolean): Promise<boolean> {
+  if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
+  if (await supportsTokenActivation()) return true;
+  if (canRaiseWithCommandLine()) {
+    logger.info('editorFocus', 'VS Code runs through XWayland and wb.raiseWithCommandLine is on: the window is raised with its command line.');
+    return true;
+  }
+  logger.info('editorFocus', 'The editor did not advertise Wayland activation support.');
+  return false;
 }
 
 export function isAutomationWindow(): boolean {
@@ -110,7 +121,11 @@ export function createConfiguredRouter(): CommandRouter {
         'activationToken'
       );
       if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
-      return await vscode.commands.executeCommand<boolean>(activateWindowCommand, validatedToken) === true;
+      if (await supportsTokenActivation()) {
+        return await vscode.commands.executeCommand<boolean>(activateWindowCommand, validatedToken) === true;
+      }
+      // The token is the app's proof of the user's click; `code -r` needs none (XWayland grants it), so it goes unused.
+      return canRaiseWithCommandLine() ? await raiseWithCommandLine() : false;
     })
     .register(['editor/applyMutation', 'APPLY_MUTATION'], async (params) => {
       const payload = params as LocateMutationPayload;

@@ -1,3 +1,4 @@
+using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Tests.Shared;
 using WonderBuild.Core.Prompts;
@@ -64,6 +65,45 @@ public class PromptLayoutComposerTests
     }
 
     [Fact]
+    public void Compose_ExpectedCacheableTokens_RunToTheLastMarkedContextChunk()
+    {
+        var ledger = new LedgerSnapshot(L0_SystemInstruction: "System instruction.", L1_WorkspaceKnowledge: "Workspace knowledge.");
+        var tail = new PhaseTail(UserPrompt: "Do the work", OutputDirective: "ROLE: Answer.");
+        const string first = "first chunk of the run context";
+        const string second = "second chunk of the run context, somewhat longer";
+        const string third = "third chunk, after the last marker";
+
+        int Expected(ContextChunks? chunks) => PromptLayoutComposer
+            .Compose(ledger, new RunSegment(R0_BaseContext: $"{first}\n{second}\n{third}"), tail, contextChunks: chunks)
+            .Composition.ExpectedCacheableTokens;
+
+        int prefixOnly = Expected(null);
+        int firstTokens = TokenEstimator.EstimateTokens(first);
+        int secondTokens = TokenEstimator.EstimateTokens(second);
+        int thirdTokens = TokenEstimator.EstimateTokens(third);
+        var parts = new[] { first, second, third };
+
+        Assert.Equal(prefixOnly + firstTokens + secondTokens + thirdTokens, Expected(new ContextChunks(parts)));
+        // The second chunk's marker caches the unmarked first chunk before it; the third follows the last marker.
+        Assert.Equal(prefixOnly + firstTokens + secondTokens, Expected(new ContextChunks(parts, Marked: new[] { false, true, false })));
+        Assert.Equal(prefixOnly, Expected(new ContextChunks(parts, Marked: new[] { false, false, false })));
+    }
+
+    [Fact]
+    public void Compose_ExpectedCacheableTokens_CountARunSegmentKeptInCacheParts()
+    {
+        var ledger = new LedgerSnapshot(L0_SystemInstruction: "System instruction.", L1_WorkspaceKnowledge: "Workspace knowledge.");
+        var tail = new PhaseTail(UserPrompt: "Do the work", OutputDirective: "ROLE: Answer.");
+        const string context = "hydrated files and outline of the run";
+
+        int whole = PromptLayoutComposer.Compose(ledger, new RunSegment(R0_BaseContext: context), tail).Composition.ExpectedCacheableTokens;
+        int inParts = PromptLayoutComposer.Compose(ledger, new RunSegment(R0_BaseContext: context, CacheParts: new[] { context }), tail)
+            .Composition.ExpectedCacheableTokens;
+
+        Assert.Equal(whole + TokenEstimator.EstimateTokens(context), inParts);
+    }
+
+    [Fact]
     public void Compose_PlacesStableRunContextBeforeVolatileJournal()
     {
         var ledger = new LedgerSnapshot(
@@ -109,7 +149,7 @@ public class PromptLayoutComposerTests
         var tail = new PhaseTail(
             UserPrompt: "Are you happy ?",
             OutputSpec: OrchestrationToolSpecs.SubmitChangeSet(TestPrompts.Catalog),
-            OutputDirective: TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: true)
+            OutputDirective: DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: true)
         );
 
         // JSON Schema mode (supportsForcedTools: false) injects a large schema instruction into T1
@@ -164,12 +204,12 @@ public class PromptLayoutComposerTests
         var quickTail = new PhaseTail(
             UserPrompt: "Fix formatting",
             OutputSpec: OrchestrationToolSpecs.SubmitChangeSet(TestPrompts.Catalog),
-            OutputDirective: TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: true)
+            OutputDirective: DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: true)
         );
         var standardTail = new PhaseTail(
             UserPrompt: "Fix formatting",
             OutputSpec: OrchestrationToolSpecs.SubmitChangeSet(TestPrompts.Catalog),
-            OutputDirective: TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: false)
+            OutputDirective: DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: false)
         );
 
         var quickComposed = PromptLayoutComposer.Compose(ledger, run, quickTail, supportsForcedTools: true);
@@ -208,10 +248,10 @@ public class PromptLayoutComposerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void BuildPlannerDirective_WhenTerminalPass_InjectsTerminalDirective(bool isQuickMode)
+    public void BuildDesignDirective_WhenTerminalPass_InjectsTerminalDirective(bool isQuickMode)
     {
-        string standardDirective = TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode, isTerminalPass: false);
-        string terminalDirective = TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode, isTerminalPass: true);
+        string standardDirective = DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode, isTerminalPass: false);
+        string terminalDirective = DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode, isTerminalPass: true);
 
         Assert.DoesNotContain(TestPrompts.Catalog.Get(PromptIds.TaskPlanningTerminal), standardDirective);
         Assert.Contains(TestPrompts.Catalog.Get(PromptIds.TaskPlanningTerminal), terminalDirective);
@@ -219,28 +259,28 @@ public class PromptLayoutComposerTests
     }
 
     [Fact]
-    public void BuildPlannerDirective_WithAFolderScope_AddsTheScopeLineAfterTheRules()
+    public void BuildDesignDirective_WithAFolderScope_AddsTheScopeLineAfterTheRules()
     {
-        string plain = TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: false);
-        string scoped = TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: false, scopePatterns: new[] { "src/Core/**", "src/Ui/**" });
+        string plain = DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: false);
+        string scoped = DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: false, scopePatterns: new[] { "src/Core/**", "src/Ui/**" });
 
         Assert.DoesNotContain("SCOPE:", plain);
         Assert.Contains("SCOPE: the user limited this task to src/Core/**, src/Ui/**.", scoped);
         Assert.Contains("name the file and why in 'risks'", scoped);
         Assert.True(scoped.IndexOf("RULES:", StringComparison.Ordinal) < scoped.IndexOf("SCOPE:", StringComparison.Ordinal));
-        Assert.Equal(plain, TaskPlanningPhase.BuildPlannerDirective(TestPrompts.Catalog, isQuickMode: false, scopePatterns: Array.Empty<string>()));
+        Assert.Equal(plain, DesignPhase.BuildDesignDirective(TestPrompts.Catalog, isQuickMode: false, scopePatterns: Array.Empty<string>()));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void BuildPlannerDirective_BugSet_AddsBugRulesAfterTaskRulesAndQuick(bool isQuickMode)
+    public void BuildDesignDirective_BugSet_AddsBugRulesAfterTaskRulesAndQuick(bool isQuickMode)
     {
         var prompts = TestPrompts.Catalog;
         string bugRules = prompts.Get(PromptIds.BugPlanning);
-        string task = TaskPlanningPhase.BuildPlannerDirective(prompts, isQuickMode);
-        string bug = TaskPlanningPhase.BuildPlannerDirective(prompts, isQuickMode, extraRulesId: TaskPromptSet.Bug.PlanningExtraId);
-        string bugTerminal = TaskPlanningPhase.BuildPlannerDirective(prompts, isQuickMode, isTerminalPass: true, extraRulesId: TaskPromptSet.Bug.PlanningExtraId);
+        string task = DesignPhase.BuildDesignDirective(prompts, isQuickMode);
+        string bug = DesignPhase.BuildDesignDirective(prompts, isQuickMode, extraRulesId: TaskPromptSet.Bug.DesignExtraId);
+        string bugTerminal = DesignPhase.BuildDesignDirective(prompts, isQuickMode, isTerminalPass: true, extraRulesId: TaskPromptSet.Bug.DesignExtraId);
 
         Assert.DoesNotContain(bugRules, task);
         Assert.StartsWith(task, bug, StringComparison.Ordinal);

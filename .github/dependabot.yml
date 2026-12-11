@@ -1,4 +1,4 @@
-# Update pull requests. The ignores hold back bumps that would break a decision (.NET 8, the Godot SDK, the lowest VS Code API);
+# Update pull requests. The ignores hold back bumps that would break a decision (.NET 10, the Godot SDK, the lowest VS Code API);
 # check Dependabot alerts for those packages by hand.
 version: 2
 updates:
@@ -19,10 +19,10 @@ updates:
       nuget-minor-and-patch:
         update-types: [minor, patch]
     ignore:
-      # .NET 8 everywhere until Godot 4.8 is stable, then one move to .NET 10 (decision 3): no major bumps.
+      # .NET 10 everywhere, moved in one change with Godot 4.8 (decision 3): no major bumps.
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
-      # Must match the Godot editor version the project is built with (Godot 4.7).
+      # Must match the Godot editor version the project is built with (Godot 4.8).
       - dependency-name: Godot.NET.Sdk
       # These set the oldest Visual Studio the extension installs into (17.14, source.extension.vsixmanifest).
       - dependency-name: Microsoft.VisualStudio.*
@@ -30,12 +30,14 @@ updates:
       # The Roslyn version the source generator and the build task reference is the oldest compiler that can run them.
       - dependency-name: Microsoft.CodeAnalysis.CSharp
       - dependency-name: Microsoft.CodeAnalysis.Analyzers
-      # The .NET 8 builds of these stay on 8.x; Microsoft.Extensions.AI brings 10.x ones transitively, which Dependabot
-      # would otherwise pin directly in its grouped update (it pinned 10.0.15 once).
+      # These follow the .NET the projects target (10.x). System.Text.Json is referenced only by the netstandard2.0
+      # Contracts and Hands.Host (loaded inside Visual Studio and MSBuild); it stays on 8.x until a move is checked there.
       - dependency-name: Microsoft.Extensions.DependencyInjection
-        versions: ['>= 9']
+        versions: ['>= 11']
       - dependency-name: Microsoft.Extensions.DependencyInjection.Abstractions
-        versions: ['>= 9']
+        versions: ['>= 11']
+      - dependency-name: System.Speech
+        versions: ['>= 11']
       - dependency-name: System.Text.Json
         versions: ['>= 9']
 
@@ -47,8 +49,10 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
-      # No major bumps, as for NuGet: @types/node must match the Node that VS Code ships, not the newest one.
+      # No major bumps, as for NuGet.
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
-      # The lowest VS Code version the extension supports (engines.vscode); raised on purpose, never by a bot.
+      # INVARIANT: both describe the lowest VS Code the extension is tested on (engines.vscode, 1.128 = Cursor 3.31):
+      # @types/vscode at or below it, @types/node at or below the Node it ships (24.17). Raised on purpose, never by a bot.
       - dependency-name: '@types/vscode'
+      - dependency-name: '@types/node'

@@ -41,8 +41,8 @@ public static class AskContextSelection
     public static string? OwnHydrationUnavailableReason(bool editorConnected) => editorConnected ? null : NoEditor;
 
     /// <summary>
-    /// The selected task's proxy chat (AC-3, AC-4): its run's latest planning or Ask chat (a task that just ran, or an
-    /// Ask, so a follow-up Ask continues the same chat), else its change set's planning chat (a task restored from
+    /// The selected task's proxy chat (AC-3, AC-4): its run's latest design or Ask chat (a task that just ran, or an
+    /// Ask, so a follow-up Ask continues the same chat), else its change set's design chat (a task restored from
     /// history), else none. Phase 2 chats (with a change key) are Quick Ask's, per change.
     /// </summary>
     public static KeptChatHandle? SelectedTaskChat(RunDisplayState display, ChangeSet? changeSet)

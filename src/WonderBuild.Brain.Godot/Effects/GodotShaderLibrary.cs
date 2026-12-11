@@ -8,7 +8,7 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Brain.Godot.Effects;
 
 /// <summary>
-/// Procedural Godot 4.7 canvas_item shader library for the Celestial Graph, Solar Core,
+/// Procedural Godot canvas_item shader library for the Celestial Graph, Solar Core,
 /// Alchemical Glass Phial, Armed HUD, and Spotlight Vignette.
 /// </summary>
 public static class GodotShaderLibrary

@@ -11,7 +11,7 @@ using WonderBuild.Presentation.Services;
 namespace WonderBuild.Brain.Godot.Themes;
 
 /// <summary>
-/// Godot 4.7 <see cref="CodeHighlighter"/> powered by Presentation's <see cref="ICodeHighlightingService"/> (ColorCode)
+/// Godot <see cref="CodeHighlighter"/> powered by Presentation's <see cref="ICodeHighlightingService"/> (ColorCode)
 /// and <see cref="CelestialThemePalette"/>. Populates native C++ <see cref="CodeHighlighter"/> color tables and regions
 /// for zero-overhead per-frame rendering inside <see cref="CodeEdit"/>.
 /// </summary>

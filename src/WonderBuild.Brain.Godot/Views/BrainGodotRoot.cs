@@ -32,7 +32,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Root Godot 4.7 scene composition node &amp; Dependency Injection bootstrapper for WonderBuild Brain.
+/// Root Godot scene composition node &amp; Dependency Injection bootstrapper for WonderBuild Brain.
 /// Analogous to WPF's App + MainWindow, orchestrating all views, overlays, keyboard shortcuts, and lifecycle teardown.
 /// </summary>
 [GlobalClass]
@@ -86,6 +86,7 @@ public partial class BrainGodotRoot : Control
     private LogAnalysisModalViewNode? _logAnalysisModal;
     private ModelBenchmarkModalViewNode? _benchmarkModal;
     private CommitDialogModalViewNode? _commitDialogModal;
+    private QuickAddModelModalNode? _quickAddModal;
     private SessionManagerModalViewNode? _sessionManagerModal;
     private QuickAskPanelNode? _quickAskPanel;
     private ReadingPillViewNode? _readingPill;
@@ -112,7 +113,7 @@ public partial class BrainGodotRoot : Control
     {
         if (what == NotificationApplicationFocusIn && _viewModel?.IsFocusModeActive == true)
         {
-            _serviceProvider?.GetService<ICueSoundPlayer>().PlayIfEnabled(CueSound.FocusReturn);
+            _serviceProvider?.GetService<ICueSoundPlayer>().PlayIfEnabled(UserSettingsManager.Instance.Current, CueSound.FocusReturn);
         }
         else if (what == NotificationWMDpiChange && IsInsideTree())
         {
@@ -131,6 +132,8 @@ public partial class BrainGodotRoot : Control
         if (System.IO.File.Exists(built)) WonderBuild.Core.BuildInfo.AppAssemblyFile = built;
     }
 
+    private MainThreadStallWatchdog? _stallWatchdog;
+
     public override void _Ready()
     {
         if (_launchOptionsInvalid) return; // reported and quitting (TryReadLaunchOptions)
@@ -142,13 +145,26 @@ public partial class BrainGodotRoot : Control
         UseSourceBuildForBuildDate();
         AppLogger.Initialize();
         HookUnhandledExceptionLogging();
-        Serilog.Log.Information("Godot {GodotVersion}, display {DisplayServer}, rendering {Rendering}",
-            Engine.GetVersionInfo()["string"].AsString(), DisplayServer.GetName(), RenderingServer.GetCurrentRenderingDriverName());
+        string adapter = RenderingServer.GetVideoAdapterName();
+        Serilog.Log.Information("Godot {GodotVersion}, display {DisplayServer}, rendering {Rendering}, adapter {Adapter}",
+            Engine.GetVersionInfo()["string"].AsString(), DisplayServer.GetName(), RenderingServer.GetCurrentRenderingDriverName(), adapter);
+        WonderBuild.Presentation.Common.VisualEffects.ReportRenderer(adapter);
+        if (WonderBuild.Presentation.Common.VisualEffects.SoftwareRendering)
+        {
+            Serilog.Log.Information("Software rendering ({Adapter}): visual effects are off, since each shader would pause the app the first time it is drawn.", adapter);
+        }
         StartupTimeline.Start();
+        _stallWatchdog = new MainThreadStallWatchdog();
         // LiteDB's one-time cost (library load, type mappings, engine code) on a worker, before the real open needs it.
         _ = Task.Run(LiteDbSessionRepository.WarmUp);
         // The tools' schema code, so registering them while the prompts load is cheap.
         _ = Task.Run(WonderBuild.Core.Orchestration.Schemas.OrchestrationToolInitializer.WarmUp);
+        if (launchOptions.IsSelfTest)
+        {
+            // Headless, the button under the virtual cursor opens its tooltip, and a tooltip shown at exit makes Godot
+            // print two disconnect errors on Linux and macOS. The self-test checks start-up and the key store, never input.
+            GetViewport().GuiDisableInput = true;
+        }
         ConfigureWindowResizeAndReflow();
         GodotGlobalTextContextMenu.Initialize(this);
 
@@ -190,7 +206,7 @@ public partial class BrainGodotRoot : Control
 
             GD.PrintErr($"STARTUP FAILED: {ex.Message}");
             if (!LooksUnattended()) OS.Alert($"{ex.Message}\n\nLogs: {AppLogger.LogPath}", "Contrepoint – invalid launch arguments");
-            GetTree().Quit(LaunchOptionsInvalidExitCode);
+            QuitApp(LaunchOptionsInvalidExitCode);
             return false;
         }
     }

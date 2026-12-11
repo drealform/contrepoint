@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Telemetry;
@@ -156,6 +157,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
 
     private readonly IPromptCatalog _prompts;
     private readonly ICueSoundPlayer? _cueSounds;
+    private readonly IUserSettingsSource _settings;
 
     public QuickAskViewModel(
         QuickAskContextBuilder context,
@@ -166,8 +168,10 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         IClipboardService clipboard,
         ICodeHighlightingService highlighter,
         IPromptCatalog prompts,
+        IUserSettingsSource settings,
         ICueSoundPlayer? cueSounds = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _cueSounds = cueSounds;
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
@@ -534,7 +538,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         bool continueChat = IsContinuingChat;
         bool findFiles = !continueChat && IsFindingFilesChosen && _foundBlock == null;
         string? level = Model.SelectedReasoningLevel;
-        string? effort = PhaseProfileResolver.ResolvePlanningReasoningEffort(profile, level);
+        string? effort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, level);
 
         var turn = new QuickAskTurn(question) { IsFindingFiles = findFiles };
         Thread.Add(turn);
@@ -605,7 +609,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
                 IsAsking = false;
                 SyncFoundFilesRow();
                 SyncContinueChatRow();
-                if (turn.IsComplete) _cueSounds.PlayIfEnabled(CueSound.DesignArrived);
+                if (turn.IsComplete) _cueSounds.PlayIfEnabled(_settings.Current, CueSound.DesignArrived);
             });
         }
     }

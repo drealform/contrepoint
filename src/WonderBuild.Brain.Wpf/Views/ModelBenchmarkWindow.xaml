@@ -697,8 +697,20 @@
                         </Grid>
                     </Border>
 
-                    <TextBlock Grid.Row="3" Text="{Binding LeaderboardNote}" TextWrapping="Wrap" Margin="0,8,0,0"
-                               FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"/>
+                    <!-- Reset counts only runs from now on (saved runs are kept); Count All Runs undoes it. -->
+                    <DockPanel Grid.Row="3" Margin="0,8,0,0" LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Content="Count All Runs" Command="{Binding CountAllRunsCommand}"
+                                Padding="12,5" Height="28" Margin="8,0,0,0" VerticalAlignment="Top"
+                                AutomationProperties.AutomationId="Benchmark.Leaderboard.CountAll"
+                                ToolTip="Count every saved run again, including those from before the reset."
+                                Visibility="{Binding HasLeaderboardReset, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <Button DockPanel.Dock="Right" Content="Reset Leaderboard" Command="{Binding ResetLeaderboardCommand}"
+                                Padding="12,5" Height="28" Margin="8,0,0,0" VerticalAlignment="Top"
+                                AutomationProperties.AutomationId="Benchmark.Leaderboard.Reset"
+                                ToolTip="Count only runs from now on, e.g. after a prompt or scoring change. Saved runs are kept."/>
+                        <TextBlock Text="{Binding LeaderboardNote}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </DockPanel>
                 </Grid>
             </TabItem>
         </TabControl>

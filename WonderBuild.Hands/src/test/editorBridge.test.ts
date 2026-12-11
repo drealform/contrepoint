@@ -7,6 +7,7 @@ import { MutationStateMachine } from '../tracking/mutationStateMachine';
 import { MutationTracker } from '../tracking/mutationTracker';
 import { MutationStatusEventPayload } from '../ipc/types';
 import { stub, stubSettings } from './stubs';
+import { mockVscode } from './setup';
 
 type Listener = (event: any) => void;
 
@@ -354,5 +355,118 @@ describe('EditorDocumentBridge (paste location)', () => {
     assert.equal(sm.isMatchedEdit, false);
     on.change(change({ uri: vscode.Uri.file('C:/Dev/Test.ts'), fileName: 'C:/Dev/Test.ts' }, new vscode.Range(10, 0, 13, 0), ''));
     assert.equal(sm.isMatchedEdit, true);
+  });
+});
+
+describe('EditorDocumentBridge (indentation of the pasted change)', () => {
+  const expected = ['    /// <summary>', '    /// Gets the name.', '    /// </summary>'].join('\n');
+  const lost = ['/// <summary>', '    /// Gets the name.', '    /// </summary>'];
+  const file = 'C:/Dev/Test.cs';
+
+  /** A document whose lines from line 114 on are the given ones, shown in an editor that records its edits. */
+  function shownDocument(lines: string[]) {
+    const all = [...Array(114).fill('// above'), ...lines];
+    const document = { uri: vscode.Uri.file(file), fileName: file, lineCount: all.length, lineAt: (i: number) => ({ text: all[i] }), getText: () => all.join('\n') } as unknown as vscode.TextDocument;
+    const edits: { range: vscode.Range; text: string; undoStopBefore?: boolean }[] = [];
+    const editor = {
+      document,
+      edit: async (build: (b: { replace: (r: vscode.Range, t: string) => void }) => void, options?: { undoStopBefore: boolean }) => {
+        build({ replace: (range, text) => edits.push({ range, text, undoStopBefore: options?.undoStopBefore }) });
+        return true;
+      }
+    };
+    stub(vscode.window, 'visibleTextEditors', [editor]);
+    return { document, edits };
+  }
+
+  function arm(settings: Record<string, unknown> = {}) {
+    stubSettings(settings);
+    const sm = new MutationStateMachine();
+    sm.arm({ mutationId: 'mut-indent', filePath: file, action: 'ReplaceBlock', expectedPayload: expected });
+    return { sm, on: registerBridge(sm) };
+  }
+
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('a paste whose first line lost its indent counts, and gets the armed indent back in the paste\'s undo step', async () => {
+    const { sm, on } = arm();
+    const { document, edits } = shownDocument(lost);
+    on.change(change(document, new vscode.Range(114, 0, 116, 18), lost.join('\n')));
+    await settle();
+    assert.equal(sm.isMatchedEdit, true);
+    assert.equal(edits.length, 1);
+    assert.deepEqual([edits[0].range.start.line, edits[0].range.start.character, edits[0].range.end.character], [114, 0, 0]);
+    assert.equal(edits[0].text, '    ');
+    assert.equal(edits[0].undoStopBefore, false);
+  });
+
+  it('a paste with edited code is the user\'s: nothing is re-indented', async () => {
+    const { on } = arm();
+    const edited = ['/// <summary>', '    /// Gets another name.', '    /// </summary>'];
+    const { document, edits } = shownDocument(edited);
+    on.change(change(document, new vscode.Range(114, 0, 116, 18), edited.join('\n')));
+    await settle();
+    assert.equal(edits.length, 0);
+  });
+
+  it('nothing is re-indented when the user formats on paste', async () => {
+    const { on } = arm({ formatOnPaste: true });
+    const { document, edits } = shownDocument(lost);
+    on.change(change(document, new vscode.Range(114, 0, 116, 18), lost.join('\n')));
+    await settle();
+    assert.equal(edits.length, 0);
+  });
+
+  it('lines typed over since the paste are left alone', async () => {
+    const { on } = arm();
+    const { document, edits } = shownDocument(['/// <summary> typed', ...lost.slice(1)]);
+    on.change(change(document, new vscode.Range(114, 0, 116, 18), lost.join('\n')));
+    await settle();
+    assert.equal(edits.length, 0);
+  });
+
+  it('a correct paste is not touched', async () => {
+    const { on } = arm();
+    const { document, edits } = shownDocument(expected.split('\n'));
+    on.change(change(document, new vscode.Range(114, 0, 116, 18), expected.replace(/\n/g, '\r\n')));
+    await settle();
+    assert.equal(edits.length, 0);
+  });
+});
+
+describe('EditorDocumentBridge (paste over the armed change)', () => {
+  const armed = ['    /// <summary>', '    /// Gets the name.', '    /// </summary>'].join('\n');
+  const file = 'C:/Dev/Test.cs';
+
+  /** Registers a bridge with the paste-provider API stubbed; returns the provider it registered. */
+  function armWithPasteProvider() {
+    let provider: any;
+    stub(mockVscode.languages, 'registerDocumentPasteEditProvider', (_s: unknown, p: unknown) => { provider = p; return { dispose: () => {} }; });
+    stubSettings({});
+    const sm = new MutationStateMachine();
+    sm.arm({ mutationId: 'mut-paste', filePath: file, action: 'ReplaceBlock', expectedPayload: armed });
+    registerBridge(sm);
+    lastBridge!.setArmedRange(new vscode.Range(114, 0, 116, 18));
+    return provider;
+  }
+
+  const paste = (provider: any, path: string, range: vscode.Range, clipboard: string) => provider.provideDocumentPasteEdits(
+    { uri: vscode.Uri.file(path), fileName: path },
+    [range],
+    { get: (mime: string) => (mime === 'text/plain' ? { asString: async () => clipboard } : undefined) });
+
+  it('inserts the armed text when the clipboard holds the change unindented', async () => {
+    const provider = armWithPasteProvider();
+    const edits = await paste(provider, file, new vscode.Range(114, 0, 116, 18), ['/// <summary>', '    /// Gets the name.', '    /// </summary>'].join('\n'));
+    assert.equal(edits?.length, 1);
+    assert.equal(edits[0].insertText, armed);
+  });
+
+  it('pastes as usual when the clipboard holds the armed text already, other text, or the paste is elsewhere', async () => {
+    const provider = armWithPasteProvider();
+    assert.equal(await paste(provider, file, new vscode.Range(114, 0, 116, 18), armed), undefined);
+    assert.equal(await paste(provider, file, new vscode.Range(114, 0, 116, 18), 'copied by the user'), undefined);
+    assert.equal(await paste(provider, file, new vscode.Range(40, 0, 40, 0), '/// <summary>\n    /// Gets the name.\n    /// </summary>'), undefined);
+    assert.equal(await paste(provider, 'C:/Dev/Other.cs', new vscode.Range(114, 0, 116, 18), '/// <summary>\n    /// Gets the name.\n    /// </summary>'), undefined);
   });
 });

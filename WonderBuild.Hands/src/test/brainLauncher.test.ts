@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import fs = require('fs');
-import { GODOT_BRAIN_ARG, hasBrainEverConnected, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath } from '../launcher/brainlauncher';
+import { GODOT_BRAIN_ARG, hasBrainEverConnected, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath, resolveGodotLaunch } from '../launcher/brainlauncher';
 
 describe('resolveBrainPath debug marker', () => {
   let extDir: string;
@@ -65,7 +65,7 @@ describe('resolveBrainLaunch Godot host', () => {
     fs.mkdirSync(extDir, { recursive: true });
     fs.mkdirSync(project, { recursive: true });
     fs.writeFileSync(path.join(project, 'project.godot'), '');
-    editor = path.join(root, 'Godot_v4.7-stable_mono_win64.exe');
+    editor = path.join(root, 'Godot_v4.8-stable_mono_win64.exe');
     fs.writeFileSync(editor, '');
   });
 
@@ -115,6 +115,22 @@ describe('resolveBrainLaunch Godot host', () => {
     const fallback = resolveBrainLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }));
     assert.equal(fallback?.exe, exported);
     assert.ok(logs.some(m => m.includes('GODOT')));
+  });
+
+  it('finds the repo export by the program name this system runs', () => {
+    const folder = path.join(root, 'artifacts', 'godot');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'Contrepoint.Godot.exe'), '');
+    const linux = path.join(folder, 'Contrepoint.Godot.x86_64');
+    fs.writeFileSync(linux, '');
+    const macos = path.join(folder, 'Contrepoint.app', 'Contents', 'MacOS', 'Contrepoint');
+    fs.mkdirSync(path.dirname(macos), { recursive: true });
+    fs.writeFileSync(macos, '');
+
+    const noEditor = source({ appKind: 'godot' });
+    assert.equal(resolveGodotLaunch(context(), noop, noEditor, 'win32', 'x64')?.exe, path.join(folder, 'Contrepoint.Godot.exe'));
+    assert.equal(resolveGodotLaunch(context(), noop, noEditor, 'linux', 'x64')?.exe, linux);
+    assert.equal(resolveGodotLaunch(context(), noop, noEditor, 'darwin', 'x64')?.exe, macos);
   });
 
   it('uses the Godot app off Windows, where the WPF app does not exist, whatever wb.appKind says', () => {

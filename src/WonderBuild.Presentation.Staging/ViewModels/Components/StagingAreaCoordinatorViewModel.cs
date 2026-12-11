@@ -88,6 +88,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         IAgentProfileProvider agentConfig,
         IClipboardService clipboard,
         ICodeHighlightingService codeHighlighter,
+        IUserSettingsSource settings,
         IDiagnosticsLogSink? logSink = null,
         ITextViewerService? textViewer = null,
         DirectApplyGate? directApplyGate = null,
@@ -96,6 +97,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         IMutationStagingDispatcher? stagingDispatcher = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _graphBuilder = graphBuilder ?? throw new ArgumentNullException(nameof(graphBuilder));
         _branchSynthesisService = branchSynthesisService ?? throw new ArgumentNullException(nameof(branchSynthesisService));
         _agentConfig = agentConfig ?? throw new ArgumentNullException(nameof(agentConfig));
@@ -107,11 +109,12 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         _logSink = logSink;
         _stagingDispatcher = stagingDispatcher;
 
-        _directApplyLimit = new DirectApplyLimitDecorator(directApplyGate ?? DirectApplyGate.Shared, _dispatcher);
+        _directApplyLimit = new DirectApplyLimitDecorator(directApplyGate ?? DirectApplyGate.Shared, _dispatcher,
+            () => _settings.Current.LimitDirectApply);
         _decorators = new IVertexDecorator[] { new ToolChangeMarkerDecorator(), _directApplyLimit };
         // INVARIANT: a plan display change touches only the shown graph, never the queue, so it raises no queue event.
         _planOverlay = new PlanGraphOverlay(planSnapshots, _dispatcher, NotifyGraphChanged,
-            OpenPlanTask, task => SessionOf(task)?.Graph, ToggleBookmark, InspectMutation);
+            OpenPlanTask, task => SessionOf(task)?.Graph, ToggleBookmark, _graphBuilder, _settings, InspectMutation);
 
         _selected = new SelectedSessionTracker(sessions, CreateServices);
         _selected.Switched += OnSelectedSessionSwitched;
@@ -124,7 +127,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         _sessions.Removed += OnSessionRemoved;
         _sessions.SelectedChanged += OnSelectionLeft;
         foreach (var session in _sessions.All) Watch(session);
-        UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
+        _settings.SettingsChanged += OnSettingsChanged;
     }
 
     // ================= STATE =================
@@ -274,6 +277,8 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
     public void Clear() => Clear(Session);
 
     public void ShowLoadingGraph() => ShowLoadingGraph(Session);
+
+    private readonly IUserSettingsSource _settings;
 
     /// <summary>Shows the plan's root (challenge level and notes) while the plan is still streaming.</summary>
     public void MountDraftChangeSetRoot(DraftChangeSetRootPayload draft) => MountDraftChangeSetRoot(Session, draft);

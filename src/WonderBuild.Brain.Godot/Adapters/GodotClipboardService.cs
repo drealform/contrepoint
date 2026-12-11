@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Abstractions;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Platform clipboard adapter for Godot 4.7 using DisplayServer.
+/// Platform clipboard adapter for Godot using DisplayServer.
 /// </summary>
 public sealed class GodotClipboardService : IClipboardService
 {

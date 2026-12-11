@@ -7,7 +7,7 @@ using WonderBuild.Presentation.Common;
 namespace WonderBuild.Brain.Godot.Themes;
 
 /// <summary>
-/// Centralized style and color cache for Godot 4.7 UI controls and custom drawing.
+/// Centralized style and color cache for Godot UI controls and custom drawing.
 /// Caches parsed <see cref="Color"/> structs to guarantee zero-allocation color lookups in hot paths.
 /// </summary>
 public static partial class GodotStyleFactory

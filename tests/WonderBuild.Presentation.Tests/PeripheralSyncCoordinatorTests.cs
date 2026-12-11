@@ -105,4 +105,49 @@ public sealed class PeripheralSyncCoordinatorTests
         Assert.False(dockingService.CloseRequested); // unknown whether work would be lost: kept open
         Assert.Equal(new[] { false }, peripheral.CloseAnswers);
     }
+
+    /// <summary>A dispatcher whose posts wait until the test runs them, in any order; Invoke would block a real one.</summary>
+    private sealed class QueuedUiDispatcher : IUiDispatcher
+    {
+        public List<Action> Posted { get; } = new();
+        public void Invoke(Action action) => throw new InvalidOperationException("Invoke waits for the main thread.");
+        public T Invoke<T>(Func<T> callback) => throw new InvalidOperationException("Invoke waits for the main thread.");
+        public Task InvokeAsync(Action action)
+        {
+            Posted.Add(action);
+            return Task.CompletedTask;
+        }
+        public Task<T> InvokeAsync<T>(Func<T> callback) => throw new InvalidOperationException("Not used here.");
+    }
+
+    [Fact]
+    public void ConnectionStatus_IsPostedNotWaitedFor_SoABusyMainThreadCannotFailTheHandshake()
+    {
+        var peripheral = new FakeEditorPeripheral();
+        var dispatcher = new QueuedUiDispatcher();
+        var coordinator = new PeripheralSyncCoordinator(peripheral, new StubWorkflowEngine(), dispatcher, new DummyHostDockingService());
+
+        peripheral.RaiseConnectionStatusChanged("Connecting to the editor...", false);
+
+        Assert.Single(dispatcher.Posted);
+        dispatcher.Posted[0]();
+        Assert.Equal("Connecting to the editor...", coordinator.ConnectionStatus);
+    }
+
+    [Fact]
+    public void ConnectionStatus_AnOlderPostRunningLate_DoesNotOverwriteTheNewerStatus()
+    {
+        var peripheral = new FakeEditorPeripheral();
+        var dispatcher = new QueuedUiDispatcher();
+        var coordinator = new PeripheralSyncCoordinator(peripheral, new StubWorkflowEngine(), dispatcher, new DummyHostDockingService());
+
+        peripheral.RaiseConnectionStatusChanged("Connecting to the editor...", false);
+        peripheral.RaiseConnectionStatusChanged("Connected", true);
+
+        dispatcher.Posted[1]();
+        dispatcher.Posted[0]();
+
+        Assert.True(coordinator.IsConnected);
+        Assert.Equal("Connected", coordinator.ConnectionStatus);
+    }
 }

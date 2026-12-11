@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/drealform/contrepoint/security/advisories/new
+    about: Privately, as SECURITY.md describes. Please do not open a public issue for it.
+  - name: Setup and usage
+    url: https://github.com/drealform/contrepoint/blob/main/docs/manual.md
+    about: The manual covers setup, models and API keys, and the working loop.

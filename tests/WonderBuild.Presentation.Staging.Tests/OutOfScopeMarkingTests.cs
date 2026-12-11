@@ -31,7 +31,7 @@ public sealed class OutOfScopeMarkingTests
         Assert.Equal(new[] { "src/Ui/Main.cs" }, plan!.OutOfScopeFiles);
         Assert.Same(plan, target.Built);
 
-        var (graph, _) = new StagingGraphBuilder().BuildGraph(plan, ReadOnlyGraphActions.Instance);
+        var (graph, _) = new StagingGraphBuilder(TestSettings.NewManager()).BuildGraph(plan, ReadOnlyGraphActions.Instance);
         var files = graph.Vertices.OfType<FileGroupVertex>().ToDictionary(f => f.FilePath);
         Assert.True(files["src/Ui/Main.cs"].IsOutsideScope);
         Assert.False(files["src/Core/Engine.cs"].IsOutsideScope);
@@ -43,7 +43,7 @@ public sealed class OutOfScopeMarkingTests
         var plan = StagingPayloadDispatcher.Dispatch(Outline(), new CapturingTarget());
 
         Assert.Null(plan!.OutOfScopeFiles);
-        var (graph, _) = new StagingGraphBuilder().BuildGraph(plan, ReadOnlyGraphActions.Instance);
+        var (graph, _) = new StagingGraphBuilder(TestSettings.NewManager()).BuildGraph(plan, ReadOnlyGraphActions.Instance);
         Assert.All(graph.Vertices.OfType<FileGroupVertex>(), f => Assert.False(f.IsOutsideScope));
     }
 

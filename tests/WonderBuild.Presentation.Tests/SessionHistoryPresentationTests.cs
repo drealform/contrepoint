@@ -395,25 +395,18 @@ public sealed class SessionHistoryPresentationTests
     [Fact]
     public async Task ToggleTimelineCollapseCommand_TogglesStateAndPersistsToUserSettings()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        var originalSetting = settings.IsTimelineCollapsed;
-        try
-        {
-            var vm = await new SessionHistoryHarness().InitializeAsync();
-            bool initialState = vm.IsTimelineCollapsed;
+        var harness = new SessionHistoryHarness();
+        var settings = harness.Services.GetRequiredService<WonderBuild.Core.Configuration.UserSettingsManager>();
+        var vm = await harness.InitializeAsync();
+        bool initialState = vm.IsTimelineCollapsed;
 
-            await ((AsyncRelayCommand)vm.ToggleTimelineCollapseCommand).ExecuteAsync();
-            Assert.Equal(!initialState, vm.IsTimelineCollapsed);
-            Assert.Equal(!initialState, WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.IsTimelineCollapsed);
+        await ((AsyncRelayCommand)vm.ToggleTimelineCollapseCommand).ExecuteAsync();
+        Assert.Equal(!initialState, vm.IsTimelineCollapsed);
+        Assert.Equal(!initialState, settings.Current.IsTimelineCollapsed);
 
-            await ((AsyncRelayCommand)vm.ToggleTimelineCollapseCommand).ExecuteAsync();
-            Assert.Equal(initialState, vm.IsTimelineCollapsed);
-            Assert.Equal(initialState, WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.IsTimelineCollapsed);
-        }
-        finally
-        {
-            WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.IsTimelineCollapsed = originalSetting;
-        }
+        await ((AsyncRelayCommand)vm.ToggleTimelineCollapseCommand).ExecuteAsync();
+        Assert.Equal(initialState, vm.IsTimelineCollapsed);
+        Assert.Equal(initialState, settings.Current.IsTimelineCollapsed);
     }
 
     [Fact]
@@ -710,18 +703,16 @@ public sealed class SessionHistoryPresentationTests
     [Fact]
     public void MainWindowViewModel_SelectedWorkspaceTab_PersistsByName_AndReadsLegacyIndex()
     {
-        var current = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        var initialIndex = current.SelectedWorkspaceTabIndex;
-        var initialName = current.SelectedWorkspaceTab;
-        var initialArch = current.EnableArchitectureDag;
-        try
+        // The container's own settings, set before the main view model reads them.
+        var services = new SessionHistoryHarness().Services;
+        var current = services.GetRequiredService<WonderBuild.Core.Configuration.UserSettingsManager>().Current;
         {
             // A choice saved by an older build (position 1 of the old order = Linear Codex) still opens the Codex.
             current.SelectedWorkspaceTab = null;
             current.SelectedWorkspaceTabIndex = 1;
             current.EnableArchitectureDag = false;
 
-            var mainVm = new SessionHistoryHarness().Services.GetRequiredService<MainWindowViewModel>();
+            var mainVm = services.GetRequiredService<MainWindowViewModel>();
             Assert.Equal(MainWindowViewModel.CodexTabIndex, mainVm.SelectedWorkspaceTabIndex);
 
             // New choices are saved by name.
@@ -733,12 +724,6 @@ public sealed class SessionHistoryPresentationTests
             Assert.Equal(MainWindowViewModel.GraphTabIndex, MainWindowViewModel.ResolveSavedWorkspaceTab(current));
             current.EnableArchitectureDag = true;
             Assert.Equal(MainWindowViewModel.ArchitectureTabIndex, MainWindowViewModel.ResolveSavedWorkspaceTab(current));
-        }
-        finally
-        {
-            current.SelectedWorkspaceTabIndex = initialIndex;
-            current.SelectedWorkspaceTab = initialName;
-            current.EnableArchitectureDag = initialArch;
         }
     }
 

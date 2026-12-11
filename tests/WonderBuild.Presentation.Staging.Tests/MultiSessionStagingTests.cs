@@ -106,8 +106,8 @@ public sealed class MultiSessionStagingTests
         var reported = new List<string>();
         using var tracker = new SelectedSessionTracker(sessions, session =>
             new StagingSessionServices(session, new StagingStatus(null),
-                new DirectApplyLimitDecorator(new DirectApplyGate(() => DateTime.UtcNow), new ImmediateUiDispatcher()),
-                new ImmediateUiDispatcher(), new DummyClipboardService(), null, () => { }, reported.Add));
+                new DirectApplyLimitDecorator(new DirectApplyGate(() => DateTime.UtcNow), new ImmediateUiDispatcher(), () => true),
+                new ImmediateUiDispatcher(), new DummyClipboardService(), TestSettings.NewManager(), null, () => { }, reported.Add));
 
         var otherServices = tracker.ServicesFor(other);
         Assert.Same(otherServices, tracker.ServicesFor(other));

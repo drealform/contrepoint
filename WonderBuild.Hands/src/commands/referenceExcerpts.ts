@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { ReferenceExcerpt, ReferenceExcerptsPayload, ReferenceExcerptsRequest } from '../ipc/types';
 import { extractBaseIdentifier } from '../core/locator/normalizedTextScanner';
 import { logger } from '../core/logger';
+import { incompleteLanguageIndex, recheckLanguageIndexSoon } from './languageIndex';
 
 const MAX_DECLARATIONS_PER_SYMBOL = 3;
 
@@ -62,7 +63,10 @@ export async function handleFindReferenceExcerpts(request: ReferenceExcerptsRequ
   const skippedFiles = files.skipped();
   logger.info('referenceExcerpts', `Resolved ${excerpts.length} excerpt(s); unresolved: [${unresolvedSymbols.join(', ')}]`
     + (skippedFiles.length > 0 ? `; not found anywhere: [${skippedFiles.join(', ')}]` : ''));
-  return { excerpts, unresolvedSymbols, skippedFiles };
+  // A symbol the index does not know may mean projects stopped loading: the status the answer carries is checked again.
+  if (unresolvedSymbols.length > 0) recheckLanguageIndexSoon();
+  const languageIndex = incompleteLanguageIndex();
+  return languageIndex ? { excerpts, unresolvedSymbols, skippedFiles, languageIndex } : { excerpts, unresolvedSymbols, skippedFiles };
 }
 
 /**

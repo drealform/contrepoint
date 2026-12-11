@@ -9,7 +9,7 @@ using WonderBuild.Presentation.Abstractions;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Platform clipboard attachment provider for Godot 4.7 using DisplayServer image buffer.
+/// Platform clipboard attachment provider for Godot using DisplayServer image buffer.
 /// </summary>
 public sealed class GodotClipboardAttachmentProvider : IClipboardAttachmentProvider
 {

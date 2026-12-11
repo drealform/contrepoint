@@ -161,6 +161,12 @@ namespace WonderBuild.Core.Llm
         // No effect on KeepProxyChats profiles. Off keeps every request as before.
         public bool CacheDiscoveryOutline { get; init; } = false;
 
+        // Providers that reuse an earlier request only up to where it ended (Meta's API, measured 2026-12-10): before
+        // Phase 1, a 1-output-token request of the shared start (system, knowledge, run context) is sent and waited for
+        // (about 2 s), so Phase 1 and every Phase 2 call extend it. Acts only when PromptCacheShape.WarmUpBlocker finds nothing in the
+        // way (same thinking level and format in both phases). Off keeps every request as before.
+        public bool WarmRunContextCache { get; init; } = false;
+
         // Fallback Configuration
         public string? FallbackProfileName { get; init; } = null;
         public int MaxErrorRetriesBeforeFallback { get; init; } = 2; // X consecutive failures
@@ -264,7 +270,8 @@ namespace WonderBuild.Core.Llm
         // Plan drafting: when null or empty, the planning call reuses the thinking level selected in the prompt bar.
         // When set, the planning call uses it instead; the plan's tasks still default to the selected level, so a plan
         // can be thought through on High while its tasks generate on Medium.
-        public string? PlanningReasoningEffort { get; init; } = null;
+        [JsonPropertyName("PlanningReasoningEffort")] // saved settings use the old name; keep it
+        public string? PlanReasoningEffort { get; init; } = null;
 
         // Single source of truth for prompt composition and the transport request, so the output instruction always
         // matches what is actually sent.

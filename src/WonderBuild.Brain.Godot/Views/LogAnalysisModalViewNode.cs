@@ -13,7 +13,7 @@ using WonderBuild.Presentation.ViewModels;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Log Tail Analysis Modal Overlay for Godot 4.7.
+/// Log Tail Analysis Modal Overlay for Godot.
 /// Binds to <see cref="LogAnalysisViewModel"/> displaying scanned error/warning diagnostics.
 /// </summary>
 public partial class LogAnalysisModalViewNode : Control

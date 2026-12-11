@@ -121,8 +121,8 @@ public sealed class StagingSessionsTests
         using var tracker = new SelectedSessionTracker(sessions, session =>
         {
             created++;
-            return new StagingSessionServices(session, new StagingStatus(null), new DirectApplyLimitDecorator(new DirectApplyGate(() => DateTime.UtcNow), new ImmediateUiDispatcher()),
-                new ImmediateUiDispatcher(), new DummyClipboardService(), null, () => { });
+            return new StagingSessionServices(session, new StagingStatus(null), new DirectApplyLimitDecorator(new DirectApplyGate(() => DateTime.UtcNow), new ImmediateUiDispatcher(), () => true),
+                new ImmediateUiDispatcher(), new DummyClipboardService(), TestSettings.NewManager(), null, () => { });
         });
         tracker.Switched += () => switched++;
         tracker.GraphReplaced += () => graphs++;

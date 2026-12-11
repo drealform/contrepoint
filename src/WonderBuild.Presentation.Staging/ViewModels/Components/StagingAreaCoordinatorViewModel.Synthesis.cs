@@ -83,7 +83,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
         _sessions.SelectedChanged -= OnSelectionLeft;
         foreach (var session in _sessions.All) Unwatch(session);
         _selected.Dispose();
-        UserSettingsManager.Instance.SettingsChanged -= OnSettingsChanged;
+        _settings.SettingsChanged -= OnSettingsChanged;
         _directApplyLimit.Dispose();
     }
 

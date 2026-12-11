@@ -458,14 +458,14 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
     /// <param name="profiles">The app's profile service, the one <see cref="IAgentProfileProvider"/> consumers read.</param>
     public AgentConfigViewModel(
         AgentProfileService profiles,
+        UserSettingsManager settingsManager,
         IWorkspaceExclusionRepository? exclusionRepo = null,
-        IPeripheralSyncCoordinator? peripheralSync = null,
-        UserSettingsManager? settingsManager = null)
+        IPeripheralSyncCoordinator? peripheralSync = null)
     {
         ArgumentNullException.ThrowIfNull(profiles);
         _exclusionRepo = exclusionRepo;
         _peripheralSync = peripheralSync;
-        _settingsManager = settingsManager ?? UserSettingsManager.Instance;
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
         _isCraftModeEnabled = _settingsManager.Current.EnableCraftMode;
         ArchScope = new ArchScopeChipViewModel(_settingsManager);
         ArchScope.PropertyChanged += OnArchScopeChanged;

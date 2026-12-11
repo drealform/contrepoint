@@ -121,7 +121,7 @@ public sealed class ContinueChatAskTests
     }
 
     private static AskContextRequest Chat(string profileName) =>
-        new(AskContextMode.ContinueChat, Array.Empty<string>(), new KeptChatHandle(Handle, profileName, PipelinePhases.Planning, null));
+        new(AskContextMode.ContinueChat, Array.Empty<string>(), new KeptChatHandle(Handle, profileName, PipelinePhases.Design, null));
 
     private TaskRequest Request(ModelProviderConfig profile, AskContextRequest ask) => new(
         Guid.NewGuid(), Question, Settings(profile), PromptType: PromptType.Ask, AskContext: ask);
@@ -138,12 +138,12 @@ public sealed class ContinueChatAskTests
     }
 
     private PromptExecutionEngine Engine(GatewayStub stub) =>
-        new(FactoryWith(_profile.ProfileName, stub.Adapter()), TestPrompts.Catalog, _editor, astSource: new WorkspaceSymbolContextSource(_editor));
+        new(FactoryWith(_profile.ProfileName, stub.Adapter()), TestPrompts.Catalog, TestSettings.NewManager(), _editor, astSource: new WorkspaceSymbolContextSource(_editor));
 
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the run off the network.
     private static LlmServiceFactory FactoryWith(string profileName, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         ((ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profileName] = client;

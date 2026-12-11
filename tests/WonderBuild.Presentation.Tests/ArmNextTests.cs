@@ -44,6 +44,7 @@ public sealed class ArmNextTests : System.IDisposable
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
             stagingDispatcher: _editor);
         _modal = new InspectionFocusModalViewModel(_coord, _ui);
 
@@ -59,7 +60,7 @@ public sealed class ArmNextTests : System.IDisposable
         LoadCode("m2");
 
         _chain = new ArmChain(_coord.WorkflowEngine, _coord);
-        _hud = new ActiveArmingHudViewModel(_coord.WorkflowEngine, _ui, _coord, _modal, _chain);
+        _hud = new ActiveArmingHudViewModel(_coord.WorkflowEngine, _ui, sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(), _coord, _modal, _chain);
         _keys = new UserIntentRouter(_modal, _hud,
             sp.GetRequiredService<PromptExecutionViewModel>(),
             sp.GetRequiredService<SessionHistoryViewModel>(),

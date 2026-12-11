@@ -32,14 +32,16 @@ public sealed class ReferenceExcerptPhase
 
     /// <param name="Lookup">The symbols asked and every usage the editor returned (before the prompt's filters and cap); null
     /// when nothing was asked or the lookup failed, so the symbols count as not looked up.</param>
-    public sealed record Result(string Context, string? LogMessage, UsageLookup? Lookup = null);
+    /// <param name="Gap">Set when usages were asked and the editor could not look them all up (see <see cref="UsageGap"/>).</param>
+    public sealed record Result(string Context, string? LogMessage, UsageLookup? Lookup = null, UsageGap? Gap = null);
 
     /// <summary>A successful lookup: the symbols asked and every usage the editor returned for them.</summary>
     public sealed record UsageLookup(IReadOnlyList<string> Symbols, IReadOnlyList<ReferenceExcerpt> Excerpts);
 
     /// <summary>
-    /// Excerpts are an enrichment: when the editor cannot resolve references the task continues without them and the
-    /// reason is reported in the returned log line.
+    /// The usages of <paramref name="usageSymbols"/> as excerpts. When the editor could not look them up (projects it has
+    /// not loaded, a failed lookup) the result carries a <see cref="UsageGap"/> and the caller decides whether to go on;
+    /// an editor without the lookup is no gap, the task goes on without excerpts. Either way the log line says why.
     /// </summary>
     public async Task<Result> FetchAsync(
         IReadOnlyList<string> usageSymbols,
@@ -52,8 +54,12 @@ public sealed class ReferenceExcerptPhase
         ArgumentNullException.ThrowIfNull(hydratedFiles);
 
         var symbols = Symbols(usageSymbols);
-        var (payload, failure) = await LookUpAsync(symbols, ct);
-        if (failure != null) return new Result(string.Empty, $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] Skipped: {failure}");
+        var (payload, failure, supported) = await LookUpCoreAsync(symbols, ct);
+        if (failure != null)
+        {
+            var failed = supported ? new UsageGap(symbols, $"the editor's usage lookup failed ({failure})", Array.Empty<string>()) : null;
+            return new Result(string.Empty, $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] Skipped: {failure}", Gap: failed);
+        }
         if (payload == null) return new Result(string.Empty, null);
 
         var hydrated = new HashSet<string>(hydratedFiles.Select(NormalizePath), StringComparer.OrdinalIgnoreCase);
@@ -78,8 +84,13 @@ public sealed class ReferenceExcerptPhase
         }
 
         string outsideNote = outside > 0 ? $" ({outside} outside the scope, marked)" : string.Empty;
-        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s){outsideNote} for {string.Join(", ", symbols)}{unresolved}{skipped}";
-        return new Result(Format(kept, workspaceRoots), log, new UsageLookup(symbols, payload.Excerpts));
+        var incompleteIndex = payload.LanguageIndex is { UnloadedProjects.Count: > 0 } index ? index : null;
+        string indexNote = incompleteIndex == null ? string.Empty : $"; {IndexSummary(incompleteIndex)}, their usages are missing";
+        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s){outsideNote} for {string.Join(", ", symbols)}{unresolved}{skipped}{indexNote}";
+        // INVARIANT: an incomplete index is a gap even when every symbol resolved: their callers and tests may sit in the
+        // projects not loaded (a deleted server kept its test file when the test project was not loaded).
+        var gap = incompleteIndex == null ? null : new UsageGap(symbols, IndexSummary(incompleteIndex), incompleteIndex.UnloadedProjects);
+        return new Result(Format(kept, workspaceRoots, incompleteIndex), log, new UsageLookup(symbols, payload.Excerpts), gap);
     }
 
     /// <summary>The symbols a lookup asks for: trimmed, distinct, at most <see cref="MaxSymbols"/>.</summary>
@@ -96,31 +107,62 @@ public sealed class ReferenceExcerptPhase
     /// </summary>
     public async Task<(ReferenceExcerptsPayload? Payload, string? Failure)> LookUpAsync(IReadOnlyList<string> symbols, CancellationToken ct)
     {
-        if (symbols.Count == 0 || _peripheral is not { IsConnected: true }) return (null, null);
+        var (payload, failure, _) = await LookUpCoreAsync(symbols, ct);
+        return (payload, failure);
+    }
+
+    /// <summary><see cref="LookUpAsync"/>, and whether the editor looks usages up at all (false: an editor without the request).</summary>
+    private async Task<(ReferenceExcerptsPayload? Payload, string? Failure, bool Supported)> LookUpCoreAsync(IReadOnlyList<string> symbols, CancellationToken ct)
+    {
+        if (symbols.Count == 0 || _peripheral is not { IsConnected: true }) return (null, null, true);
         try
         {
-            return (await _peripheral.GetReferenceExcerptsAsync(new ReferenceExcerptsRequest(symbols, ContextLines, MaxPerSymbol), ct), null);
+            return (await _peripheral.GetReferenceExcerptsAsync(new ReferenceExcerptsRequest(symbols, ContextLines, MaxPerSymbol), ct), null, true);
+        }
+        catch (NotSupportedException ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Debug("[USAGE EXCERPTS] The editor does not look usages up: {Reason}", ex.Message);
+            return (null, ex.Message, false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Serilog.Log.Warning(ex, "[USAGE EXCERPTS] Reference lookup failed for {Symbols}.", symbols);
-            return (null, ex.Message);
+            return (null, ex.Message, true);
         }
     }
 
     internal static string Format(IReadOnlyList<ReferenceExcerpt> excerpts, IReadOnlyList<string>? workspaceRoots) =>
         Format(excerpts.Select(e => (e, true)).ToList(), workspaceRoots);
 
-    /// <summary>The excerpts block; an excerpt outside the scope says so in its header.</summary>
-    internal static string Format(IReadOnlyList<(ReferenceExcerpt Excerpt, bool InScope)> excerpts, IReadOnlyList<string>? workspaceRoots)
+    /// <summary>
+    /// The excerpts block; an excerpt outside the scope says so in its header. INVARIANT: when the editor reported
+    /// projects not loaded, the block opens with a note naming them, even with no excerpt: an empty lookup there does
+    /// not mean a symbol has no usages (a rename left its caller behind when the C# extension had loaded no project).
+    /// </summary>
+    internal static string Format(
+        IReadOnlyList<(ReferenceExcerpt Excerpt, bool InScope)> excerpts,
+        IReadOnlyList<string>? workspaceRoots,
+        LanguageIndexStatusPayload? incompleteIndex = null)
     {
-        if (excerpts.Count == 0) return string.Empty;
+        if (excerpts.Count == 0 && incompleteIndex == null) return string.Empty;
 
         var sb = new StringBuilder();
         sb.AppendLine(WonderBuild.Core.Llm.PromptCache.RunContextSections.UsageExcerptsHeader);
+        if (incompleteIndex != null) sb.AppendLine(IndexNotice(incompleteIndex));
         sb.Append(FormatEntries(excerpts, workspaceRoots));
         return sb.ToString();
     }
+
+    /// <summary>The note the model reads above the excerpts when the editor has not loaded every project.</summary>
+    internal static string IndexNotice(LanguageIndexStatusPayload index) =>
+        $"Note: {IndexSummary(index)} ({string.Join(", ", index.UnloadedProjects)}), so usages in them could not be looked up "
+        + "and are missing below. Do not conclude that a changed symbol has no callers or tests in those projects.";
+
+    internal static string IndexSummary(LanguageIndexStatusPayload index) =>
+        $"the editor has not loaded {index.UnloadedProjects.Count} of {index.ProjectCount} {LanguageName(index.Language)} projects";
+
+    private static string LanguageName(string language) =>
+        string.Equals(language, "csharp", StringComparison.OrdinalIgnoreCase) ? "C#" : language;
 
     /// <summary>One header line and fenced text per excerpt, without the section header.</summary>
     internal static string FormatEntries(IReadOnlyList<(ReferenceExcerpt Excerpt, bool InScope)> excerpts, IReadOnlyList<string>? workspaceRoots)

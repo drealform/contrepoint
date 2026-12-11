@@ -472,7 +472,8 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IStagingBranchSynthesisService>(),
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
-            sp.GetRequiredService<ICodeHighlightingService>());
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>());
         using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
         var vertex = new MutationVertex
         {
@@ -605,6 +606,7 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
             stagingDispatcher: dispatcher);
         using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
 
@@ -669,6 +671,7 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
             stagingDispatcher: fakeDispatcher);
         using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
 
@@ -711,6 +714,7 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
             stagingDispatcher: dispatcher);
         var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
         Enqueue(coord, vertices);
@@ -815,6 +819,7 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
             planSnapshots: snapshots);
         using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
         coord.MutationFocusRequested += v => modal.EnterFocusModeFor(v);
@@ -864,7 +869,8 @@ public sealed class InspectionFocusModalViewModelTests
             sp.GetRequiredService<IStagingBranchSynthesisService>(),
             sp.GetRequiredService<IAgentProfileProvider>(),
             sp.GetRequiredService<IClipboardService>(),
-            sp.GetRequiredService<ICodeHighlightingService>());
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>());
         using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
         var mainVertex = new MutationVertex
         {

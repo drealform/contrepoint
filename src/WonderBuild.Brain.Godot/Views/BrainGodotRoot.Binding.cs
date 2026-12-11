@@ -48,7 +48,7 @@ public partial class BrainGodotRoot
         }
         catch (Exception ex)
         {
-            Log.Fatal(ex, "[BrainGodotRoot] Failed to initialize Godot 4.7 Brain UI.");
+            Log.Fatal(ex, "[BrainGodotRoot] Failed to initialize Godot Brain UI.");
             throw;
         }
     }
@@ -215,6 +215,7 @@ public partial class BrainGodotRoot
         _logAnalysisModal?.Unbind();
         _benchmarkModal?.Unbind();
         _commitDialogModal?.Unbind();
+        _quickAddModal?.Unbind();
         _readingPill?.Unbind();
         UnbindLicenceReminder();
 

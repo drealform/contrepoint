@@ -14,7 +14,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Sci-Fi Alternating Horizontal Task Timeline Strip for Godot 4.7.
+/// Sci-Fi Alternating Horizontal Task Timeline Strip for Godot.
 /// Matches the WPF TaskStripView topology:
 /// - Expanded mode (172px): central horizontal axis track with intersection dots, alternating top/bottom
 ///   54x54 task circles (with centered sequence digits, sacred geometry decorators, and telemetry coronas)

@@ -14,7 +14,7 @@ internal sealed class AppFontSizes
     ];
 
     private ResourceDictionary? _activeResources;
-    private (int Offset, double DefaultSize) _activeSizes;
+    private (int Offset, double DefaultSize, string DescriptionFamily) _activeSizes;
 
     /// <summary>The font size setting's offset last applied (0 before the first).</summary>
     private static int _currentOffset;
@@ -41,7 +41,8 @@ internal sealed class AppFontSizes
     {
         var offset = settings.GetGlobalFontSizeOffset();
         var defaultSize = SystemFonts.MessageFontSize;
-        var sizes = (offset, defaultSize);
+        var descriptionFamily = string.IsNullOrWhiteSpace(settings.GraphDescriptionFontFamily) ? "Segoe UI" : settings.GraphDescriptionFontFamily;
+        var sizes = (offset, defaultSize, descriptionFamily);
         if (_activeResources != null && _activeSizes == sizes)
         {
             return;
@@ -52,6 +53,8 @@ internal sealed class AppFontSizes
             ["AppFontSize.Default"] = defaultSize + offset,
             // INVARIANT: FontSize resources are double; a boxed int crashes TextBlock measure (InvalidCastException).
             ["AppFontSize.GraphDescription"] = (double)(UserSettings.DefaultGraphDescriptionFontSize + offset),
+            // The graph cards' description text: the "Graph description font" setting.
+            ["GraphDescriptionFontFamily"] = new System.Windows.Media.FontFamily(descriptionFamily),
             // A room card's, ghost's or jump's title: two lines at any font size, as the map's layout reserves.
             ["ArchCardTitleMaxHeight"] = ArchCardHeights.TitleMaxHeightAt(offset)
         };

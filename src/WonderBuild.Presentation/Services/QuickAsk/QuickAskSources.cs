@@ -31,6 +31,7 @@ public sealed class QuickAskSources : IQuickAskSources
     private readonly QuestionContextDiscovery _discovery;
     private readonly IPromptCatalog _prompts;
     private readonly IDiagnosticsLogSink? _log;
+    private readonly IUserSettingsSource _settings;
 
     public QuickAskSources(
         ConversationJournalCoordinator journal,
@@ -40,8 +41,10 @@ public sealed class QuickAskSources : IQuickAskSources
         ISessionRepository history,
         QuestionContextDiscovery discovery,
         IPromptCatalog prompts,
+        IUserSettingsSource settings,
         IDiagnosticsLogSink? log = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _outline = outline ?? throw new ArgumentNullException(nameof(outline));
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
@@ -84,7 +87,7 @@ public sealed class QuickAskSources : IQuickAskSources
                 new RunSegment(string.Empty),
                 profile,
                 reasoningLevel,
-                RunSettings.CaptureCurrent(),
+                RunSettings.Capture(_settings.Current),
                 scopePatterns,
                 DispatchPhaseName: LlmDispatchPhases.QuickAsk),
             ct));

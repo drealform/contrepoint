@@ -1,11 +1,51 @@
 using LiteDB;
 using WonderBuild.Core.History;
+using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Persistence.LiteDb;
 
 namespace WonderBuild.Core.Tests.History;
 
 public sealed class LiteDbBsonMappersTests
 {
+    [Fact]
+    public async Task TaskLog_RoundtripThroughTheDatabase_KeepsEachPromptsCallUsage()
+    {
+        string dbPath = Path.Combine(Path.GetTempPath(), $"WB_LogRoundtrip_{Guid.NewGuid():N}.db");
+        try
+        {
+            var prompt = new PromptCompositionRecord(
+                Segments: new[] { new PromptSegmentItem(Id: "T1", Name: "User Prompt & Tail Directives", Bytes: 400, EstimatedTokens: 100) },
+                ExpectedCacheableTokens: 60,
+                ActualCachedTokens: 50,
+                PhaseId: "Design",
+                PhaseName: "Design")
+            {
+                InputTokens = 1_200,
+                OutputTokens = 340,
+                ContextWindow = 200_000
+            };
+            var log = new TaskLogDocument(Guid.NewGuid(), Guid.NewGuid(), new[] { "line" }, false, new[] { prompt });
+
+            using (var repository = (LiteDbSessionRepository)LiteDbSessionRepository.OpenOrCreate(dbPath))
+            {
+                await repository.SaveTaskLogAsync(log);
+            }
+
+            using var reopened = (LiteDbSessionRepository)LiteDbSessionRepository.OpenOrCreate(dbPath);
+            var loaded = Assert.Single((await reopened.GetTaskLogAsync(log.Id))!.CompositionRecords);
+
+            Assert.Equal((1_200, 340, 200_000), (loaded.InputTokens, loaded.OutputTokens, loaded.ContextWindow));
+            Assert.Equal(("Design", 50, 100), (loaded.PhaseId, loaded.ActualCachedTokens, loaded.Segments.Single().EstimatedTokens));
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(dbPath)!, Path.GetFileNameWithoutExtension(dbPath) + "*"))
+            {
+                try { File.Delete(file); } catch (IOException) { }
+            }
+        }
+    }
+
     [Fact]
     public void TaskRecord_RoundtripBsonDocument_PreservesAllFields()
     {

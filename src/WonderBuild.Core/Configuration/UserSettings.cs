@@ -46,6 +46,13 @@ public class UserSettings
 
     public string ActiveProfileName { get; set; } = string.Empty;
     public string LastReasoningLevel { get; set; } = "None";
+
+    /// <summary>
+    /// The Model Benchmark leaderboard counts only runs saved after this point (its Reset); null counts every saved run.
+    /// The earlier runs stay saved, so clearing it counts them again.
+    /// </summary>
+    public DateTime? BenchmarkLeaderboardSinceUtc { get; set; }
+
     public bool IsQuickMode { get; set; } = false;
 
     // The prompt mode (Task, Ask or Plan) used last; restored at start (docs/plan-feature.md, decision 26).

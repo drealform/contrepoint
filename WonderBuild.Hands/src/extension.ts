@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createConfiguredRouter } from './commands/dispatcher';
 import { watchProblemsSummary } from './commands/problemsCommands';
+import { LanguageIndexWatch, watchLanguageIndex } from './commands/languageIndex';
 import { invalidateSymbolOutline, setHarnessFallbackHandler, setScopeMemory, warmWorkspaceSymbolCache } from './commands/workspaceCommands';
 import { showHarnessKnowledgeNotice } from './harnessKnowledgeNotice';
 import { NamedPipeServer, removeStaleUnixSocket } from './ipc/pipeServer';
@@ -27,6 +28,7 @@ let pipeServerReady: Promise<NamedPipeServer> | null = null;
 let logChannel: vscode.OutputChannel;
 let extensionContext: vscode.ExtensionContext | undefined;
 let problemsWatch: ReturnType<typeof watchProblemsSummary> | undefined;
+let languageIndexWatch: LanguageIndexWatch | undefined;
 let repositoryContext: { onBridgeConnected: () => Promise<void> } | undefined;
 
 /** Before falling back, the default pipe is retried briefly: a window just reloaded may still hold it for a moment. */
@@ -91,6 +93,8 @@ async function listenOn(scope: BrainScope): Promise<NamedPipeServer> {
     void extensionContext?.workspaceState.update(BRAIN_USED_KEY, true);
     void warmWorkspaceSymbolCache();
     problemsWatch?.pushNow();
+    languageIndexWatch?.start();
+    languageIndexWatch?.pushNow();
     void repositoryContext?.onBridgeConnected();
   });
   await server.listen();
@@ -322,6 +326,12 @@ export function activate(context: vscode.ExtensionContext): void {
     if (pipeServer?.isConnected) pipeServer.notify('workspace/problemsChanged', summary);
   });
   context.subscriptions.push(problemsWatch);
+
+  // 2d. Whether the C# extension loaded every project: workspace symbol and reference search need it
+  languageIndexWatch = watchLanguageIndex((status) => {
+    if (pipeServer?.isConnected) pipeServer.notify('workspace/languageIndexChanged', status);
+  });
+  context.subscriptions.push(languageIndexWatch);
 
   // 3. Mutation Tracker
 

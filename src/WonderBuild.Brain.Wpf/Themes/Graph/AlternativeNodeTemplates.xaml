@@ -166,7 +166,7 @@
                 <TextBlock Text="{Binding Description}"
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            FontSize="{DynamicResource AppFontSize.GraphDescription}"
-                           FontFamily="{Binding DescriptionFontFamily}"
+                           FontFamily="{DynamicResource GraphDescriptionFontFamily}"
                            TextWrapping="Wrap"
                            TextAlignment="Justify"
                            Margin="0,0,0,8"/>

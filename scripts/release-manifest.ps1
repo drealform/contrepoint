@@ -18,11 +18,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Name stem (before -<version>) → what it is. `requires` is null when the file runs on its own.
+# INVARIANT: the small WPF build's runtime is the major of ContrepointTargetFramework in Directory.Build.props
+# (RuntimeRequirementTests pins it, with both editors' SmallBuildRuntimeMajor).
 $kinds = [ordered]@{
     'contrepoint-vscode'            = @{ kind = 'extension-vscode';        platform = 'any';      requires = $null }
     'contrepoint-visualstudio'      = @{ kind = 'extension-visualstudio';  platform = 'win-x64';  requires = $null }
     'contrepoint-wpf-win-x64'       = @{ kind = 'app-wpf';                 platform = 'win-x64';  requires = $null }
-    'contrepoint-wpf-win-x64-small' = @{ kind = 'app-wpf-small';           platform = 'win-x64';  requires = 'dotnet-desktop-runtime-8' }
+    'contrepoint-wpf-win-x64-small' = @{ kind = 'app-wpf-small';           platform = 'win-x64';  requires = 'dotnet-desktop-runtime-10' }
     'contrepoint-godot-win-x64'     = @{ kind = 'app-godot';               platform = 'win-x64';  requires = $null }
     'contrepoint-godot-linux-x64'   = @{ kind = 'app-godot';               platform = 'linux-x64'; requires = $null }
     'contrepoint-godot-macos'       = @{ kind = 'app-godot';               platform = 'macos';    requires = $null }

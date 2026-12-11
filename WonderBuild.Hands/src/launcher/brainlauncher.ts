@@ -6,6 +6,7 @@ import { ChildProcess, spawn } from 'child_process';
 import { BrainScope, brainScopeArgs, resolveBrainScope } from '../ipc/brainScope';
 import { getSettingWithLegacy, InspectableConfiguration } from '../utils/legacySettings';
 import { downloadedProgram, offerAppDownload } from './appDownload';
+import { currentPlatform, findProgram } from './appRelease';
 
 let brainProcess: ChildProcess | null = null;
 let brainEverConnected = false;
@@ -117,12 +118,15 @@ export function resolveBrainLaunch(
  * The Godot Brain, in this order: an exported exe set in `wb.godotAppExecutablePath`; the project run from source
  * by the Godot editor (`wb.godotEditorPath`, else the GODOT environment variable; the project from
  * `wb.godotProjectPath`, the install marker, or the repo next to a development extension); an exported exe in the
- * repo's artifacts/godot. Running from source uses the project's last C# build (build it first).
+ * repo's artifacts/godot (the .exe, the .x86_64 binary or the .app, as this system runs). Running from source uses the
+ * project's last C# build (build it first).
  */
 export function resolveGodotLaunch(
     context: vscode.ExtensionContext,
     log: (msg: string) => void,
-    source: BrainLaunchSource
+    source: BrainLaunchSource,
+    platform: NodeJS.Platform = process.platform,
+    arch: string = process.arch
 ): BrainLaunch | null {
     const exported = source.get('godotAppExecutablePath')?.trim();
     if (exported) {
@@ -150,9 +154,11 @@ export function resolveGodotLaunch(
         log('No Godot project: set wb.godotProjectPath or rerun scripts/reinstall-extension.bat.');
     }
 
-    if (project) {
-        const repoExport = path.resolve(project, '..', '..', 'artifacts', 'godot', 'Contrepoint.Godot.exe');
-        if (fs.existsSync(repoExport)) {
+    const appPlatform = currentPlatform(platform, arch);
+    if (project && appPlatform) {
+        const exportFolder = path.resolve(project, '..', '..', 'artifacts', 'godot');
+        const repoExport = fs.existsSync(exportFolder) ? findProgram(exportFolder, 'godot', appPlatform) : null;
+        if (repoExport) {
             log(`Using the exported Godot Brain: ${repoExport}`);
             return { host: 'godot', exe: repoExport, args: ['--', GODOT_BRAIN_ARG], cwd: path.dirname(repoExport) };
         }
@@ -220,8 +226,8 @@ export function resolveBrainPath(context: vscode.ExtensionContext, log: (msg: st
     }
 
     const devPaths = [
-        path.resolve(context.extensionPath, '..', 'src', 'WonderBuild.Brain.Wpf', 'bin', 'Debug', 'net8.0-windows', 'Contrepoint.Wpf.exe'),
-        path.resolve(context.extensionPath, '..', 'bin', 'Debug', 'net8.0-windows', 'Contrepoint.Wpf.exe')
+        path.resolve(context.extensionPath, '..', 'src', 'WonderBuild.Brain.Wpf', 'bin', 'Debug', 'Contrepoint.Wpf.exe'),
+        path.resolve(context.extensionPath, '..', 'bin', 'Debug', 'Contrepoint.Wpf.exe')
     ];
 
     for (const candidate of devPaths) {

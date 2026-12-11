@@ -3,13 +3,13 @@
   Exports the Godot Brain to artifacts\godot\Contrepoint.Godot.exe (preset "Windows Desktop").
 
 .DESCRIPTION
-  Uses the Godot 4.7 .NET editor from -GodotPath, else the GODOT environment variable. Needs the matching export
+  Uses the Godot 4.8 .NET editor from -GodotPath, else the GODOT environment variable. Needs the matching export
   templates (Godot editor: Editor > Manage Export Templates). Hands picks the export up with wb.appKind = godot when
   no Godot editor is configured, or always when wb.godotAppExecutablePath points at it.
 
 .EXAMPLE
   .\scripts\export-godot.ps1
-  .\scripts\export-godot.ps1 -Release -GodotPath C:\Tools\Godot\Godot_v4.7-stable_mono_win64.exe
+  .\scripts\export-godot.ps1 -Release -GodotPath C:\Tools\Godot\Godot_v4.8-stable_mono_win64.exe
 #>
 param(
     [string]$GodotPath = $env:GODOT,
@@ -29,7 +29,7 @@ if ([string]::IsNullOrWhiteSpace($GodotPath) -or -not (Test-Path $GodotPath)) {
 $console = $GodotPath -replace '\.exe$', '_console.exe'
 if (-not (Test-Path $console)) { $console = $GodotPath }
 
-# Templates live in %APPDATA%\Godot\export_templates\<version>, e.g. 4.7.stable.mono.
+# Templates live in %APPDATA%\Godot\export_templates\<version>, e.g. 4.8.stable.mono.
 $version = (& $console --version | Select-Object -Last 1).Trim()
 $versionKey = ($version -split '\.' | Select-Object -First 4) -join '.' -replace '\.official$', ''
 $templates = Join-Path $env:APPDATA "Godot\export_templates\$versionKey"
@@ -49,7 +49,16 @@ Get-ChildItem $exportFolder -ErrorAction SilentlyContinue |
 
 $mode = if ($Release) { '--export-release' } else { '--export-debug' }
 Write-Host "Exporting the Godot Brain ($mode) with Godot $version to $output"
-& $console --headless --path $project $mode 'Windows Desktop' $output
+# INVARIANT: no shared compiler server during the export. The export's dotnet publish would start VBCSCompiler, which
+# inherits the console editor's output pipe and outlives the build, so the console editor waited for it after the
+# export had finished. Restored afterwards: the script runs in the caller's session.
+$sharedCompilation = $env:UseSharedCompilation
+$env:UseSharedCompilation = 'false'
+try {
+    & $console --headless --path $project $mode 'Windows Desktop' $output
+} finally {
+    $env:UseSharedCompilation = $sharedCompilation
+}
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $output)) {
     throw "Godot export failed (exit code $LASTEXITCODE)."
 }

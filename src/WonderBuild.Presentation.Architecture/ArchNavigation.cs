@@ -974,11 +974,11 @@ internal sealed class ArchNavigation : IArchViewNavigator
             if (opened != null) ShowStatus?.Invoke(opened);
 
             // The editor opened the file (also when it missed the symbol): bring its window in front of the app,
-            // the same way Arm does.
+            // the same way Arm does, stepping the app aside where the desktop lets no app raise another (GNOME Wayland).
             if (_hostDocking != null)
             {
                 tokenHandedOver = true;
-                await _hostDocking.FocusHostAsync(activationToken).ConfigureAwait(false);
+                await _hostDocking.FocusHostOrStepAsideAsync(activationToken, forPaste: false).ConfigureAwait(false);
             }
         }
         catch (Exception ex)

@@ -36,7 +36,7 @@ public sealed partial class PipelineSettingsSectionViewModel : AutoSettingsSecti
     [GenProp]
     private bool _narrowPhase2Outline = true;
 
-    [SettingProperty("Limit File Inventory to Scope", Description = "When a task has a scope, list only in-scope files in the project file inventory sent to planning and code generation, so the model cannot ask for files outside the scope. Turn it off to let the model see (and request) every project file", Order = 6)]
+    [SettingProperty("Limit File Inventory to Scope", Description = "When a task has a scope, list only in-scope files in the project file inventory sent to design and coding, so the model cannot ask for files outside the scope. Turn it off to let the model see (and request) every project file", Order = 6)]
     [GenProp]
     private bool _limitFileInventoryToScope = true;
 

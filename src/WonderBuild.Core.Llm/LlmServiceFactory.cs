@@ -15,6 +15,13 @@ namespace WonderBuild.Core.Llm;
 public sealed class LlmServiceFactory
 {
     private readonly ConcurrentDictionary<string, ILlmClient> _clients = new(StringComparer.OrdinalIgnoreCase);
+    private readonly UserSettingsManager _settings;
+
+    /// <param name="settings">Where profiles and stored API keys come from: the app's one settings object.</param>
+    public LlmServiceFactory(UserSettingsManager settings)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    }
     private string _activeProfileName = string.Empty;
 
     public ILlmClient? Current => 
@@ -55,7 +62,7 @@ public sealed class LlmServiceFactory
         try
         {
             resolvedKey = string.IsNullOrWhiteSpace(profile.ApiKey)
-                ? UserSettingsManager.Instance.GetProfileApiKey(profile.ProfileName)
+                ? _settings.GetProfileApiKey(profile.ProfileName)
                 : profile.ApiKey;
         }
         catch (WonderBuild.Core.Configuration.Secrets.SecretStoreException ex)
@@ -83,7 +90,7 @@ public sealed class LlmServiceFactory
         try
         {
             resolvedKey = string.IsNullOrWhiteSpace(profile.ApiKey)
-                ? UserSettingsManager.Instance.GetProfileApiKey(profile.ProfileName)
+                ? _settings.GetProfileApiKey(profile.ProfileName)
                 : profile.ApiKey;
         }
         catch (WonderBuild.Core.Configuration.Secrets.SecretStoreException ex)
@@ -192,9 +199,9 @@ public sealed class LlmServiceFactory
 
     internal static bool IsOpenAiApi(string? baseUrl) => ModelProviderConfig.IsOpenAiHost(baseUrl);
 
-    public Task InitializeFromSettingsAsync(UserSettingsManager? manager = null)
+    public Task InitializeFromSettingsAsync()
     {
-        var settingsMgr = manager ?? UserSettingsManager.Instance;
+        var settingsMgr = _settings;
         // Current is the one in-memory settings object the app edits and saves. Re-reading the file here would swap in
         // a new object and silently drop any edit made to the old one meanwhile (startup runs this in the background).
         var settings = settingsMgr.Current;

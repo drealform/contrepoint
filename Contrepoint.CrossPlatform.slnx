@@ -1,7 +1,7 @@
 <!--
-  What CI builds and tests on Linux and macOS (.github/workflows/ci.yml): the test projects that target net8.0 or
+  What CI builds and tests on Linux and macOS (.github/workflows/ci.yml): the test projects that target net10.0 or
   netstandard2.0 with no Windows-only reference, and the Godot Brain. Projects they reference are built with them.
-  Contrepoint.slnx also holds the WPF Brain and the automation tests (net8.0-windows), which do not build there.
+  Contrepoint.slnx also holds the WPF Brain and the automation tests (net10.0-windows), which do not build there.
 -->
 <Solution>
   <Folder Name="/src/">

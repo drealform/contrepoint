@@ -1,4 +1,5 @@
 #nullable enable
+using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
 using WonderBuild.Presentation.Staging.Services;
 
@@ -16,6 +17,7 @@ public sealed class StagingActions
     private readonly IUiDispatcher _dispatcher;
     private readonly ICueSoundPlayer? _cueSounds;
     private readonly Action<MutationVertex>? _directlyApplied;
+    private readonly IUserSettingsSource _settings;
 
     /// <param name="directlyApplied">Hears each change a direct apply wrote (what "Show last applied" shows).</param>
     public StagingActions(
@@ -23,9 +25,11 @@ public sealed class StagingActions
         StagingStatus status,
         DirectApplyLimitDecorator directApplyLimit,
         IUiDispatcher dispatcher,
+        IUserSettingsSource settings,
         ICueSoundPlayer? cueSounds,
         Action<MutationVertex>? directlyApplied = null)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _session = session;
         _status = status;
         _directApplyLimit = directApplyLimit;
@@ -56,7 +60,7 @@ public sealed class StagingActions
 
     // A deletion has nothing to paste, so it keeps its own distinct cue.
     private void PlayArmCue(MutationVertex node) =>
-        _cueSounds.PlayIfEnabled(node.Action.IsDeletion() ? CueSound.Delete : CueSound.Locate);
+        _cueSounds.PlayIfEnabled(_settings.Current, node.Action.IsDeletion() ? CueSound.Delete : CueSound.Locate);
 
     /// <summary>Applies the change in the editor and saves it, unless the "Limit Direct Apply" setting holds the task back.</summary>
     public async Task<bool> DirectApplyAsync(ScopedMutationId id)

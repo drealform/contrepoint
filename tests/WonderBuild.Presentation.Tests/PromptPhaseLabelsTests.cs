@@ -10,8 +10,8 @@ public class PromptPhaseLabelsTests
     [Theory]
     [InlineData(null, PromptPhaseLabels.Hydration)]
     [InlineData(PipelinePhases.Discovery, PromptPhaseLabels.Hydration)]
-    [InlineData(PipelinePhases.Planning, PromptPhaseLabels.Design)]
-    [InlineData(PipelinePhases.PlanningPass2, PromptPhaseLabels.Design)]
+    [InlineData(PipelinePhases.Design, PromptPhaseLabels.Design)]
+    [InlineData(PipelinePhases.DesignPass2, PromptPhaseLabels.Design)]
     [InlineData(PipelinePhases.Synthesis, PromptPhaseLabels.Coding)]
     public void Task_NamesItsPipelinePhase(string? phaseId, string expected)
     {

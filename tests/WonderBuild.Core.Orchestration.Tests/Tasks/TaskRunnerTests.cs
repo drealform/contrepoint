@@ -44,21 +44,14 @@ public sealed class TaskRunnerTests
     [Fact]
     public async Task The_run_uses_its_own_settings_not_the_live_ones()
     {
-        // With no profile in the live settings the engine would stop before the outline gate; the request's
+        // The engine's own settings have no profile, so it would stop before the outline gate; the request's
         // RunSettings carry one, so the run reaches the gate.
-        var live = UserSettingsManager.Instance.Current.AgentProfiles;
-        UserSettingsManager.Instance.Current.AgentProfiles = new List<ModelProviderConfig>();
-        try
         {
             bool asked = false;
             var outcome = await CreateRunner().RunAsync(Request((_, _, _) => { asked = true; return Task.FromResult(false); }));
 
             Assert.True(asked);
             Assert.Equal(TaskRunStatus.Cancelled, outcome.Status);
-        }
-        finally
-        {
-            UserSettingsManager.Instance.Current.AgentProfiles = live;
         }
     }
 

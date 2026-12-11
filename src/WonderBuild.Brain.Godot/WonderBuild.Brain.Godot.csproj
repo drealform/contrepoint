@@ -1,11 +1,12 @@
-<Project Sdk="Godot.NET.Sdk/4.7.0">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- INVARIANT: a literal, the one ContrepointTargetFramework names (Directory.Build.props). The Godot editor's
+         project upgrade rewrites a TargetFramework it cannot read (a property) to a literal and keeps a .csproj.old. -->
+    <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>12.0</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,7 +29,7 @@
     <PackageReference Include="QuikGraph" Version="2.5.0" />
     <PackageReference Include="NAudio.Core" Version="2.4.0" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

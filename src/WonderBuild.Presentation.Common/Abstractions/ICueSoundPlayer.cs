@@ -45,9 +45,8 @@ public interface ICueSoundPreviewer
 public static class CueSoundPlayerExtensions
 {
     /// <summary>Plays the cue unless the "Use Sounds" setting is off or effects volume is 0; a missing player plays nothing.</summary>
-    public static void PlayIfEnabled(this ICueSoundPlayer? player, CueSound cue)
+    public static void PlayIfEnabled(this ICueSoundPlayer? player, WonderBuild.Core.Configuration.UserSettings settings, CueSound cue)
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
         if (player != null && settings.UseSounds && settings.GetEffectsVolumePercent() > 0)
         {
             player.Play(cue);
@@ -56,14 +55,14 @@ public static class CueSoundPlayerExtensions
 
     /// <summary>Plays the cue and awaits completion unless the "Use Sounds" setting is off or effects volume is 0; a missing player completes immediately.</summary>
     public static Task PlayIfEnabledAsync(
-        this ICueSoundPlayer? player, CueSound cue, CancellationToken cancellationToken = default)
+        this ICueSoundPlayer? player, WonderBuild.Core.Configuration.UserSettings settings, CueSound cue,
+        CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled(cancellationToken);
         }
 
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
         if (player == null || !settings.UseSounds || settings.GetEffectsVolumePercent() <= 0)
         {
             return Task.CompletedTask;

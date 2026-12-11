@@ -10,7 +10,7 @@ namespace WonderBuild.Core.Prompts;
 /// </summary>
 public sealed record TaskPromptSet(
     string? DiscoveryExtraId,
-    string? PlanningExtraId,
+    string? DesignExtraId,
     string? SynthesisExtraId,
     string? CorrectionExtraId,
     string? DiscoveryProblemsId = null)

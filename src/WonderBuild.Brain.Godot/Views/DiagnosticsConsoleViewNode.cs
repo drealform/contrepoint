@@ -13,7 +13,7 @@ using WonderBuild.Presentation.ViewModels.Components;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Diagnostics Console &amp; Raw Plan / Code Inspector for Godot 4.7.
+/// Diagnostics Console &amp; Raw Plan / Code Inspector for Godot.
 /// Displays live token budget metrics, context usage, and auto-scrolling log output.
 /// </summary>
 public partial class DiagnosticsConsoleViewNode : VBoxContainer

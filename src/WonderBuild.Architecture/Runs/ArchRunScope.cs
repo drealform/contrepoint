@@ -130,7 +130,7 @@ public static class ArchRunScopeBuilder
         if (pinnedIds.Count == 0 && focusIds.Count == 0)
         {
             // Forbidden dependencies apply to every run, pinned or not: a rules-only scope that adds nothing to discovery
-            // or planning and only the rule lines to code generation.
+            // or design and only the rule lines to code generation.
             return forbiddenRules.Count == 0
                 ? null
                 : new ArchRunScope(
@@ -242,7 +242,7 @@ public static class ArchRunScopeBuilder
     /// <summary>
     /// The rules code generation must obey, one line each: pinned invariants (step, its subsystem, pinned subsystem),
     /// and every forbidden Level 0 dependency. Behaviour summaries, flows and contracts stay in discovery
-    /// and planning. Null when nothing applies.
+    /// and design. Null when nothing applies.
     /// </summary>
     private static string? BuildCodeGenText(
         IReadOnlyList<string> resolvedIds,
@@ -295,7 +295,7 @@ public static class ArchRunScopeBuilder
     public const int MaxOutOfScopeTitles = 20;
 
     /// <summary>
-    /// The escape hatch of a scoped run, for discovery and planning: one line naming the subsystems the pins leave out
+    /// The escape hatch of a scoped run, for hydration and design: one line naming the subsystems the pins leave out
     /// ("Outside this scope (not loaded): Persistence, Hands. If the task needs one of them, say so in a challenge
     /// instead of guessing its code."). The model knows they exist and asks instead of inventing their contracts. Pins
     /// and focus ids both count as in scope; test-suite subsystems are not named. Null when nothing is pinned

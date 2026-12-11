@@ -9,6 +9,7 @@ using WonderBuild.Architecture.Runs;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Orchestration.Schemas;
 
 namespace WonderBuild.Core.Orchestration.Tasks;
@@ -53,7 +54,10 @@ public sealed record TaskRequest(
     ArchScopeSelection? ArchSelection = null,
 
     // See PromptExecutionOptions.UseCraftStub.
-    bool UseCraftStub = false);
+    bool UseCraftStub = false,
+
+    // See PromptExecutionOptions.ResolveUsageGap. Null goes on without the usages.
+    UsageGapPolicy? ResolveUsageGap = null);
 
 /// <summary>
 /// How a task run ended. <see cref="FinalChangeSet"/> is the generated plan; staging it is the caller's job.
@@ -136,7 +140,8 @@ public sealed class TaskRunner
             AskContext: request.AskContext,
             ListsProblems: request.ListsProblems,
             ArchSelection: request.ArchSelection,
-            UseCraftStub: request.UseCraftStub);
+            UseCraftStub: request.UseCraftStub,
+            ResolveUsageGap: request.ResolveUsageGap);
 
         try
         {

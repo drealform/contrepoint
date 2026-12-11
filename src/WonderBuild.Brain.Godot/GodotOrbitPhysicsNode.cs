@@ -12,7 +12,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Graph;
 namespace WonderBuild.Brain.Godot;
 
 /// <summary>
-/// Interactive Heliocentric Solar System physics &amp; custom 2D vector renderer node for Godot 4.7.
+/// Interactive Heliocentric Solar System physics &amp; custom 2D vector renderer node for Godot.
 /// Executes <see cref="OrbitPhysicsSimulator"/> in zero-allocation per-frame hot paths and draws
 /// concentric orbital tracks, moon tethers, and solar energy rays.
 /// </summary>

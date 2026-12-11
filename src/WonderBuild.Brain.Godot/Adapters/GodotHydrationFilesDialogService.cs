@@ -6,7 +6,7 @@ using WonderBuild.Presentation.ViewModels;
 namespace WonderBuild.Brain.Godot.Adapters;
 
 /// <summary>
-/// Opens the Context &amp; Hydration Files modal overlay inside the Godot 4.7 scene tree.
+/// Opens the Context &amp; Hydration Files modal overlay inside the Godot scene tree.
 /// </summary>
 public sealed class GodotHydrationFilesDialogService : IHydrationFilesDialogService
 {

@@ -60,13 +60,13 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         IUiDispatcher dispatcher,
         IPlanHistorySource history,
         ObservableCollection<string> availableProfiles,
+        UserSettingsManager settingsManager,
         IDiagnosticsLogSink? log = null,
         IUserConfirmationService? confirmation = null,
-        UserSettingsManager? settingsManager = null,
         TimeSpan? saveDelay = null)
     {
         _confirmation = confirmation;
-        _settingsManager = settingsManager ?? UserSettingsManager.Instance;
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
         _isCraftModeEnabled = _settingsManager.Current.EnableCraftMode;
         _plans = plans ?? throw new ArgumentNullException(nameof(plans));
         _store = store ?? throw new ArgumentNullException(nameof(store));

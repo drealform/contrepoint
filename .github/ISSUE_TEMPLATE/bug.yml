@@ -1,0 +1,63 @@
+name: Bug or crash
+description: Something does not work, or the app closed on its own.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never attach a whole log file, and never `prompts-<date>.log`.** The logs hold your prompts, your code and the
+        model's answers. Paste only the lines asked for below, and check them first.
+        A security problem goes privately, as [SECURITY.md](../blob/main/SECURITY.md) describes, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings › About, or the release file's name.
+      placeholder: "0.9.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: App
+      options:
+        - Windows app (WPF)
+        - Cross-platform app (Godot)
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: dropdown
+    id: editor
+    attributes:
+      label: Editor
+      options:
+        - VS Code
+        - A VS Code fork (say which below)
+        - Visual Studio
+        - Not connected to an editor
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error from the log
+      description: |
+        Press **Open logs** on the Health panel, open the newest `brain-<date>.log`, and copy the `[FTL]` or `[ERR]` entry
+        with its stack trace (the indented `at …` lines). Replace anything private in it, such as file or folder names.
+        If the app closed and nothing is in the log, see "Reporting a crash" in the manual for where your system keeps it.
+      render: text

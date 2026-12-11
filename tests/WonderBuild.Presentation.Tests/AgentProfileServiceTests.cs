@@ -32,8 +32,8 @@ public sealed class AgentProfileServiceTests : IDisposable
     [Fact]
     public async Task Choosing_a_profile_takes_effect_at_once_then_is_saved_and_announced()
     {
-        var factory = new LlmServiceFactory();
-        await factory.InitializeFromSettingsAsync(_settings);
+        var factory = new LlmServiceFactory(_settings);
+        await factory.InitializeFromSettingsAsync();
         var profiles = new AgentProfileService(factory, _settings);
         profiles.RefreshFromSettings();
         Assert.Equal("flash-model", profiles.GetActiveProfileConfig()?.ModelName);
@@ -55,7 +55,7 @@ public sealed class AgentProfileServiceTests : IDisposable
     [Fact]
     public async Task The_view_model_shows_and_edits_the_services_choice()
     {
-        var profiles = new AgentProfileService(new LlmServiceFactory(), _settings);
+        var profiles = new AgentProfileService(new LlmServiceFactory(_settings), _settings);
         using var vm = new AgentConfigViewModel(profiles, settingsManager: _settings);
         vm.RefreshFromSettings();
         var changed = new List<string?>();

@@ -15,6 +15,7 @@ using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration;
 using WonderBuild.Core.Orchestration.Pipelines;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Orchestration.Tasks;
 using WonderBuild.Core.Telemetry;
 using WonderBuild.Presentation.Abstractions;
@@ -51,7 +52,7 @@ public sealed partial class PromptPipelineCoordinator
 
         // A plan task runs on its own profile when it names one that exists; otherwise on the one selected in the UI.
         string? ownProfile = planTask?.ProfileName ?? revision?.ProfileName;
-        var profile = (ownProfile is { Length: > 0 } planProfile ? RunSettings.CaptureCurrent().FindProfile(planProfile) : null)
+        var profile = (ownProfile is { Length: > 0 } planProfile ? RunSettings.Capture(_settings.Current).FindProfile(planProfile) : null)
             ?? _agentConfig.GetActiveProfileConfig();
         string resolvedPrompt = !string.IsNullOrWhiteSpace(promptText)
             ? promptText.Trim()
@@ -70,9 +71,9 @@ public sealed partial class PromptPipelineCoordinator
 
         // Standalone Task Craft stub is one-shot per completed run: kept intact if the run is cancelled or fails so retry keeps the tick.
         bool standaloneTask = planTask == null && revision == null && explicitUseCraftStub == null && resolvedType == PromptType.Task;
-        bool consumedStandaloneCraftStub = standaloneTask && UserSettingsManager.Instance.Current.EnableCraftMode && _agentConfig.IsCraftStubEnabled;
+        bool consumedStandaloneCraftStub = standaloneTask && _settings.Current.EnableCraftMode && _agentConfig.IsCraftStubEnabled;
         bool useCraftStub = resolvedType == PromptType.Task
-            && UserSettingsManager.Instance.Current.EnableCraftMode
+            && _settings.Current.EnableCraftMode
             && (planTask?.UseCraftStub ?? explicitUseCraftStub ?? consumedStandaloneCraftStub);
 
         var context = new ExecutionRunContext(ct)
@@ -157,7 +158,7 @@ public sealed partial class PromptPipelineCoordinator
         var request = new TaskRequest(
             TaskId: context.TaskId,
             Prompt: context.PromptText,
-            Settings: RunSettings.Capture(UserSettingsManager.Instance.Current, context.ProfileOverride),
+            Settings: RunSettings.Capture(_settings.Current, context.ProfileOverride),
             Attachments: context.Attachments,
             AttachmentPhases: context.AttachmentPhases,
             ReasoningLevel: context.Reasoning,
@@ -171,7 +172,8 @@ public sealed partial class PromptPipelineCoordinator
             AskContext: context.AskContext,
             ListsProblems: context.ListsProblems,
             ArchSelection: context.ArchSelection,
-            UseCraftStub: context.UseCraftStub);
+            UseCraftStub: context.UseCraftStub,
+            ResolveUsageGap: ResolveUsageGapAsync);
 
         var outcome = await _runner.RunAsync(request, async progress =>
         {
@@ -206,6 +208,42 @@ public sealed partial class PromptPipelineCoordinator
         || progress.HydrationFiles != null
         || progress.KeptChat != null
         || progress.Usage?.IsFinal == true;
+
+    /// <summary>The title of the question asked when usages a task needs could not be looked up (automation answers it by title).</summary>
+    public const string UsagesUnavailableTitle = "Usages Unavailable";
+
+    /// <summary>The answers, in button order; the last one (cancel) is what closing the dialog picks.</summary>
+    internal static readonly IReadOnlyList<string> UsageGapChoices = new[] { "Retry", "Run without usages", "Cancel" };
+
+    /// <summary>
+    /// Asks the user what to do when the editor could not look up usages the task needs. An unattended run cancels:
+    /// nobody can answer the choice (automation answers message boxes only), and it must not plan blind.
+    /// </summary>
+    public async Task<UsageGapChoice> ResolveUsageGapAsync(UsageGap gap, CancellationToken ct)
+    {
+        if (BrainLaunchOptions.Current.IsUnattended) return UsageGapChoice.Cancel;
+        if (_confirmationService == null) return UsageGapChoice.ContinueWithout;
+        int choice = await _confirmationService.ChooseAsync(UsagesUnavailableTitle, UsageGapMessage(gap), UsageGapChoices, ct);
+        return choice switch
+        {
+            0 => UsageGapChoice.Retry,
+            1 => UsageGapChoice.ContinueWithout,
+            _ => UsageGapChoice.Cancel
+        };
+    }
+
+    internal static string UsageGapMessage(UsageGap gap)
+    {
+        const int shown = 5;
+        string projects = gap.UnloadedProjects.Count == 0
+            ? string.Empty
+            : "\n\nNot loaded: " + string.Join(", ", gap.UnloadedProjects.Take(shown).Select(Path.GetFileNameWithoutExtension))
+              + (gap.UnloadedProjects.Count > shown ? $" and {gap.UnloadedProjects.Count - shown} more" : string.Empty) + ".";
+        return $"This task needs the usages of {string.Join(", ", gap.Symbols)}, but {gap.Reason}, so they could not be looked up.{projects}\n\n"
+            + "Planned without them, the change can miss callers and tests and break the build.\n\n"
+            + "Retry once the editor has loaded the projects (check the C# output and C# Doctor; an outdated .NET SDK is a common cause), "
+            + "run without the usages, or cancel.";
+    }
 
     public async Task<bool> ConfirmLargeOutlineAsync(int tokens, int threshold, CancellationToken ct)
     {

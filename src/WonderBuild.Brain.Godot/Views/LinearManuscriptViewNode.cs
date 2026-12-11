@@ -13,7 +13,7 @@ using WonderBuild.Presentation.Staging.ViewModels.Manuscript;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Linear Manuscript (Codex) View for Godot 4.7.
+/// Linear Manuscript (Codex) View for Godot.
 /// Provides a sticky navigation bar with smooth Tween scrolling to Consultation, Plan Root,
 /// Defense, Alternatives, and File Mutation sections, plus zoom controls and sequential mutation pills.
 /// Chrome colors follow the active <see cref="CelestialThemeDescriptor"/>; hub-specific accents mirror WPF Colors.xaml.

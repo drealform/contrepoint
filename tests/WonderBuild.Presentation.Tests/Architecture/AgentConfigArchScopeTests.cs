@@ -32,7 +32,7 @@ public sealed class AgentConfigArchScopeTests : IDisposable
     {
         var settingsMgr = new UserSettingsManager(_settingsDir);
         settingsMgr.Current.EnableArchitectureDag = enableArchDag;
-        var profiles = new AgentProfileService(new LlmServiceFactory(), settingsMgr);
+        var profiles = new AgentProfileService(new LlmServiceFactory(settingsMgr), settingsMgr);
         return new AgentConfigViewModel(profiles, settingsManager: settingsMgr);
     }
 

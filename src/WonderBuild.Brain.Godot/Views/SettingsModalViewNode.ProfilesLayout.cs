@@ -24,16 +24,16 @@ public partial class SettingsModalViewNode : Control
             var section = _viewModel.ProfilesSection;
 
             _requestPresetDropdown.Clear();
-            var presets = section.AvailableRequestPresets;
+            var presets = section.AvailableProviderPresets;
             for (int i = 0; i < presets.Count; i++)
             {
                 _requestPresetDropdown.AddItem(presets[i], i);
-                if (string.Equals(presets[i], sel.RequestPresetName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(presets[i], sel.ProviderPresetName, StringComparison.OrdinalIgnoreCase))
                 {
                     _requestPresetDropdown.Select(i);
                 }
             }
-            _requestPresetHint.Text = sel.RequestPresetDescription;
+            _requestPresetHint.Text = sel.ProviderPresetDescription;
 
             _advancedRequestFold.Folded = !sel.ShowAdvancedRequestOptions;
 
@@ -48,6 +48,13 @@ public partial class SettingsModalViewNode : Control
             _cacheRunContextCheck.SetPressedNoSignal(sel.CacheRunContext);
             _cacheDiscoveryOutlineCheck.SetPressedNoSignal(sel.CacheDiscoveryOutline);
             _cacheDiscoveryOutlineCheck.Disabled = sel.KeepProxyChats;
+            _warmRunContextCacheCheck.SetPressedNoSignal(sel.WarmRunContextCache);
+            // A preset sets these too (a chosen one, or the one detected for a new provider or base URL).
+            _streamingCheck.SetPressedNoSignal(sel.UseStreaming);
+            _passReasoningEffortCheck.SetPressedNoSignal(sel.PassReasoningEffort);
+            _hasNoneCheck.SetPressedNoSignal(sel.HasNone);
+            _hasMinimalCheck.SetPressedNoSignal(sel.HasMinimal);
+            FillThinkingLevelDropdowns(sel);
             UpdateChatConcurrencyWarning(sel);
             UpdateCacheShapeNote(sel);
         }
@@ -139,13 +146,13 @@ public partial class SettingsModalViewNode : Control
             }
         }
 
-        AddLatencyRow("Discovery (Phase 0)", "Phase0",
+        AddLatencyRow("Hydration (Phase 0)", "Phase0",
             p => p.Phase0LatencyWarningSeconds, (p, v) => p.Phase0LatencyWarningSeconds = v,
             p => p.Phase0LatencyDangerSeconds, (p, v) => p.Phase0LatencyDangerSeconds = v);
-        AddLatencyRow("Planning (Phase 1)", "Phase1",
+        AddLatencyRow("Design (Phase 1)", "Phase1",
             p => p.Phase1LatencyWarningSeconds, (p, v) => p.Phase1LatencyWarningSeconds = v,
             p => p.Phase1LatencyDangerSeconds, (p, v) => p.Phase1LatencyDangerSeconds = v);
-        AddLatencyRow("Code generation (Phase 2)", "Phase2",
+        AddLatencyRow("Coding (Phase 2)", "Phase2",
             p => p.Phase2LatencyWarningSeconds, (p, v) => p.Phase2LatencyWarningSeconds = v,
             p => p.Phase2LatencyDangerSeconds, (p, v) => p.Phase2LatencyDangerSeconds = v);
         AddLatencyRow("Asks and other calls", "General",

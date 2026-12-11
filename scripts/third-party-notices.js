@@ -19,12 +19,12 @@ const output = path.join(repo, 'THIRD-PARTY-NOTICES.md');
 /** Components that ship but are not NuGet packages. */
 const extraComponents = [
   {
-    name: 'Godot Engine', version: '4.7', licence: 'MIT', url: 'https://godotengine.org',
+    name: 'Godot Engine', version: '4.8', licence: 'MIT', url: 'https://godotengine.org',
     copyright: 'Copyright (c) 2014-present Godot Engine contributors. Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.',
     note: 'Godot Brain only. Godot bundles third-party components under their own licences, listed in its COPYRIGHT.txt (https://github.com/godotengine/godot/blob/master/COPYRIGHT.txt).',
   },
   {
-    name: '.NET runtime', version: '8.0', licence: 'MIT', url: 'https://github.com/dotnet/runtime',
+    name: '.NET runtime', version: '10.0', licence: 'MIT', url: 'https://github.com/dotnet/runtime',
     copyright: 'Copyright (c) .NET Foundation and Contributors.',
     note: 'In the builds that include .NET (WPF standalone, Godot). Its own third-party notices: https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT',
   },

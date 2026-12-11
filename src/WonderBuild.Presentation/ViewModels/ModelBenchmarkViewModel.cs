@@ -252,6 +252,13 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
     [GenProp]
     private bool _hasLeaderboardRows;
 
+    /// <summary>The leaderboard's reset point: runs saved before it are left out (kept in the settings); null counts every run.</summary>
+    [GenProp]
+    private DateTime? _leaderboardSinceUtc;
+
+    /// <summary>Whether the leaderboard was reset, so earlier runs can be counted again.</summary>
+    public bool HasLeaderboardReset => LeaderboardSinceUtc != null;
+
     /// <summary>The run shown in the scorecard (just finished or picked from history).</summary>
     public BenchmarkRunRecord? CurrentRun => _currentRun;
 
@@ -343,6 +350,11 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
     partial void OnLeaderboardGroupChanged(string value) => RebuildLeaderboard();
     partial void OnLeaderboardLevelChanged(string value) => RebuildLeaderboard();
     partial void OnLeaderboardMetricChanged(string value) => RebuildLeaderboard();
+    partial void OnLeaderboardSinceUtcChanged(DateTime? value)
+    {
+        OnPropertyChanged(nameof(HasLeaderboardReset));
+        RebuildLeaderboard();
+    }
 
     public ModelBenchmarkViewModel(
         BenchmarkSuiteRunner runner,
@@ -398,6 +410,7 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
 
         SelectedJudgeMode = AvailableProfileNames.Count > 1 ? "Dedicated Profile" : "Self-Judge";
         SelectedReasoningEffort = ThinkingLevels.Nearest(_settingsManager.Current.LastReasoningLevel, AvailableReasoningLevels);
+        _leaderboardSinceUtc = _settingsManager.Current.BenchmarkLeaderboardSinceUtc;
 
         LoadFixtures();
         _ = LoadHistoryAsync();
@@ -645,7 +658,7 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
             "Combined" => BenchmarkLeaderboardMetric.Combined,
             _ => BenchmarkLeaderboardMetric.Quality
         };
-        var board = BenchmarkLeaderboard.Build(_leaderboardRuns, _allFixtures, LeaderboardGroup, LeaderboardLevel, metric);
+        var board = BenchmarkLeaderboard.Build(_leaderboardRuns, _allFixtures, LeaderboardGroup, LeaderboardLevel, metric, LeaderboardSinceUtc);
 
         LeaderboardRows.Clear();
         foreach (var e in board.Entries)
@@ -662,7 +675,7 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
             _ => "Quality"
         };
         LeaderboardTitle = $"{metricName} (0–10) · {cases} · {levels}";
-        LeaderboardNote = BuildLeaderboardNote(board);
+        LeaderboardNote = BuildLeaderboardNote(board, LeaderboardSinceUtc);
         // Last: shells redraw on this one, after the rows and texts are in place.
         Leaderboard = board;
     }
@@ -706,16 +719,48 @@ public sealed partial class ModelBenchmarkViewModel : ViewModelBase, IDisposable
             e);
     }
 
-    internal static string BuildLeaderboardNote(BenchmarkLeaderboardResult board)
+    internal static string BuildLeaderboardNote(BenchmarkLeaderboardResult board, DateTime? sinceUtc = null)
     {
         string note = board.CountedRuns == 0
             ? "No saved run counts yet: run a profile with a judge on the current cases."
             : $"Averages of {board.CountedRuns} saved run(s); the light bar is each entry's weakest run.";
+        if (sinceUtc is { } since)
+        {
+            note += $" Counting runs since the reset on {since.ToLocalTime():g}.";
+        }
         if (board.LeftOut.Count > 0)
         {
             note += $" Left out: {string.Join(", ", board.LeftOut)}.";
         }
         return note;
+    }
+
+    /// <summary>
+    /// Starts the leaderboard over: from now on it counts only new runs (after a prompt or scoring change, older runs
+    /// measure something else). Saved runs are kept, in the history and for <see cref="CountAllRunsAsync"/>.
+    /// </summary>
+    [GenCommand(Name = "ResetLeaderboardCommand")]
+    private Task ResetLeaderboardAsync() => SetLeaderboardSinceAsync(DateTime.UtcNow);
+
+    /// <summary>Undoes the reset: the leaderboard counts every saved run again.</summary>
+    [GenCommand(nameof(HasLeaderboardReset), Name = "CountAllRunsCommand")]
+    private Task CountAllRunsAsync() => SetLeaderboardSinceAsync(null);
+
+    private async Task SetLeaderboardSinceAsync(DateTime? sinceUtc)
+    {
+        LeaderboardSinceUtc = sinceUtc;
+        RaiseCommandStates();
+        StatusMessage = sinceUtc == null
+            ? "The leaderboard counts every saved run again."
+            : "Leaderboard reset: it counts only runs from now on. Saved runs are kept.";
+        try
+        {
+            await _settingsManager.UpdateAsync(s => s.BenchmarkLeaderboardSinceUtc = sinceUtc);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[Benchmark] Could not save the leaderboard reset; it holds until the window closes.");
+        }
     }
 
     [GenCommand(Name = "CloseCommand")]

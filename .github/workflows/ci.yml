@@ -38,11 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # SDK 11 builds (LangVersion latest); the projects target net8.0, so the tests run on the .NET 8 runtime.
+      # SDK 11 builds (LangVersion latest); the projects target net10.0, so the tests run on the .NET 10 runtime.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
+            10.0.x
             11.0.x
 
       # NuGet packages, kept between runs; a changed project or props file makes a new key.
@@ -126,7 +126,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
+            10.0.x
             11.0.x
 
       # NuGet packages, kept between runs; a changed project or props file makes a new key.
@@ -148,7 +148,7 @@ jobs:
         run: npm ci
 
       # One build of the cross-platform projects and the Godot Brain (Contrepoint.CrossPlatform.slnx), then their tests.
-      # INVARIANT: that solution holds only projects that target net8.0 or netstandard2.0 with no Windows-only reference.
+      # INVARIANT: that solution holds only projects that target net10.0 or netstandard2.0 with no Windows-only reference.
       - name: Build (.NET and Godot Brain)
         run: dotnet build Contrepoint.CrossPlatform.slnx -c Debug
 

@@ -137,7 +137,7 @@ public sealed class GeneratedFileTargetFilterTests
         string root = Path.Combine(Path.GetTempPath(), "wb-gen-root");
         var map = new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), root);
 
-        string note = PlanningStage.AlreadyLoadedNote(TestPrompts.Catalog, new[] { Path.Combine(root, "src", "ipc", "types.generated.ts") }, map);
+        string note = DesignStage.AlreadyLoadedNote(TestPrompts.Catalog, new[] { Path.Combine(root, "src", "ipc", "types.generated.ts") }, map);
 
         Assert.Contains("src/ipc/types.generated.ts", note);
         Assert.DoesNotContain(root.Replace('\\', '/'), note.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);

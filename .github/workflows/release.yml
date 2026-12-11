@@ -1,5 +1,5 @@
 # Release builds on a version tag: the VS Code and Visual Studio extensions, the WPF Brain (with .NET, and a small one
-# that needs the .NET Desktop Runtime 8) and the Godot Brain for Windows, Linux and macOS, attached to the tag's GitHub
+# that needs the .NET Desktop Runtime 10) and the Godot Brain for Windows, Linux and macOS, attached to the tag's GitHub
 # Release with checksums.sha256 and a build provenance attestation for every file
 # (gh attestation verify <file> --repo drealform/contrepoint).
 #
@@ -78,13 +78,19 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
+      # A new draft gets .github/release-notes.md with the version filled in; a draft that already exists keeps the
+      # notes written into it.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes ''
+            $notes = (Get-Content .github/release-notes.md -Raw).Replace('{{VERSION}}', $env:VERSION)
+            $notes = [regex]::Replace($notes, '^<!--.*?-->\r?\n', '')
+            Set-Content -Path release-notes.md -Value $notes -Encoding utf8NoBOM
+            gh release create $env:TAG --draft --verify-tag --title "Contrepoint $env:VERSION" --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
@@ -118,7 +124,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
+            10.0.x
             11.0.x
 
       # ContinuousIntegrationBuild (read by MSBuild from the environment): no RepositoryRoot stamp in the released
@@ -194,7 +200,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
+            10.0.x
             11.0.x
 
       - name: Publish and attach
@@ -203,7 +209,7 @@ jobs:
         run: |
           $files = @()
           # Profile → release name. The short name is the build that always runs (it carries .NET): someone picking a
-          # file by hand gets a working one. The small one needs the .NET Desktop Runtime 8 or later.
+          # file by hand gets a working one. The small one needs the .NET Desktop Runtime 10 or later.
           foreach ($build in @(@('win-x64-standalone', 'wpf-win-x64'), @('win-x64-small', 'wpf-win-x64-small'))) {
             $publishProfile, $name = $build
             dotnet publish src/WonderBuild.Brain.Wpf "-p:PublishProfile=$publishProfile"

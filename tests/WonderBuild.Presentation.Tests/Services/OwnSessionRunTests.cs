@@ -27,11 +27,15 @@ public sealed class OwnSessionRunTests
         public TaskRecord Shown { get; private set; } = null!;
         public RecordingCueSounds Cues { get; } = new();
         public RecordingDesktopNotifications Notifications { get; } = new();
+        public WonderBuild.Core.Configuration.UserSettingsManager Settings { get; } = TestSettings.NewManager();
 
-        private Harness(Func<ISessionRepository, ISessionRepository>? wrapRepository = null)
+        private Harness(Func<ISessionRepository, ISessionRepository>? wrapRepository = null,
+            Action<WonderBuild.Core.Configuration.UserSettings>? settings = null)
         {
+            settings?.Invoke(Settings.Current);
             Services = PresentationHost.Create(services =>
             {
+                services.AddSingleton(Settings);
                 services.AddSingleton<ISessionRepository>(wrapRepository?.Invoke(Repository) ?? Repository);
                 services.AddSingleton<ICueSoundPlayer>(Cues);
                 services.AddSingleton<IDesktopNotificationService>(Notifications);
@@ -53,9 +57,9 @@ public sealed class OwnSessionRunTests
         /// <param name="wrapRepository">Wraps the store the app writes through (the test still reads <see cref="Repository"/> directly).</param>
         /// <param name="seed">Adds to the saved session before the app starts; it may name another latest tab (the shown task is then not checked).</param>
         public static async Task<Harness> StartAsync(Func<ISessionRepository, ISessionRepository>? wrapRepository = null,
-            Func<Harness, Task<Guid?>>? seed = null)
+            Func<Harness, Task<Guid?>>? seed = null, Action<WonderBuild.Core.Configuration.UserSettings>? settings = null)
         {
-            var h = new Harness(wrapRepository);
+            var h = new Harness(wrapRepository, settings);
             var sessionId = Guid.NewGuid();
             h.Earlier = Task(sessionId, 1, "Earlier task", "e1");
             h.Shown = Task(sessionId, 2, "Shown task", "s1");
@@ -86,7 +90,7 @@ public sealed class OwnSessionRunTests
         {
             Pipeline.ApplyProgress(new PromptExecutionProgress(string.Empty, HydrationFiles: new[] { "src/hydrated.cs" }), context);
             Pipeline.ApplyProgress(new PromptExecutionProgress(string.Empty,
-                StructuredPayload: new PromptCompositionRecord(PhaseId: PipelinePhases.Planning, PhaseName: "Design")), context);
+                StructuredPayload: new PromptCompositionRecord(PhaseId: PipelinePhases.Design, PhaseName: "Design")), context);
             Pipeline.ApplyProgress(new PromptExecutionProgress(answer, Usage: new TokenUsageInfo(inputTokens, 10)), context);
         }
 
@@ -419,7 +423,7 @@ public sealed class OwnSessionRunTests
         Assert.True(shown.HasHydration);
         Assert.Equal(new[] { "src/hydrated.cs" }, h.Prompt.HydrationFiles);
         Assert.StartsWith("5,010/", shown.Context, StringComparison.Ordinal);
-        Assert.Equal(new[] { PipelinePhases.Planning }, shown.Phases);
+        Assert.Equal(new[] { PipelinePhases.Design }, shown.Phases);
 
         Assert.True(h.Sessions.Select(first));
         var back = h.Panels();
@@ -435,14 +439,14 @@ public sealed class OwnSessionRunTests
     [Fact]
     public async Task The_token_budget_uses_the_runs_own_profile()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
         var selected = new ModelProviderConfig { ProfileName = "Selected in the UI", ContextWindow = 50_000 };
         var own = new ModelProviderConfig { ProfileName = "Own run profile", ContextWindow = 200_000 };
-        settings.AgentProfiles.Insert(0, selected);
-        settings.AgentProfiles.Add(own);
-        try
         {
-            var h = await Harness.StartAsync();
+            var h = await Harness.StartAsync(settings: settings =>
+            {
+                settings.AgentProfiles.Insert(0, selected);
+                settings.AgentProfiles.Add(own);
+            });
             var context = h.BeginPlanTask(inOwnSession: false, profileName: own.ProfileName);
             h.Stream(context, "Answer", 19_990);
 
@@ -451,11 +455,6 @@ public sealed class OwnSessionRunTests
 
             context.MarkCompleted();
             h.Pipeline.EndExecution(context);
-        }
-        finally
-        {
-            settings.AgentProfiles.Remove(own);
-            settings.AgentProfiles.Remove(selected);
         }
     }
 
@@ -473,7 +472,7 @@ public sealed class OwnSessionRunTests
         Assert.Equal("Typed answer", shown.Answer);
         Assert.True(shown.HasHydration);
         Assert.StartsWith("3,000/", shown.Context, StringComparison.Ordinal);
-        Assert.Equal(new[] { PipelinePhases.Planning }, shown.Phases);
+        Assert.Equal(new[] { PipelinePhases.Design }, shown.Phases);
 
         context.MarkCompleted();
         h.Pipeline.EndExecution(context);
@@ -485,10 +484,7 @@ public sealed class OwnSessionRunTests
     [Fact]
     public async Task A_task_run_plays_the_design_hymn_when_its_change_set_arrives_and_the_coding_hymn_when_it_completes()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        bool previous = settings.UseSounds;
-        settings.UseSounds = true;
-        try
+        // Sounds are on by default in the harness's own settings.
         {
             var h = await Harness.StartAsync();
             var context = h.BeginPlanTask(inOwnSession: true);
@@ -499,19 +495,12 @@ public sealed class OwnSessionRunTests
             h.Pipeline.EndExecution(context);
             Assert.Equal([CueSound.DesignArrived, CueSound.CodingDone], h.Cues.Played);
         }
-        finally
-        {
-            settings.UseSounds = previous;
-        }
     }
 
     [Fact]
     public async Task An_ask_plays_the_design_hymn_once_when_it_completes_and_never_the_coding_hymn()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        bool previous = settings.UseSounds;
-        settings.UseSounds = true;
-        try
+        // Sounds are on by default in the harness's own settings.
         {
             var h = await Harness.StartAsync();
             var context = h.Pipeline.BeginExecution("A typed prompt", null, AttachmentPhases.Default, promptType: PromptType.Ask);
@@ -523,21 +512,14 @@ public sealed class OwnSessionRunTests
             Assert.Equal([CueSound.DesignArrived], h.Cues.Played);
             Assert.Empty(h.Notifications.Shown);
         }
-        finally
-        {
-            settings.UseSounds = previous;
-        }
     }
 
     [Fact]
     public async Task A_task_run_sends_a_desktop_notification_with_task_snippet_when_enabled()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        bool previous = settings.NotifyOnTaskSynthesized;
-        settings.NotifyOnTaskSynthesized = true;
-        try
         {
-            var h = await Harness.StartAsync();
+            var h = await Harness.StartAsync(settings: settings => settings.NotifyOnTaskSynthesized = true);
+            var settings = h.Settings.Current;
             var context = h.Pipeline.BeginExecution(
                 "Add desktop notifications for Phase 2\nSecond line details",
                 null,
@@ -559,10 +541,6 @@ public sealed class OwnSessionRunTests
             h.Pipeline.EndExecution(second);
 
             Assert.Single(h.Notifications.Shown);
-        }
-        finally
-        {
-            settings.NotifyOnTaskSynthesized = previous;
         }
     }
 

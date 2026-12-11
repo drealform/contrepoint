@@ -40,7 +40,7 @@ Workspace-relative POSIX file path with forward slashes (e.g. src/App/main.ts); 
 Concise intent of this mutation
 
 [----- schema.mutation.symbol -----]
-Innermost member, type or element edited (a member rather than its enclosing type); the file name for file operations and for code outside any member (imports, usings, top-level statements)
+Innermost member, type or element edited (a member rather than its enclosing type), named as it is in the file now (a rename names the current name, not the new one); the file name for file operations and for code outside any member (imports, usings, top-level statements)
 
 [----- schema.mutation.action -----]
 InsertBefore, ReplaceBlock, DeleteBlock, ReplaceSymbol, DeleteSymbol, CreateFile, ReplaceFile or DeleteFile

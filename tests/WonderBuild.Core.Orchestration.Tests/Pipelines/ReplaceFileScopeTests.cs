@@ -77,7 +77,7 @@ public sealed class ReplaceFileScopeTests
             TargetChanges: new List<TargetChangeItem> { Make(symbol: "Coordinator.cs", anchor: string.Empty) },
             MissingFiles: null);
 
-        var target = Assert.Single(TaskPlanningPhase.ResolveAllTargets(outline));
+        var target = Assert.Single(DesignPhase.ResolveAllTargets(outline));
 
         Assert.Equal(MutationAction.ReplaceFile, target.Action);
     }

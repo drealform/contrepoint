@@ -81,6 +81,7 @@ public partial class BrainGodotRoot
         _settingsModal?.Visible == true || _hydrationModal.Visible || (_logAnalysisModal?.Visible == true) ||
         (_benchmarkModal?.Visible == true) ||
         _commitDialogModal?.Visible == true || _sessionManagerModal?.Visible == true ||
+        _quickAddModal?.Visible == true ||
         _planEditor?.Visible == true || _promptDialog.Visible ||
         _quickAskPanel?.HasFocusInside() == true || _focusSpotlightModal.IsMoreActionsOpen;
 

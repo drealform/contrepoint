@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "Connects VS Code to the Contrepoint app: it reads your workspace and applies the app's planned, verified code changes in the editor.",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",
@@ -18,7 +18,7 @@
     "contrepoint"
   ],
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.128.0"
   },
   "categories": [
     "AI",
@@ -157,6 +157,11 @@
           "description": "Custom path to the Windows app (WPF) executable.",
           "scope": "machine"
         },
+        "wb.raiseWithCommandLine": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**Linux, GNOME on Wayland.** Bring this VS Code window forward with its own command line (`code -r`) when Contrepoint asks (Arm & Locate, Open in editor), instead of the app minimizing itself. GNOME lets no app raise VS Code in its default native-Wayland mode, but it does when VS Code runs through XWayland: start VS Code with `--ozone-platform=x11` (for example `code --ozone-platform=x11`, or add it to the `Exec=` line of VS Code's `.desktop` file). Without that flag this setting does nothing, so GNOME never shows *Visual Studio Code is ready* for it. Takes effect when Contrepoint next connects (Ctrl+Alt+Shift+D)."
+        },
         "wb.appKind": {
           "type": "string",
           "enum": [
@@ -173,7 +178,7 @@
         "wb.godotEditorPath": {
           "type": "string",
           "default": "",
-          "description": "Godot 4.7 .NET editor executable that runs the cross-platform app (Godot) from source. Empty: the GODOT environment variable.",
+          "description": "Godot 4.8 .NET editor executable that runs the cross-platform app (Godot) from source. Empty: the GODOT environment variable.",
           "scope": "machine"
         },
         "wb.godotProjectPath": {
@@ -243,9 +248,9 @@
     "golden:update": "tsc -p ./ && node out/test/goldenUpdate.js"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/vscode": "^1.80.0",
-    "@vscode/vsce": "^4.0.0",
+    "@types/node": "~24.13.0",
+    "@types/vscode": "~1.125.0",
+    "@vscode/vsce": "^4.1.1",
     "ovsx": "1.4.0",
     "typescript": "^7.0.2"
   },

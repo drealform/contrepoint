@@ -333,10 +333,7 @@ public sealed class QuickAskTests
     [Fact]
     public async Task A_finished_answer_plays_the_design_hymn_and_a_stopped_one_does_not()
     {
-        var settings = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current;
-        bool previous = settings.UseSounds;
-        settings.UseSounds = true;
-        try
+        // The container's own settings: sounds are on by default.
         {
             var cues = new RecordingCueSounds();
             var host = new Host(s => s.AddSingleton<ICueSoundPlayer>(cues));
@@ -355,10 +352,6 @@ public sealed class QuickAskTests
             vm.Stop();
             await sending;
             Assert.Equal([CueSound.DesignArrived], cues.Played);
-        }
-        finally
-        {
-            settings.UseSounds = previous;
         }
     }
 
@@ -723,7 +716,8 @@ public sealed class QuickAskTests
             host.Services.GetRequiredService<IStagedRunSource>(),
             host.Services.GetRequiredService<ISessionRepository>(),
             new WonderBuild.Core.Orchestration.QuestionContextDiscovery(FactoryWith(profile, client), TestPrompts.Catalog, peripheral, astSource),
-            TestPrompts.Catalog);
+            TestPrompts.Catalog,
+            TestSettings.NewManager());
         var phases = new System.Collections.Concurrent.ConcurrentQueue<string>();
         void OnDispatch(WonderBuild.Core.Telemetry.LlmDispatchTelemetry t)
         {
@@ -782,7 +776,8 @@ public sealed class QuickAskTests
             host.Services.GetRequiredService<IStagedRunSource>(),
             host.Services.GetRequiredService<ISessionRepository>(),
             new WonderBuild.Core.Orchestration.QuestionContextDiscovery(FactoryWith(new ModelProviderConfig(), new RequisitionClient("{}")), TestPrompts.Catalog, peripheral, astSource),
-            TestPrompts.Catalog);
+            TestPrompts.Catalog,
+            TestSettings.NewManager());
         using var ui = new UiThreadContext();
 
         // As the Quick Ask view model calls them: from a UI event handler.
@@ -797,7 +792,7 @@ public sealed class QuickAskTests
 
     // --- Continue the task's chat (docs/ask-context-modes.md, step 4) ---
 
-    private static readonly KeptChatHandle PlanningChat = new("wbchat-planning01", "Gemini", "Phase 1", null);
+    private static readonly KeptChatHandle DesignChat = new("wbchat-planning01", "Gemini", "Phase 1", null);
     private static readonly KeptChatHandle M1Chat = new("wbchat-changem1", "Gemini", "Phase 2", "m1");
 
     private static QuickAskSourceChoice ChatRow(QuickAskViewModel vm) => vm.Sources.Single(s => s.Source == QuickAskSource.ContinueChat);
@@ -807,7 +802,7 @@ public sealed class QuickAskTests
     {
         var host = new Host();
         host.Catalog.Keeping.Add("Gemini");
-        host.Staging.BuildInitialGraph(StagedPlan() with { KeptChats = new[] { PlanningChat, M1Chat } });
+        host.Staging.BuildInitialGraph(StagedPlan() with { KeptChats = new[] { DesignChat, M1Chat } });
         var vm = host.QuickAsk;
         await vm.OpenAsync(subject);
         vm.Model.SelectedProfileName = "Gemini";
@@ -819,12 +814,12 @@ public sealed class QuickAskTests
     {
         var host = new Host();
         Assert.Null(host.Builder.ChatFor(QuickAskSubject.Nothing)); // no change set
-        host.Staging.BuildInitialGraph(StagedPlan() with { KeptChats = new[] { PlanningChat, M1Chat } });
+        host.Staging.BuildInitialGraph(StagedPlan() with { KeptChats = new[] { DesignChat, M1Chat } });
 
         Assert.Equal(M1Chat, host.Builder.ChatFor(QuickAskSubject.About(ScopedMutationId.Direct("m1"))));
-        Assert.Equal(PlanningChat, host.Builder.ChatFor(QuickAskSubject.About(ScopedMutationId.Direct("m2")))); // m2 kept none
-        Assert.Equal(PlanningChat, host.Builder.ChatFor(QuickAskSubject.WholeChangeSet));
-        Assert.Equal(PlanningChat, host.Builder.ChatFor(QuickAskSubject.Nothing));
+        Assert.Equal(DesignChat, host.Builder.ChatFor(QuickAskSubject.About(ScopedMutationId.Direct("m2")))); // m2 kept none
+        Assert.Equal(DesignChat, host.Builder.ChatFor(QuickAskSubject.WholeChangeSet));
+        Assert.Equal(DesignChat, host.Builder.ChatFor(QuickAskSubject.Nothing));
     }
 
     [Fact]
@@ -838,13 +833,13 @@ public sealed class QuickAskTests
         {
             DirectTargets = [],
             Alternatives = [new("first", "First", "", true, [target]), new("second", "Second", "", false, [target])],
-            KeptChats = [PlanningChat, M1Chat, chat]
+            KeptChats = [DesignChat, M1Chat, chat]
         };
         var saved = TaskSnapshotSerializer.Serialize(new TaskGraphSnapshot { ChangeSet = plan });
         host.Staging.BuildInitialGraph(TaskSnapshotSerializer.Deserialize(saved)!.ChangeSet);
 
         Assert.Equal(chat, host.Builder.ChatFor(QuickAskSubject.About(new ScopedMutationId("first", "m1"))));
-        Assert.Equal(PlanningChat, host.Builder.ChatFor(QuickAskSubject.About(new ScopedMutationId("second", "m1"))));
+        Assert.Equal(DesignChat, host.Builder.ChatFor(QuickAskSubject.About(new ScopedMutationId("second", "m1"))));
     }
 
     [Fact]
@@ -926,7 +921,7 @@ public sealed class QuickAskTests
 
         Assert.Equal("wbchat-next000001", host.Transport.Continued[1].Chat.Handle);
         Assert.Single(host.Transport.Continued[1].Messages); // no thread history: the chat holds it
-        Assert.Equal(new[] { PlanningChat, M1Chat }, host.Staging.CurrentChangeSet!.KeptChats); // never written back
+        Assert.Equal(new[] { DesignChat, M1Chat }, host.Staging.CurrentChangeSet!.KeptChats); // never written back
 
         vm.Clear(); // forgets the thread's chat: the change's own chat again
         vm.Question = "Again?";
@@ -952,7 +947,7 @@ public sealed class QuickAskTests
         host.Transport.FailWith = null;
         vm.Question = "Retry";
         await vm.SendAsync();
-        Assert.Equal(PlanningChat, host.Transport.Continued[1].Chat); // nothing was kept from the failed turn
+        Assert.Equal(DesignChat, host.Transport.Continued[1].Chat); // nothing was kept from the failed turn
     }
 
     [Fact]
@@ -1185,7 +1180,7 @@ public sealed class QuickAskTests
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the call off the network.
     private static LlmServiceFactory FactoryWith(ModelProviderConfig profile, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         ((System.Collections.Concurrent.ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profile.ProfileName] = client;

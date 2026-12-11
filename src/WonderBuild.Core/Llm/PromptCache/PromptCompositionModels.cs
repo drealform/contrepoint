@@ -127,6 +127,16 @@ public sealed record PromptCompositionRecord(
     public PrefixProofRecord Proof { get; init; } = Proof ?? new PrefixProofRecord();
     public IReadOnlyList<PromptSegmentItem> Segments { get; init; } = Segments ?? Array.Empty<PromptSegmentItem>();
 
+    /// <summary>
+    /// What the phase's call used, set when its response completed (the provider's figures, or the transport's estimate
+    /// for a provider that reports none); 0 while it runs, when it failed, and in records saved before these existed.
+    /// </summary>
+    public int InputTokens { get; init; }
+    public int OutputTokens { get; init; }
+
+    /// <summary>The context window of the profile the run used; 0 when not recorded.</summary>
+    public int ContextWindow { get; init; }
+
     // Forwarding accessors for XAML bindings
     public string SessionPrefixHash => Proof.SessionPrefixHash;
     public int SessionPrefixLength => Proof.SessionPrefixBytes;

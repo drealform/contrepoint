@@ -423,7 +423,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     // LlmServiceFactory caches clients by profile name in a private dictionary; seeding it keeps the run off the network.
     private static LlmServiceFactory FactoryWith(ModelProviderConfig profile, ILlmClient client)
     {
-        var factory = new LlmServiceFactory();
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
         var field = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("LlmServiceFactory._clients was renamed; update this test seam.");
         ((ConcurrentDictionary<string, ILlmClient>)field.GetValue(factory)!)[profile.ProfileName] = client;

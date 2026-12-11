@@ -8,7 +8,7 @@ using WonderBuild.Presentation.ViewModels;
 namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
-/// Zoomed Focus Spotlight Modal Overlay for Godot 4.7, mirroring the WPF FocusSpotlightModal/Header/CodeDiff/Footer views.
+/// Zoomed Focus Spotlight Modal Overlay for Godot, mirroring the WPF FocusSpotlightModal/Header/CodeDiff/Footer views.
 /// Keeps Godot-only juice: shader vignette backdrop, pop-in card tween, particle bursts and card shake.
 /// </summary>
 public partial class FocusSpotlightModalViewNode : Control

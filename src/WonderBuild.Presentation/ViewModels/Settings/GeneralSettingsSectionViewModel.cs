@@ -56,7 +56,12 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
             ? KeyBenefits.LockedNote(CelestialThemePalette.Get(SelectedGraphTheme).DisplayName)
             : null;
 
-    [SettingProperty("Disable Visual Effects", Description = "Turn off shaders, particles, glow pulses, and UI animations", Order = 2)]
+    /// <summary>Shown under Disable Visual Effects when the app turned them off itself.</summary>
+    public string? VisualEffectsNote => VisualEffects.SoftwareRendering
+        ? "Off on this computer: it draws without a graphics driver (software rendering), where each effect pauses the app the first time it is shown."
+        : null;
+
+    [SettingProperty("Disable Visual Effects", Description = "Turn off shaders, particles, glow pulses, and UI animations", Order = 2, NoteSource = nameof(VisualEffectsNote))]
     [GenProp]
     private bool _disableVisualEffects;
 
