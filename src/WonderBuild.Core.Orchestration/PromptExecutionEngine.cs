@@ -91,7 +91,8 @@ public sealed class PromptExecutionEngine
         var resolvedContext = await _contextCoordinator.ResolveContextAsync(
             systemInstruction,
             storeAsActiveRun: PromptTypes.IsTaskLike(options.PromptType),
-            ct: ct);
+            ct: ct,
+            runId: options.RunId);
 
         if (IsSelectedTaskAsk(options))
         {

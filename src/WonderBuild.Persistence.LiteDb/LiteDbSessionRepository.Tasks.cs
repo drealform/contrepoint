@@ -124,6 +124,33 @@ public sealed partial class LiteDbSessionRepository
         }
     }
 
+    public async Task SaveTaskAndSessionAsync(TaskRecord task, SessionRecord session, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(session);
+
+        await _dbLock.WaitAsync(ct);
+        try
+        {
+            _db.BeginTrans();
+            try
+            {
+                _tasks.Upsert(task);
+                _sessions.Upsert(session);
+                _db.Commit();
+            }
+            catch
+            {
+                _db.Rollback();
+                throw;
+            }
+        }
+        finally
+        {
+            _dbLock.Release();
+        }
+    }
+
     public async Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
     {
         await _dbLock.WaitAsync(ct);

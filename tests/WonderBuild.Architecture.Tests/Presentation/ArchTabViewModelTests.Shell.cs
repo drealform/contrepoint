@@ -734,6 +734,33 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task A_folder_the_editor_found_no_source_file_in_drops_its_projects_but_keeps_mapped_flows()
+    {
+        var map = new WorkspaceSymbolMapPayload(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[] { new OutlineSymbol("Engine", "class", 1, 30) }),
+            new FileSymbolOutline("src/Ui/Main.cs", new[] { new OutlineSymbol("Main", "class", 1, 30) })
+        });
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core, new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.") }, Array.Empty<ArchStepEdge>())));
+
+        var harness = CreateHarness(enableArchDag: true, repo: repo);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        Assert.Equal(2, vm.CurrentArchitecture!.Subsystems.Count);
+
+        // A folder is open and the editor counted no source file in it: the workspace really is empty.
+        await vm.RefreshWithSymbolMapAsync(new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(),
+            WorkspaceRoot: harness.Bridge.WorkspaceRootPath, MatchedFileCount: 0));
+        await vm.FlushPendingSavesAsync();
+
+        var left = Assert.Single(vm.CurrentArchitecture!.Subsystems);
+        Assert.Equal(coreId, left.Id);                         // the mapped flow stays
+        Assert.NotNull(left.Level1Graph);
+        Assert.DoesNotContain("Waiting for the editor", vm.StatusMessage ?? string.Empty);
+    }
+
+    [Fact]
     public async Task A_flow_saved_under_older_layout_rules_is_laid_out_again_once_then_keeps_drags()
     {
         var map = CreateSampleSymbolMap();

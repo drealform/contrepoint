@@ -43,7 +43,10 @@ public sealed record PromptExecutionOptions(
     bool UseCraftStub = false,
 
     // Asked when usages the task needs could not be looked up (Task and Bug runs). Null: go on without them.
-    UsageGapPolicy? ResolveUsageGap = null
+    UsageGapPolicy? ResolveUsageGap = null,
+
+    // The run (its task id): the context it stores is named after it, so its history snapshot is never another run's.
+    Guid? RunId = null
 )
 {
     public static PromptExecutionOptions Create(

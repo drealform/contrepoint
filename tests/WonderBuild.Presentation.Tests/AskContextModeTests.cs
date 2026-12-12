@@ -66,13 +66,30 @@ public sealed class AskContextModeTests
         await h.History.InitializeAsync();
         h.Ledger.StoreActiveRunContext(new LedgerSnapshot("sys", string.Empty), new RunSegment("the earlier task's context"));
 
-        var task = await h.RunAsync(PromptType.Task, "A task");
+        // A task run stores its own context as it starts (the engine names it after the run).
+        var task = await h.RunAsync(PromptType.Task, "A task", context =>
+            h.Ledger.StoreActiveRunContext(new LedgerSnapshot("sys", string.Empty), new RunSegment("this task's context"), context.TaskId));
         var ask = await h.RunAsync(PromptType.Ask, "A question");
         var plan = await h.RunAsync(PromptType.Plan, "A goal");
 
         Assert.NotNull(task.ContextId);
         Assert.Null(ask.ContextId);
         Assert.Null(plan.ContextId);
+    }
+
+    [Fact]
+    public async Task A_task_that_read_no_context_does_not_save_the_previous_runs_context_as_its_own()
+    {
+        var h = new Harness();
+        await h.History.InitializeAsync();
+        var earlier = await h.RunAsync(PromptType.Task, "An earlier task", context =>
+            h.Ledger.StoreActiveRunContext(new LedgerSnapshot("sys", string.Empty), new RunSegment("the earlier task's context"), context.TaskId));
+        Assert.NotNull(earlier.ContextId);
+
+        // This run ended before it read any context (its client could not be set up, say).
+        var failed = await h.RunAsync(PromptType.Task, "A task that read nothing");
+
+        Assert.Null(failed.ContextId);
     }
 
     // --- Phase 2 files reach the change set ---

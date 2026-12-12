@@ -115,5 +115,5 @@ public sealed class FakeWorkspaceGit : IWorkspaceGit
     public Task<GitRevertResult> RevertAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<GitCommitInfo?> FindRevertOfAsync(string workspaceRoot, string sha, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<GitPushResult> PushAsync(string workspaceRoot, GitPushPreview approved, CancellationToken ct = default) => throw new NotSupportedException();
 }

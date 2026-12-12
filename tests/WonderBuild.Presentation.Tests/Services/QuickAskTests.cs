@@ -306,6 +306,35 @@ public sealed class QuickAskTests
     }
 
     [Fact]
+    public async Task A_context_read_overtaken_by_a_newer_one_never_replaces_what_the_newer_one_read()
+    {
+        var host = new Host();
+        var older = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Sources.OutlineAnswers.Enqueue((older, "[outline] read before the subject changed"));
+        host.Sources.OutlineAnswers.Enqueue((newer, "[outline] read for the subject shown"));
+        var vm = host.QuickAsk;
+
+        var opening = vm.OpenAsync(QuickAskSubject.Nothing);
+        var refreshing = vm.RefreshContextAsync();
+        newer.SetResult();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // The older read still runs, but what is sent is the newer one's: sending is not held back for it.
+        vm.Question = "What does the cache do?";
+        Assert.False(vm.IsLoadingContext);
+        Assert.True(vm.CanSend);
+
+        older.SetResult(); // the older read ends last
+        await opening.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(vm.CanSend);
+        await vm.SendAsync();
+        var sent = Assert.Single(host.Transport.Sent);
+        Assert.Contains(sent, m => m.Content?.Contains("read for the subject shown") == true);
+        Assert.DoesNotContain(sent, m => m.Content?.Contains("read before the subject changed") == true);
+    }
+
+    [Fact]
     public async Task An_answer_streams_into_the_thread_and_a_follow_up_carries_it()
     {
         var host = new Host();
@@ -1228,9 +1257,17 @@ public sealed class QuickAskTests
         /// <summary>When set, the outline is not returned until it completes.</summary>
         public TaskCompletionSource? OutlineGate { get; set; }
 
+        /// <summary>When it holds answers, each outline read takes the next one: its text once its gate completes.</summary>
+        public Queue<(TaskCompletionSource Gate, string Text)> OutlineAnswers { get; } = new();
+
         public async Task<string> GetOutlineAsync(IReadOnlyList<string>? scopePatterns, CancellationToken ct)
         {
             OutlineRequests.Add(scopePatterns);
+            if (OutlineAnswers.TryDequeue(out var answer))
+            {
+                await answer.Gate.Task;
+                return answer.Text;
+            }
             if (OutlineGate is { } gate) await gate.Task;
             return Outline;
         }

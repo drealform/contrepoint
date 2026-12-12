@@ -29,8 +29,41 @@ public sealed record GitRevertResult(GitCommitInfo? Commit, IReadOnlyList<string
     public bool Succeeded => Commit != null;
 }
 
-/// <summary>The current branch's push state against its configured upstream.</summary>
-public sealed record GitPushPreview(string Branch, string? Upstream, int? AheadCount, bool HasUncommittedChanges);
+/// <summary>
+/// The current branch's push state against its configured upstream. <see cref="HeadSha"/>, <see cref="Remote"/>,
+/// <see cref="MergeRef"/> and <see cref="PushUrls"/> pin what a confirmed push sends and where: the push sends that commit
+/// to that remote ref at those URLs, and refuses when any of them changed after the preview (null when unknown, e.g. no
+/// upstream is configured).
+/// </summary>
+public sealed record GitPushPreview(
+    string Branch,
+    string? Upstream,
+    int? AheadCount,
+    bool HasUncommittedChanges,
+    string? HeadSha = null,
+    string? Remote = null,
+    string? MergeRef = null,
+    IReadOnlyList<string>? PushUrls = null)
+{
+    /// <summary>The push URLs for display, credentials masked (null when none are known).</summary>
+    public string? DisplayDestination => PushUrls is { Count: > 0 } urls ? string.Join(", ", urls.Select(GitUrls.Redact)) : null;
+}
+
+/// <summary>Git remote URLs as shown to the user.</summary>
+public static class GitUrls
+{
+    /// <summary>
+    /// The URL with its credentials masked: all of an http(s) URL's user part (a token is often passed as the user name),
+    /// and the password of any other URL. Paths and scp-like addresses (git@host:repo) are returned as they are.
+    /// </summary>
+    public static string Redact(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        var web = System.Text.RegularExpressions.Regex.Replace(url, @"^(https?://)[^/@]+@", "$1***@", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (web != url) return web;
+        return System.Text.RegularExpressions.Regex.Replace(url, @"^([a-z][a-z0-9+.-]*://[^/:@]+):[^/@]*@", "$1:***@", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+}
 
 /// <summary>The outcome of pushing the current branch to its configured upstream.</summary>
 public sealed record GitPushResult(string Branch, string Upstream, bool AlreadyUpToDate, string Summary);

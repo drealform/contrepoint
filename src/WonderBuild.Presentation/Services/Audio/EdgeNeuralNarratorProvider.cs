@@ -167,8 +167,12 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
         }
     }
 
-    private async Task SpeakChunksPipelineAsync(IReadOnlyList<string> chunks, CancellationToken ct)
+    private async Task SpeakChunksPipelineAsync(IReadOnlyList<string> chunks, CancellationToken readingToken)
     {
+        // INVARIANT: when playback fails, the producer is cancelled too: it may be waiting on a full prefetch buffer that
+        // nothing reads any more, and the reading must end (with the player's error) rather than hang.
+        using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(readingToken);
+        var ct = pipeline.Token;
         var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(MaxPrefetchBuffer)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -218,33 +222,51 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
 
         var consumer = Task.Run(async () =>
         {
-            var played = 0;
-            while (await channel.Reader.WaitToReadAsync(ct))
+            try
             {
-                while (channel.Reader.TryRead(out var file))
+                var played = 0;
+                while (await channel.Reader.WaitToReadAsync(ct))
                 {
-                    ct.ThrowIfCancellationRequested();
-                    played++;
-
-                    ReportStatus($"Playing chunk {played} of {total}...");
-
-                    try
+                    while (channel.Reader.TryRead(out var file))
                     {
-                        await _audioPlayer.PlayFileAsync(file, ct);
-                    }
-                    finally
-                    {
-                        UnregisterTempFile(file);
-                        TryDeleteFileWithRetry(file);
+                        ct.ThrowIfCancellationRequested();
+                        played++;
+
+                        ReportStatus($"Playing chunk {played} of {total}...");
+
+                        try
+                        {
+                            await _audioPlayer.PlayFileAsync(file, ct);
+                        }
+                        finally
+                        {
+                            UnregisterTempFile(file);
+                            TryDeleteFileWithRetry(file);
+                        }
                     }
                 }
-            }
 
-            await producer;
-            ReportStatus(FinishedStatus(skipped, total));
+                await producer;
+                ReportStatus(FinishedStatus(skipped, total));
+            }
+            catch
+            {
+                // Any way playback ends early (an error, or a cancellation the player raised on its own) stops the
+                // producer; after a Stop it is already cancelled and this changes nothing.
+                pipeline.Cancel();
+                throw;
+            }
         }, ct);
 
-        await Task.WhenAll(producer, consumer);
+        try
+        {
+            await Task.WhenAll(producer, consumer);
+        }
+        catch when (consumer.IsFaulted && !readingToken.IsCancellationRequested)
+        {
+            // The producer's cancellation is only the consequence: the reading reports what playback failed with.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(consumer.Exception!.GetBaseException()).Throw();
+        }
     }
 
     private async Task<string> SynthesizeChunkAsync(string text, bool reportWaits, CancellationToken ct)

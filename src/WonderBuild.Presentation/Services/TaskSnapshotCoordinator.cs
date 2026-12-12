@@ -346,7 +346,9 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
 
     private async Task<TaskContextSnapshot?> CaptureContextSnapshotAsync(Guid taskId, RunPanels panels, CancellationToken ct = default)
     {
-        if (_promptLedger == null || !_promptLedger.TryGetActiveRunContext(out var ledger, out var run) || ledger == null || run == null)
+        // Only the context this run stored: a run that failed before reading any (e.g. its client could not be set up)
+        // has none, and must not save the previous run's as its own.
+        if (_promptLedger == null || !_promptLedger.TryGetRunContext(taskId, out var ledger, out var run) || ledger == null || run == null)
         {
             return null;
         }

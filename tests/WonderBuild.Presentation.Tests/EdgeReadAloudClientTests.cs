@@ -320,7 +320,9 @@ internal sealed class EdgeReadAloudTestServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _listener.Stop();
+        // Close alone: it stops the listener and ends the pending GetContextAsync. On Linux and macOS the managed
+        // HttpListener unregisters its port in both Stop and Close, and the second time it binds the port again to
+        // look it up, which fails with "Address already in use" while the last connection still holds it (macOS).
         _listener.Close();
         try
         {

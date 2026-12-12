@@ -163,10 +163,25 @@ public sealed record PlannedTask(
     bool IsCraftCandidate = false,
 
     // Craftsman's Stub: run this task with the stub-the-core prompts (scaffold types and wiring; stub the core body).
-    bool UseCraftStub = false
+    bool UseCraftStub = false,
+
+    // What a revise or regenerate asked of the task's next run, saved with the Pending state it set and cleared in the
+    // write that starts the run, so neither a restart nor a failed start loses it. Null: a plain run.
+    PlanTaskStartRequest? StartRequest = null
 )
 {
     public PlannedTask() : this(Guid.Empty, 0, string.Empty, null, null, null, false, null, null, PlanTaskStatus.Pending, null)
+    {
+    }
+}
+
+/// <summary>
+/// A revised change set's note and the run it revises (<see cref="RevisedRunId"/>), or a run written without the changes
+/// of the tasks it needs (<see cref="WithoutEarlierChanges"/>).
+/// </summary>
+public sealed record PlanTaskStartRequest(string? RevisionNote, Guid? RevisedRunId, bool WithoutEarlierChanges)
+{
+    public PlanTaskStartRequest() : this(null, null, false)
     {
     }
 }

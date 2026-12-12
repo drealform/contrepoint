@@ -119,7 +119,7 @@ public sealed class GeminiClient : ILlmClient
         if (doc.RootElement.TryGetProperty("usageMetadata", out var usageMeta))
         {
             if (usageMeta.TryGetProperty("promptTokenCount", out var pt) && pt.TryGetInt32(out var ptv)) promptTokens = ptv;
-            if (usageMeta.TryGetProperty("candidatesTokenCount", out var ctProp) && ctProp.TryGetInt32(out var ctv)) completionTokens = ctv;
+            completionTokens = OutputTokens(usageMeta);
             if (usageMeta.TryGetProperty("cachedContentTokenCount", out var ccProp) && ccProp.TryGetInt32(out var ccv)) cachedTokens = ccv;
         }
 
@@ -256,6 +256,17 @@ public sealed class GeminiClient : ILlmClient
         }
     }
 
+    /// <summary>
+    /// The output tokens Gemini bills: the answer (candidatesTokenCount) plus the thinking (thoughtsTokenCount), as other
+    /// providers report reasoning in their output count; null when the response gives neither.
+    /// </summary>
+    internal static int? OutputTokens(JsonElement usageMetadata)
+    {
+        int? answer = usageMetadata.TryGetProperty("candidatesTokenCount", out var c) && c.TryGetInt32(out var cv) ? cv : null;
+        int? thinking = usageMetadata.TryGetProperty("thoughtsTokenCount", out var t) && t.TryGetInt32(out var tv) ? tv : null;
+        return answer == null && thinking == null ? null : (answer ?? 0) + (thinking ?? 0);
+    }
+
     public async IAsyncEnumerable<LlmStreamChunk> GenerateStreamWithUsageAsync(
         LlmRequest request,
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -372,7 +383,7 @@ public sealed class GeminiClient : ILlmClient
             if (doc.RootElement.TryGetProperty("usageMetadata", out var usageMeta))
             {
                 int promptTokens = usageMeta.TryGetProperty("promptTokenCount", out var pt) && pt.TryGetInt32(out var ptv) ? ptv : 0;
-                int candidatesTokens = usageMeta.TryGetProperty("candidatesTokenCount", out var ctProp) && ctProp.TryGetInt32(out var ctv) ? ctv : 0;
+                int candidatesTokens = OutputTokens(usageMeta) ?? 0;
                 int totalTokens = usageMeta.TryGetProperty("totalTokenCount", out var tt) && tt.TryGetInt32(out var ttv) ? ttv : (promptTokens + candidatesTokens);
                 int cachedTokens = usageMeta.TryGetProperty("cachedContentTokenCount", out var ccProp) && ccProp.TryGetInt32(out var ccv) ? ccv : 0;
 

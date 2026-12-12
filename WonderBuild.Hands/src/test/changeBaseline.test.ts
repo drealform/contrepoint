@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import fs = require('fs'); // real module object: a namespace import is a getter-only copy and cannot be stubbed
 
 import { applyMutationDirectly, locateAndPrepareMutation } from '../commands/editorCommands';
+import { saveDroppedEdit } from '../commands/editorDirectApply';
 import { EditTicket } from '../commands/editQueue';
 import { LocateMutationPayload } from '../ipc/types';
 import { mutationTracker } from '../tracking/mutationTracker';
@@ -22,7 +23,7 @@ type EditableState = { text: string; dirty: boolean; saves: number; edits: numbe
  * A document whose text the editor's edits change, which saves and tracks unsaved state like VS Code.
  * `refuseSave` runs in place of a save, which then fails.
  */
-function editableDocument(text: string, dirty = false, refuseSave?: (state: EditableState) => void) {
+function editableDocument(text: string, dirty = false, refuseSave?: (state: EditableState) => void, onSave?: (state: EditableState) => void) {
   const state: EditableState = { text, dirty, saves: 0, edits: 0 };
   const doc = new Proxy({} as vscode.TextDocument, {
     get: (_target, prop) => {
@@ -31,6 +32,7 @@ function editableDocument(text: string, dirty = false, refuseSave?: (state: Edit
         return async () => {
           state.saves++;
           if (refuseSave) { refuseSave(state); return false; }
+          onSave?.(state);
           state.dirty = false;
           return true;
         };
@@ -363,6 +365,62 @@ describe('change baseline: direct apply', () => {
     }
   });
 
+  it('reports a change a save took back out as not applied, without arming or undoing anything', async () => {
+    stub(fs, 'existsSync', () => false);
+    stubCommands(() => undefined);
+    const { state } = editableDocument(BASELINE, false, undefined, (s) => { s.text = BASELINE; });
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE));
+
+    assert.equal(result.success, false);
+    assert.equal(result.failureStage, 'Persist');
+    assert.equal(result.wasReverted, true);
+    assert.equal(result.nextBaselineText, undefined);
+    assert.equal(state.saves, 1);
+    assert.equal(mutationTracker.currentTarget, null);
+  });
+
+  it('a save that only reformats the edited text still applies the change', async () => {
+    stub(fs, 'existsSync', () => false);
+    stubCommands(() => undefined);
+    editableDocument(BASELINE, false, undefined, (s) => { s.text = s.text.replace('    return 20;', '      return 20;'); });
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE));
+
+    assert.equal(result.success, true, result.reason ?? '');
+    assert.equal(result.nextBaselineText, BASELINE.replace('    return 2;', '    return 20;'));
+  });
+
+  it('reports a save that took the change back out and also changed something else as not applied', async () => {
+    stub(fs, 'existsSync', () => false);
+    stubCommands(() => undefined);
+    const { state } = editableDocument(BASELINE, false, undefined, (s) => { s.text = '// formatted\n' + BASELINE; });
+
+    const result = await applyMutationDirectly(replaceReturn2(BASELINE));
+
+    assert.equal(result.success, false);
+    assert.equal(result.failureStage, 'Persist');
+    assert.equal(result.wasReverted, false); // the file is not the original: the hook changed more
+    assert.equal(result.nextBaselineText, undefined);
+    assert.equal(state.saves, 1);
+  });
+
+  it('CreateFile reports the written file as created when the editor cannot show it', async () => {
+    stub(vscode.window, 'visibleTextEditors', []);
+    stub(fs, 'existsSync', () => false);
+    stub(vscode.workspace.fs, 'createDirectory', async () => undefined);
+    let writes = 0;
+    stub(vscode.workspace.fs, 'writeFile', async () => { writes++; });
+    stub(vscode.workspace, 'openTextDocument', async () => { throw new Error('editor unavailable'); });
+
+    const result = await applyMutationDirectly(
+      { mutationId: 'mut-create-shown', filePath: 'src/New.ts', action: 'CreateFile', anchor: '', expectedReplacement: 'export {};' });
+
+    assert.equal(result.success, true, result.reason ?? '');
+    assert.equal(result.nextBaselineText, 'export {};');
+    assert.equal(writes, 1);
+  });
+
   it('CreateFile refuses to overwrite an existing file with content it was not made from', async () => {
     stub(vscode.window, 'visibleTextEditors', []);
     stub(fs, 'existsSync', () => true);
@@ -533,5 +591,54 @@ describe('change baseline: protect exact target text', () => {
     const live = 'const label = "a  b";';
     assert.throws(() => assertNoDrift(doc(live), new vscode.Range(0, 0, 0, live.length), replace(baselineText)), /Conflict/);
     assert.throws(() => assertFileUnchanged(live, { action: 'DeleteFile', baselineText }, 'A.ts'), /Conflict/);
+  });
+});
+
+describe('saveDroppedEdit', () => {
+  const original = "import { a } from './a';\nconst label = 'old label';\nrun(label);\n";
+  const edited = original.replace("'old label'", "'new label'");
+
+  it('is true when the replaced lines are back and the written ones gone, whatever else the save changed', () => {
+    assert.equal(saveDroppedEdit(original, edited, '// header\n' + original), true);
+  });
+
+  it('is false when a formatter only rewrote the new lines', () => {
+    assert.equal(saveDroppedEdit(original, edited, edited.replace("'new label'", '"new label"')), false);
+  });
+
+  it('is false when a hook brought the old lines back next to the new ones', () => {
+    const both = edited.replace('run(label);', "const label2 = 'old label';\nrun(label);");
+    assert.equal(saveDroppedEdit(original, edited, both), false);
+  });
+
+  it('is true when a deleted line comes back', () => {
+    const deleted = original.replace("const label = 'old label';\n", '');
+    assert.equal(saveDroppedEdit(original, deleted, '// header\n' + original), true);
+  });
+
+  it('a short change counts with the lines around it, and with none only the whole file tells', () => {
+    const short = 'x = 1;\ny = 2;\n';
+    const changed = short.replace('x = 1;', 'x = 3;');
+    assert.equal(saveDroppedEdit(short, changed, '// c\n' + short), true); // with 'y = 2;' it is long enough
+
+    const alone = 'a();';
+    assert.equal(saveDroppedEdit(alone, 'b();', '// c\na();'), false);
+    assert.equal(saveDroppedEdit(alone, 'b();', alone), true);
+  });
+
+  it('is true when a short change was taken back out and a comment added (the lines around it count too)', () => {
+    const text = 'function f() {\n  a();\n}\n';
+    const changed = text.replace('a();', 'b();');
+    assert.equal(saveDroppedEdit(text, changed, '// note\n' + text), true);
+    assert.equal(saveDroppedEdit(text, changed, '// note\n' + changed), false);
+  });
+
+  it('is true when the original came back with its quotes reformatted', () => {
+    const reformatted = original.replace("'old label'", '"old label"');
+    assert.equal(saveDroppedEdit(original, edited, '// header\n' + reformatted), true);
+  });
+
+  it('is false for an edit that saved as written', () => {
+    assert.equal(saveDroppedEdit(original, edited, edited), false);
   });
 });

@@ -274,7 +274,7 @@ public sealed class DeterministicLevel0BuilderTests
         var betaId = baseline.Subsystems.Single(s => s.Title == "Beta").Id;
         var gammaId = baseline.Subsystems.Single(s => s.Title == "Gamma").Id;
 
-        // Pin Alpha + Gamma (Gamma will be removed next -> must be pruned from SelectedNodeIds)
+        // Pin Alpha + Gamma, and a step that no longer exists (it must be pruned)
         baseline = baseline with { SelectedNodeIds = new[] { alphaId, gammaId, "step:deleted" } };
 
         // Alpha now introduces a cross-subsystem reference to Beta, and Gamma is deleted
@@ -283,12 +283,14 @@ public sealed class DeterministicLevel0BuilderTests
             new FileSymbolOutline("src/Alpha/AlphaService.cs", new[] { StatefulClass("AlphaService", "Run(BetaService beta)") }),
             new FileSymbolOutline("src/Beta/BetaService.cs", new[] { StatefulClass("BetaService", "Execute()") })
         };
-        var mutatedMap = new WorkspaceSymbolMapPayload(mutatedOutlines);
+        // Complete: the editor outlined every file it found, so Gamma is known to be gone.
+        var mutatedMap = new WorkspaceSymbolMapPayload(mutatedOutlines, MatchedFileCount: mutatedOutlines.Length);
 
         var refreshed = builder.Build("ws-1", mutatedMap, existing: baseline);
 
-        // Orphan pins pruned
+        // Orphan pins pruned: a complete map shows Gamma is gone.
         Assert.Equal(new[] { alphaId }, refreshed.SelectedNodeIds);
+        Assert.DoesNotContain(refreshed.Subsystems, s => s.Id == gammaId);
         Assert.Equal("main", refreshed.SyncedBranch);
 
         // The new Alpha -> Beta dependency is drawn from the code at once: allowed by default, so no hint.
@@ -325,5 +327,94 @@ public sealed class DeterministicLevel0BuilderTests
         var kept = Assert.Single(rebuilt.Subsystems, s => s.Id == map.Id);
         Assert.Same(flow, kept.Level1Graph);
         Assert.DoesNotContain(rebuilt.Subsystems, s => s.Id == unmapped.Id); // nothing paid for: follows the files
+    }
+
+    [Fact]
+    public void A_pinned_subsystem_is_kept_with_its_pin_when_the_symbol_map_misses_its_files()
+    {
+        var builder = new DeterministicLevel0Builder();
+        FileSymbolOutline File(string path, string type) => new(path, new[] { new OutlineSymbol(type, "class", 1, 10) });
+        var full = new WorkspaceSymbolMapPayload(new[]
+        {
+            File("src/Core/Engine.cs", "Engine"), File("src/Map/MapGraph.cs", "MapGraph"),
+            File("src/Named/Namer.cs", "Namer"), File("src/Noted/Note.cs", "Note"), File("src/Ui/Main.cs", "Main")
+        });
+        var record = builder.Build("ws", full);
+        string Id(string root) => record.Subsystems.Single(s => s.RootPath == root).Id;
+        string pinned = Id("src/Map"), named = Id("src/Named"), noted = Id("src/Noted"), untouched = Id("src/Core"), ui = Id("src/Ui");
+        record = record with
+        {
+            SelectedNodeIds = new[] { pinned },
+            Subsystems = record.Subsystems.Select(s =>
+                s.Id == named ? s with { Title = "My name", IsUserPinned = true }
+                : s.Id == noted ? s with { InvariantNote = "Never calls the UI" }
+                : s).ToList()
+        };
+
+        // A partial list: only src/Ui (the editor stopped at a file cap).
+        var partial = new WorkspaceSymbolMapPayload(new[] { File("src/Ui/Main.cs", "Main") });
+        var rebuilt = builder.Build("ws", partial, record);
+
+        Assert.Equal(new[] { pinned }, rebuilt.SelectedNodeIds);
+        Assert.Contains(rebuilt.Subsystems, s => s.Id == pinned && s.FileCount == 0);
+        Assert.DoesNotContain(rebuilt.Subsystems, s => s.Id == untouched); // nothing of the user's: follows the files
+        // A name or a note alone is not kept: nothing could remove the project if it were really gone.
+        Assert.DoesNotContain(rebuilt.Subsystems, s => s.Id == named || s.Id == noted);
+        Assert.Contains(rebuilt.Subsystems, s => s.Id == ui);
+
+        // The complete list again: the projects come back with their files, the pin and the name still there.
+        var restored = builder.Build("ws", full, rebuilt);
+        Assert.Equal(new[] { pinned }, restored.SelectedNodeIds);
+        Assert.True(restored.Subsystems.Single(s => s.Id == pinned).FileCount > 0);
+    }
+
+    [Fact]
+    public void A_cut_outline_keeps_a_missing_projects_name_and_note_until_a_complete_one_shows_it_is_gone()
+    {
+        var builder = new DeterministicLevel0Builder();
+        FileSymbolOutline File(string path, string type) => new(path, new[] { new OutlineSymbol(type, "class", 1, 10) });
+        var outlines = new[] { File("src/Named/Namer.cs", "Namer"), File("src/Noted/Note.cs", "Note"), File("src/Ui/Main.cs", "Main") };
+        var record = builder.Build("ws", new WorkspaceSymbolMapPayload(outlines, MatchedFileCount: 3));
+        string named = record.Subsystems.Single(s => s.RootPath == "src/Named").Id;
+        string noted = record.Subsystems.Single(s => s.RootPath == "src/Noted").Id;
+        record = record with
+        {
+            Subsystems = record.Subsystems.Select(s =>
+                s.Id == named ? s with { Title = "My name", IsUserPinned = true }
+                : s.Id == noted ? s with { InvariantNote = "Never calls the UI" }
+                : s).ToList()
+        };
+
+        // Cut at the file cap: the editor found 3 files but outlined 1.
+        var cut = builder.Build("ws", new WorkspaceSymbolMapPayload(new[] { outlines[2] }, MatchedFileCount: 3), record);
+        Assert.Equal("My name", cut.Subsystems.Single(s => s.Id == named).Title);
+        Assert.Equal("Never calls the UI", cut.Subsystems.Single(s => s.Id == noted).InvariantNote);
+
+        // The full outline again: both come back with what the user put on them.
+        var full = builder.Build("ws", new WorkspaceSymbolMapPayload(outlines, MatchedFileCount: 3), cut);
+        Assert.Equal("My name", full.Subsystems.Single(s => s.Id == named).Title);
+        Assert.Equal("Never calls the UI", full.Subsystems.Single(s => s.Id == noted).InvariantNote);
+        Assert.True(full.Subsystems.Single(s => s.Id == noted).FileCount > 0);
+
+        // A complete outline without them: they are gone.
+        var gone = builder.Build("ws", new WorkspaceSymbolMapPayload(new[] { outlines[2] }, MatchedFileCount: 1), full);
+        Assert.DoesNotContain(gone.Subsystems, s => s.Id == named || s.Id == noted);
+    }
+
+    [Fact]
+    public void A_subsystem_named_by_an_avoid_rule_is_kept_with_the_rule_when_the_symbol_map_misses_its_files()
+    {
+        var builder = new DeterministicLevel0Builder();
+        FileSymbolOutline File(string path, string type) => new(path, new[] { new OutlineSymbol(type, "class", 1, 10) });
+        var full = new WorkspaceSymbolMapPayload(new[] { File("src/Core/Engine.cs", "Engine"), File("src/Ui/Main.cs", "Main") });
+        var record = builder.Build("ws", full);
+        string core = record.Subsystems.Single(s => s.RootPath == "src/Core").Id;
+        string ui = record.Subsystems.Single(s => s.RootPath == "src/Ui").Id;
+        record = record with { ForbiddenLevel0Edges = new[] { ArchForbiddenEdges.Key(ui, core) } };
+
+        var rebuilt = builder.Build("ws", new WorkspaceSymbolMapPayload(new[] { File("src/Ui/Main.cs", "Main") }), record);
+
+        Assert.Contains(rebuilt.Subsystems, s => s.Id == core);
+        Assert.Equal(new[] { ArchForbiddenEdges.Key(ui, core) }, rebuilt.ForbiddenLevel0Edges);
     }
 }

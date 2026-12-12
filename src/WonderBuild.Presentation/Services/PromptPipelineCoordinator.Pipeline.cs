@@ -47,13 +47,17 @@ public sealed partial class PromptPipelineCoordinator
         var askContext = resolvedType == PromptType.Ask
             ? AskContextSelection.RequestFor(_agentConfig.SelectedAskContextMode, SelectedTaskFiles(), SelectedTaskChat())
             : null;
+
+        // A plan task (or re-plan) runs on the profile its plan names; one naming none runs on the profile selected in the
+        // UI. INVARIANT: a named profile that no longer exists (renamed or deleted) stops the run here, before anything
+        // starts: running on another profile would send the workspace to a provider the user did not pick for this plan.
+        string? ownProfile = planTask?.ProfileName ?? revision?.ProfileName;
+        var profile = string.IsNullOrWhiteSpace(ownProfile)
+            ? _agentConfig.GetActiveProfileConfig()
+            : RunSettings.Capture(_settings.Current).FindProfile(ownProfile)
+              ?? throw new InvalidOperationException(MissingPlanProfileReason(ownProfile));
         HasExecutedPrompt = true;
         IsGenerating = true;
-
-        // A plan task runs on its own profile when it names one that exists; otherwise on the one selected in the UI.
-        string? ownProfile = planTask?.ProfileName ?? revision?.ProfileName;
-        var profile = (ownProfile is { Length: > 0 } planProfile ? RunSettings.Capture(_settings.Current).FindProfile(planProfile) : null)
-            ?? _agentConfig.GetActiveProfileConfig();
         string resolvedPrompt = !string.IsNullOrWhiteSpace(promptText)
             ? promptText.Trim()
             : "Please analyze the attached image/file.";
@@ -144,6 +148,11 @@ public sealed partial class PromptPipelineCoordinator
 
         return context;
     }
+
+    /// <summary>Why a plan's run did not start: the profile it names is gone.</summary>
+    internal static string MissingPlanProfileReason(string profileName) =>
+        $"The plan's profile '{profileName}' no longer exists (renamed or deleted), so nothing was sent. " +
+        "Choose a profile for this plan or task, then run it again.";
 
     /// <summary>
     /// Runs the task through <see cref="TaskRunner"/>, which decides how it ended; this class only shows progress,

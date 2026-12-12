@@ -285,6 +285,109 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task AFailedSave_FailsTheFlush_AndIsSavedByTheNextFlush()
+    {
+        bool fail = true;
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = (_, _, _) => fail ? Task.FromException(new IOException("disk full")) : Task.CompletedTask
+        };
+        using var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.Zero);
+        var record = WorkspaceArchitectureRecord.Empty("ws-test");
+
+        queue.Enqueue(record);
+        var error = await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("disk full", error.Message);
+        Assert.Null(repo.LastSaved);
+
+        fail = false;
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Same(record, repo.LastSaved);
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)); // nothing left: no error, no save
+        Assert.Single(repo.SavedHistory);
+    }
+
+    [Fact]
+    public async Task Closing_RetriesASaveThatKeepsFailing_WhileTheTimeAllows()
+    {
+        int failuresLeft = 3;
+        var firstTry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = (_, _, _) =>
+            {
+                firstTry.TrySetResult();
+                return Interlocked.Decrement(ref failuresLeft) >= 0 ? Task.FromException(new IOException("locked")) : Task.CompletedTask;
+            }
+        };
+        var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.Zero);
+        var record = WorkspaceArchitectureRecord.Empty("ws-test");
+
+        queue.Enqueue(record);
+        await firstTry.Task.WaitAsync(TimeSpan.FromSeconds(10)); // the save is running (and failing) when the app closes
+        queue.Dispose();
+
+        Assert.Same(record, repo.LastSaved);
+    }
+
+    [Fact]
+    public async Task AFlushDuringAPass_RetriesARecordThatAlreadyFailedInIt()
+    {
+        bool fail = true;
+        var otherEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var otherGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failing = WorkspaceArchitectureRecord.Empty("ws-failing");
+        var other = WorkspaceArchitectureRecord.Empty("ws-other");
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = async (_, r, ct) =>
+            {
+                if (ReferenceEquals(r, failing) && fail) throw new IOException("locked");
+                if (ReferenceEquals(r, other))
+                {
+                    otherEntered.TrySetResult();
+                    await otherGate.Task.WaitAsync(ct);
+                }
+            }
+        };
+        using var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.Zero);
+
+        queue.Enqueue(failing);
+        queue.Enqueue(other);
+        await otherEntered.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 'failing' already failed in this pass
+        fail = false;
+        var flush = queue.FlushAsync();
+        otherGate.SetResult();
+        await flush.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Contains(repo.SavedHistory, r => ReferenceEquals(r, failing));
+        Assert.Contains(repo.SavedHistory, r => ReferenceEquals(r, other));
+    }
+
+    [Fact]
+    public async Task AFailedSave_DoesNotHoldBackAnotherWorkspacesSave_AndANewerRecordReplacesIt()
+    {
+        var failing = WorkspaceArchitectureRecord.Empty("ws-failing");
+        var repo = new SpyArchRepo
+        {
+            OnSaveAsync = (_, r, _) => ReferenceEquals(r, failing) ? Task.FromException(new IOException("locked")) : Task.CompletedTask
+        };
+        using var queue = new ArchitecturePersistQueue(repo, debounce: TimeSpan.FromSeconds(30));
+        var other = WorkspaceArchitectureRecord.Empty("ws-other");
+
+        queue.Enqueue(failing);
+        queue.Enqueue(other);
+        await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Same(other, Assert.Single(repo.SavedHistory));
+
+        var newer = failing with { UpdatedAtUtc = DateTime.UnixEpoch.AddSeconds(9) };
+        queue.Enqueue(newer);
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Same(newer, repo.LastSaved);
+    }
+
+    [Fact]
     public async Task TheLastSaveOfAWorkspace_IsNotDroppedByAnotherWorkspacesSave()
     {
         var repo = new SpyArchRepo();

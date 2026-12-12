@@ -44,7 +44,8 @@ public sealed class PromptContextCoordinator
     public async Task<ResolvedPromptContext> ResolveContextAsync(
         string baseSystemInstruction,
         bool storeAsActiveRun = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? runId = null)
     {
         // INVARIANT: project rules are re-read every run so edits and workspace switches apply without a manual reset;
         // unchanged rules give the same prefix text, so the provider's prefix cache still hits.
@@ -54,7 +55,7 @@ public sealed class PromptContextCoordinator
         // never passed implicitly; the user attaches it from the prompt bar (docs/manual.md).
         var runSegment = await BuildRunSegmentAsync(ct);
         // INVARIANT: the active run context is the last Task run's; mutation retry rebuilds a change from it.
-        if (storeAsActiveRun) _promptLedger?.StoreActiveRunContext(ledger, runSegment);
+        if (storeAsActiveRun) _promptLedger?.StoreActiveRunContext(ledger, runSegment, runId);
 
         return new ResolvedPromptContext(ledger, runSegment);
     }

@@ -157,16 +157,7 @@ public sealed partial class SessionHistoryService
             }
 
             var task = TaskLifecycleMapper.ToTaskRecord(startInfo, _activeSession.Id, sequence, title, attachmentRecords);
-
-            if (makeActive)
-            {
-                _activeTask = task;
-                _activeGraphSnapshot = null;
-                _activeLogDoc = null;
-                _activeContextSnapshot = null;
-            }
-
-            _activeSession = _activeSession with
+            var session = _activeSession with
             {
                 TaskCount = _activeSession.TaskCount + 1,
                 LatestTaskId = task.Id,
@@ -174,8 +165,18 @@ public sealed partial class SessionHistoryService
                 UpdatedAtUtc = DateTime.UtcNow
             };
 
-            await SaveTaskLockedAsync(task, ct);
-            await SaveSessionLockedAsync(_activeSession, ct);
+            // INVARIANT: the task and the session's count, latest task and next sequence are written together, and only
+            // then become the state in memory: a failed write leaves no task the store lacks and no count it does not have.
+            await SaveTaskAndSessionLockedAsync(task, session, ct);
+
+            _activeSession = session;
+            if (makeActive)
+            {
+                _activeTask = task;
+                _activeGraphSnapshot = null;
+                _activeLogDoc = null;
+                _activeContextSnapshot = null;
+            }
 
             ActiveSessionChanged?.Invoke(_activeSession);
             if (makeActive) ActiveTaskChanged?.Invoke(_activeTask);

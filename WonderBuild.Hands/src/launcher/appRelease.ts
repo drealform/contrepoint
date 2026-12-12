@@ -126,6 +126,16 @@ export function hasDesktopRuntime(
     );
 }
 
+/**
+ * The install folders (kind-platform) a downloaded build of this host may be in, best first. The small WPF build needs
+ * the .NET Desktop Runtime: without it only the standalone build is listed. Same rule as AppRelease.InstalledFolders.
+ */
+export function installedFolders(host: AppHost, platform: AppPlatform, desktopRuntime: boolean): string[] {
+    if (host === 'godot') return [`app-godot-${platform}`];
+    if (platform !== 'win-x64') return [];
+    return desktopRuntime ? ['app-wpf-small-win-x64', 'app-wpf-win-x64'] : ['app-wpf-win-x64'];
+}
+
 /** The release file this machine needs, or null when the release has none for it. */
 export function selectFile(manifest: ReleaseManifest, host: AppHost, platform: AppPlatform, desktopRuntime: boolean): ReleaseFile | null {
     const find = (kind: string) => manifest.files.find((file) => file.kind === kind && file.platform === platform) ?? null;
@@ -196,7 +206,7 @@ function compareVersions(a: string, b: string): number {
 
 /** The downloaded versions to delete: all but the current one and the highest one below it. */
 export function versionsToRemove(installed: string[], current: string): string[] {
+    // Only older versions: a rollback to an older extension keeps the newer build for when the user upgrades again.
     const older = installed.filter((v) => v !== current && compareVersions(v, current) < 0).sort(compareVersions);
-    const keepPrevious = older.length > 0 ? older[older.length - 1] : undefined;
-    return installed.filter((v) => v !== current && v !== keepPrevious);
+    return older.slice(0, -1);
 }

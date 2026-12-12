@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     AppHost, AppPlatform, ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime, installFolder,
-    manifestUrl, fileUrl, parseManifest, releaseBaseUrl, selectFile
+    installedFolders, manifestUrl, fileUrl, parseManifest, releaseBaseUrl, selectFile
 } from './appRelease';
 import { fetchText, installRelease, removeOldVersions } from './appInstall';
 
@@ -41,16 +41,23 @@ function storageRoot(context: vscode.ExtensionContext): string {
     return context.globalStorageUri.fsPath;
 }
 
-/** The program of a build downloaded earlier for this extension version, or null. Never asks or downloads. */
-export function downloadedProgram(context: vscode.ExtensionContext, host: AppHost): string | null {
-    const platform = currentPlatform();
+/**
+ * The program of a build downloaded earlier for this extension version, or null. Never asks or downloads. The small WPF
+ * build counts only while the .NET Desktop Runtime is installed; without it the download offer gets the standalone one.
+ */
+export function downloadedProgram(
+    context: vscode.ExtensionContext,
+    host: AppHost,
+    platform: AppPlatform | null = currentPlatform(),
+    desktopRuntime: () => boolean = hasDesktopRuntime
+): string | null {
     if (!platform) return null;
     const versionFolder = path.join(storageRoot(context), 'app', extensionVersion(context));
     if (!fs.existsSync(versionFolder)) return null;
-    const prefix = host === 'wpf' ? 'app-wpf' : 'app-godot';
-    for (const entry of fs.readdirSync(versionFolder, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !entry.name.startsWith(prefix) || entry.name.includes('.partial-')) continue;
-        const program = findProgram(path.join(versionFolder, entry.name), host, platform);
+    const runtime = host === 'wpf' && platform === 'win-x64' && desktopRuntime();
+    for (const name of installedFolders(host, platform, runtime)) {
+        const folder = path.join(versionFolder, name);
+        const program = fs.existsSync(folder) ? findProgram(folder, host, platform) : null;
         if (program) return program;
     }
     return null;

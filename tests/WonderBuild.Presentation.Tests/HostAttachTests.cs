@@ -247,6 +247,69 @@ public sealed class HostAttachTests
         Assert.Equal(pipe, sync.ConnectedPipeName);
     }
 
+    /// <summary>Up to a refused FolderB window, asked about once: the Brain stays on FolderA.</summary>
+    private static async Task<(HandsBridgeClient Peripheral, PeripheralSyncCoordinator Sync, List<HostCandidate> Requests, string Pipe)> RefusedFolderBAsync()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var requests = new List<HostCandidate>();
+        sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
+
+        var handsA = await ListenAsync(pipe, RootA);
+        await sync.StartAsync(timeoutMs: 5000);
+        await peripheral.SwitchPipeAsync(pipe); // the editor goes away
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await ListenAsync(pipe, RootB);
+        await sync.StartAsync(timeoutMs: 5000);
+        lock (requests) Assert.Single(requests);
+        return (peripheral, sync, requests, pipe);
+    }
+
+    // A confirmed window whose folder request failed was linked unchecked: it could have been another window.
+    [Fact]
+    public async Task PeripheralSync_AConfirmedWindowThatCannotSayItsFolder_IsLinkedOnlyOnceItSaysTheConfirmedOne_WithoutAskingAgain()
+    {
+        var (_, sync, requests, pipe) = await RefusedFolderBAsync();
+        await using var _ = sync;
+        HostCandidate request;
+        lock (requests) request = requests[0];
+
+        await ListenAsync(pipe, RootB, failWorkspaceInfo: true);
+        await sync.SwitchHostAsync(request with { Reason = HostAttachReason.Startup });
+        Assert.False(sync.IsConnected);
+        lock (requests) Assert.Single(requests); // not asked again
+
+        // The window answers now (the reconnect loop's next try, or this one): linked on the same yes.
+        await ListenAsync(pipe, RootB);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+        Assert.Equal(WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), sync.WorkspaceKey);
+        lock (requests) Assert.Single(requests);
+    }
+
+    [Fact]
+    public async Task PeripheralSync_AConfirmedWindowThatCannotSayItsFolder_ThenAnotherFolder_IsAskedAbout()
+    {
+        var (_, sync, requests, pipe) = await RefusedFolderBAsync();
+        await using var _ = sync;
+        HostCandidate request;
+        lock (requests) request = requests[0];
+
+        await ListenAsync(pipe, RootB, failWorkspaceInfo: true);
+        await sync.SwitchHostAsync(request with { Reason = HostAttachReason.Startup });
+
+        // Another folder answers on the pipe: not the confirmed one, so not linked, and the user is asked.
+        await ListenAsync(pipe, RootA);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.False(sync.IsConnected);
+        lock (requests)
+        {
+            Assert.Equal(2, requests.Count);
+            Assert.Equal(RootA, requests[1].WorkspaceRoot);
+        }
+    }
+
     // Closing the folder in VS Code dropped the Brain's editor and the folder-less window was offered at once.
     [Fact]
     public async Task PeripheralSync_ALostEditor_IsReported_AndNoWindowIsLinkedWithoutAYes()
@@ -305,6 +368,35 @@ public sealed class HostAttachTests
         Assert.Equal(1, lost); // a switch is no lost connection
     }
 
+    // A workspace request that failed once linked the editor unchecked, even after a lost connection.
+    [Fact]
+    public async Task PeripheralSync_AfterALostConnection_AnEditorThatCannotSayItsFolder_IsNotLinked()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var requests = new List<HostCandidate>();
+        sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
+        var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.ConnectionLost += () => connectionLost.TrySetResult();
+
+        var closeA = new TaskCompletionSource();
+        var handsA = await ListenAsync(pipe, RootA, closeA.Task);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+        closeA.SetResult();
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // The window is back but its workspace request fails: not linked, and the user is not asked about it.
+        await ListenAsync(pipe, RootA, failWorkspaceInfo: true);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.False(sync.IsConnected);
+        Assert.True(sync.IsConnectionLost);
+        Assert.Equal(KeyA, sync.WorkspaceKey);
+        lock (requests) Assert.Empty(requests);
+    }
+
     private static HostAttachCoordinator Create(
         FakeSwitchTarget target,
         ScriptedChoice dialog,
@@ -323,16 +415,17 @@ public sealed class HostAttachTests
     /// used at once, the next step could find nobody there: the previous fake editor may still hold the pipe's one
     /// instance, which made the test fail on slower machines.
     /// </summary>
-    private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null)
+    /// <param name="failWorkspaceInfo">The editor answers its workspace request with an error (it could not say its folder).</param>
+    private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null, bool failWorkspaceInfo = false)
     {
         var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var serving = ServeAsync(pipeName, root, close, listening);
+        var serving = ServeAsync(pipeName, root, close, listening, failWorkspaceInfo);
         await Task.WhenAny(listening.Task, serving);
         if (serving.IsFaulted) await serving;
         return serving;
     }
 
-    private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening) => Task.Run(async () =>
+    private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening, bool failWorkspaceInfo) => Task.Run(async () =>
     {
         // The previous fake editor may still be closing the pipe's one instance: retry until it is free.
         NamedPipeServerStream? created = null;
@@ -365,7 +458,7 @@ public sealed class HostAttachTests
                 using var request = JsonDocument.Parse(line);
                 string id = request.RootElement.GetProperty("id").GetString()!;
                 string method = request.RootElement.GetProperty("method").GetString()!;
-                string answer = method == "workspace/getWorkspaceInfo"
+                string answer = method == "workspace/getWorkspaceInfo" && !failWorkspaceInfo
                     ? "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":" +
                       JsonSerializer.Serialize(root == null
                           ? (object)new { hasWorkspace = false }

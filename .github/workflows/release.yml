@@ -243,9 +243,17 @@ jobs:
   # the release, versioned and fixed names alike, the manifest included, and a build provenance attestation for each:
   # GitHub signs that this workflow, at this commit of this repository, built the file with that SHA-256.
   # A checksum shows a download is intact; the attestation shows where the file came from.
+  # macOS is experimental: this job also runs when only the Godot matrix failed or was cancelled, so a macOS build
+  # that fails or finds no runner does not hold back Windows and Linux. The manifest still requires every other file
+  # (a failed Windows or Linux Godot build fails here), and the notes lose their macOS row while its file is missing.
+  # A later `gh run rerun --failed` that builds macOS reruns this job too: it re-lists every file and puts the macOS
+  # row back (taken from .github/release-notes.md, after the Linux row).
   checksums:
     name: Manifest, checksums and attestation
     needs: [prepare, visualstudio-vsix, vscode-vsix, wpf, godot]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.visualstudio-vsix.result == 'success'
+      && needs.vscode-vsix.result == 'success' && needs.wpf.result == 'success' && needs.godot.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -255,12 +263,14 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      # Only the manifest script; the write token is not left in .git/config.
+      # Only the manifest script and the notes template; the write token is not left in .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
-          sparse-checkout: scripts/release-manifest.ps1
+          sparse-checkout: |
+            scripts/release-manifest.ps1
+            .github/release-notes.md
           sparse-checkout-cone-mode: false
 
       - name: Write the manifest, checksum every file and attach both
@@ -273,7 +283,29 @@ jobs:
           # The tag's commit (github.sha is the branch head when run by hand).
           $commit = gh api "repos/$env:GH_REPO/commits/$env:TAG" --jq .sha
           if ($LASTEXITCODE -ne 0 -or -not $commit) { throw "Could not read the commit of $env:TAG." }
-          ./scripts/release-manifest.ps1 -Folder files -Version $env:VERSION -Tag $env:TAG -Commit $commit -Repository $env:GH_REPO
+          ./scripts/release-manifest.ps1 -Folder files -Version $env:VERSION -Tag $env:TAG -Commit $commit -Repository $env:GH_REPO -Optional contrepoint-godot-macos
+          # The download table names the macOS file only while it is there: removed when missing, put back (from
+          # the template, after the Linux row) when a rerun built it. Other edits to the draft's notes are kept.
+          $lines = @((gh release view $env:TAG --json body --jq .body) -join "`n" -split "\r?\n")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hasMac = Test-Path "files/contrepoint-godot-macos-$env:VERSION.zip"
+          $listed = [bool]($lines | Where-Object { $_ -match 'contrepoint-godot-macos-' })
+          if (-not $hasMac -and $listed) {
+            Write-Host "::warning::No macOS build in this release; its row is removed from the notes."
+            $lines = @($lines | Where-Object { $_ -notmatch 'contrepoint-godot-macos-' })
+          } elseif ($hasMac -and -not $listed) {
+            $row = (Get-Content .github/release-notes.md | Where-Object { $_ -match 'contrepoint-godot-macos-' } |
+              Select-Object -First 1).Replace('{{VERSION}}', $env:VERSION)
+            $after = [array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match 'contrepoint-godot-linux-x64-' })
+            if (-not $row -or $after -lt 0) { throw "Could not put the macOS row back into the notes." }
+            Write-Host "The macOS build is here now; its row is back in the notes."
+            $lines = @($lines[0..$after]) + $row + @($lines | Select-Object -Skip ($after + 1))
+          }
+          if ($hasMac -ne $listed) {
+            $lines -join "`n" | Set-Content notes.md -Encoding utf8NoBOM
+            gh release edit $env:TAG --notes-file notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           gh release upload $env:TAG files/contrepoint-manifest.json --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location files

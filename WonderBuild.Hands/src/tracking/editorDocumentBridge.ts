@@ -28,6 +28,64 @@ function touches(a: vscode.Range, b: vscode.Range): boolean {
   return !a.end.isBefore(b.start) && !b.end.isBefore(a.start);
 }
 
+/** The code with all whitespace removed: re-indenting or adding blank lines leaves it the same. */
+function compactCode(text: string): string {
+  return text.replace(/\s+/g, '');
+}
+
+/** How much of the code on each side of an armed deletion is kept at first (compactCode characters); doubled until unique. */
+const DELETION_CONTEXT_CHARS = 24;
+
+/**
+ * An armed in-file deletion as the file held it (whitespace removed): its code, how often that code was found, the file's
+ * length, and the join (deletionJoin) its removal leaves behind.
+ */
+interface ArmedDeletion {
+  code: string;
+  codeCount: number;
+  length: number;
+  join: string | null;
+}
+
+/** Null when the deleted code is only whitespace: the deletion then cannot be told from the text. */
+function armedDeletionOf(document: vscode.TextDocument, range: vscode.Range): ArmedDeletion | null {
+  if (document.lineCount < 1) return null;
+  const code = compactCode(document.getText(range));
+  if (code.length === 0) return null;
+  const text = compactCode(document.getText());
+  return { code, codeCount: countOf(text, code), length: text.length, join: deletionJoin(document, range, code) };
+}
+
+/** How much less than the deleted code's length the file may shrink by and still count (a formatter's additions). */
+function shrinkTolerance(code: string): number {
+  return Math.min(8, Math.floor(code.length / 4));
+}
+
+/** Non-overlapping occurrences of a non-empty needle. */
+function countOf(haystack: string, needle: string): number {
+  let count = 0;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + needle.length)) count++;
+  return count;
+}
+
+/**
+ * What an armed in-file deletion leaves behind: the code just before it joined to the code just after it (whitespace
+ * removed), as long a stretch of each as it takes for that join to be found nowhere in the file yet. Null when no
+ * stretch is.
+ */
+function deletionJoin(document: vscode.TextDocument, range: vscode.Range, code: string): string | null {
+  const lastLine = document.lineCount - 1;
+  const before = compactCode(document.getText(new vscode.Range(0, 0, range.start.line, range.start.character)));
+  const after = compactCode(document.getText(new vscode.Range(
+    range.end.line, range.end.character, lastLine, document.lineAt(lastLine).range.end.character)));
+  const whole = before + code + after;
+  for (let chars = DELETION_CONTEXT_CHARS; ; chars *= 2) {
+    const join = before.slice(-chars) + after.slice(0, chars);
+    if (!whole.includes(join)) return join;
+    if (chars >= before.length && chars >= after.length) return null;
+  }
+}
+
 export class EditorDocumentBridge implements vscode.Disposable {
   private readonly savingToAdvance = new Set<vscode.TextDocument>();
   private readonly disposables: vscode.Disposable[] = [];
@@ -36,6 +94,8 @@ export class EditorDocumentBridge implements vscode.Disposable {
   private pasteCheck: { mutationId: string; startLine: number | null; warned: boolean } | null = null;
   /** The code the armed change replaces, kept in step with edits above it; only an edit touching it is the change. */
   private armedRange: vscode.Range | null = null;
+  /** What an armed in-file deletion is checked against (armedDeletionOf); null when it was not kept. */
+  private armedDeletion: ArmedDeletion | null = null;
   private fileWatcher: vscode.FileSystemWatcher | null = null;
   private disarmEmitter: DisarmEmitter | null = null;
 
@@ -69,8 +129,14 @@ export class EditorDocumentBridge implements vscode.Disposable {
     this.pasteCheck = null;
   }
 
-  public setArmedRange(range: vscode.Range | null): void {
+  /**
+   * document: the armed file as it is now. Given with the range of an in-file deletion, the code around that range is
+   * kept, so the deletion counts only while the code before and after it meet with nothing between them; without it
+   * any edit touching the range counts.
+   */
+  public setArmedRange(range: vscode.Range | null, document?: vscode.TextDocument): void {
     this.armedRange = range;
+    this.armedDeletion = range && document ? armedDeletionOf(document, range) : null;
   }
 
   public dispose(): void {
@@ -142,10 +208,18 @@ export class EditorDocumentBridge implements vscode.Disposable {
     this.shiftArmedRange(e.contentChanges);
     const touchesTarget = (c: vscode.TextDocumentContentChangeEvent) => !armedRange || touches(c.range, armedRange);
 
-    // An in-file deletion is any modification of the highlighted code
     if (traits.isDelete) {
-      if (e.contentChanges.some(touchesTarget)) {
+      const deleted = this.isArmedCodeDeleted(e.document);
+      if (deleted === null) {
+        // The armed code was not kept: an in-file deletion is any modification of the highlighted code.
+        if (e.contentChanges.some(touchesTarget)) {
+          this.stateMachine.notifyPastedOrModified();
+        }
+      } else if (deleted) {
         this.stateMachine.notifyPastedOrModified();
+      } else if (this.stateMachine.isMatchedEdit) {
+        // The deletion was undone (or the code typed back): it is not done any more.
+        this.stateMachine.resetMatchedEdit();
       }
       return;
     }
@@ -323,6 +397,29 @@ export class EditorDocumentBridge implements vscode.Disposable {
       `uptime=${Math.round(process.uptime())}s.`);
   }
 
+  /**
+   * For an armed in-file deletion: true once it is done, false otherwise (still there, typed back by an undo, or only
+   * partly edited), null when that cannot be told (nothing was kept). Read from the whole text, so it does not depend on
+   * the tracked range. Done when the code before and after it meet with nothing but whitespace between; and, when that
+   * join was not unique or a formatter changed the code around it, when the deleted code is found fewer times than when
+   * it was armed and the file shrank by about its length (a one-character change shrinks it by nothing).
+   */
+  private isArmedCodeDeleted(document: vscode.TextDocument): boolean | null {
+    const armed = this.armedDeletion;
+    if (armed === null || typeof document.getText !== 'function') return null;
+    const text = compactCode(document.getText());
+    if (armed.join !== null && text.includes(armed.join)) return true;
+    return countOf(text, armed.code) < armed.codeCount && armed.length - text.length >= armed.code.length - shrinkTolerance(armed.code);
+  }
+
+  /** A save completes an armed in-file deletion only when its code is gone from the saved text. */
+  private deletionStillDone(doc: vscode.TextDocument): boolean {
+    const target = this.stateMachine.currentTarget;
+    if (!target || !traitsOf(target.action).isDelete || this.isArmedCodeDeleted(doc) !== false) return true;
+    this.stateMachine.resetMatchedEdit();
+    return false;
+  }
+
   /** Moves the armed range with edits above it and grows or shrinks it with edits inside it. */
   private shiftArmedRange(changes: readonly vscode.TextDocumentContentChangeEvent[]): void {
     let range = this.armedRange;
@@ -354,6 +451,7 @@ export class EditorDocumentBridge implements vscode.Disposable {
       try { this.checkSavedIndent(doc); } catch (err) { logger.warn('EditorDocumentBridge', `Indentation check at save failed: ${String(err)}`); }
     }
     if (this.savingToAdvance.has(doc) || !advanceOnSave() || !this.isTargetFileDocument(doc)) return;
+    if (!this.deletionStillDone(doc)) return;
     this.stateMachine.notifyExplicitSave(doc.getText());
   }
 
@@ -365,7 +463,7 @@ export class EditorDocumentBridge implements vscode.Disposable {
     const target = this.isTargetFileDocument(doc) ? this.stateMachine.currentTarget : null;
     this.savingToAdvance.add(doc);
     try {
-      if (await doc.save() && target && target === this.stateMachine.currentTarget && !doc.isDirty) {
+      if (await doc.save() && target && target === this.stateMachine.currentTarget && !doc.isDirty && this.deletionStillDone(doc)) {
         this.stateMachine.notifyExplicitSave(doc.getText());
       }
     } finally {

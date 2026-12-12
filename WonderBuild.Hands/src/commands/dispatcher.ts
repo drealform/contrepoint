@@ -29,6 +29,8 @@ import { handleGetSymbolCallEdges } from './archCallEdges';
 import { handleListDirtyFiles, handleSaveAll, handleShowCommitChanges } from './scmCommands';
 import { handleGetHostInfo } from './hostInfo';
 import { editQueue } from './editQueue';
+import { timeLimitReason } from './editorShared';
+import { timeLimitFailure } from './editorDirectApply';
 import { receiveCloseAnswer } from '../launcher/closeRequest';
 import { logger } from '../core/logger';
 import { canRaiseWithCommandLine, raiseWithCommandLine, whyNotRaiseWithCommandLine } from './raiseWithCli';
@@ -104,7 +106,9 @@ export function createConfiguredRouter(): CommandRouter {
       requireParam(payload?.mutationId, 'mutationId');
       requireParam(payload?.filePath, 'filePath');
       requireParam(payload?.action, 'action');
-      const replacedText = await editQueue.run((ticket) => locateAndPrepareMutation(payload, ticket), true);
+      // Past the time limit the Brain is told at once; the stalled command can no longer arm anything.
+      const replacedText = await editQueue.run((ticket) => locateAndPrepareMutation(payload, ticket), true,
+        () => { throw new Error(timeLimitReason('armed')); });
       const result: LocateMutationResultPayload = { success: true, replacedText };
       return result;
     })
@@ -123,19 +127,26 @@ export function createConfiguredRouter(): CommandRouter {
         requireParam(undefined, 'activationToken');
       }
       const validatedToken = typeof token === 'string' ? token : undefined;
+      // How long the app waits for this answer; the command-line raise must end first. Absent from older apps.
+      const deadline: unknown = params?.deadlineMs;
+      if (deadline !== undefined && deadline !== null &&
+        !(typeof deadline === 'number' && Number.isInteger(deadline) && deadline > 0 && deadline <= 60000)) {
+        requireParam(undefined, 'deadlineMs');
+      }
+      const deadlineMs = typeof deadline === 'number' ? deadline : undefined;
       if (process.platform !== 'linux' || automationWindow || vscode.env.remoteName) return false;
       if (validatedToken !== undefined && await supportsTokenActivation()) {
         return await vscode.commands.executeCommand<boolean>(activateWindowCommand, validatedToken) === true;
       }
       // The token is the app's proof of the user's click; `code -r` needs none (XWayland grants it), so it goes unused.
-      return canRaiseWithCommandLine() ? await raiseWithCommandLine() : false;
+      return canRaiseWithCommandLine() ? await raiseWithCommandLine(deadlineMs) : false;
     })
     .register(['editor/applyMutation', 'APPLY_MUTATION'], async (params) => {
       const payload = params as LocateMutationPayload;
       requireParam(payload?.mutationId, 'mutationId');
       requireParam(payload?.filePath, 'filePath');
       requireParam(payload?.action, 'action');
-      return await editQueue.run((ticket) => applyMutationDirectly(payload, ticket), true);
+      return await editQueue.run((ticket) => applyMutationDirectly(payload, ticket), true, timeLimitFailure);
     })
     .register(['editor/disarmMutation', 'DISARM_MUTATION'], async (params) => {
       const payload = params as DisarmMutationPayload;

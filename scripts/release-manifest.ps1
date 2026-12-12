@@ -4,15 +4,17 @@
 # checksums.sha256, so the manifest is checksummed and attested like the rest.
 #
 # Only versioned names are listed (contrepoint-wpf-win-x64-0.9.0.zip); the fixed-name copies are the same bytes.
-# INVARIANT: every versioned file has a kind below, and every kind is present; anything else fails the release, so a
-# new build cannot ship unlisted and a missing one cannot ship silently.
+# INVARIANT: every versioned file has a kind below, and every kind is present unless named in -Optional; anything
+# else fails the release, so a new build cannot ship unlisted and a missing one cannot ship silently.
+# -Optional is for experimental builds (macOS) that may fail or find no runner without holding back the others.
 param(
     [Parameter(Mandatory)] [string] $Folder,
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $Tag,
     [Parameter(Mandatory)] [string] $Commit,
     [Parameter(Mandatory)] [string] $Repository,
-    [string] $Output = (Join-Path $Folder 'contrepoint-manifest.json')
+    [string] $Output = (Join-Path $Folder 'contrepoint-manifest.json'),
+    [string[]] $Optional = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +54,9 @@ foreach ($file in Get-ChildItem -LiteralPath $Folder -File | Sort-Object Name) {
     }
 }
 
-$missing = @($kinds.Keys | Where-Object { -not $seen.ContainsKey($_) })
+$unknown = @($Optional | Where-Object { -not $kinds.Contains($_) })
+if ($unknown.Count -gt 0) { throw "-Optional names no release file kind: $($unknown -join ', ')." }
+$missing = @($kinds.Keys | Where-Object { -not $seen.ContainsKey($_) -and $Optional -notcontains $_ })
 if ($missing.Count -gt 0) { throw "The release has no file for: $($missing -join ', ')." }
 
 $manifest = [ordered]@{

@@ -162,6 +162,27 @@ public sealed class PlanCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_revision_whose_run_a_restart_cut_off_is_used_when_Continue_runs_the_task_again()
+    {
+        // As a restart leaves it: the revised task was generating, with what was asked of the run still on it.
+        var cutOff = Task(0, "A") with
+        {
+            Status = PlanTaskStatus.Generating,
+            StartRequest = new PlanTaskStartRequest("Use a lock.", Guid.NewGuid(), WithoutEarlierChanges: false)
+        };
+        var saved = Plan(cutOff) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+
+        await _plans.ResumeAsync(saved.Id);
+        await _plans.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(ChangeSetRevisionPrompt.Compose("A", "Use a lock."), Assert.Single(_executor.Ran));
+        var done = (await _store.GetPlanAsync(saved.Id))!.Tasks.Single();
+        Assert.NotEqual(PlanTaskStatus.Pending, done.Status);
+        Assert.Null(done.StartRequest); // used up by the run that took it
+    }
+
+    [Fact]
     public async Task A_settle_whose_save_fails_does_not_leave_the_plan_waiting_for_an_error_check()
     {
         var store = new FailingPlanRepository(_store);
@@ -454,6 +475,37 @@ public sealed class PlanCoordinatorTests : IDisposable
         Assert.Equal(PlanTaskStatus.Staged, Current(first).Status); // staged again, with the new run's changes
         Assert.Equal(_executor.TaskIds[1], Current(first).TaskRecordId);
         Assert.Equal(PlanTaskStatus.Pending, Current(second).Status);
+    }
+
+    [Fact]
+    public async Task Chained_a_revision_asked_while_another_task_generates_keeps_its_note_until_the_task_runs()
+    {
+        _chained = true;
+        var a = Task(0, "A");
+        var b = Task(1, "B", a);
+        var plan = Plan(a, b);
+        _executor.Stages("A", "src/A.cs");
+        _executor.Stages(ChangeSetRevisionPrompt.Compose("A", "Use a lock."), "src/A.cs");
+        _executor.BlocksUntilCancelled("B");
+        var running = _plans.StartAsync(plan);
+        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5)); // A staged, B generating on it
+        Assert.Equal(PlanTaskStatus.Staged, Current(a).Status);
+
+        // Asked while B generates: A waits, Pending, for a loop to start it, with the request saved on it.
+        Assert.True(await _plans.ReviseStagedRunAsync(_executor.TaskIds[0], "Use a lock."));
+        Assert.Equal(PlanTaskStatus.Pending, Current(a).Status);
+        var stored = (await _store.GetPlanAsync(plan.Id))!.Tasks.Single(t => t.Id == a.Id);
+        Assert.Equal("Use a lock.", stored.StartRequest?.RevisionNote);
+
+        _plans.CancelRunningTask(plan.Id, b.Id);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        _executor.StopsBlocking("B");
+        await _plans.RetryTaskAsync(b.Id); // the next loop starts A first: B needs it
+        await Idle();
+
+        Assert.Equal(ChangeSetRevisionPrompt.Compose("A", "Use a lock."), _executor.Ran.ElementAt(2));
+        Assert.Equal(PlanTaskStatus.Staged, Current(a).Status);
+        Assert.Null(Current(a).StartRequest); // used up by the run that took it
     }
 
     [Fact]

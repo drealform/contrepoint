@@ -199,6 +199,15 @@ public sealed partial class SessionHistoryService
         if (_parkedTasks.Remove(task.Id)) UpdateParkedCount();
     }
 
+    /// <summary>Saves a task and its session as one write (<see cref="ISessionRepository.SaveTaskAndSessionAsync"/>).</summary>
+    private async Task SaveTaskAndSessionLockedAsync(TaskRecord task, SessionRecord session, CancellationToken ct)
+    {
+        await _repository.SaveTaskAndSessionAsync(task, session, ct);
+        bool unparked = _parkedTasks.Remove(task.Id);
+        unparked |= _parkedSessions.Remove(session.Id);
+        if (unparked) UpdateParkedCount();
+    }
+
     /// <summary>The active session in memory is newer than any copy, then a parked one, then the stored one.</summary>
     private async Task<SessionRecord?> LoadSessionLockedAsync(Guid sessionId, CancellationToken ct) =>
         _activeSession?.Id == sessionId ? _activeSession

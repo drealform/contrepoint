@@ -74,7 +74,9 @@ jobs:
           - name: macOS
             os: macos-latest
             preset: macOS
-            editor: macos.universal.zip
+            # Godot 4.8 ships the macOS editor per architecture (no universal zip); macos-latest is Apple Silicon.
+            # The export itself stays universal: the templates' macos.zip covers both.
+            editor: macos.arm64.zip
             export: Contrepoint.Godot.zip
             asset: godot-macos
     env:

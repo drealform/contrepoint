@@ -119,10 +119,12 @@ public sealed class AppInstallerTests : IDisposable
     }
 
     [Fact]
-    public void Old_versions_go_except_the_highest_below_the_new_one_and_unknown_folders_stay()
+    public void Old_versions_go_except_the_highest_below_the_new_one_and_newer_and_unknown_folders_stay()
     {
+        // 1.0.0 is newer than the version installed (a rollback): it stays for the next upgrade.
         var removed = AppRelease.VersionsToRemove(new[] { "0.7.0", "0.8.0", "0.8.1-beta.2", "0.9.0", "1.0.0", "notes", ".partial-x" }, "0.9.0");
-        Assert.Equal(new[] { "0.7.0", "0.8.0", "1.0.0" }, removed);
+        Assert.Equal(new[] { "0.7.0", "0.8.0" }, removed);
+        Assert.Empty(AppRelease.VersionsToRemove(new[] { "0.9.0", "1.0.0" }, "0.9.0"));
         Assert.True(AppRelease.CompareVersions("0.9.0-rc.1", "0.9.0") < 0);
         Assert.True(AppRelease.CompareVersions("0.10.0", "0.9.0") > 0);
     }

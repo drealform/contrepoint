@@ -315,11 +315,13 @@ public sealed class WorkspaceCommitCoordinator
             : string.Empty;
         bool confirmed = await _confirmation.ConfirmAsync(
             "Git push?",
-            $"Push {commitPhrase} from '{preview.Branch}' to '{preview.Upstream}'?{dirtyNote}",
+            $"Push {commitPhrase} from '{preview.Branch}' to '{preview.Upstream}'" +
+            (preview.DisplayDestination is { } destination ? $" at {destination}" : string.Empty) + $"?{dirtyNote}",
             ct);
         if (!confirmed) return null;
 
-        var result = await _git.PushAsync(root, ct);
+        // The preview the user confirmed: the push sends that commit to that upstream, or nothing if either changed.
+        var result = await _git.PushAsync(root, preview, ct);
         Serilog.Log.Information("[GitPush] Pushed {Count} commit(s) from {Branch} to {Upstream}.", ahead, result.Branch, result.Upstream);
         await _confirmation.ChooseAsync(
             PushFailureTitle,

@@ -208,14 +208,17 @@ public static class AppRelease
     }
 
     /// <summary>
-    /// Version folders to delete after <paramref name="installed"/> was installed: all but it and the single highest
-    /// version below it. Folders that are not versions are never named.
+    /// Version folders to delete after <paramref name="installed"/> was installed: the versions below it, but the
+    /// highest of them. Newer versions are kept, so a rollback to an older extension does not delete the build the
+    /// user gets back on upgrading. Folders that are not versions are never named.
     /// </summary>
     public static IReadOnlyList<string> VersionsToRemove(IEnumerable<string> versionFolders, string installed)
     {
-        var versions = versionFolders.Where(v => TryParseVersion(v, out _) && v != installed).ToList();
-        string? keep = versions.Where(v => CompareVersions(v, installed) < 0).OrderByDescending(v => v, VersionComparer.Instance).FirstOrDefault();
-        return versions.Where(v => v != keep).OrderBy(v => v, VersionComparer.Instance).ToList();
+        var older = versionFolders
+            .Where(v => TryParseVersion(v, out _) && v != installed && CompareVersions(v, installed) < 0)
+            .OrderBy(v => v, VersionComparer.Instance)
+            .ToList();
+        return older.Take(Math.Max(0, older.Count - 1)).ToList();
     }
 
     /// <summary>Semantic version order (major.minor.patch, a pre-release below its release); ordinal for anything unparsable.</summary>

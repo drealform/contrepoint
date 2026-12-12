@@ -61,27 +61,80 @@ export const realProc: ProcReader = {
 const isHelper = (args: readonly string[]) => args.some((a) => a.startsWith('--type='));
 
 /**
- * The command line of VS Code's main process: the first ancestor of the extension host started without --type=
- * (renderers, zygotes, utility processes and the extension host have one). Electron starts the extension host through
- * its zygote helpers, so the chain can be long, and a separate process namespace can break it: then the main process
- * is the one running this same program without --type=, if exactly one does (or all such agree on the platform flag).
+ * The command lines that may be VS Code's main process: the first ancestor of the extension host started without
+ * --type= (renderers, zygotes, utility processes and the extension host have one), alone. Electron starts the extension
+ * host through its zygote helpers, so the chain can be long, and a separate process namespace can break it: then every
+ * process running this same program without --type= is a candidate, since /proc no longer says which one is this
+ * window's. Empty when none is found.
  */
-export function readMainProcessArgs(proc: ProcReader = realProc, startPid: number = process.ppid, program: string | null = safeExecPath()): string[] | null {
+export function readMainProcesses(proc: ProcReader = realProc, startPid: number = process.ppid, program: string | null = safeExecPath()): string[][] {
   let pid: number | null = startPid;
   for (let depth = 0; depth < 12 && pid !== null && pid > 1; depth++) {
     const args = proc.cmdline(pid);
     if (args === null) break;
-    if (args.length > 0 && !isHelper(args)) return args;
+    if (args.length > 0 && !isHelper(args)) return [args];
     pid = proc.parent(pid);
   }
-  if (!program) return null;
-  const mains = proc.pids()
+  if (!program) return [];
+  return proc.pids()
     .filter((p) => proc.exe(p) === program)
     .map((p) => proc.cmdline(p))
     .filter((args): args is string[] => args !== null && args.length > 0 && !isHelper(args));
+}
+
+/** The --user-data-dir a main process runs with (either spelling), or undefined for VS Code's default one. */
+function userDataDirOf(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('--user-data-dir=')) return args[i].slice('--user-data-dir='.length);
+    if (args[i] === '--user-data-dir' && i + 1 < args.length) return args[i + 1];
+  }
+  return undefined;
+}
+
+/**
+ * The --user-data-dir that reaches this window's VS Code: undefined for the default one, null when the candidates
+ * differ (or there are none). Two instances agreeing they run on X11 is enough to know this window does, but not to know
+ * which instance `code -r` should talk to: the wrong one would open the workspace in a window of its own.
+ */
+export function sharedUserDataDir(mains: readonly (readonly string[])[]): string | undefined | null {
   if (mains.length === 0) return null;
-  const x11 = mains.map((args) => runsOnX11(args, {}));
-  return x11.every((v) => v === x11[0]) ? mains[0] : null;
+  const dirs = new Set(mains.map(userDataDirOf));
+  return dirs.size === 1 ? [...dirs][0] : null;
+}
+
+/** A file workspace or folder as `vscode.workspace` gives it, reduced to what {@link raiseTarget} reads. */
+interface WorkspaceUri { readonly scheme: string; readonly fsPath: string }
+
+/**
+ * What `code -r` can address as this whole window: its saved .code-workspace file, or its one folder. Null for an
+ * untitled multi-root workspace (VS Code would open its first folder on its own, in the last active window, replacing
+ * that window's workspace), an empty window, or a workspace not on disk.
+ */
+export function raiseTarget(workspaceFile: WorkspaceUri | undefined, folders: readonly { readonly uri: WorkspaceUri }[] | undefined): string | null {
+  if (workspaceFile) return workspaceFile.scheme === 'file' ? workspaceFile.fsPath : null;
+  return folders?.length === 1 && folders[0].uri.scheme === 'file' ? folders[0].uri.fsPath : null;
+}
+
+const windowRaiseTarget = () => raiseTarget(vscode.workspace.workspaceFile, vscode.workspace.workspaceFolders);
+
+/** The app's wait when it names none (versions before deadlineMs): 2 s with a token, 5 s without; this fits the longer. */
+export const DEFAULT_CLI_TIMEOUT_MS = 4000;
+/** Left of the app's deadline for the answer to travel back before the app gives up and steps aside. */
+const ANSWER_MARGIN_MS = 500;
+/** Below this `code -r` rarely finishes (it starts a Node process), so the raise is not tried at all. */
+export const MIN_CLI_TIMEOUT_MS = 1000;
+/** Never longer than this, whatever deadline the app names. */
+const MAX_CLI_TIMEOUT_MS = 10000;
+
+/**
+ * How long `code -r` may run so it ends before the app stops waiting (deadlineMs, from the app's request), or null
+ * when that leaves too little time to try. A raise that VS Code's main process already received cannot be taken back
+ * by ending the command, so the command must end first: a raise after the app stepped aside would take the focus
+ * from whatever the user went to next.
+ */
+export function cliTimeoutFor(deadlineMs: number | undefined): number | null {
+  const timeout = deadlineMs === undefined ? DEFAULT_CLI_TIMEOUT_MS : deadlineMs - ANSWER_MARGIN_MS;
+  return timeout >= MIN_CLI_TIMEOUT_MS ? Math.min(timeout, MAX_CLI_TIMEOUT_MS) : null;
 }
 
 function safeExecPath(): string | null {
@@ -123,9 +176,13 @@ export function whyNotRaiseWithCommandLine(): string | null {
   if (process.platform !== 'linux') return 'not Linux';
   if (vscode.env.remoteName) return 'a remote window';
   if (!raiseWithCommandLineEnabled()) return 'wb.raiseWithCommandLine is off';
-  const mainArgs = readMainProcessArgs();
-  if (!mainArgs) return "VS Code's main process was not found in /proc";
-  if (!runsOnX11(mainArgs)) return 'VS Code runs on native Wayland (no --ozone-platform=x11)';
+  if (!windowRaiseTarget()) return 'code -r cannot address this window as a whole (an untitled multi-root workspace or no folder; save the workspace to a file)';
+  const mains = readMainProcesses();
+  if (mains.length === 0) return "VS Code's main process was not found in /proc";
+  const x11 = mains.filter((args) => runsOnX11(args)).length;
+  if (x11 === 0) return 'VS Code runs on native Wayland (no --ozone-platform=x11)';
+  if (x11 < mains.length) return 'several VS Code instances run, not all through XWayland, and /proc does not say which is this window\'s';
+  if (sharedUserDataDir(mains) === null) return 'several VS Code instances run with different --user-data-dir, and /proc does not say which is this window\'s';
   if (!cliPath()) return `the code command was not found beside VS Code (${vscode.env.appRoot})`;
   return null;
 }
@@ -137,18 +194,26 @@ export function canRaiseWithCommandLine(): boolean {
 /**
  * Raises this window with `code -r <workspace>`: the workspace is open here, so the command only focuses the window
  * (open editors and the armed selection stay as they are). A VS Code started with its own --user-data-dir is reached
- * through the same one.
+ * through the same one. deadlineMs is how long the app waits for the answer (see {@link cliTimeoutFor}).
  */
-export async function raiseWithCommandLine(): Promise<boolean> {
+export async function raiseWithCommandLine(deadlineMs?: number): Promise<boolean> {
   const cli = cliPath();
-  const target = vscode.workspace.workspaceFile?.scheme === 'file'
-    ? vscode.workspace.workspaceFile.fsPath
-    : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const target = windowRaiseTarget();
   if (!cli || !target) return false;
-  const userDataDir = readMainProcessArgs()?.find((a) => a.startsWith('--user-data-dir='));
-  const args = [...(userDataDir ? [userDataDir] : []), '-r', target];
+  const timeout = cliTimeoutFor(deadlineMs);
+  if (timeout === null) {
+    logger.info('editorFocus', `No command-line raise: the app waits ${deadlineMs} ms, too short for '${path.basename(cli)} -r'.`);
+    return false;
+  }
+  // Read again: an instance may have started or ended since the capability check.
+  const userDataDir = sharedUserDataDir(readMainProcesses());
+  if (userDataDir === null) {
+    logger.info('editorFocus', 'No command-line raise: several VS Code instances run with different --user-data-dir.');
+    return false;
+  }
+  const args = [...(userDataDir !== undefined ? [`--user-data-dir=${userDataDir}`] : []), '-r', target];
   return await new Promise<boolean>((resolve) => {
-    execFile(cli, args, { timeout: 10000 }, (error) => {
+    execFile(cli, args, { timeout }, (error) => {
       if (error) logger.warn('editorFocus', `Raising the window with '${path.basename(cli)} -r' failed: ${error.message}`);
       else logger.info('editorFocus', `Raised the window with '${path.basename(cli)} -r' (VS Code runs through XWayland).`);
       resolve(!error);

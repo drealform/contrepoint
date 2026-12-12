@@ -132,6 +132,36 @@ public sealed class EdgeNeuralNarratorProviderTests
     }
 
     [Fact]
+    public async Task SpeakAsync_PlaybackErrorOnALongReadingEndsItWithThatError()
+    {
+        // Five parts: the prefetch buffer fills while the first one fails to play, so the producer is waiting on it.
+        string text = string.Join("\n\n", Enumerable.Range(1, 5).Select(i => $"Part {i}. " + new string('a', 1500)));
+        using var provider = new EdgeNeuralNarratorProvider(new ImmediateUiDispatcher(), new FailingAudioPlayer(),
+            async (request, output, ct) => await output.WriteAsync(new byte[] { 1 }, ct),
+            (delay, ct) => Task.CompletedTask);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal("audio device lost", error.Message);
+        Assert.False(provider.IsSpeaking);
+    }
+
+    [Fact]
+    public async Task SpeakAsync_ACancellationThePlayerRaisesOnItsOwnEndsALongReading()
+    {
+        string text = string.Join("\n\n", Enumerable.Range(1, 5).Select(i => $"Part {i}. " + new string('a', 1500)));
+        using var provider = new EdgeNeuralNarratorProvider(new ImmediateUiDispatcher(),
+            new FailingAudioPlayer(() => new OperationCanceledException("player timeout")),
+            async (request, output, ct) => await output.WriteAsync(new byte[] { 1 }, ct),
+            (delay, ct) => Task.CompletedTask);
+
+        await provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(10)); // ends as a stop, without hanging
+
+        Assert.False(provider.IsSpeaking);
+    }
+
+    [Fact]
     public void RetryAfter_IsReadAsSecondsOrAnHttpDate()
     {
         var now = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
@@ -192,6 +222,18 @@ public sealed class EdgeNeuralNarratorProviderTests
         public void Pause() { }
         public void Resume() { }
         public void Stop() => Interlocked.Increment(ref StopCount);
+        public void Dispose() { }
+    }
+
+    private sealed class FailingAudioPlayer(Func<Exception>? error = null) : IAudioPlayer
+    {
+        public bool IsPlaying => false;
+        public double Volume { get; set; }
+        public Task PlayFileAsync(string filePath, CancellationToken ct = default) =>
+            Task.FromException(error?.Invoke() ?? new InvalidOperationException("audio device lost"));
+        public void Pause() { }
+        public void Resume() { }
+        public void Stop() { }
         public void Dispose() { }
     }
 

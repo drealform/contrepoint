@@ -121,6 +121,26 @@ public sealed class PeripheralSyncCoordinatorTests
     }
 
     [Fact]
+    public async Task RefreshWorkspaceInfo_AFailedQuery_KeepsTheWorkspace_AndANoFolderAnswerClearsIt()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wb-ws-keep");
+        var peripheral = new FakeEditorPeripheral { WorkspaceInfo = new WorkspaceInfoPayload(true, root, "Folder") };
+        var coordinator = new PeripheralSyncCoordinator(peripheral, new StubWorkflowEngine(), new ImmediateUiDispatcher(), new DummyHostDockingService());
+        await coordinator.RefreshWorkspaceInfoAsync();
+        string? key = coordinator.WorkspaceKey;
+        Assert.NotNull(key);
+
+        peripheral.WorkspaceInfo = null; // the editor's answer failed
+        await coordinator.RefreshWorkspaceInfoAsync();
+        Assert.Equal(key, coordinator.WorkspaceKey);
+        Assert.Equal("Folder", coordinator.WorkspaceName);
+
+        peripheral.WorkspaceInfo = WorkspaceInfoPayload.Empty; // the editor has no folder open
+        await coordinator.RefreshWorkspaceInfoAsync();
+        Assert.Null(coordinator.WorkspaceKey);
+    }
+
+    [Fact]
     public void ConnectionStatus_IsPostedNotWaitedFor_SoABusyMainThreadCannotFailTheHandshake()
     {
         var peripheral = new FakeEditorPeripheral();

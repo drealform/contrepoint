@@ -58,6 +58,27 @@ public sealed class HistoryShutdownTests : IDisposable
     }
 
     [Fact]
+    public async Task A_task_start_is_stored_with_its_sessions_count_in_one_write()
+    {
+        Guid sessionId, taskId;
+        using (var repository = LiteDbSessionRepository.OpenOrCreate(_dbPath))
+        {
+            var service = new SessionHistoryService(repository);
+            await service.InitializeAsync();
+            var task = await service.BeginTaskAsync(new TaskStartInfo(
+                Guid.NewGuid(), "stored together", null, null, null, null, null, PromptType.Task, DateTime.UtcNow));
+            (sessionId, taskId) = (task.SessionId, task.Id);
+            await service.DisposeAsync();
+        }
+
+        using var reopened = LiteDbSessionRepository.OpenOrCreate(_dbPath);
+        var session = (await reopened.GetSessionAsync(sessionId))!;
+        Assert.Equal(1, session.TaskCount);
+        Assert.Equal(taskId, session.LatestTaskId);
+        Assert.Equal("stored together", (await reopened.GetTaskAsync(taskId))!.UserPrompt);
+    }
+
+    [Fact]
     public async Task The_database_is_not_closed_under_an_operation_that_holds_it()
     {
         var repository = (LiteDbSessionRepository)LiteDbSessionRepository.OpenOrCreate(_dbPath);

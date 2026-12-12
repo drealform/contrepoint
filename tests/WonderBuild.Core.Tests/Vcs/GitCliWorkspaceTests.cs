@@ -449,7 +449,11 @@ public sealed class GitCliPushTests : GitCliWorkspaceTestBase
         Assert.Equal(1, preview.AheadCount);
         Assert.False(preview.HasUncommittedChanges);
 
-        var pushed = await _git.PushAsync(local);
+        Assert.Equal(Git(local, "rev-parse", "HEAD"), preview.HeadSha);
+        Assert.Equal("origin", preview.Remote);
+        Assert.Equal("refs/heads/main", preview.MergeRef);
+
+        var pushed = await _git.PushAsync(local, preview);
         Assert.Equal("main", pushed.Branch);
         Assert.Equal("origin/main", pushed.Upstream);
         Assert.False(pushed.AlreadyUpToDate);
@@ -470,7 +474,7 @@ public sealed class GitCliPushTests : GitCliWorkspaceTestBase
         Assert.Null(preview.Upstream);
         Assert.Null(preview.AheadCount);
 
-        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(_root));
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(_root, preview));
         Assert.Contains("upstream", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -479,9 +483,10 @@ public sealed class GitCliPushTests : GitCliWorkspaceTestBase
     {
         InitRepo();
         CommitBaseline();
+        var preview = await _git.GetPushPreviewAsync(_root);
         Git(_root, "checkout", "-q", "--detach");
 
-        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(_root));
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(_root, preview));
         Assert.Contains("detached", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -512,8 +517,128 @@ public sealed class GitCliPushTests : GitCliWorkspaceTestBase
         File.WriteAllText(Path.Combine(local, "local.txt"), "local\n");
         await _git.CommitAllAsync(local, "local commit");
 
-        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local));
+        var preview = await _git.GetPushPreviewAsync(local);
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
         Assert.Equal("push", error.Command);
         Assert.Equal(remoteHead, Git(bare, "rev-parse", "refs/heads/main"));
+    }
+
+    /// <summary>A local repo pushed once to a bare remote, with one more commit ahead of it; returns (local, bare).</summary>
+    private async Task<(string Local, string Bare)> RepoOneCommitAheadAsync()
+    {
+        string bare = Path.Combine(_root, "remote.git");
+        Directory.CreateDirectory(bare);
+        Git(bare, "init", "--bare", "-q", "-b", "main");
+
+        string local = Path.Combine(_root, "local");
+        InitRepo(local);
+        File.WriteAllText(Path.Combine(local, "a.txt"), "one\n");
+        Git(local, "add", "-A");
+        Git(local, "commit", "-q", "-m", "baseline");
+        Git(local, "remote", "add", "origin", bare);
+        Git(local, "push", "-q", "-u", "origin", "main");
+
+        File.WriteAllText(Path.Combine(local, "a.txt"), "two\n");
+        await _git.CommitAllAsync(local, "Second");
+        return (local, bare);
+    }
+
+    [Fact]
+    public async Task Push_WhenACommitIsMadeAfterThePreview_PushesNothing()
+    {
+        var (local, bare) = await RepoOneCommitAheadAsync();
+        string remoteBefore = Git(bare, "rev-parse", "refs/heads/main");
+        var preview = await _git.GetPushPreviewAsync(local);
+
+        File.WriteAllText(Path.Combine(local, "a.txt"), "three\n");
+        await _git.CommitAllAsync(local, "Third, not confirmed");
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
+        Assert.Contains("Nothing was pushed", error.Message);
+        Assert.Equal(remoteBefore, Git(bare, "rev-parse", "refs/heads/main"));
+    }
+
+    [Fact]
+    public async Task Push_WhenTheBranchIsSwitchedAfterThePreview_PushesNothing()
+    {
+        var (local, bare) = await RepoOneCommitAheadAsync();
+        string remoteBefore = Git(bare, "rev-parse", "refs/heads/main");
+        var preview = await _git.GetPushPreviewAsync(local);
+
+        Git(local, "checkout", "-q", "-b", "other");
+        Git(local, "branch", "-q", "--set-upstream-to", "origin/main");
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
+        Assert.Contains("branch changed", error.Message);
+        Assert.Equal(remoteBefore, Git(bare, "rev-parse", "refs/heads/main"));
+    }
+
+    [Fact]
+    public async Task Push_WhenThePushUrlChangesAfterThePreview_PushesNothing()
+    {
+        var (local, bare) = await RepoOneCommitAheadAsync();
+        string remoteBefore = Git(bare, "rev-parse", "refs/heads/main");
+        var preview = await _git.GetPushPreviewAsync(local);
+        Assert.Equal(new[] { bare }, preview.PushUrls!.Select(u => Path.GetFullPath(u)));
+
+        string elsewhere = Path.Combine(_root, "elsewhere.git");
+        Directory.CreateDirectory(elsewhere);
+        Git(elsewhere, "init", "--bare", "-q", "-b", "main");
+        Git(local, "config", "remote.origin.pushurl", elsewhere);
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
+        Assert.Contains("pushes to changed", error.Message);
+        Assert.Equal(remoteBefore, Git(bare, "rev-parse", "refs/heads/main"));
+        Assert.NotEqual(0, RunGit(elsewhere, "rev-parse", "--verify", "-q", "refs/heads/main").ExitCode);
+    }
+
+    [Fact]
+    public async Task Push_WhenSwitchedToABranchWithoutUpstream_SaysTheBranchChanged()
+    {
+        var (local, bare) = await RepoOneCommitAheadAsync();
+        string remoteBefore = Git(bare, "rev-parse", "refs/heads/main");
+        var preview = await _git.GetPushPreviewAsync(local);
+
+        Git(local, "checkout", "-q", "-b", "scratch"); // no upstream
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
+        Assert.Contains("branch changed from 'main' to 'scratch'", error.Message);
+        Assert.Equal(remoteBefore, Git(bare, "rev-parse", "refs/heads/main"));
+    }
+
+    [Fact]
+    public async Task Push_WhenTheUpstreamChangesAfterThePreview_PushesNothing()
+    {
+        var (local, bare) = await RepoOneCommitAheadAsync();
+        Git(local, "push", "-q", "origin", "main~1:refs/heads/elsewhere");
+        Git(local, "fetch", "-q", "origin");
+        var preview = await _git.GetPushPreviewAsync(local);
+
+        Git(local, "branch", "-q", "--set-upstream-to", "origin/elsewhere");
+
+        var error = await Assert.ThrowsAsync<GitCommandException>(() => _git.PushAsync(local, preview));
+        Assert.Contains("upstream", error.Message);
+        Assert.NotEqual(Git(local, "rev-parse", "HEAD"), Git(bare, "rev-parse", "refs/heads/elsewhere"));
+        Assert.NotEqual(Git(local, "rev-parse", "HEAD"), Git(bare, "rev-parse", "refs/heads/main"));
+    }
+
+    [Theory]
+    [InlineData("https://ghp_secret@github.com/o/r.git", "https://***@github.com/o/r.git")]
+    [InlineData("https://user:pass@example.com/r.git", "https://***@example.com/r.git")]
+    [InlineData("ssh://git:secret@host/r.git", "ssh://git:***@host/r.git")]
+    [InlineData("ssh://git@host/r.git", "ssh://git@host/r.git")]
+    [InlineData("git@github.com:o/r.git", "git@github.com:o/r.git")]
+    [InlineData("../remote.git", "../remote.git")]
+    public void A_push_url_is_shown_without_its_credentials(string url, string shown)
+    {
+        Assert.Equal(shown, GitUrls.Redact(url));
+    }
+
+    [Fact]
+    public void DescribePushDrift_SamePreview_IsNull_AndMissingHeadIsDrift()
+    {
+        var approved = new GitPushPreview("main", "origin/main", 1, false, "abc", "origin", "refs/heads/main");
+        Assert.Null(GitCliWorkspace.DescribePushDrift(approved, approved with { AheadCount = 3, HasUncommittedChanges = true }));
+        Assert.NotNull(GitCliWorkspace.DescribePushDrift(approved with { HeadSha = null }, approved));
     }
 }

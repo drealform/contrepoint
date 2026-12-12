@@ -141,7 +141,8 @@ public sealed class TaskRunner
             ListsProblems: request.ListsProblems,
             ArchSelection: request.ArchSelection,
             UseCraftStub: request.UseCraftStub,
-            ResolveUsageGap: request.ResolveUsageGap);
+            ResolveUsageGap: request.ResolveUsageGap,
+            RunId: request.TaskId);
 
         try
         {

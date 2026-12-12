@@ -63,26 +63,47 @@ export class EditQueue {
 
   constructor(private readonly limitMs: number = EDIT_TIME_LIMIT_MS, private readonly now: () => number = Date.now) {}
 
-  /** abortable: the command calls tryCommit before its first change; otherwise it is committed from the start. */
-  public run<T>(command: (ticket: EditTicket) => Promise<T> | T, abortable: boolean): Promise<T> {
+  /**
+   * abortable: the command calls tryCommit before its first change; otherwise it is committed from the start.
+   * onExpired: for an abortable command, its answer (or the error it throws) once its time limit passes before it
+   * committed, whether it is running or still waiting for the commands ahead: the caller gets that answer then. A
+   * running command still runs to its end, its own result dropped; a waiting one is not started (it could not change
+   * anything).
+   */
+  public run<T>(command: (ticket: EditTicket) => Promise<T> | T, abortable: boolean, onExpired?: () => T): Promise<T> {
     const deadline = this.now() + this.limitMs;
     let release!: () => void;
     const slot = new Promise<void>((resolve) => { release = resolve; });
     const previous = this.tail;
+    // Releasing the slot early never lets a later command overtake: it still waits for this one's predecessors.
     this.tail = previous.then(() => slot);
 
-    return previous.then(() => {
-      const ticket = new EditTicket(deadline, this.now, !abortable);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      if (abortable) {
-        timer = setTimeout(() => { if (ticket.expire()) release(); }, Math.max(0, deadline - this.now()) + 1);
-      }
+    // INVARIANT: the time limit runs from arrival, so the timer does too: a command whose time passes while it waits
+    // behind a long committed one is answered then, not when its turn comes.
+    const ticket = new EditTicket(deadline, this.now, !abortable);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expiredAnswer: ((answer: Promise<T>) => void) | undefined;
+    const expired = new Promise<T>((resolve) => { expiredAnswer = resolve; });
+    let answeredExpired = false;
+    if (abortable) {
+      timer = setTimeout(() => {
+        if (!ticket.expire()) return;
+        release();
+        if (onExpired) {
+          answeredExpired = true;
+          expiredAnswer!(Promise.resolve().then(onExpired));
+        }
+      }, Math.max(0, deadline - this.now()) + 1);
+    }
 
+    const started = previous.then(() => {
+      if (answeredExpired) return expired; // answered while waiting: never started
       const running = Promise.resolve().then(() => command(ticket));
       const done = () => { if (timer !== undefined) clearTimeout(timer); release(); };
       running.then(done, done);
       return running;
     });
+    return onExpired ? Promise.race([started, expired]) : started;
   }
 }
 

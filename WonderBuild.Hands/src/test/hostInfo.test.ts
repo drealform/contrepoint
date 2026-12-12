@@ -58,5 +58,11 @@ describe('host/getInfo', () => {
     assert.equal(valid.result, false);
     const invalid = await router.dispatch({ ...request, params: { activationToken: 'invalid\nvalue' } });
     assert.equal(invalid.error?.code, -32602);
+    const withDeadline = await router.dispatch({ ...request, params: { deadlineMs: 5000 } });
+    assert.equal(withDeadline.result, false);
+    for (const deadlineMs of [0, -1, 2.5, '5000', 600000]) {
+      const badDeadline = await router.dispatch({ ...request, params: { deadlineMs } });
+      assert.equal(badDeadline.error?.code, -32602, `deadlineMs ${JSON.stringify(deadlineMs)}`);
+    }
   });
 });

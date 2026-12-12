@@ -176,13 +176,17 @@ export async function installRelease(request: InstallRequest): Promise<string> {
         if (size !== file.size) throw new Error(`${file.name} arrived with ${size} bytes, expected ${file.size}`);
         if (sha256 !== file.sha256) throw new Error(`${file.name} does not match its SHA-256 (got ${sha256}, expected ${file.sha256})`);
 
+        throwIfCancelled(request.token);
         await unpack(archive, partial);
+        // Cancel pressed while unpacking: nothing is installed or started (the finally removes the partial folder).
+        throwIfCancelled(request.token);
         const program = findProgram(partial, host, platform);
         if (!program) throw new Error(`${file.name} holds no program to start`);
         if (platform !== 'win-x64') fs.chmodSync(program, 0o755);
 
         // A folder left without its program (removed by antivirus or by hand) would block every install: replace it.
         if (fs.existsSync(folder) && !findProgram(folder, host, platform)) fs.rmSync(folder, { recursive: true, force: true });
+        throwIfCancelled(request.token);
         try {
             fs.renameSync(partial, folder);
         } catch (err) {
@@ -198,7 +202,11 @@ export async function installRelease(request: InstallRequest): Promise<string> {
     }
 }
 
-/** Deletes downloaded versions but the current one and the one before it; returns the versions removed. */
+function throwIfCancelled(token: Cancellation | undefined): void {
+    if (token?.isCancellationRequested) throw new Error('the download was cancelled');
+}
+
+/** Deletes downloaded versions older than the current one but the one just before it; returns the versions removed. */
 export function removeOldVersions(storageRoot: string, currentVersion: string): string[] {
     const appRoot = path.join(storageRoot, 'app');
     if (!fs.existsSync(appRoot)) return [];

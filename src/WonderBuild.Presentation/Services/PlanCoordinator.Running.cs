@@ -17,10 +17,10 @@ public sealed partial class PlanCoordinator
 
     /// <summary>
     /// Runs the tasks the start policy lets start, one at a time; after a task ends staged, the policy is asked again
-    /// (a chained task may start then). <paramref name="first"/>, when it can run, goes first, with
-    /// <paramref name="revisionNote"/> after its prompt (a revised change set of run <paramref name="revisedRun"/>).
+    /// (a chained task may start then). <paramref name="first"/>, when it can run, goes first. A task starts with what a
+    /// revise or regenerate asked of it (<see cref="PlannedTask.StartRequest"/>), whichever loop starts it.
     /// </summary>
-    private async Task RunNextAsync(Guid? first = null, string? revisionNote = null, Guid? revisedRun = null, bool firstWithoutEarlierChanges = false)
+    private async Task RunNextAsync(Guid? first = null)
     {
         while (true)
         {
@@ -38,14 +38,17 @@ public sealed partial class PlanCoordinator
                     return null;
                 }
 
+                var asked = start.Task.StartRequest;
                 // A revised change set that is shown takes its own session over, so the user sees the new run.
-                bool inOwnSession = start.InOwnSession && !(start.Task.Id == first && revisedRun is { } shown && _stagedRun.StagedRunId == shown);
+                bool inOwnSession = start.InOwnSession && !(asked?.RevisedRunId is { } shown && _stagedRun.StagedRunId == shown);
+                // INVARIANT: the request stays on the task until the write that ends its run, so a run cut off by a restart
+                // (Continue puts it back to Pending) starts again with it.
                 var generating = start.Task with { Status = PlanTaskStatus.Generating, StaleReason = null };
                 await SaveAsync(Replace(plan, generating));
                 var running = new RunningTask(plan.Id, generating.Id);
                 _running = running; // the gate announces Generating after this
                 _restartRequested = null; // only ever meant for a run that has ended since
-                return new NextRun(ActivePlan!, generating, inOwnSession, start.Task.TaskRecordId, running);
+                return new NextRun(ActivePlan!, generating, inOwnSession, start.Task.TaskRecordId, running, asked);
             });
             if (next is not { } current) return;
 
@@ -58,15 +61,15 @@ public sealed partial class PlanCoordinator
                 if (current.PreviousRun is { } previous) _sessions.Remove(previous); // a retried or revised task's old run
                 string prompt = PlanTaskPrompt.Compose(current.Task.Prompt, current.Plan.Challenges,
                     hasLaterTasks: current.Plan.Tasks.Any(t => t.Order > current.Task.Order));
-                if (current.Task.Id == first && revisionNote != null) prompt = ChangeSetRevisionPrompt.Compose(prompt, revisionNote);
+                if (current.Asked?.RevisionNote is { } revisionNote) prompt = ChangeSetRevisionPrompt.Compose(prompt, revisionNote);
                 // INVARIANT: the predecessor section comes last; the journal cuts a prompt from its heading on.
                 // Regenerate without earlier changes: this one run is written against the files as they are.
-                var delta = current.Task.Id == first && firstWithoutEarlierChanges
+                var delta = current.Asked?.WithoutEarlierChanges == true
                     ? PredecessorDeltaResult.None
                     : await _predecessorDelta.ComposeAsync(current.Plan, current.Task, ct);
                 if (delta.Section is { } section) prompt = $"{prompt.TrimEnd()}\n\n{section}";
                 await RecordReceivedAsync(current.Running, delta.Received, ct);
-                (first, revisionNote, revisedRun, firstWithoutEarlierChanges) = (null, null, null, false); // only the first run is the revision
+                first = null; // only the first run is preferred
 
                 ct.ThrowIfCancellationRequested();
                 outcome = await _executor.RunPlanTaskAsync(new PlanTaskRun(
@@ -105,12 +108,16 @@ public sealed partial class PlanCoordinator
                 {
                     _restartRequested = null;
                     restarted = true;
-                    var again = task with { Status = PlanTaskStatus.Pending };
+                    // Started again with what was asked of the stopped run (a revision note is not dropped).
+                    var again = task with { Status = PlanTaskStatus.Pending, StartRequest = current.Asked };
                     await SaveAsync(Replace(plan, again));
                     return (ActivePlan!, again);
                 }
 
                 var ended = broke == null ? Ended(task, outcome) : Broken(task, broke);
+                // Not run after all (another task was running): what was asked of it waits for its next start. Otherwise
+                // the run took it.
+                ended = ended with { StartRequest = ended.Status == PlanTaskStatus.Pending ? ended.StartRequest ?? current.Asked : null };
                 var updated = Replace(plan, ended);
                 if (ended.Status == PlanTaskStatus.Applied) updated = await WithDriftAsync(updated, ended);
                 await SaveAsync(updated);
@@ -149,7 +156,7 @@ public sealed partial class PlanCoordinator
         }
     }
 
-    private sealed record NextRun(PlanRecord Plan, PlannedTask Task, bool InOwnSession, Guid? PreviousRun, RunningTask Running);
+    private sealed record NextRun(PlanRecord Plan, PlannedTask Task, bool InOwnSession, Guid? PreviousRun, RunningTask Running, PlanTaskStartRequest? Asked);
 
     /// <summary>Saves what the starting task received of the tasks it needs (decision 41), for the drift check (step 2.7).</summary>
     private Task RecordReceivedAsync(RunningTask running, PredecessorFingerprint? received, CancellationToken ct) =>
@@ -341,7 +348,8 @@ public sealed partial class PlanCoordinator
         bool reopened = await WithGateAsync(async () =>
         {
             if (ActivePlan is not { } plan || Find(plan, taskId) is not { } task || !canReopen(task)) return false;
-            await SaveAsync(Replace(plan, change(task) with { Status = PlanTaskStatus.Pending }));
+            // Reopened as it is: an older revise or regenerate no longer applies.
+            await SaveAsync(Replace(plan, change(task) with { Status = PlanTaskStatus.Pending, StartRequest = null }));
             return true;
         });
         if (reopened) await RunNextAsync();

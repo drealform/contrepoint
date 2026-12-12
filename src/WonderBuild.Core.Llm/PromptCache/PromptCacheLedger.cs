@@ -52,6 +52,8 @@ public sealed class PromptCacheLedger : IPrefixHashTracker
     private readonly object _lock = new();
     private LedgerSnapshot? _activeSnapshot;
     private RunSegment? _activeRunSegment;
+    // The run that stored the active context (StoreActiveRunContext with a run id); null when none was named.
+    private Guid? _activeRunId;
     private string? _committedSessionPrefixHash;
 
     public string? CommittedHash
@@ -90,6 +92,7 @@ public sealed class PromptCacheLedger : IPrefixHashTracker
         }
     }
 
+    /// <summary>Updates the active run context within the run that stored it (its run id is kept).</summary>
     public void StoreActiveRunContext(LedgerSnapshot snapshot, RunSegment runSegment)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -99,6 +102,41 @@ public sealed class PromptCacheLedger : IPrefixHashTracker
         {
             _activeSnapshot = snapshot;
             _activeRunSegment = runSegment;
+        }
+    }
+
+    /// <summary>A run's context as it starts: <paramref name="runId"/> names the run it belongs to (null: none).</summary>
+    public void StoreActiveRunContext(LedgerSnapshot snapshot, RunSegment runSegment, Guid? runId)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(runSegment);
+
+        lock (_lock)
+        {
+            _activeSnapshot = snapshot;
+            _activeRunSegment = runSegment;
+            _activeRunId = runId;
+        }
+    }
+
+    /// <summary>
+    /// The active run context only when run <paramref name="runId"/> stored it: a run that ended before it read any
+    /// context gets none, never the previous run's.
+    /// </summary>
+    public bool TryGetRunContext(Guid runId, out LedgerSnapshot? snapshot, out RunSegment? runSegment)
+    {
+        lock (_lock)
+        {
+            if (_activeRunId != runId || _activeSnapshot == null || _activeRunSegment == null)
+            {
+                snapshot = null;
+                runSegment = null;
+                return false;
+            }
+
+            snapshot = _activeSnapshot;
+            runSegment = _activeRunSegment;
+            return true;
         }
     }
 

@@ -360,6 +360,74 @@ public sealed class PromptVersionCheckTests : IDisposable
         Assert.Equal("My rules.", reloaded.Get(PromptIds.PlanRules).Split('\n')[0]);
     }
 
+    [Theory]
+    [InlineData("utf-16le")]
+    [InlineData("utf-16be")]
+    [InlineData("utf-32le")]
+    public void Update_of_a_file_saved_in_another_encoding_keeps_its_encoding_and_the_users_other_prompts(string encodingName)
+    {
+        LoadAndCheck();
+        EditUser(QuickOld, "MODE: QUICK, my way.");
+        ChangeShipped(RoleOld, RoleNew);
+        var encoding = Encoding.GetEncoding(encodingName);
+        File.WriteAllText(PlanPath, File.ReadAllText(PlanPath), encoding); // with its BOM
+        byte[] bom = encoding.GetPreamble();
+        var catalog = Catalog();
+        Assert.Equal([PromptIds.PlanRole], LoadAndCheck(catalog).Outdated);
+
+        var update = catalog.UpdateUnedited();
+
+        Assert.Equal(1, update.ReplacedCount);
+        Assert.Equal(bom, File.ReadAllBytes(PlanPath)[..bom.Length]);
+        var reloaded = Catalog();
+        var next = LoadAndCheck(reloaded);
+        Assert.False(next.HasChanges);
+        Assert.Equal(RoleNew, reloaded.Get(PromptIds.PlanRole));
+        Assert.StartsWith("MODE: QUICK, my way.", reloaded.Get(PromptIds.PlanQuick));
+    }
+
+    [Fact]
+    public void Update_of_a_file_that_is_not_valid_utf8_is_refused_and_leaves_it_as_it_was()
+    {
+        LoadAndCheck();
+        ChangeShipped(RoleOld, RoleNew);
+        // A Latin-1 'é' (0xE9) in a prompt the update does not touch: not UTF-8.
+        string text = File.ReadAllText(PlanPath).Replace(QuickOld, "MODE: QUICK, caf\u00e9.");
+        File.WriteAllBytes(PlanPath, Encoding.Latin1.GetBytes(text));
+        byte[] before = File.ReadAllBytes(PlanPath);
+
+        var error = Assert.Throws<IOException>(() => Catalog().UpdateUnedited());
+
+        Assert.Contains("not valid", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(PlanPath));
+    }
+
+    [Fact]
+    public void A_rewrite_that_changes_the_header_or_a_line_that_looks_like_a_separator_is_refused()
+    {
+        const string before = "My header\n\n[----- plan.role -----]\nOld role.\n[--- not a separator\n";
+        var role = new HashSet<string>([PromptIds.PlanRole], StringComparer.Ordinal);
+        var none = new HashSet<string>(StringComparer.Ordinal);
+
+        PromptFileUpdater.RequireOthersUnchanged("plan.txt", before, before.Replace("Old role.", "New role."), role, none);
+        Assert.Throws<IOException>(() =>
+            PromptFileUpdater.RequireOthersUnchanged("plan.txt", before, before.Replace("My header", "Other header"), role, none));
+    }
+
+    [Fact]
+    public void A_rewrite_that_would_change_a_prompt_it_should_leave_alone_is_refused()
+    {
+        const string before = "[----- plan.role -----]\nOld role.\n\n[----- plan.quick -----]\nMy quick.\n";
+        var role = new HashSet<string>([PromptIds.PlanRole], StringComparer.Ordinal);
+        var none = new HashSet<string>(StringComparer.Ordinal);
+
+        PromptFileUpdater.RequireOthersUnchanged("plan.txt", before, before.Replace("Old role.", "New role."), role, none);
+        Assert.Throws<IOException>(() =>
+            PromptFileUpdater.RequireOthersUnchanged("plan.txt", before, before.Replace("My quick.", "Shipped quick."), role, none));
+        Assert.Throws<IOException>(() =>
+            PromptFileUpdater.RequireOthersUnchanged("plan.txt", before, "[----- plan.quick -----]\nMy quick.\n", role, none));
+    }
+
     [Fact]
     public void After_an_update_without_edits_the_reload_reports_nothing()
     {

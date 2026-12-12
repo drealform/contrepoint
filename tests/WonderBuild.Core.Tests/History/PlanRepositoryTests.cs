@@ -134,7 +134,12 @@ public sealed class PlanRepositoryTests : IDisposable
             Tasks = new[]
             {
                 basePlan.Tasks[0] with { Title = "Runner", ChallengeLevel = "Low", Warnings = new[] { "'x.cs' is new" }, DraftId = "t1", NewFiles = new[] { "src/x.cs" } },
-                basePlan.Tasks[1] with { ReceivedPredecessors = received, StaleReason = "Task 1's change Foo changed." }
+                basePlan.Tasks[1] with
+                {
+                    ReceivedPredecessors = received,
+                    StaleReason = "Task 1's change Foo changed.",
+                    StartRequest = new PlanTaskStartRequest("Use a lock.", Guid.NewGuid(), WithoutEarlierChanges: true)
+                }
             }
         };
 
@@ -163,6 +168,8 @@ public sealed class PlanRepositoryTests : IDisposable
         }
 
         Assert.Null(loaded.Tasks[0].ReceivedPredecessors);
+        Assert.Null(loaded.Tasks[0].StartRequest);
+        Assert.Equal(plan.Tasks[1].StartRequest, loaded.Tasks[1].StartRequest);
         var read = loaded.Tasks[1].ReceivedPredecessors!;
         Assert.Equal("task-hash", read.Hash);
         Assert.Equal(received.Changes, read.Changes);

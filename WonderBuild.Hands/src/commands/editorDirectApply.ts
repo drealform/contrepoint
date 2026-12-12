@@ -22,7 +22,7 @@ export type ApplyFailureStage =
 /** ApplyMutationResultPayload with the failure stage checked against the known stages. */
 export type ApplyMutationResult = Omit<ApplyMutationResultPayload, 'failureStage'> & { failureStage?: ApplyFailureStage | null };
 
-function timeLimitFailure(): ApplyMutationResult {
+export function timeLimitFailure(): ApplyMutationResult {
   return { success: false, wasReverted: false, failureStage: 'TimeLimit', reason: timeLimitReason('applied') };
 }
 
@@ -221,6 +221,20 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
         'Persist', `Edit verified but '${path.basename(document.fileName)}' could not be saved to disk.`);
     }
 
+    // Something run by the save (a save participant, another extension) may have taken the edit back out. The file is
+    // saved by now, so nothing is undone: the change is reported as not applied.
+    const savedText = document.getText();
+    if (savedText !== afterText && saveDroppedEdit(originalText, afterText, savedText)) {
+      logBufferChanged(payload.mutationId, 'during the save', afterText, savedText);
+      return {
+        success: false,
+        wasReverted: savedText === originalText,
+        failureStage: 'Persist',
+        reason: `'${path.basename(document.fileName)}' was saved without the change: something run on save took the edit back out. ` +
+          'Check the editor\'s save actions (format or code actions on save) and apply again.'
+      };
+    }
+
     const nextBaselineText = plan.nextBaselineText ?? normalizeBaselineText(document.getText());
     mutationTracker.armFromPayload(payload, document.uri, finalPayload, nextBaselineText);
     mutationTracker.complete('Applied directly');
@@ -284,6 +298,76 @@ async function undoDirectEdit(
 
   const reverted = await revertDocumentToSnapshot(document, texts.originalText);
   return revertedFailure(reverted, failureStage, reason);
+}
+
+/** Shortest replaced code (whitespace aside) whose count in the file is telling; a shorter one takes the lines around it. */
+const MIN_REAPPEARING_CODE = 8;
+
+/** Most unchanged lines taken on each side of a short change to make it long enough to count. */
+const MAX_CONTEXT_LINES = 3;
+
+/**
+ * True when the save took the edit back out, by either sign:
+ * the saved text is the original again, whitespace and quote style aside, while the verified edit was more than
+ * whitespace; or the lines the edit replaced are back (the saved file holds them more often than the edited text did)
+ * and the lines it wrote are gone (held less often, or, for a deletion, there were none), whatever else the save hooks
+ * changed. A short change is compared together with the unchanged lines around it, so it is long enough to count.
+ * A save that only reformatted the edit (format on save, a quote style) keeps it: its replaced lines do not come back.
+ */
+export function saveDroppedEdit(originalText: string, editedText: string, savedText: string): boolean {
+  const original = compactCode(originalText);
+  const edited = compactCode(editedText);
+  if (edited === original) return false; // a whitespace-only edit: nothing to tell from code
+  if (compactCode(savedText) === original) return true;
+  const saved = comparable(savedText);
+  const editedComparable = comparable(editedText);
+  if (saved === comparable(originalText) && editedComparable !== saved) return true;
+
+  const { removed, added } = changedLines(originalText, editedText);
+  const oldCode = comparable(removed);
+  if (oldCode.length < MIN_REAPPEARING_CODE) return false;
+  if (countOf(saved, oldCode) <= countOf(editedComparable, oldCode)) return false;
+
+  const newCode = comparable(added);
+  return newCode.length === 0 || countOf(saved, newCode) < countOf(editedComparable, newCode);
+}
+
+function compactCode(text: string): string {
+  return text.replace(/\s+/g, '');
+}
+
+/** The code as a formatter could rewrite it: whitespace removed and every quote the same (a quote-style change). */
+function comparable(text: string): string {
+  return compactCode(text).replace(/['"`]/g, '"');
+}
+
+/**
+ * What the edit removed and what it wrote: the lines between the two texts' shared first and last lines, with as many
+ * shared lines around them (up to MAX_CONTEXT_LINES a side) as a short change needs to reach MIN_REAPPEARING_CODE.
+ */
+function changedLines(before: string, after: string): { removed: string; added: string } {
+  const a = before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+
+  let above = 0;
+  let below = 0;
+  const removed = () => a.slice(head - above, a.length - tail + below).join('\n');
+  while (comparable(removed()).length < MIN_REAPPEARING_CODE && (above < Math.min(head, MAX_CONTEXT_LINES) || below < Math.min(tail, MAX_CONTEXT_LINES))) {
+    if (above < Math.min(head, MAX_CONTEXT_LINES)) above++;
+    if (below < Math.min(tail, MAX_CONTEXT_LINES)) below++;
+  }
+  return { removed: removed(), added: b.slice(head - above, b.length - tail + below).join('\n') };
+}
+
+/** Non-overlapping occurrences of a non-empty needle. */
+function countOf(haystack: string, needle: string): number {
+  let count = 0;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + needle.length)) count++;
+  return count;
 }
 
 /** Records that the buffer was not the text a direct apply expected, with where the two first differ. */
@@ -366,21 +450,27 @@ async function handleDirectCreateFileMutation(payload: LocateMutationPayload): P
   const encoded = new TextEncoder().encode(finalPayload);
   await vscode.workspace.fs.writeFile(uri, encoded);
 
-  const document = await vscode.workspace.openTextDocument(uri);
-  const editor = await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
-  const startPos = new vscode.Position(0, 0);
-  editor.selection = new vscode.Selection(startPos, startPos);
-  editor.revealRange(new vscode.Range(startPos, startPos), vscode.TextEditorRevealType.InCenter);
-
+  // INVARIANT: the file is created once it is written. Showing it is a courtesy: a failure there must not report the
+  // change as not applied, or a retry would meet the file it already wrote.
   try {
-    await vscode.window.showTextDocument(editor.document, {
-      viewColumn: editor.viewColumn,
-      preserveFocus: false,
-      selection: editor.selection
-    });
-    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-  } catch {
-    // Best-effort editor focus
+    const document = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
+    const startPos = new vscode.Position(0, 0);
+    editor.selection = new vscode.Selection(startPos, startPos);
+    editor.revealRange(new vscode.Range(startPos, startPos), vscode.TextEditorRevealType.InCenter);
+
+    try {
+      await vscode.window.showTextDocument(editor.document, {
+        viewColumn: editor.viewColumn,
+        preserveFocus: false,
+        selection: editor.selection
+      });
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+    } catch {
+      // Best-effort editor focus
+    }
+  } catch (err: unknown) {
+    logger.warn('editorCommands', `Direct CreateFile wrote '${uri.fsPath}' for [${payload.mutationId}] but could not show it: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   const nextBaselineText = normalizeBaselineText(finalPayload);

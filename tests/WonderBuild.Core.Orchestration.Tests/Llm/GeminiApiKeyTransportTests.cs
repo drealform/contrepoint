@@ -71,6 +71,38 @@ public sealed class GeminiApiKeyTransportTests
         AssertKeyOnlyInHeader(Assert.Single(handler.Requests));
     }
 
+    private const string ThinkingAnswer =
+        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]," +
+        "\"usageMetadata\":{\"promptTokenCount\":100,\"candidatesTokenCount\":20,\"thoughtsTokenCount\":80,\"totalTokenCount\":200}}";
+
+    [Fact]
+    public async Task Thinking_tokens_count_as_output_in_a_call()
+    {
+        OrchestrationToolInitializer.Register(TestPrompts.Catalog);
+
+        var response = await new GeminiClient(Gemini, new HttpClient(new RecordingHandler(ThinkingAnswer))).GenerateAsync(Request());
+
+        Assert.Equal(100, response.PromptTokens);
+        Assert.Equal(100, response.CompletionTokens); // 20 answer + 80 thinking
+    }
+
+    [Fact]
+    public async Task Thinking_tokens_count_as_output_in_a_streamed_call()
+    {
+        OrchestrationToolInitializer.Register(TestPrompts.Catalog);
+        TokenUsageInfo? usage = null;
+
+        await foreach (var chunk in new GeminiClient(Gemini, new HttpClient(new RecordingHandler("data: " + ThinkingAnswer + "\n\n")))
+                           .GenerateStreamWithUsageAsync(Request()))
+        {
+            usage = chunk.Usage ?? usage;
+        }
+
+        Assert.Equal(100, usage!.InputTokens);
+        Assert.Equal(100, usage.OutputTokens);
+        Assert.Equal(200, usage.TotalTokens);
+    }
+
     [Fact]
     public async Task A_streamed_call_sends_the_key_in_the_header_and_not_the_url()
     {

@@ -459,6 +459,29 @@ public sealed class OwnSessionRunTests
     }
 
     [Fact]
+    public async Task A_plan_task_whose_profile_is_gone_does_not_start_on_another_profile()
+    {
+        var selected = new ModelProviderConfig { ProfileName = "Selected in the UI", ContextWindow = 50_000 };
+        var h = await Harness.StartAsync(settings: settings => settings.AgentProfiles.Insert(0, selected));
+
+        var error = Assert.Throws<InvalidOperationException>(() => h.BeginPlanTask(inOwnSession: false, profileName: "Renamed away"));
+
+        Assert.Contains("'Renamed away' no longer exists", error.Message, StringComparison.Ordinal);
+        Assert.False(h.Pipeline.IsGenerating);
+    }
+
+    [Fact]
+    public async Task A_plan_task_without_a_profile_runs_on_the_one_selected_in_the_ui()
+    {
+        var h = await Harness.StartAsync();
+        var context = h.BeginPlanTask(inOwnSession: false, profileName: null);
+
+        Assert.True(h.Pipeline.IsGenerating);
+        context.MarkCompleted();
+        h.Pipeline.EndExecution(context);
+    }
+
+    [Fact]
     public async Task A_typed_prompt_shows_its_progress_in_the_panels_as_before()
     {
         var h = await Harness.StartAsync();

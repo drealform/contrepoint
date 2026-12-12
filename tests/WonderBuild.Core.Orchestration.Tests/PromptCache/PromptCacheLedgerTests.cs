@@ -29,6 +29,27 @@ public sealed class PromptCacheLedgerTests
     }
 
     [Fact]
+    public void A_runs_context_is_given_only_to_that_run_and_stays_its_own_through_updates()
+    {
+        var ledger = new PromptCacheLedger();
+        var runA = Guid.NewGuid();
+        var runB = Guid.NewGuid();
+        var snapshot = new LedgerSnapshot("System L0", "Knowledge L1");
+
+        ledger.StoreActiveRunContext(snapshot, new RunSegment("A"), runA);
+        var expanded = new RunSegment("A, with more files");
+        ledger.StoreActiveRunContext(snapshot, expanded); // the run's own later update keeps its id
+
+        Assert.True(ledger.TryGetRunContext(runA, out _, out var ofA));
+        Assert.Same(expanded, ofA);
+        Assert.False(ledger.TryGetRunContext(runB, out _, out _)); // a run that stored nothing gets nothing
+        Assert.True(ledger.TryGetActiveRunContext(out _, out _)); // the last Task run's context stays available
+
+        ledger.StoreActiveRunContext(snapshot, new RunSegment("unnamed"), null);
+        Assert.False(ledger.TryGetRunContext(runA, out _, out _));
+    }
+
+    [Fact]
     public void PrefixHashCommitment_TracksAndClearsCorrectly()
     {
         var ledger = new PromptCacheLedger();

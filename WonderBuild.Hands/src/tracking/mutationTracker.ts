@@ -3,6 +3,8 @@ import { LocateMutationPayload, MutationStatusEventPayload, MutationDisarmedEven
 import { ArmedTarget, MutationStateMachine } from './mutationStateMachine';
 import { EditorDocumentBridge } from './editorDocumentBridge';
 import { logger } from '../core/logger';
+import { traitsOf } from '../core/mutationActions';
+import { findOpenFileDocument } from '../utils/pathUtils';
 
 export { ArmedTarget };
 
@@ -85,7 +87,9 @@ export class MutationTracker {
   public arm(target: ArmedTarget, targetRange?: vscode.Range): void {
     this.pendingClipboard = null;
     this.bridge?.resetPastedRange();
-    this.bridge?.setArmedRange(targetRange ?? null);
+    // An in-file deletion keeps the code it removes, so only its real removal counts (see setArmedRange).
+    const deletionDocument = targetRange && traitsOf(target.action).isDelete ? findOpenFileDocument(target.filePath) : undefined;
+    this.bridge?.setArmedRange(targetRange ?? null, deletionDocument);
     this.stateMachine.arm(target);
   }
 

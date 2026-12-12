@@ -166,12 +166,17 @@ public sealed partial class PlanCoordinator
                 return null;
             }
 
-            await SaveAsync(Replace(plan, task with { Status = PlanTaskStatus.Pending }));
+            // Saved with the task until its run starts: another task may be generating now, or the app may close first.
+            await SaveAsync(Replace(plan, task with
+            {
+                Status = PlanTaskStatus.Pending,
+                StartRequest = new PlanTaskStartRequest(note, runId, WithoutEarlierChanges: false)
+            }));
             return task.Id;
         });
         if (taskId is not { } revised) return false;
 
-        await RunNextAsync(revised, note, runId);
+        await RunNextAsync(revised);
         return true;
     }
 
@@ -189,10 +194,17 @@ public sealed partial class PlanCoordinator
         {
             if (ActivePlan is not { } plan || Find(plan, taskId) is not { } task ||
                 !(PlanRunState.IsStale(task) || task.Status == PlanTaskStatus.Staged)) return false;
-            await SaveAsync(Replace(plan, task with { Status = PlanTaskStatus.Pending, StaleReason = null }));
+            // Saved with the task until its run starts (another task may be generating now, or the app may close first); a
+            // plain regenerate replaces an older request.
+            await SaveAsync(Replace(plan, task with
+            {
+                Status = PlanTaskStatus.Pending,
+                StaleReason = null,
+                StartRequest = withoutEarlierChanges ? new PlanTaskStartRequest(null, null, WithoutEarlierChanges: true) : null
+            }));
             return true;
         });
-        if (reset) await RunNextAsync(taskId, firstWithoutEarlierChanges: withoutEarlierChanges);
+        if (reset) await RunNextAsync(taskId);
     }
 
     /// <summary>

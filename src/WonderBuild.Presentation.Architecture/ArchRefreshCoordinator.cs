@@ -366,7 +366,12 @@ internal sealed class ArchRefreshCoordinator : IDisposable
             // An editor that is still starting (or has no folder open) answers with no files. That is "no data yet",
             // never "the workspace is empty": building from it would drop every project and its mapped flows and save
             // that over the stored map. Show the stored map instead, save nothing, and ask again shortly.
-            bool emptyAnswer = received is null or { Outlines.Count: 0 };
+            // The exception: a folder is open and the editor found no source file in it (it counts files on disk, so
+            // this is not one still loading). The workspace really is empty, so the map is built from it: projects
+            // whose files are gone leave (the last one included), and mapped flows stay, as on any complete answer.
+            bool confirmedEmpty = received is { Outlines.Count: 0, MatchedFileCount: 0 } &&
+                                  !string.IsNullOrWhiteSpace(received.WorkspaceRoot);
+            bool emptyAnswer = !confirmedEmpty && (received is null or { Outlines.Count: 0 });
             var symbolMap = emptyAnswer ? null : received;
 
             string wsKey = ResolveWorkspaceKey(received);

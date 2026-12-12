@@ -169,52 +169,117 @@ public sealed partial class GitCliWorkspace : IWorkspaceGit
         await RequireNoOperationInProgressAsync(root, ct);
         ct.ThrowIfCancellationRequested();
 
+        // INVARIANT: the count below is of this commit, the one a confirmed push sends (PushAsync), not of whatever HEAD is
+        // when the count runs.
+        string headSha = await GetHeadShaAsync(root, ct)
+            ?? throw new GitCommandException("There are no commits to push on this branch.");
+
         var upstreamResult = await RunAsync(
             root, new[] { "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" }, null, ct, throwOnError: false);
         if (upstreamResult.ExitCode != 0)
         {
-            return new GitPushPreview(branch, null, null, !status.IsClean);
+            return new GitPushPreview(branch, null, null, !status.IsClean, headSha);
         }
 
         string upstream = upstreamResult.StandardOutput.Trim();
-        var aheadResult = await RunAsync(root, new[] { "rev-list", "--count", "@{u}..HEAD" }, null, ct);
+        var aheadResult = await RunAsync(root, new[] { "rev-list", "--count", $"@{{u}}..{headSha}" }, null, ct);
         if (!int.TryParse(aheadResult.StandardOutput.Trim(), out int aheadCount))
         {
             throw new GitCommandException($"Could not read ahead commit count from '{aheadResult.StandardOutput.Trim()}'.");
         }
 
-        return new GitPushPreview(branch, upstream, aheadCount, !status.IsClean);
+        var (remote, merge) = await ReadUpstreamConfigAsync(root, branch, ct);
+        var pushUrls = remote == null ? null : await ReadPushUrlsAsync(root, remote, ct);
+        return new GitPushPreview(branch, upstream, aheadCount, !status.IsClean, headSha, remote, merge, pushUrls);
     }
 
-    public async Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default)
+    public async Task<GitPushResult> PushAsync(string workspaceRoot, GitPushPreview approved, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(approved);
         string root = RequireFolder(workspaceRoot);
-        var preview = await GetPushPreviewAsync(root, ct);
-        if (preview.Upstream == null)
+
+        // Read again: the branch, its HEAD or its upstream may have changed while the user was asked.
+        var current = await GetPushPreviewAsync(root, ct);
+        if (approved.Upstream == null) throw NoUpstream(approved.Branch);
+        // What changed comes first: a switch to a branch without an upstream is reported as the switch it is.
+        if (DescribePushDrift(approved, current) is { } drift)
         {
             throw new GitCommandException(
-                $"Branch '{preview.Branch}' has no upstream branch configured. Push it once from Git (e.g. git push -u origin {preview.Branch}) to set its upstream.");
+                $"Nothing was pushed: {drift} since the push was confirmed. Push again to review what would be sent.");
         }
+        if (current.Upstream == null) throw NoUpstream(current.Branch);
 
-        var remoteResult = await RunAsync(root, new[] { "config", "--get", $"branch.{preview.Branch}.remote" }, null, ct, throwOnError: false);
-        var mergeResult = await RunAsync(root, new[] { "config", "--get", $"branch.{preview.Branch}.merge" }, null, ct, throwOnError: false);
-        string remote = remoteResult.StandardOutput.Trim();
-        string merge = mergeResult.StandardOutput.Trim();
-        if (remoteResult.ExitCode != 0
-            || mergeResult.ExitCode != 0
-            || string.IsNullOrWhiteSpace(remote)
+        string? remote = approved.Remote;
+        string? merge = approved.MergeRef;
+        if (string.IsNullOrWhiteSpace(remote)
             || remote.StartsWith('-')
             || string.IsNullOrWhiteSpace(merge)
             || !merge.StartsWith("refs/heads/", StringComparison.Ordinal))
         {
-            throw new GitCommandException($"Branch '{preview.Branch}' does not have a valid upstream configuration for push.");
+            throw new GitCommandException($"Branch '{approved.Branch}' does not have a valid upstream configuration for push.");
         }
 
+        string sha = approved.HeadSha ?? throw new GitCommandException("The push was confirmed without a commit to push.");
+        RequireSha(sha);
+
         ct.ThrowIfCancellationRequested();
-        var push = await RunAsync(root, new[] { "push", remote, $"HEAD:{merge}" }, null, ct);
+        // The confirmed commit by its SHA, not HEAD: a commit made after the check above is not sent.
+        var push = await RunAsync(root, new[] { "push", remote, $"{sha}:{merge}" }, null, ct);
         string summary = string.IsNullOrWhiteSpace(push.StandardError) ? push.StandardOutput.Trim() : push.StandardError.Trim();
         bool alreadyUpToDate = push.StandardError.Contains("Everything up-to-date", StringComparison.OrdinalIgnoreCase);
-        return new GitPushResult(preview.Branch, preview.Upstream, alreadyUpToDate, summary);
+        return new GitPushResult(approved.Branch, approved.Upstream, alreadyUpToDate, summary);
+    }
+
+    private static GitCommandException NoUpstream(string branch) => new(
+        $"Branch '{branch}' has no upstream branch configured. Push it once from Git (e.g. git push -u origin {branch}) to set its upstream.");
+
+    /// <summary>The branch's configured remote and merge ref; each null when it is not set.</summary>
+    private async Task<(string? Remote, string? MergeRef)> ReadUpstreamConfigAsync(string root, string branch, CancellationToken ct)
+    {
+        var remoteResult = await RunAsync(root, new[] { "config", "--get", $"branch.{branch}.remote" }, null, ct, throwOnError: false);
+        var mergeResult = await RunAsync(root, new[] { "config", "--get", $"branch.{branch}.merge" }, null, ct, throwOnError: false);
+        string remote = remoteResult.StandardOutput.Trim();
+        string merge = mergeResult.StandardOutput.Trim();
+        return (remoteResult.ExitCode == 0 && remote.Length > 0 ? remote : null,
+                mergeResult.ExitCode == 0 && merge.Length > 0 ? merge : null);
+    }
+
+    /// <summary>
+    /// Where a push to <paramref name="remote"/> goes: its push URLs as Git resolves them (pushurl, url and their rewrites).
+    /// A remote that is not a configured name (a URL or a path given as the branch's remote) is its own destination.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ReadPushUrlsAsync(string root, string remote, CancellationToken ct)
+    {
+        if (remote.StartsWith('-')) return new[] { remote }; // refused before any push (PushAsync)
+        var result = await RunAsync(root, new[] { "remote", "get-url", "--push", "--all", remote }, null, ct, throwOnError: false);
+        var urls = result.ExitCode == 0
+            ? result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : Array.Empty<string>();
+        return urls.Length > 0 ? urls : new[] { remote };
+    }
+
+    /// <summary>What differs between the confirmed preview and the current one, as a phrase; null when nothing does.</summary>
+    internal static string? DescribePushDrift(GitPushPreview approved, GitPushPreview current)
+    {
+        if (!string.Equals(approved.Branch, current.Branch, StringComparison.Ordinal))
+        {
+            return $"the branch changed from '{approved.Branch}' to '{current.Branch}'";
+        }
+        if (!string.Equals(approved.Upstream, current.Upstream, StringComparison.Ordinal)
+            || !string.Equals(approved.Remote, current.Remote, StringComparison.Ordinal)
+            || !string.Equals(approved.MergeRef, current.MergeRef, StringComparison.Ordinal))
+        {
+            return $"the upstream of '{approved.Branch}' changed";
+        }
+        if (!(approved.PushUrls ?? Array.Empty<string>()).SequenceEqual(current.PushUrls ?? Array.Empty<string>(), StringComparer.Ordinal))
+        {
+            return $"where '{approved.Remote}' pushes to changed";
+        }
+        if (approved.HeadSha == null || !string.Equals(approved.HeadSha, current.HeadSha, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"'{approved.Branch}' has other commits";
+        }
+        return null;
     }
 
     public async Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default)

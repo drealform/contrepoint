@@ -25,15 +25,22 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         return response is { IsSuccess: true, Result: true };
     }
 
+    /// <summary>
+    /// How long the app waits for the editor to come forward. VS Code may raise itself with `code -r` under XWayland,
+    /// which starts a process, even when the app has a token (stock VS Code takes none), so both cases wait the same.
+    /// The editor is told this deadline and ends its own attempt before it: a raise after the app stepped aside would
+    /// take the focus from whatever the user went to next.
+    /// </summary>
+    internal const int ActivateWindowTimeoutMs = 5000;
+
     public async Task<bool> ActivateWindowAsync(string? activationToken, CancellationToken ct = default)
     {
         if (activationToken != null) ArgumentException.ThrowIfNullOrWhiteSpace(activationToken);
         if (!_bridge.IsConnected) return false;
-        // Without a token the editor can only raise itself another way (VS Code's `code -r` under XWayland), which
-        // starts a process: it gets longer than the token's quick answer.
-        object request = activationToken != null ? new { activationToken } : new { };
+        const int deadlineMs = ActivateWindowTimeoutMs;
+        object request = activationToken != null ? new { activationToken, deadlineMs } : new { deadlineMs };
         var response = await _bridge.SendCommandAsync<object, bool>(
-            ActivateWindowMethod, request, timeoutMs: activationToken != null ? 2000 : 5000, ct: ct).ConfigureAwait(false);
+            ActivateWindowMethod, request, timeoutMs: deadlineMs, ct: ct).ConfigureAwait(false);
         return response is { IsSuccess: true, Result: true };
     }
 
@@ -182,7 +189,9 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
                     // A window without a folder is not asked about, so no dialog waits for the user.
                     NotifyStatus(workspace is { HasWorkspace: true }
                         ? $"Not connected: waiting for you to confirm '{workspace.WorkspaceName}'."
-                        : "Not connected: the window has no folder open.", false);
+                        : workspace == null
+                            ? "Not connected: the editor did not say which folder it has open; trying again."
+                            : "Not connected: the window has no folder open.", false);
                     return;
                 }
             }

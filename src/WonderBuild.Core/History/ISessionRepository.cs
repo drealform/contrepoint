@@ -46,6 +46,16 @@ public interface ISessionRepository : IWorkspaceExclusionRepository, IPlanReposi
     Task<IReadOnlyList<TaskRecord>> ListTasksAsync(Guid sessionId, CancellationToken ct = default);
     Task<IReadOnlyList<TaskHeaderRecord>> ListTaskHeadersAsync(Guid sessionId, CancellationToken ct = default);
     Task SaveTaskAsync(TaskRecord task, CancellationToken ct = default);
+
+    /// <summary>
+    /// Saves a task and its session as one write where the store can (LiteDB: one transaction), so neither is stored
+    /// without the other. By default: the task, then the session.
+    /// </summary>
+    async Task SaveTaskAndSessionAsync(TaskRecord task, SessionRecord session, CancellationToken ct = default)
+    {
+        await SaveTaskAsync(task, ct).ConfigureAwait(false);
+        await SaveSessionAsync(session, ct).ConfigureAwait(false);
+    }
     Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default);
     Task DeleteAllTasksAsync(Guid sessionId, CancellationToken ct = default);
     Task<int> MarkRunningTasksInterruptedAsync(CancellationToken ct = default);

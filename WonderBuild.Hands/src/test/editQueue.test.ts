@@ -41,6 +41,82 @@ describe('edit queue', () => {
     assert.equal(committedLate, false);
   });
 
+  it('answers a command that has not committed by its time limit with its expired answer, at once', async () => {
+    const queue = new EditQueue(30);
+    const stuck = gate();
+    let committedLate: boolean | undefined;
+    let finished = false;
+
+    const answer = await queue.run(async (ticket) => {
+      await stuck.promise;
+      committedLate = ticket.tryCommit();
+      finished = true;
+      return 'applied';
+    }, true, () => 'time limit');
+
+    assert.equal(answer, 'time limit'); // while the stalled command still waits
+    assert.equal(finished, false);
+    stuck.open();
+    await tick();
+    assert.equal(committedLate, false);
+  });
+
+  it('answers a command whose time passes while it waits behind a long committed one, and never starts it', async () => {
+    const queue = new EditQueue(30);
+    const slow = gate();
+    let startedLate = false;
+
+    const first = queue.run(async (ticket) => { ticket.tryCommit(); await slow.promise; return 'saved'; }, true, () => 'time limit');
+    const second = await queue.run(async () => { startedLate = true; return 'applied'; }, true, () => 'time limit');
+
+    assert.equal(second, 'time limit'); // while the first one still runs
+    slow.open();
+    assert.equal(await first, 'saved');
+    await tick();
+    assert.equal(startedLate, false);
+  });
+
+  it('keeps the order: a command after an expired waiting one still waits for the one ahead of both', async () => {
+    const queue = new EditQueue(30);
+    const slow = gate();
+    const log: string[] = [];
+
+    const first = queue.run(async (ticket) => { ticket.tryCommit(); await slow.promise; log.push('first ends'); }, true);
+    await queue.run(async () => { log.push('second runs'); }, true, () => undefined);
+    const third = queue.run(async () => { log.push('third runs'); }, false);
+    await tick();
+    assert.deepEqual(log, []);
+
+    slow.open();
+    await Promise.all([first, third]);
+    assert.deepEqual(log, ['first ends', 'third runs']);
+  });
+
+  it('passes on the error an expired answer throws', async () => {
+    const queue = new EditQueue(30);
+    const stuck = gate();
+
+    await assert.rejects(
+      queue.run(async () => { await stuck.promise; return 'x'; }, true, () => { throw new Error('too slow'); }),
+      /too slow/);
+    stuck.open();
+  });
+
+  it('keeps the result of a command that committed before its time limit, even when it ends after it', async () => {
+    const queue = new EditQueue(30);
+    const slow = gate();
+
+    const run = queue.run(async (ticket) => {
+      assert.equal(ticket.tryCommit(), true);
+      await slow.promise;
+      return 'applied';
+    }, true, () => 'time limit');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    slow.open();
+
+    assert.equal(await run, 'applied');
+  });
+
   it('refuses a late commit once the next command started, even while the clock still reads the deadline', async () => {
     // CI (2026-12-10): the timer fired while Date.now() still equalled the deadline, and the late command committed
     // after the next one had started. A clock frozen at its start shows it every time.

@@ -101,6 +101,57 @@ public sealed class SecretStoreTests
     }
 
     [Fact]
+    public void Keychain_ProfileService_IsStableAndHasNoSpacesForAPathWithSpaces()
+    {
+        const string folder = "/Users/sam/My Profiles/Contrepoint";
+        string service = SecretStores.MacProfileService(folder);
+
+        Assert.Equal(service, SecretStores.MacProfileService(folder));
+        Assert.NotEqual(service, SecretStores.MacProfileService(folder + "2"));
+        Assert.Matches("^Contrepoint:[0-9a-f]{12}$", service);
+
+        var runner = new ScriptedRunner().Then(0).Then(0, Secret + "\n").Then(0);
+        new MacKeychainSecretStore(service, runner, legacyService: $"Contrepoint:{folder}").Set("OPENAI_API_KEY", Secret);
+        Assert.Contains($"-s \"{service}\"", runner.Calls[0].Input);
+    }
+
+    [Fact]
+    public void Keychain_Get_FallsBackToTheOldServiceName()
+    {
+        var runner = new ScriptedRunner().Then(44).Then(0, Secret + "\n");
+        var store = new MacKeychainSecretStore("Contrepoint:abc", runner, legacyService: "Contrepoint:/tmp/old");
+
+        Assert.Equal(Secret, store.Get("OPENAI_API_KEY"));
+        Assert.Equal("Contrepoint:/tmp/old", runner.Calls[1].Arguments[2]);
+    }
+
+    [Fact]
+    public void Keychain_Set_ChecksTheNewNameOnlyAndClearsTheOldEntry()
+    {
+        // Written, read back under the new name, then the old entry deleted.
+        var runner = new ScriptedRunner().Then(0).Then(0, Secret + "\n").Then(0);
+        new MacKeychainSecretStore("Contrepoint:abc", runner, legacyService: "Contrepoint:/tmp/old").Set("OPENAI_API_KEY", Secret);
+        Assert.Equal("Contrepoint:abc", runner.Calls[1].Arguments[2]);
+        Assert.Equal(new[] { "delete-generic-password", "-s", "Contrepoint:/tmp/old", "-a", "OPENAI_API_KEY" }, runner.Calls[2].Arguments);
+
+        // The write did not land: the old entry holding the same key must not make it look saved.
+        var failing = new ScriptedRunner().Then(0).Then(44);
+        Assert.Throws<SecretStoreException>(() =>
+            new MacKeychainSecretStore("Contrepoint:abc", failing, legacyService: "Contrepoint:/tmp/old").Set("OPENAI_API_KEY", Secret));
+        Assert.Equal(2, failing.Calls.Count);
+    }
+
+    [Fact]
+    public void Keychain_Delete_RemovesTheKeyUnderBothNames()
+    {
+        var runner = new ScriptedRunner().Then(0).Then(44);
+        new MacKeychainSecretStore("Contrepoint:abc", runner, legacyService: "Contrepoint:/tmp/old").Delete("OPENAI_API_KEY");
+
+        Assert.Equal("Contrepoint:abc", runner.Calls[0].Arguments[2]);
+        Assert.Equal("Contrepoint:/tmp/old", runner.Calls[1].Arguments[2]);
+    }
+
+    [Fact]
     public void Keychain_Delete_OfAMissingItemDoesNothing()
     {
         var runner = new ScriptedRunner().Then(44);

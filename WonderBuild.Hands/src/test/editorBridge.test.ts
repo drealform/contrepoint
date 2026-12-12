@@ -358,6 +358,176 @@ describe('EditorDocumentBridge (paste location)', () => {
   });
 });
 
+describe('EditorDocumentBridge (armed in-file deletion)', () => {
+  const FILE = 'C:/Dev/Test.ts';
+  const code = ['  old() {', '    return 1;', '  }'];
+
+  /** A document over editable lines that fires each edit as VS Code does: the text changes, then the event comes. */
+  function deletionAt(
+    lines: string[] = ['class A {', ...code, '', '  keep() {}', '}'],
+    armed: vscode.Range = new vscode.Range(1, 0, 4, 0)
+  ) {
+    const document: any = {
+      uri: vscode.Uri.file(FILE), fileName: FILE, isDirty: false,
+      get lineCount() { return lines.length; },
+      lineAt: (l: number) => ({ text: lines[l], range: new vscode.Range(l, 0, l, lines[l].length) }),
+      getText: (range?: vscode.Range) => {
+        if (!range) return lines.join('\n');
+        const picked = lines.slice(range.start.line, range.end.line + 1);
+        picked[picked.length - 1] = picked[picked.length - 1].slice(0, range.end.character);
+        picked[0] = picked[0].slice(range.start.character);
+        return picked.join('\n');
+      }
+    };
+    const sm = new MutationStateMachine();
+    const applied: string[] = [];
+    sm.setEmitter((event) => { if (event.state === 'Applied') applied.push(event.mutationId); });
+    sm.arm({ mutationId: 'mut-del-code', filePath: FILE, action: 'DeleteBlock', expectedPayload: '' });
+    const on = registerBridge(sm);
+    lastBridge!.setArmedRange(armed, document);
+
+    /** Replaces lines [from, to) with the given ones and fires the edit. */
+    const edit = (from: number, to: number, replacement: string[], range: vscode.Range, text: string) => {
+      lines.splice(from, to - from, ...replacement);
+      on.change(change(document, range, text));
+    };
+    return { sm, on, document, lines, applied, edit };
+  }
+
+  it('whitespace typed into the highlighted code is not the deletion, and its save does not apply it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt();
+
+    edit(2, 3, ['     return 1;'], new vscode.Range(2, 0, 2, 0), ' ');
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+    assert.ok(sm.currentTarget, 'still armed');
+  });
+
+  it('removing the highlighted code counts, and the save applies it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt();
+
+    edit(1, 4, [], new vscode.Range(1, 0, 4, 0), '');
+    assert.equal(sm.isMatchedEdit, true);
+    on.save(document);
+
+    assert.deepEqual(applied, ['mut-del-code']);
+  });
+
+  it('an undone deletion is not done any more, so its save does not apply it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt();
+
+    edit(1, 4, [], new vscode.Range(1, 0, 4, 0), '');
+    assert.equal(sm.isMatchedEdit, true);
+    edit(1, 1, code, new vscode.Range(1, 0, 1, 0), code.join('\n') + '\n');
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+  });
+
+  it('deleting a line whose code also stands on the next line counts, and the save applies it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt(['f() {', '  step();', '  step();', '}'], new vscode.Range(2, 0, 3, 0));
+
+    edit(2, 3, [], new vscode.Range(2, 0, 3, 0), '');
+    assert.equal(sm.isMatchedEdit, true);
+    on.save(document);
+
+    assert.deepEqual(applied, ['mut-del-code']);
+  });
+
+  it('deleting a call that a nearby line also contains counts', () => {
+    const { sm, edit } = deletionAt(['f() {', '  foobar();', '  bar();', '}'], new vscode.Range(2, 0, 3, 0));
+
+    edit(2, 3, [], new vscode.Range(2, 0, 3, 0), '');
+
+    assert.equal(sm.isMatchedEdit, true);
+  });
+
+  it('deleting only the first line of the highlighted code is not the deletion, and its save does not apply it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt();
+
+    edit(1, 2, [], new vscode.Range(1, 0, 2, 0), ''); // '  old() {' only; the other two lines stay
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+  });
+
+  it('a character typed into the highlighted code is not the deletion', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt();
+
+    edit(2, 3, ['    return 1; x'], new vscode.Range(2, 13, 2, 13), ' x');
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+  });
+
+  it('a delete that starts above the code, then its undo, never applies it', () => {
+    stubSettings({});
+    const { sm, on, document, lines, applied, edit } = deletionAt();
+    const original = [...lines];
+
+    edit(0, 4, [], new vscode.Range(0, 0, 4, 0), ''); // the class line went too
+    edit(0, 0, original.slice(0, 4), new vscode.Range(0, 0, 0, 0), original.slice(0, 4).join('\n') + '\n'); // Ctrl+Z
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+  });
+
+  it('a full deletion still applies when format on save then changes quotes on the next line', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt(['f() {', "  log('a');", '  old();', "  log('b');", '}'], new vscode.Range(2, 0, 3, 0));
+
+    edit(2, 3, [], new vscode.Range(2, 0, 3, 0), '');
+    assert.equal(sm.isMatchedEdit, true);
+    edit(2, 3, ['  log("b");'], new vscode.Range(2, 6, 2, 9), '"b"'); // the formatter, on save
+    assert.equal(sm.isMatchedEdit, true);
+    on.save(document);
+
+    assert.deepEqual(applied, ['mut-del-code']);
+  });
+
+  it('with two identical lines at the end, a one-character change to the armed one is not the deletion', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt(['f() {', '  x();', '  return;', '  return;', '}'], new vscode.Range(3, 0, 4, 0));
+
+    edit(3, 4, ['  returx;'], new vscode.Range(3, 7, 3, 8), 'x');
+    assert.equal(sm.isMatchedEdit, false);
+    on.save(document);
+
+    assert.deepEqual(applied, []);
+  });
+
+  it('with two identical lines at the end, deleting the armed one applies it', () => {
+    stubSettings({});
+    const { sm, on, document, applied, edit } = deletionAt(['f() {', '  x();', '  return;', '  return;', '}'], new vscode.Range(3, 0, 4, 0));
+
+    edit(3, 4, [], new vscode.Range(3, 0, 4, 0), '');
+    assert.equal(sm.isMatchedEdit, true);
+    on.save(document);
+
+    assert.deepEqual(applied, ['mut-del-code']);
+  });
+
+  it('joining the line above onto the highlighted code is not the deletion', () => {
+    const { sm, edit } = deletionAt();
+
+    edit(0, 2, ['class A {  old() {'], new vscode.Range(0, 9, 1, 0), '');
+
+    assert.equal(sm.isMatchedEdit, false);
+  });
+});
+
 describe('EditorDocumentBridge (indentation of the pasted change)', () => {
   const expected = ['    /// <summary>', '    /// Gets the name.', '    /// </summary>'].join('\n');
   const lost = ['/// <summary>', '    /// Gets the name.', '    /// </summary>'];

@@ -41,8 +41,12 @@ public interface IWorkspaceGit
     /// <summary>Reads the current branch, its configured upstream, and how many commits are ahead of upstream.</summary>
     Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default);
 
-    /// <summary>Pushes HEAD on the current branch to its configured upstream without force-pushing.</summary>
-    Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default);
+    /// <summary>
+    /// Pushes the commit <paramref name="approved"/> names to the upstream it names, without force-pushing. Refuses
+    /// (<see cref="GitCommandException"/>) and pushes nothing when the branch, its HEAD or its upstream changed since that
+    /// preview was read, so what is sent is what the user confirmed.
+    /// </summary>
+    Task<GitPushResult> PushAsync(string workspaceRoot, GitPushPreview approved, CancellationToken ct = default);
 
     /// <summary>The full commit SHA of HEAD, or null when the repository has no commits yet.</summary>
     Task<string?> GetHeadShaAsync(string workspaceRoot, CancellationToken ct = default) =>

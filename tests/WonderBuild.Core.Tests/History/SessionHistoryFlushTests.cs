@@ -83,6 +83,34 @@ public sealed class SessionHistoryFlushTests
     }
 
     [Fact]
+    public async Task A_task_start_whose_save_failed_leaves_the_task_and_session_as_they_were()
+    {
+        var store = new EphemeralInMemorySessionRepository();
+        var repo = FailingRepository.Wrap(store);
+        var service = WithoutDebouncedSaves(repo);
+        await service.InitializeAsync();
+        var first = await service.BeginTaskAsync(NewTask("first"));
+        var before = service.ActiveSession!;
+        int changes = 0;
+        service.ActiveTaskChanged += _ => changes++;
+        service.ActiveSessionChanged += _ => changes++;
+
+        ((FailingRepository)(object)repo).FailNext = nameof(ISessionRepository.SaveTaskAndSessionAsync);
+        await Assert.ThrowsAsync<IOException>(() => service.BeginTaskAsync(NewTask("second")));
+
+        Assert.Equal(first.Id, service.ActiveTask!.Id);
+        Assert.Equal((before.TaskCount, before.LatestTaskId, before.NextSequence),
+            (service.ActiveSession!.TaskCount, service.ActiveSession.LatestTaskId, service.ActiveSession.NextSequence));
+        Assert.Equal(new[] { first.Id }, (await store.ListTasksAsync(before.Id)).Select(t => t.Id));
+        Assert.Equal(0, changes);
+
+        // The next start takes the sequence the failed one did not use.
+        var second = await service.BeginTaskAsync(NewTask("second, again"));
+        Assert.Equal(before.NextSequence, second.Sequence);
+        Assert.Equal(before.TaskCount + 1, (await store.GetSessionAsync(before.Id))!.TaskCount);
+    }
+
+    [Fact]
     public async Task Deleting_all_tasks_of_a_parked_session_is_not_undone_by_its_retry()
     {
         var store = new EphemeralInMemorySessionRepository();

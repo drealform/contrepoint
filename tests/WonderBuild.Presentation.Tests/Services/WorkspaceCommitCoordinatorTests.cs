@@ -493,6 +493,8 @@ public sealed class WorkspaceCommitCoordinatorTests
         Assert.Equal("origin/main", result.Upstream);
         Assert.Equal(1, _confirmation.ConfirmCalls);
         Assert.Contains("1 commit", _confirmation.LastConfirmMessage);
+        Assert.Contains("https://***@example.com/repo.git", _confirmation.LastConfirmMessage); // where, without the token
+        Assert.DoesNotContain("token", _confirmation.LastConfirmMessage);
         Assert.Equal(new[] { true, false }, busyStates);
         Assert.False(coordinator.IsBusy);
     }
@@ -542,6 +544,25 @@ public sealed class WorkspaceCommitCoordinatorTests
 
         Assert.NotNull(result);
         Assert.Contains("uncommitted changes", _confirmation.LastConfirmMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Push_WhenHeadMovesAfterConfirmation_PushesNothingAndSaysSo()
+    {
+        _git.ConfigureUpstream("origin/main");
+        var (coordinator, _) = await CreateAsync();
+        string remoteBefore = _git.RemoteHeadSha!;
+        Write("a.txt", "two\n");
+        await coordinator.CommitAllAsync();
+        // A commit made in the editor while the confirmation was open.
+        _git.BeforePush = () => _git.CommitDirectly("made while asked");
+        _confirmation.Choices.Enqueue(0);
+
+        var result = await coordinator.PushAsync();
+
+        Assert.Null(result);
+        Assert.Equal(remoteBefore, _git.RemoteHeadSha);
+        Assert.Contains("Nothing was pushed", _confirmation.LastMessage);
     }
 
     [Fact]
@@ -707,15 +728,24 @@ public sealed class WorkspaceCommitCoordinatorTests
         public Task<GitPushPreview> GetPushPreviewAsync(string workspaceRoot, CancellationToken ct = default)
         {
             bool dirty = ComputeChanges(_commits[^1].Snapshot, _working).Count > 0;
-            if (_upstream == null) return Task.FromResult(new GitPushPreview("main", null, null, dirty));
+            if (_upstream == null) return Task.FromResult(new GitPushPreview("main", null, null, dirty, HeadSha));
             int remoteIdx = _remoteHeadSha == null ? -1 : _commits.FindIndex(c => c.Sha == _remoteHeadSha);
             int ahead = _commits.Count - 1 - remoteIdx;
-            return Task.FromResult(new GitPushPreview("main", _upstream, ahead, dirty));
+            return Task.FromResult(new GitPushPreview("main", _upstream, ahead, dirty, HeadSha, "origin", "refs/heads/main",
+                new[] { "https://token@example.com/repo.git" }));
         }
 
-        public Task<GitPushResult> PushAsync(string workspaceRoot, CancellationToken ct = default)
+        /// <summary>Runs while the user is asked to confirm a push (e.g. a commit made in the editor meanwhile).</summary>
+        public Action? BeforePush { get; set; }
+
+        public Task<GitPushResult> PushAsync(string workspaceRoot, GitPushPreview approved, CancellationToken ct = default)
         {
+            BeforePush?.Invoke();
             if (_upstream == null) throw new GitCommandException("push", 1, "No upstream configured.");
+            if (approved.HeadSha != HeadSha)
+            {
+                throw new GitCommandException("Nothing was pushed: 'main' has other commits since the push was confirmed.");
+            }
             bool upToDate = _remoteHeadSha == HeadSha;
             _remoteHeadSha = HeadSha;
             return Task.FromResult(new GitPushResult("main", _upstream, upToDate, upToDate ? "Everything up-to-date" : "Pushed"));

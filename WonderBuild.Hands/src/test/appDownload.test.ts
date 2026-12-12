@@ -9,10 +9,11 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { AddressInfo } from 'net';
 import {
-    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, installFolder, isAllowedUrl,
-    manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
+    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, installFolder, installedFolders,
+    isAllowedUrl, manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
 } from '../launcher/appRelease';
 import { downloadFile, fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
+import { downloadedProgram } from '../launcher/appDownload';
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -90,9 +91,38 @@ describe('the release manifest and the build this machine needs', () => {
         assert.ok(!hasDesktopRuntime({ ProgramFiles: path.join(os.tmpdir(), 'no-such-folder-contrepoint') }));
     });
 
-    it('keeps the current version and the one before it', () => {
-        assert.deepEqual(versionsToRemove(['0.9.0', '0.9.1', '0.8.5', '0.10.0'], '0.9.1').sort(), ['0.10.0', '0.8.5']);
+    it('keeps the current version, the one before it and every newer one', () => {
+        assert.deepEqual(versionsToRemove(['0.9.0', '0.9.1', '0.8.5', '0.10.0'], '0.9.1'), ['0.8.5']);
         assert.deepEqual(versionsToRemove(['0.9.1'], '0.9.1'), []);
+        // A rollback to 0.9.0 keeps 0.9.1 and 0.10.0 for the next upgrade.
+        assert.deepEqual(versionsToRemove(['0.8.0', '0.8.5', '0.9.0', '0.9.1', '0.10.0'], '0.9.0'), ['0.8.0']);
+    });
+
+    it('lists the small WPF build only while the desktop runtime is installed, best first', () => {
+        assert.deepEqual(installedFolders('wpf', 'win-x64', true), ['app-wpf-small-win-x64', 'app-wpf-win-x64']);
+        assert.deepEqual(installedFolders('wpf', 'win-x64', false), ['app-wpf-win-x64']);
+        assert.deepEqual(installedFolders('godot', 'linux-x64', false), ['app-godot-linux-x64']);
+        assert.deepEqual(installedFolders('wpf', 'linux-x64', true), []);
+    });
+
+    it('does not reuse a downloaded small WPF build once the desktop runtime is gone', () => {
+        const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-cached-'));
+        try {
+            const context = { globalStorageUri: { fsPath: storage }, extension: { packageJSON: { version: '0.9.1' } } } as any;
+            const small = path.join(storage, 'app', '0.9.1', 'app-wpf-small-win-x64');
+            fs.mkdirSync(small, { recursive: true });
+            fs.writeFileSync(path.join(small, 'Contrepoint.Wpf.exe'), 'program');
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true), path.join(small, 'Contrepoint.Wpf.exe'));
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false), null);
+
+            const full = path.join(storage, 'app', '0.9.1', 'app-wpf-win-x64');
+            fs.mkdirSync(full, { recursive: true });
+            fs.writeFileSync(path.join(full, 'Contrepoint.Wpf.exe'), 'program');
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false), path.join(full, 'Contrepoint.Wpf.exe'));
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true), path.join(small, 'Contrepoint.Wpf.exe'));
+        } finally {
+            fs.rmSync(storage, { recursive: true, force: true });
+        }
     });
 });
 
@@ -234,6 +264,20 @@ describe('installing a release file from a fake release', () => {
 
     it('a missing file fails with the address and status', async () => {
         await assert.rejects(fetchText(`${base}/nothing.json`), /HTTP 404/);
+    });
+
+    it('Cancel pressed while unpacking installs nothing and returns no program', async () => {
+        const version = '0.9.3';
+        const parent = path.dirname(installFolder(storage, version, file()));
+        // Turns true once the partial folder exists, that is while the archive is being unpacked.
+        const token = { get isCancellationRequested() { return fs.existsSync(parent) && fs.readdirSync(parent).some((n) => n.includes('.partial-')); } };
+        await assert.rejects(
+            installRelease({ storageRoot: storage, version, file: file(), host: 'godot', platform: 'linux-x64', token }),
+            /the download was cancelled/
+        );
+        assert.equal(installedProgram(storage, version, file(), 'godot', 'linux-x64'), null);
+        assert.deepEqual(fs.readdirSync(parent), []);
+        fs.rmSync(path.join(storage, 'app', version), { recursive: true, force: true });
     });
 
     it('keeps only the current and the previous downloaded version', () => {

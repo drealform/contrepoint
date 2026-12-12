@@ -119,6 +119,47 @@ public sealed partial class DeterministicLevel0Builder
         }
     }
 
+    /// <summary>
+    /// Whether a subsystem this symbol map has no files of is kept, by how much the map can tell:
+    /// a mapped flow always is (paid work: its steps show Broken anchors if the code is gone);
+    /// on a map that holds fewer outlines than the files the editor found (cut at its file cap, or files not outlined),
+    /// so a missing project may still be there, everything the user put on it is kept: a pin or avoid rule naming it,
+    /// a name or tier they set, a note or a map focus;
+    /// on a map that does not say how many files it found, a pin or avoid rule naming it is (the user can remove those);
+    /// on a complete map the project is gone, and so is what named it.
+    /// </summary>
+    private static bool KeptWithoutFiles(ArchSubsystemNode subsystem, IReadOnlySet<string> referencedIds, bool? mapComplete) =>
+        subsystem.Level1Graph != null
+        || (mapComplete != true && referencedIds.Contains(subsystem.Id))
+        || (mapComplete == false && (subsystem.IsUserPinned
+                                     || !string.IsNullOrWhiteSpace(subsystem.InvariantNote)
+                                     || !string.IsNullOrWhiteSpace(subsystem.MapFocus)));
+
+    /// <summary>
+    /// Whether <paramref name="symbolMap"/> outlines every file the editor found: false when it holds fewer (cut, or files
+    /// not outlined), null when the editor did not say how many it found.
+    /// </summary>
+    internal static bool? IsComplete(WorkspaceSymbolMapPayload symbolMap) =>
+        symbolMap.MatchedFileCount is int found ? (symbolMap.Outlines?.Count ?? 0) >= found : null;
+
+    /// <summary>The subsystem ids the record's pins (a room pin names its subsystem) and avoid rules name.</summary>
+    private static HashSet<string> UserReferencedSubsystemIds(WorkspaceArchitectureRecord record)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string pin in record.SelectedNodeIds ?? Array.Empty<string>())
+        {
+            ids.Add(ArchRoomPins.TryParse(pin, out string roomSubsystem, out _) ? roomSubsystem : pin);
+        }
+        foreach (string rule in record.ForbiddenLevel0Edges ?? Array.Empty<string>())
+        {
+            int arrow = rule.IndexOf("->", StringComparison.Ordinal);
+            if (arrow <= 0) continue;
+            ids.Add(rule[..arrow]);
+            ids.Add(rule[(arrow + 2)..]);
+        }
+        return ids;
+    }
+
     internal static bool IsProjectMarkerFileName(string fileName)
     {
         if (string.IsNullOrEmpty(fileName)) return false;
@@ -284,11 +325,14 @@ public sealed partial class DeterministicLevel0Builder
         bool keptWithoutFiles = false;
         if (existing?.Subsystems != null)
         {
-            // A mapped flow is paid work: a subsystem that has one is kept even when this symbol map has none of its
-            // files (an editor still indexing, a file cap, a folder not open). Its steps then show Broken anchors if
-            // the code really is gone, instead of the flow being dropped silently.
+            // A subsystem this symbol map has none of the files of (an editor still indexing, a file cap, a folder not
+            // open, or a project really gone) is kept, with no file count, while it holds the user's work and the map
+            // cannot show it is gone (KeptWithoutFiles): dropping it would drop that work for good, since the pins and
+            // avoid rules naming it are pruned below.
             var builtIds = new HashSet<string>(subsystems.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
-            foreach (var mapped in existing.Subsystems.Where(s => s.Level1Graph != null && !builtIds.Contains(s.Id)))
+            var userWork = UserReferencedSubsystemIds(existing);
+            bool? mapComplete = IsComplete(symbolMap);
+            foreach (var mapped in existing.Subsystems.Where(s => !builtIds.Contains(s.Id) && KeptWithoutFiles(s, userWork, mapComplete)))
             {
                 subsystems.Add(mapped with { FileCount = 0 });
                 keptWithoutFiles = true;

@@ -222,8 +222,10 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     [GenProp(isPrivateSet: true)]
     private bool _isLoadingContext;
 
-    // Reads running now: Refresh can be asked for again while one runs.
-    private int _contextLoads;
+    // INVARIANT: only the newest context read writes the blocks that are sent: an older one (of the previous subject, or
+    // a refresh overtaken by another) that finishes later drops what it read, so it is never sent under this subject.
+    // Loading is shown (and sending held back) while that newest read runs: an older one still running holds nothing back.
+    private int _contextReads;
 
     public bool CanSend => !IsAsking && !IsLoadingContext && !string.IsNullOrWhiteSpace(Question);
 
@@ -287,20 +289,21 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     [GenCommand(Name = "RefreshContextCommand")]
     public async Task RefreshContextAsync()
     {
-        _contextLoads++;
+        int read = ++_contextReads;
         IsLoadingContext = true;
         try
         {
-            await ReadContextAsync();
+            await ReadContextAsync(read);
         }
         finally
         {
-            if (--_contextLoads == 0) IsLoadingContext = false;
+            if (read == _contextReads) IsLoadingContext = false;
         }
     }
 
-    private async Task ReadContextAsync()
+    private async Task ReadContextAsync(int read)
     {
+        var subject = Subject;
         var ticked = Sources.ToDictionary(s => s.Source, s => s.IsChosen);
         foreach (var source in Sources) source.PropertyChanged -= OnSourceChanged;
         Sources.Clear();
@@ -310,7 +313,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         _syncingExclusion = true;
         try
         {
-            foreach (var state in _context.Describe(Subject, Model.Profile, _threadChat))
+            foreach (var state in _context.Describe(subject, Model.Profile, _threadChat))
             {
                 if (state.Source == QuickAskSource.FoundFiles && !OffersFoundFiles) continue;
                 var choice = NewChoice(state);
@@ -332,7 +335,9 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
             choice.IsLoading = true;
             try
             {
-                if (await _context.BuildAsync(choice.Source, Subject) is { } block)
+                var built = await _context.BuildAsync(choice.Source, subject);
+                if (read != _contextReads) return; // a newer read took over: its blocks are the ones sent
+                if (built is { } block)
                 {
                     _blocks[choice.Source] = block;
                     choice.Tokens = block.Tokens;
@@ -340,6 +345,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
             }
             catch (Exception ex)
             {
+                if (read != _contextReads) return;
                 ErrorMessage = $"{choice.Title} could not be read: {ex.Message}";
             }
             finally

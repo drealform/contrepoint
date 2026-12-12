@@ -37,6 +37,13 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
     // The window the user confirmed (SwitchHostAsync): its handshake is admitted when it still has that folder.
     private volatile HostCandidate? _confirmed;
 
+    // A confirmed window that could not say its folder: the next handshakes (the reconnect loop's) are checked against
+    // that yes until it expires, so the user is not asked again about the window they just confirmed.
+    private volatile ConfirmedRetry? _confirmedRetry;
+    private static readonly TimeSpan ConfirmedRetryTime = TimeSpan.FromSeconds(60);
+
+    private sealed record ConfirmedRetry(HostCandidate Candidate, DateTime Until);
+
     // SwitchHostAsync is leaving the old editor: that disconnect is not a lost connection.
     private volatile bool _switching;
     private readonly IMutationWorkflowEngine _workflowEngine;
@@ -116,11 +123,26 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         string pipe = _peripheral is HandsBridgeClient client ? client.PipeName : BrainLaunchOptions.DefaultHandsPipeName;
         var candidate = new HostCandidate(pipe, info is { HasWorkspace: true } ? info.RootPath : null, info?.WorkspaceName, HostAttachReason.Reconnect);
 
-        if (_confirmed is { } confirmed)
+        var confirmed = _confirmed;
+        _confirmed = null;
+        var retry = confirmed == null ? _confirmedRetry : null;
+        if (retry != null)
         {
-            _confirmed = null;
-            // A Hands that answers no workspace info cannot be checked: the user's yes stands.
-            if (info == null || string.Equals(confirmed.WorkspaceKey ?? string.Empty, key ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+            _confirmedRetry = null;
+            if (DateTime.UtcNow <= retry.Until) confirmed = retry.Candidate;
+        }
+
+        if (confirmed != null)
+        {
+            if (info == null)
+            {
+                // INVARIANT: a confirmed window is linked only once it says it has the confirmed folder: the editor on
+                // the pipe may be another one. Not parked: the reconnect loop asks it again, against the same yes.
+                _confirmedRetry = retry ?? new ConfirmedRetry(confirmed, DateTime.UtcNow + ConfirmedRetryTime);
+                Log.Information("[PeripheralSyncCoordinator] The confirmed editor on '{Pipe}' did not say which folder it has open; not linked yet, asking again.", pipe);
+                return false;
+            }
+            if (string.Equals(confirmed.WorkspaceKey ?? string.Empty, key ?? string.Empty, StringComparison.OrdinalIgnoreCase))
             {
                 _parked = false;
                 return true;
@@ -130,8 +152,16 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
 
         if (info == null)
         {
-            _parked = false;
-            return true;
+            // The editor did not say which folder it has open (its answer failed). Before the Brain has a workspace there
+            // is nothing to check it against; after that it is not linked unchecked, as it could be another folder or,
+            // after a lost connection, need the user's yes. Not parked: the reconnect loop asks it again.
+            if (!IsConnectionLost && WorkspaceKey == null)
+            {
+                _parked = false;
+                return true;
+            }
+            Log.Information("[PeripheralSyncCoordinator] The editor on '{Pipe}' did not say which folder it has open; not linked, asking again.", pipe);
+            return false;
         }
 
         if (IsConnectionLost)
@@ -179,6 +209,7 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
 
         // Parked while leaving the old window, so its disconnect starts no reconnect to it and is no lost connection.
         _parked = true;
+        _confirmedRetry = null; // this yes replaces an earlier one
         _switching = true;
         try
         {
@@ -272,14 +303,22 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
                     _logSink?.AppendLog($"[Peripheral] Workspace linked: '{WorkspaceName}' ({WorkspaceKey?[..8]}...)");
                 });
             }
-            else
+            else if (wsInfo != null)
             {
+                // The editor has no folder open: the app has none either.
                 _dispatcher.Invoke(() =>
                 {
                     WorkspaceRootPath = null;
                     WorkspaceKey = null;
                     WorkspaceName = null;
                 });
+            }
+            else
+            {
+                // INVARIANT: a failed query says nothing about the folder: the workspace stays as it is (clearing it would
+                // switch settings, sessions and the architecture to none, and let the next reconnect link any folder).
+                Log.Warning("[PeripheralSyncCoordinator] The editor did not say which folder it has open; keeping workspace '{Workspace}'.",
+                    WorkspaceName ?? "none");
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
