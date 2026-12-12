@@ -78,6 +78,24 @@ public static class WindowsWindowFocus
     public static bool IsWindowValid(IntPtr hWnd) =>
         OperatingSystem.IsWindows() && hWnd != IntPtr.Zero && IsWindow(hWnd);
 
+    /// <summary>
+    /// Brings the window forward, first with no key press: that works whenever Windows already lets this process hand
+    /// the foreground over (it is in front itself, or the attached input threads allow it). Only when the window did
+    /// not come forward is the foreground lock reset with a simulated Alt press, which other programs can see as a key
+    /// (a key overlay draws it, an editor may light its menu bar).
+    /// </summary>
+    private static bool RaiseToForeground(IntPtr hWnd)
+    {
+        BringWindowToTop(hWnd);
+        if (SetForegroundWindow(hWnd) && GetForegroundWindow() == hWnd) return true;
+
+        keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
+        keybd_event(VkMenu, 0, KeyEventFKeyUp, UIntPtr.Zero);
+
+        BringWindowToTop(hWnd);
+        return SetForegroundWindow(hWnd);
+    }
+
     public static bool BringToFrontAndFocus(IntPtr hWnd)
     {
         if (!OperatingSystem.IsWindows() || hWnd == IntPtr.Zero || !IsWindow(hWnd)) return false;
@@ -100,12 +118,7 @@ public static class WindowsWindowFocus
 
         try
         {
-            // Reset foreground lock via simulated Alt key event
-            keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
-            keybd_event(VkMenu, 0, KeyEventFKeyUp, UIntPtr.Zero);
-
-            BringWindowToTop(hWnd);
-            return SetForegroundWindow(hWnd);
+            return RaiseToForeground(hWnd);
         }
         finally
         {
@@ -326,11 +339,7 @@ public static class WindowsWindowFocus
 
         try
         {
-            keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
-            keybd_event(VkMenu, 0, KeyEventFKeyUp, UIntPtr.Zero);
-
-            BringWindowToTop(targetHwnd);
-            return SetForegroundWindow(targetHwnd);
+            return RaiseToForeground(targetHwnd);
         }
         finally
         {

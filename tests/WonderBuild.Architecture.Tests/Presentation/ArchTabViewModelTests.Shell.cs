@@ -172,6 +172,41 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task A_moved_outside_card_of_an_opened_group_keeps_its_place_until_Sort()
+    {
+        var harness = CreateHarness(enableArchDag: true);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
+
+        vm.OpenGroup("grp:core");
+        var portals = vm.ArchitectureGraph!.Vertices.OfType<ArchPortalVertex>().ToList();
+        Assert.NotEmpty(portals);
+        string movedId = portals[0].NodeId;
+        var placedBefore = portals.ToDictionary(p => p.NodeId, p => (p.SavedX, p.SavedY));
+
+        vm.SaveNodePosition(movedId, 1234.5, 678.9);
+        var saved = vm.CurrentArchitecture!.SubsystemGroups!.Single(g => g.Id == "grp:core").OutsidePositions!;
+        Assert.Equal(new ArchOutsideCardPosition(movedId, 1234.5, 678.9), Assert.Single(saved));
+
+        // Leaving the group and opening it again (what zooming out and in does) draws it anew: the moved card stays.
+        vm.GoUp();
+        vm.OpenGroup("grp:core");
+        var redrawn = vm.ArchitectureGraph!.Vertices.OfType<ArchPortalVertex>().ToDictionary(p => p.NodeId, p => (p.SavedX, p.SavedY));
+        Assert.Equal((1234.5, 678.9), (redrawn[movedId].SavedX!.Value, redrawn[movedId].SavedY!.Value));
+        // The cards not moved are still placed by the layout, as before.
+        foreach (var (id, place) in placedBefore.Where(p => p.Key != movedId)) Assert.Equal(place, redrawn[id]);
+
+        // Another group keeps nothing of it.
+        Assert.All(vm.CurrentArchitecture!.SubsystemGroups!.Where(g => g.Id != "grp:core"), g => Assert.Null(g.OutsidePositions));
+
+        // Sort in the group lays its outside cards out again and forgets where they were put.
+        vm.ResetLayout();
+        Assert.Null(vm.CurrentArchitecture!.SubsystemGroups!.Single(g => g.Id == "grp:core").OutsidePositions);
+        var sorted = vm.ArchitectureGraph!.Vertices.OfType<ArchPortalVertex>().Single(p => p.NodeId == movedId);
+        Assert.NotEqual((1234.5, 678.9), (sorted.SavedX ?? 0, sorted.SavedY ?? 0));
+    }
+
+    [Fact]
     public async Task Primary_action_on_a_crowded_Level0_is_Group_projects_and_disappears_once_grouped()
     {
         var harness = CreateHarness(enableArchDag: true);

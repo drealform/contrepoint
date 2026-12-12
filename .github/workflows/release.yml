@@ -7,8 +7,9 @@
 # its versioned name (contrepoint-wpf-win-x64-0.9.0.zip) and a fixed one (contrepoint-wpf-win-x64.zip), so that
 # releases/latest/download/<fixed name> always serves the newest published build.
 #
-# The marketplace jobs at the end are written but switched off (`if: false`) until licensing is in place; turning one
-# on also needs its token as a repository secret and the `marketplace` environment with a required reviewer.
+# The marketplace jobs at the end publish the extensions after a reviewer of the `marketplace` environment approves
+# them. They need: for Open VSX its token as a repository secret; for the two Microsoft marketplaces a Trusted Publishing
+# policy on the drealform publisher (no token).
 #
 # Every job runs only in drealform/contrepoint. The checksums job also writes contrepoint-manifest.json, the list of
 # files the editor extensions read (scripts/release-manifest.ps1).
@@ -328,13 +329,19 @@ jobs:
         with:
           subject-path: files/*
 
-  # Marketplace publishing: written, switched off. Each job takes the file from the finished release, waits for a
-  # reviewer of the `marketplace` environment, and reads its token from a repository secret, never a command line.
-  # To turn one on: remove `false &&` from its `if`, add the secret, create the environment with a required reviewer.
+  # Marketplace publishing. Each job takes the file from the finished release and waits for a reviewer of the
+  # `marketplace` environment (INVARIANT: the environment must exist with a required reviewer before a tag is pushed;
+  # GitHub creates a missing environment without one, and the extensions would then publish unreviewed). Open VSX reads its token from a repository secret, never a command line.
+  # The two Microsoft marketplaces use Trusted Publishing (OIDC): the job's GitHub token is exchanged for a short-lived
+  # Marketplace one, so there is no token to store or renew. Their policy on the drealform publisher's Marketplace page
+  # names owner drealform, repository contrepoint, workflow release.yml and environment marketplace. In a private repo
+  # a new policy lapses unless a publish uses it within 48 hours, so it is created on release day, after the repo goes
+  # public. Neither tool falls back to a token when the exchange fails: the job fails.
+  # To switch one off again: put `false && ` back at the start of its `if`.
   publish-open-vsx:
     name: Publish to Open VSX
     needs: [prepare, checksums]
-    if: false && github.repository == 'drealform/contrepoint'
+    if: github.repository == 'drealform/contrepoint'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
@@ -361,12 +368,13 @@ jobs:
   publish-vscode-marketplace:
     name: Publish to the VS Code Marketplace
     needs: [prepare, checksums]
-    if: false && github.repository == 'drealform/contrepoint'
+    if: github.repository == 'drealform/contrepoint'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
     permissions:
       contents: write # a draft release is visible only with write access
+      id-token: write # Trusted Publishing: the GitHub token vsce exchanges for a Marketplace one
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -378,24 +386,26 @@ jobs:
       - name: Publish the VS Code extension
         env:
           GH_TOKEN: ${{ github.token }}
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
           gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --yes @vscode/vsce@4.1.1 publish --packagePath "contrepoint-vscode-$env:VERSION.vsix"
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # VsixPublisher reads the listing (overview, categories, repository) from publishManifest.json in the checkout. It
-  # takes the token only as an argument (ovsx and vsce read OVSX_PAT and VSCE_PAT); GitHub masks it in the log.
+  # VsixPublisher reads the listing (overview, categories, repository) from publishManifest.json in the checkout, whose
+  # publisher must be drealform. -oidc needs a VsixPublisher that knows the option (the runner's Visual Studio SDK; the
+  # docs name no minimum version): an older one fails on the unknown option, and the .vsix is then uploaded by hand on
+  # the publisher's Marketplace page.
   publish-visualstudio-marketplace:
     name: Publish to the Visual Studio Marketplace
     needs: [prepare, checksums]
-    if: false && github.repository == 'drealform/contrepoint'
+    if: github.repository == 'drealform/contrepoint'
     runs-on: windows-latest
     timeout-minutes: 15
     environment: marketplace
     permissions:
       contents: write # a draft release is visible only with write access
+      id-token: write # Trusted Publishing: the GitHub token VsixPublisher exchanges for a Marketplace one
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -407,7 +417,6 @@ jobs:
       - name: Publish the Visual Studio extension
         env:
           GH_TOKEN: ${{ github.token }}
-          VS_MARKETPLACE_PAT: ${{ secrets.VS_MARKETPLACE_PAT }}
         run: |
           gh release download $env:TAG --pattern "contrepoint-visualstudio-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -417,5 +426,5 @@ jobs:
           if (-not (Test-Path $publisher)) { throw "VsixPublisher.exe not found at $publisher." }
           & $publisher publish -payload "contrepoint-visualstudio-$env:VERSION.vsix" `
             -publishManifest src/WonderBuild.Hands.VisualStudio/publishManifest.json `
-            -personalAccessToken $env:VS_MARKETPLACE_PAT
+            -oidc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

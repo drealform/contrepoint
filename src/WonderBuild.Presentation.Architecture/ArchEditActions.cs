@@ -7,6 +7,7 @@ using WonderBuild.Architecture.Level0;
 using WonderBuild.Architecture.Level1;
 using WonderBuild.Core.Llm;
 using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Architecture.Graph;
 using WonderBuild.Presentation.Common.Abstractions;
 
 namespace WonderBuild.Presentation.Architecture;
@@ -136,10 +137,28 @@ internal sealed partial class ArchEditActions
         var byId = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
         foreach (var (id, p) in topLeftByNodeId) byId[id] = (Math.Round(p.X, 1), Math.Round(p.Y, 1));
 
+        // An opened group's outside cards are saved on the group: their ids are only meaningful there.
+        var outside = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
+        string? openGroupId = _view.ViewLevel == ArchViewLevel.Group ? _view.ActiveGroupId : null;
+        if (openGroupId != null)
+        {
+            foreach (var id in byId.Keys.Where(IsOutsideCardId).ToList())
+            {
+                outside[id] = byId[id];
+                byId.Remove(id);
+            }
+        }
+        var shownOutside = outside.Count == 0 ? Array.Empty<string>()
+            : (_view.ArchitectureGraph?.Vertices.OfType<ArchPortalVertex>().Select(v => v.NodeId).ToArray() ?? outside.Keys.ToArray());
+
         _store.Commit(current =>
         {
             if (current == null) return null;
             var next = current;
+            if (openGroupId != null && outside.Count > 0)
+            {
+                next = ArchSubsystemGrouping.SaveOutsidePositions(next, openGroupId, outside, shownOutside);
+            }
             foreach (var group in current.SubsystemGroups ?? Array.Empty<ArchSubsystemGroup>())
             {
                 if (byId.TryGetValue(group.Id, out var g)) next = ArchSubsystemGrouping.SavePosition(next, group.Id, g.X, g.Y);
@@ -169,6 +188,9 @@ internal sealed partial class ArchEditActions
             return changed ? next with { Subsystems = updatedSubs, UpdatedAtUtc = DateTime.UtcNow } : next;
         }, reproject: reproject);
     }
+
+    /// <summary>An opened group's outside card (<c>portal:in:…</c> / <c>portal:out:…</c>, see ArchGraphProjector.ProjectGroup).</summary>
+    internal static bool IsOutsideCardId(string nodeId) => nodeId.StartsWith("portal:", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Saves a whole Level 1 flow's calculated positions, replacing saved ones, and stamps the current layout version so
@@ -268,11 +290,12 @@ internal sealed partial class ArchEditActions
             {
                 var members = new HashSet<string>(openGroup.MemberIds, StringComparer.OrdinalIgnoreCase);
                 var memberSubs = current.Subsystems.Select(s => members.Contains(s.Id) ? s with { SavedX = null, SavedY = null } : s).ToList();
-                return current with { Subsystems = memberSubs, UpdatedAtUtc = DateTime.UtcNow };
+                var groupsNow = current.SubsystemGroups?.Select(g => ReferenceEquals(g, openGroup) ? g with { OutsidePositions = null } : g).ToList();
+                return current with { Subsystems = memberSubs, SubsystemGroups = groupsNow, UpdatedAtUtc = DateTime.UtcNow };
             }
 
             var subs = current.Subsystems.Select(s => s with { SavedX = null, SavedY = null }).ToList();
-            var clearedGroups = current.SubsystemGroups?.Select(g => g with { SavedX = null, SavedY = null }).ToList();
+            var clearedGroups = current.SubsystemGroups?.Select(g => g with { SavedX = null, SavedY = null, OutsidePositions = null }).ToList();
             return current with { Subsystems = subs, SubsystemGroups = clearedGroups, UpdatedAtUtc = DateTime.UtcNow };
         });
     }

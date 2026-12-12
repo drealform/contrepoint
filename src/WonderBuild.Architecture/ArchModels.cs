@@ -293,6 +293,8 @@ public sealed record ArchCheckedFile(string RelativeFilePath, string OutlineHash
 /// merged. A subsystem is in at most one group and a group has at least two members (see <see cref="ArchSubsystemGrouping"/>).
 /// <see cref="Source"/> is <c>auto</c> (deterministic Auto-group) or <c>llm</c> (Refine Subsystems);
 /// <see cref="IsUserEdited"/> groups (renamed or noted by the user) are never replaced by either.
+/// <see cref="OutsidePositions"/> are where the user put the opened group's outside cards (the links to projects and groups
+/// outside it); null or missing ones are placed by the layout on every draw.
 /// </summary>
 public sealed record ArchSubsystemGroup(
     string Id,
@@ -302,11 +304,15 @@ public sealed record ArchSubsystemGroup(
     bool IsUserEdited = false,
     double? SavedX = null,
     double? SavedY = null,
-    string Source = ArchSubsystemGroup.AutoSource)
+    string Source = ArchSubsystemGroup.AutoSource,
+    IReadOnlyList<ArchOutsideCardPosition>? OutsidePositions = null)
 {
     public const string AutoSource = "auto";
     public const string LlmSource = "llm";
 }
+
+/// <summary>An outside card's top-left in an opened group, by the card's id there (<c>portal:in:…</c> / <c>portal:out:…</c>).</summary>
+public sealed record ArchOutsideCardPosition(string NodeId, double X, double Y);
 
 /// <summary>
 /// Persisted per-workspace architecture DAG stored in LiteDB collection <c>workspace_architecture</c>.

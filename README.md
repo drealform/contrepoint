@@ -2,7 +2,7 @@
 
 An AI workbench for building software in flow. The model carries the plumbing; the decisions stay with you.
 
-<!-- Screenshot or short GIF: the app's change graph beside the editor while a change lands. -->
+https://github.com/user-attachments/assets/bc895128-01df-4d2c-afbe-abc200b80b1a
 
 **Trust, in short** (details in [Security and trust](#security-and-trust)):
 
@@ -118,8 +118,6 @@ Mac yet; reports through the **Bug or crash** issue form are welcome.
 
 ## Install
 
-Until the first release is published, build from source (below).
-
 1. **Install the extension** (publisher `drealform`):
    - VS Code 1.128+, VSCodium, Cursor, Windsurf (a fork's Help › About shows the VS Code version it is built on):
      **Contrepoint** in the Extensions view, or `contrepoint-vscode.vsix` from the Releases page (Extensions › … ›
@@ -136,7 +134,7 @@ Until the first release is published, build from source (below).
 Have the app already, or built it yourself? Choose **Use an app I have** in that question, or set
 `wb.appExecutablePath` (Windows app) or `wb.godotAppExecutablePath` (cross-platform app).
 
-**First start:** the release files are not code-signed yet, so the system may ask once:
+**First start:** the release files are not code-signed, so the system may ask once:
 - Windows: SmartScreen (*More info › Run anyway*).
 - macOS: Gatekeeper. Allow it in System Settings › Privacy & Security (*Open Anyway*), or run `xattr -cr` on the app.
 

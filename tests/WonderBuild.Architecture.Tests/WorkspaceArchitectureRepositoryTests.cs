@@ -134,7 +134,14 @@ public sealed class WorkspaceArchitectureRepositoryTests : IDisposable
             SelectedNodeIds: new[] { "sub:src/wonderbuild.core" },
             NodeScopeMode: ArchNodeScopeMode.StrictNode,
             LastSyncedCommitSha: "0123456789abcdef0123456789abcdef01234567",
-            UpdatedAtUtc: new DateTime(2026, 11, 26, 12, 5, 0, DateTimeKind.Utc));
+            UpdatedAtUtc: new DateTime(2026, 11, 26, 12, 5, 0, DateTimeKind.Utc))
+        {
+            SubsystemGroups = new[]
+            {
+                new ArchSubsystemGroup("grp:core", "Core", null, new[] { "sub:src/wonderbuild.core", "sub:src/wonderbuild.billing" },
+                    OutsidePositions: new[] { new ArchOutsideCardPosition("portal:in:sub:src/wonderbuild.ui", 640.5, 120.0) })
+            }
+        };
 
         await repo.SaveArchitectureAsync(record);
         var loaded = await repo.GetArchitectureAsync("WS_KEY_1");
@@ -153,6 +160,8 @@ public sealed class WorkspaceArchitectureRepositoryTests : IDisposable
         Assert.Equal("Validate Polar Token", loadedCore.Level1Graph!.Steps[0].Title);
         Assert.True(loadedCore.Level1Graph.Edges[0].IsErrorBranch);
         Assert.Equal("Persistence.LiteDb ▸ SaveLicenseRecord", loadedCore.Level1Graph.Portals![0].Label);
+        Assert.Equal(new ArchOutsideCardPosition("portal:in:sub:src/wonderbuild.ui", 640.5, 120.0),
+            Assert.Single(loaded.SubsystemGroups!.Single().OutsidePositions!));
 
         await repo.DeleteArchitectureAsync("WS_KEY_1");
         Assert.Null(await repo.GetArchitectureAsync("WS_KEY_1"));

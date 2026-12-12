@@ -290,6 +290,26 @@ public static partial class ArchSubsystemGrouping
             string.Equals(g.Id, groupId, StringComparison.OrdinalIgnoreCase) ? g with { SavedX = x, SavedY = y } : g).ToList());
     }
 
+    /// <summary>
+    /// Saves where the user put outside cards in an opened group. Entries for cards the group no longer shows
+    /// (<paramref name="shownNodeIds"/>: its outside cards now) are dropped. Same instance when the group is absent.
+    /// </summary>
+    public static WorkspaceArchitectureRecord SaveOutsidePositions(WorkspaceArchitectureRecord record, string groupId,
+        IReadOnlyDictionary<string, (double X, double Y)> moved, IReadOnlyCollection<string> shownNodeIds)
+    {
+        var groups = record.SubsystemGroups ?? Array.Empty<ArchSubsystemGroup>();
+        var group = groups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.OrdinalIgnoreCase));
+        if (group == null || moved.Count == 0) return record;
+
+        var shown = new HashSet<string>(shownNodeIds, StringComparer.OrdinalIgnoreCase);
+        var kept = (group.OutsidePositions ?? Array.Empty<ArchOutsideCardPosition>())
+            .Where(p => shown.Contains(p.NodeId) && !moved.ContainsKey(p.NodeId));
+        var positions = kept.Concat(moved.Select(m => new ArchOutsideCardPosition(m.Key, m.Value.X, m.Value.Y)))
+            .OrderBy(p => p.NodeId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return WithGroups(record, groups.Select(g => ReferenceEquals(g, group) ? g with { OutsidePositions = positions } : g).ToList());
+    }
+
     private static WorkspaceArchitectureRecord WithGroups(WorkspaceArchitectureRecord record, IReadOnlyList<ArchSubsystemGroup> groups) =>
         record with { SubsystemGroups = groups, UpdatedAtUtc = DateTime.UtcNow };
 

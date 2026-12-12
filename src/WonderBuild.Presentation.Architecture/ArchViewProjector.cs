@@ -415,12 +415,30 @@ internal sealed partial class ArchViewProjector
     }
 
     /// <summary>
+    /// An opened group's outside cards go where the user put them (saved on the group); the others are placed by
+    /// <see cref="ArrangeOverview"/>, relative to the card they link to most.
+    /// </summary>
+    internal static void PlaceSavedOutsideCards(StagingGraph graph, ArchSubsystemGroup group)
+    {
+        if (group.OutsidePositions is not { Count: > 0 } saved) return;
+        var byId = new Dictionary<string, ArchOutsideCardPosition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in saved) byId[p.NodeId] = p;
+        foreach (var portal in graph.Vertices.OfType<ArchPortalVertex>())
+        {
+            if (!byId.TryGetValue(portal.NodeId, out var p)) continue;
+            portal.SavedX = p.X;
+            portal.SavedY = p.Y;
+        }
+    }
+
+    /// <summary>
     /// Level 0 or an opened group: cards with no saved position get one from <see cref="ArchOverviewLayout"/> before
     /// either shell draws them (both then show the same map). With nothing saved (a new map, or after Sort) every card
     /// takes its calculated place. Otherwise each new card (a new project, a group's outside cards, which are never
     /// saved) goes where the layout puts it relative to the card it links to most, moved to the nearest free spot; a
-    /// card with no placed link goes to the right of the map. Projects and groups are saved; outside cards and ghost
-    /// cards are placed again on every draw.
+    /// card with no placed link goes to the right of the map. Projects and groups are saved; outside cards are saved
+    /// only where the user moved them (<see cref="PlaceSavedOutsideCards"/>), so the others and ghost cards are placed
+    /// again on every draw.
     /// </summary>
     private void ArrangeOverview(StagingGraph graph)
     {
@@ -734,11 +752,17 @@ internal sealed partial class ArchViewProjector
                 activeTaskNodeIds,
                 report.Level0Divergences);
 
-            projected = _view.ViewLevel == ArchViewLevel.Group && ArchSubsystemGrouping.FindGroup(architecture, _view.ActiveGroupId) is { } openGroup
-                ? ArchGraphProjector.ProjectGroup(
-                    architecture, openGroup, report, filter, overlays, _navigation.FocusedNodeId, _callbacks)
-                : ArchGraphProjector.ProjectLevel0(
+            if (_view.ViewLevel == ArchViewLevel.Group && ArchSubsystemGrouping.FindGroup(architecture, _view.ActiveGroupId) is { } openGroup)
+            {
+                projected = ArchGraphProjector.ProjectGroup(
+                    architecture, openGroup, report, filter, overlays, _navigation.FocusedNodeId, _callbacks);
+                PlaceSavedOutsideCards(projected.Graph, openGroup);
+            }
+            else
+            {
+                projected = ArchGraphProjector.ProjectLevel0(
                     architecture, symbolMap, report, filter, overlays, _navigation.FocusedNodeId, _callbacks);
+            }
         }
 
         _llm.UpdateGroupingToolbar();
