@@ -353,7 +353,6 @@
                     ToolTip="{Binding IndexWarningToolTip}"
                     ToolTipService.ShowDuration="60000"
                     Background="{DynamicResource ControlDarkBackgroundBrush}"
-                    BorderBrush="{DynamicResource AccentWarningBrush}"
                     BorderThickness="1"
                     CornerRadius="4"
                     Height="26"
@@ -361,9 +360,44 @@
                     Margin="0,0,6,0"
                     VerticalAlignment="Center"
                     SnapsToDevicePixels="True">
+                <!-- A warning (amber, ⚠) while many projects are missing; a neutral note (gray, ℹ) when only a few are. -->
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentWarningBrush}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsIndexWarningMinor}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="&#x26A0;" FontSize="11" Foreground="{DynamicResource AccentWarningBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <TextBlock Text="{Binding IndexWarningText}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="&#x26A0;"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsIndexWarningMinor}" Value="True">
+                                        <Setter Property="Text" Value="&#x2139;"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding IndexWarningText}" FontSize="11" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsIndexWarningMinor}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </Border>
         </WrapPanel>

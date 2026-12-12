@@ -236,6 +236,32 @@ public class ProblemsPillViewModelTests
 
         Assert.True(vm.HasIndexWarning);
         Assert.Equal("C# index: 1/3 not loaded", vm.IndexWarningText);
+        Assert.False(vm.IsIndexWarningMinor);
+    }
+
+    [Fact]
+    public void IndexWarning_IsANeutralNote_WhenFewerThanATenthOfTheProjectsAreMissing()
+    {
+        var sp = PresentationHost.Create();
+        var source = new FakeProblemsSource();
+        var vm = new ProblemsPillViewModel(source, sp.GetRequiredService<PromptExecutionViewModel>(), new ImmediateUiDispatcher(),
+            new ChoosingConfirmation(), new ProblemsPromptTracker(), sp.GetRequiredService<UserSettingsManager>());
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 26, ["tests/Host.Tests/Host.Tests.csproj"]));
+        Assert.True(vm.HasIndexWarning);
+        Assert.True(vm.IsIndexWarningMinor);
+        Assert.Contains(nameof(ProblemsPillViewModel.IsIndexWarningMinor), changed);
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 20, ["a/A.csproj", "b/B.csproj"]));
+        Assert.False(vm.IsIndexWarningMinor); // exactly 10%: a warning
+
+        source.PushIndex(new LanguageIndexStatusPayload("csharp", 26, Enumerable.Range(0, 26).Select(i => $"p{i}/P.csproj").ToList()));
+        Assert.False(vm.IsIndexWarningMinor);
+
+        source.PushIndex(null);
+        Assert.False(vm.IsIndexWarningMinor);
     }
 
     [Fact]

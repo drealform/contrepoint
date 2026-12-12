@@ -47,6 +47,7 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
 
     [GenProp(isPrivateSet: true)]
     [AlsoNotify(nameof(HasIndexWarning))]
+    [AlsoNotify(nameof(IsIndexWarningMinor))]
     [AlsoNotify(nameof(IndexWarningText))]
     [AlsoNotify(nameof(IndexWarningToolTip))]
     private LanguageIndexStatusPayload? _incompleteIndex;
@@ -78,6 +79,14 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     }
 
     public bool HasIndexWarning => IncompleteIndex != null;
+
+    /// <summary>Fewer than <see cref="MinorIndexGapPercent"/>% of the projects are not loaded: shown neutral, as a note.</summary>
+    public bool IsIndexWarningMinor => IncompleteIndex is { } index && IsMinorGap(index.UnloadedProjects.Count, index.ProjectCount);
+
+    /// <summary>Below this share of projects not loaded, the index badge is a neutral note instead of a warning.</summary>
+    public const int MinorIndexGapPercent = 10;
+
+    internal static bool IsMinorGap(int unloaded, int total) => total > 0 && unloaded * 100 < total * MinorIndexGapPercent;
 
     public string IndexWarningText => IncompleteIndex == null
         ? string.Empty

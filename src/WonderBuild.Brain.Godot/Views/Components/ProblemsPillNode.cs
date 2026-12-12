@@ -101,12 +101,7 @@ public partial class ProblemsPillNode : HBoxContainer
     public void ApplyTheme()
     {
         _pill.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 4, 0, 0));
-        var badgeBox = GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.AccentWarning, 4, 0, 0);
-        badgeBox.ContentMarginLeft = 8;
-        badgeBox.ContentMarginRight = 8;
-        _indexBadge.AddThemeStyleboxOverride("panel", badgeBox);
-        _indexIcon.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
-        _indexText.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
+        ApplyIndexBadgeStyle();
         GodotStyleFactory.ApplyWpfButton(_copyBtn, WpfButtonKind.PillSegment, 0);
         _dot.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
         _caption.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
@@ -153,6 +148,20 @@ public partial class ProblemsPillNode : HBoxContainer
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => Sync();
 
+    /// <summary>A warning (amber, ⚠) while many projects are missing; a neutral note (gray, ℹ) when only a few are.</summary>
+    private void ApplyIndexBadgeStyle()
+    {
+        bool minor = _viewModel?.IsIndexWarningMinor == true;
+        Color accent = minor ? WpfColors.BorderMuted : WpfColors.AccentWarning;
+        var badgeBox = GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, accent, 4, 0, 0);
+        badgeBox.ContentMarginLeft = 8;
+        badgeBox.ContentMarginRight = 8;
+        _indexBadge.AddThemeStyleboxOverride("panel", badgeBox);
+        _indexIcon.Text = minor ? "\u2139" : "\u26A0";
+        _indexIcon.AddThemeColorOverride("font_color", minor ? WpfColors.TextMuted : WpfColors.AccentWarning);
+        _indexText.AddThemeColorOverride("font_color", minor ? WpfColors.TextSecondary : WpfColors.TextPrimary);
+    }
+
     private void Sync()
     {
         if (_viewModel == null) return;
@@ -160,6 +169,7 @@ public partial class ProblemsPillNode : HBoxContainer
         _indexBadge.Visible = _viewModel.HasIndexWarning;
         _indexText.Text = _viewModel.IndexWarningText;
         _indexBadge.TooltipText = _viewModel.IndexWarningToolTip;
+        ApplyIndexBadgeStyle();
         Visible = _pill.Visible || _indexBadge.Visible;
         _count.Text = _viewModel.ErrorCount.ToString();
         _copyBtn.TooltipText = _viewModel.ToolTipText;
