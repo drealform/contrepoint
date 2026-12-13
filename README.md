@@ -2,7 +2,7 @@
 
 An AI workbench for building software in flow. The model carries the plumbing; the decisions stay with you.
 
-https://github.com/user-attachments/assets/bc895128-01df-4d2c-afbe-abc200b80b1a
+https://github.com/user-attachments/assets/10d37ece-efc0-41c4-8c99-eb9ff731d62a
 
 **Trust, in short** (details in [Security and trust](#security-and-trust)):
 
