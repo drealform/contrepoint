@@ -6,7 +6,7 @@ import * as path from 'path';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { execFile } from 'child_process';
-import { AppHost, AppPlatform, ReleaseFile, findProgram, installFolder, isAllowedUrl, versionsToRemove } from './appRelease';
+import { AppHost, AppPlatform, ReleaseFile, findProgram, highestOlderVersion, installFolder, isAllowedUrl, versionsToRemove } from './appRelease';
 
 /**
  * Fetching, checking and unpacking a release file, with no VS Code API. A file is
@@ -150,6 +150,8 @@ export interface InstallRequest {
     platform: AppPlatform;
     onProgress?: (received: number, total: number) => void;
     token?: Cancellation;
+    /** Called once the downloaded file's size and SHA-256 matched (not when an installed copy is reused). */
+    onVerified?: () => void;
 }
 
 /** The program of an installed build, or null when this version and build are not (or not fully) installed. */
@@ -175,6 +177,7 @@ export async function installRelease(request: InstallRequest): Promise<string> {
         const size = fs.statSync(archive).size;
         if (size !== file.size) throw new Error(`${file.name} arrived with ${size} bytes, expected ${file.size}`);
         if (sha256 !== file.sha256) throw new Error(`${file.name} does not match its SHA-256 (got ${sha256}, expected ${file.sha256})`);
+        request.onVerified?.();
 
         throwIfCancelled(request.token);
         await unpack(archive, partial);
@@ -212,7 +215,7 @@ export function removeOldVersions(storageRoot: string, currentVersion: string): 
     if (!fs.existsSync(appRoot)) return [];
     const installed = fs.readdirSync(appRoot, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
     const removed: string[] = [];
-    for (const version of versionsToRemove(installed, currentVersion)) {
+    for (const version of versionsToRemove(installed, currentVersion, (v) => hasApp(path.join(appRoot, v)))) {
         try {
             fs.rmSync(path.join(appRoot, version), { recursive: true, force: true });
             removed.push(version);
@@ -221,4 +224,25 @@ export function removeOldVersions(storageRoot: string, currentVersion: string): 
         }
     }
     return removed;
+}
+
+/**
+ * The highest version below `currentVersion` with a downloaded app in it, or null. A version folder holding no app (a
+ * failed download leaves it empty) does not count.
+ */
+export function previousInstalledVersion(storageRoot: string, currentVersion: string): string | null {
+    const appRoot = path.join(storageRoot, 'app');
+    if (!fs.existsSync(appRoot)) return null;
+    const installed = fs.readdirSync(appRoot, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && hasApp(path.join(appRoot, e.name)))
+        .map((e) => e.name);
+    return highestOlderVersion(installed, currentVersion);
+}
+
+function hasApp(versionFolder: string): boolean {
+    try {
+        return fs.readdirSync(versionFolder, { withFileTypes: true }).some((e) => e.isDirectory() && !e.name.includes('.partial-'));
+    } catch {
+        return false;
+    }
 }

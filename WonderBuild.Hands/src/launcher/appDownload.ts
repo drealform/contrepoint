@@ -1,18 +1,22 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { logger } from '../core/logger';
 import {
-    AppHost, AppPlatform, ReleaseManifest, currentPlatform, describeFile, findProgram, hasDesktopRuntime, installFolder,
-    installedFolders, manifestUrl, fileUrl, parseManifest, releaseBaseUrl, selectFile
+    AppHost, AppPlatform, DownloadOffer, ReleaseManifest, currentPlatform, findProgram, hasDesktopRuntime, installFolder,
+    installedFolders, manifestUrl, fileUrl, offerDetail, offerLogLines, offerTitle, parseManifest, releaseBaseUrl,
+    releasePageUrl, selectFile, verifiedLogLines, verifiedMessage
 } from './appRelease';
-import { fetchText, installRelease, removeOldVersions } from './appInstall';
+import { fetchText, installRelease, previousInstalledVersion, removeOldVersions } from './appInstall';
 
 /**
  * The extension downloads the app when none is found. Nothing downloads without asking:
- * before the first download of a version the user sees what (version, build, size), from where (the release file and
- * its source commit), where it goes, and the SHA-256 it is checked against, and chooses Download and verify, Use an app
- * I have, How to build it, or Cancel. The choice is kept per version (Cancel is not): Hands asks again only for a new
- * version. The app version is the extension's own, so both always speak the same protocol.
+ * before the first download of a version the user sees which app, its version and size, that it comes from the
+ * project's GitHub release and that its SHA-256 is checked before it runs (an update names the version it replaces);
+ * the full addresses, folder, hash and attestation command go to the log, which Details opens. The user chooses
+ * Download and verify, Use an app I have, How to build it, or Cancel. The choice is kept per version (Cancel is not):
+ * Hands asks again only for a new version. The app version is the extension's own, so both always speak the same
+ * protocol. Right after a verified download a notification says so while the app starts.
  */
 
 const CHOICE_KEY_PREFIX = 'contrepoint.appDownload.';
@@ -21,6 +25,7 @@ type KeptChoice = 'download' | 'own';
 const DOWNLOAD = 'Download and verify';
 const USE_OWN = 'Use an app I have…';
 const HOW_TO_BUILD = 'How to build it';
+const DETAILS = 'Details';
 
 /**
  * What an offer ended with: the program to start, or none. `told` says the user already saw why (they cancelled, read
@@ -119,30 +124,32 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         return null;
     }
 
+    const offered: DownloadOffer = {
+        version, manifest, file,
+        folder: installFolder(storageRoot(context), version, file),
+        releasePage: releasePageUrl(releaseBaseUrl(), version),
+        previousVersion: previousInstalledVersion(storageRoot(context), version)
+    };
     if (kept !== 'download') {
-        const folder = installFolder(storageRoot(context), version, file);
-        const detail = [
-            describeFile(file),
-            '',
-            `From: ${file.url}`,
-            `Source: ${manifest.sourceUrl}`,
-            `Saved in: ${folder}`,
-            '',
-            `SHA-256 (checked after the download): ${file.sha256}`,
-            `To check where it was built: gh attestation verify ${file.name} --repo ${manifest.repository}`
-        ].join('\n');
-        const choice = await vscode.window.showInformationMessage(
-            `Download the Contrepoint app ${version}?`, { modal: true, detail }, DOWNLOAD, USE_OWN, HOW_TO_BUILD
-        );
+        for (const line of offerLogLines(offered)) log(line);
+        let choice: string | undefined;
+        do {
+            // Details opens the log behind the question and asks again: a modal closes on any button.
+            if (choice === DETAILS) logger.show();
+            choice = await vscode.window.showInformationMessage(
+                offerTitle(offered), { modal: true, detail: offerDetail(offered) }, DOWNLOAD, USE_OWN, HOW_TO_BUILD, DETAILS
+            );
+        } while (choice === DETAILS);
         if (choice === USE_OWN) return await useOwnApp(context, host, platform, choiceKey, log);
         if (choice === HOW_TO_BUILD) {
-            await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${manifest.repository}#readme`));
+            await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${manifest.repository}/blob/main/docs/building.md`));
             return null;
         }
         if (choice !== DOWNLOAD) return null; // Cancel: not kept, asked again next time
     }
 
     try {
+        let verified = false;
         const program = await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Notification, title: `Contrepoint app ${version}`, cancellable: true },
             async (progress, token) => {
@@ -150,6 +157,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
                 progress.report({ message: 'downloading…' });
                 const installed = await installRelease({
                     storageRoot: storageRoot(context), version, file, host, platform, token,
+                    onVerified: () => { verified = true; },
                     onProgress: (received, total) => {
                         const percent = Math.floor((received / total) * 100);
                         if (percent > reported) {
@@ -165,7 +173,14 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         await context.globalState.update(choiceKey, 'download');
         const removed = removeOldVersions(storageRoot(context), version);
         if (removed.length > 0) log(`Removed downloaded app versions: ${removed.join(', ')}`);
-        log(`App ${version} (${file.name}) downloaded, SHA-256 checked, ready at ${program}`);
+        if (verified) {
+            for (const line of verifiedLogLines(offered)) log(line);
+            // Not awaited: the app starts while the notification shows.
+            void vscode.window.showInformationMessage(verifiedMessage(version), DETAILS).then((pick) => {
+                if (pick === DETAILS) logger.show();
+            });
+        }
+        log(`App ${version} (${file.name}) ready at ${program}`);
         return program;
     } catch (err: any) {
         log(`App ${version}: install failed: ${err?.message}`);

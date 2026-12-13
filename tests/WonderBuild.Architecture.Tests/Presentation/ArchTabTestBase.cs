@@ -293,6 +293,15 @@ public abstract class ArchTabTestBase : IDisposable
             return Task.FromResult(DirtyFiles);
         }
 
+        public event Action<IReadOnlyList<string>>? DirtyFilesChanged;
+
+        /// <summary>The editor pushes its unsaved files (workspace/dirtyFilesChanged).</summary>
+        public void PushDirtyFiles(params string[] files)
+        {
+            DirtyFiles = files;
+            DirtyFilesChanged?.Invoke(files);
+        }
+
         public Task<IReadOnlyList<string>> SaveAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task ShowCommitChangesAsync(ShowCommitChangesPayload payload, CancellationToken ct = default) => throw new NotSupportedException();
     }

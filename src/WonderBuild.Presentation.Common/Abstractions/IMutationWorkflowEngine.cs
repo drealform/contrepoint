@@ -43,6 +43,12 @@ public interface IMutationWorkflowEngine
     Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct = default) => ArmAsync(id, ct);
 
     /// <summary>
+    /// Why the last Arm &amp; Locate of <paramref name="id"/> found nothing in the editor (the editor's reason, e.g. the
+    /// anchor is gone), or null when it did not fail that way. Cleared by the next arm.
+    /// </summary>
+    string? LocateFailureReason(ScopedMutationId id) => null;
+
+    /// <summary>
     /// Directly applies the target mutation into the IDE file and saves it without the copy-paste flow.
     /// </summary>
     Task<bool> DirectApplyAsync(ScopedMutationId id, CancellationToken ct = default);

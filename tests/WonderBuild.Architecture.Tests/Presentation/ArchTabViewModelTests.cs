@@ -687,6 +687,36 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task A_file_reverted_in_the_editor_loses_its_Unsaved_badge_without_a_refresh()
+    {
+        var (repo, coreId) = await SeedRepoWithEngineStepAsync();
+        var actions = new StubWorkspaceActions { Connected = true, DirtyFiles = new[] { "C:\\FakeRepo\\src\\Core\\Engine.cs" } };
+        var harness = CreateHarness(enableArchDag: true, repo: repo, workspaceActions: actions);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
+        Assert.True(vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"].IsUnsaved);
+
+        // File: Revert File writes nothing to disk; the editor pushes its unsaved files instead.
+        actions.PushDirtyFiles();
+        await vm.PendingUnsavedRefresh;
+
+        Assert.Equal(2, actions.ListCalls);
+        var step = vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"];
+        Assert.False(step.IsUnsaved);
+        Assert.Equal(ArchNodeStaleness.Clean, step.Staleness);
+
+        // The same set again (another file's edit settled): nothing to evaluate.
+        actions.PushDirtyFiles();
+        await vm.PendingUnsavedRefresh;
+        Assert.Equal(2, actions.ListCalls);
+
+        // A file becomes unsaved again: the badge comes back.
+        actions.PushDirtyFiles("C:\\FakeRepo\\src\\Core\\Engine.cs");
+        await vm.PendingUnsavedRefresh;
+        Assert.True(vm.LastReport.SubsystemResults[coreId].StepResults["step:sub:src/core:engine"].IsUnsaved);
+    }
+
+    [Fact]
     public async Task UnsavedFiles_AreNotAskedWhenTheEditorIsDisconnectedOrTheFeatureIsOff_AndAFailedAnswerChangesNothing()
     {
         var (repo, coreId) = await SeedRepoWithEngineStepAsync();

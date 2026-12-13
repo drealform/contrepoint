@@ -119,20 +119,29 @@ Mac yet; reports through the **Bug or crash** issue form are welcome.
 ## Install
 
 1. **Install the extension** (publisher `drealform`):
-   - VS Code 1.128+, VSCodium, Cursor, Windsurf (a fork's Help › About shows the VS Code version it is built on):
-     **Contrepoint** in the Extensions view, or `contrepoint-vscode.vsix` from the Releases page (Extensions › … ›
-     Install from VSIX).
-   - Visual Studio 2022 17.14+: Extensions › Manage Extensions, or open `contrepoint-visualstudio.vsix` from the
-     Releases page.
+   - VS Code 1.128+: **Contrepoint** in the Extensions view, from the
+     [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=drealform.contrepoint).
+   - VSCodium, Cursor, Windsurf (a fork's Help › About shows the VS Code version it is built on): from
+     [Open VSX](https://open-vsx.org/extension/drealform/contrepoint).
+   - Visual Studio 2022 17.14+: Extensions › Manage Extensions, from the
+     [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=drealform.contrepoint-visualstudio).
+   - Or the `.vsix` from the Releases page: `contrepoint-vscode.vsix` (Extensions › … › Install from VSIX) or
+     `contrepoint-visualstudio.vsix` (open it).
 2. **Start the app:** open a folder and run **Contrepoint: Show or Open App** (**Ctrl+Alt+D** on Windows, **Cmd+Alt+D**
    on macOS, **Ctrl+Alt+Shift+D** on Linux; Tools › Contrepoint in Visual Studio). The first time, the extension shows
    which app it will download (version, size, source, SHA-256) and asks. It then downloads the app of its own version
    from the Releases page, checks the hash and starts it. On Windows it takes the small app when the .NET Desktop
    Runtime 10 or later is installed; on Linux and macOS, the cross-platform app.
+   Prefer the cross-platform app on Windows too? It is a bigger download (86 MB) but has the visual effects: set
+   `wb.appKind` to `godot` (Visual Studio: Tools › Options › Contrepoint › App).
 3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
 
-Have the app already, or built it yourself? Choose **Use an app I have** in that question, or set
-`wb.appExecutablePath` (Windows app) or `wb.godotAppExecutablePath` (cross-platform app).
+Have the app already, or built it yourself ([Building Contrepoint](docs/building.md))? Choose **Use an app I have** in
+that question, or set `wb.appExecutablePath` (Windows app) or `wb.godotAppExecutablePath` (cross-platform app).
+
+**Updates:** the extension updates through its marketplace, and the app follows it: after an update, the next
+*Show or Open App* offers the app of the new version. An app that is still running keeps its version until you close
+it ([details](docs/manual.md#the-two-apps-and-how-updates-work)).
 
 **First start:** the release files are not code-signed, so the system may ask once:
 - Windows: SmartScreen (*More info › Run anyway*).
@@ -221,7 +230,8 @@ taking our word for it.
   `checksums.sha256`, or run `gh attestation verify <file> --repo drealform/contrepoint` with the GitHub CLI.
 - **The extension checks for you:** it downloads only from this repository's Releases page and starts the app only
   when its SHA-256 matches the release's list.
-- **Or build it yourself** from the source and point the extension at your build (`wb.appExecutablePath`).
+- **Or build it yourself** from the source ([Building Contrepoint](docs/building.md)) and point the extension at
+  your build.
 - **Only these come from us:** the files on this repository's Releases page and the Contrepoint extension from the
   `drealform` publisher. A Contrepoint file from anywhere else is not ours, even if it looks the same, and we take no
   responsibility for it. Check its hash against the release before you run it.
@@ -258,56 +268,13 @@ Bugs and ideas are best as issues; security problems go privately, as [SECURITY.
 - [Vocabulary](docs/ubiquitous_language_dictionary.md): the domain words and the code that carries each.
 - [Prompt catalog](docs/prompt-catalog.md): the prompt files you can read and edit.
 - [Locator](docs/wb-locator.md): the helper an editor uses to find and check a change's target.
+- [Building Contrepoint](docs/building.md): building the apps and the extension from source, on Windows, Linux and
+  macOS; release builds; tests.
 
 ## Development
 
-### Why the source says WonderBuild
-
-WonderBuild was Contrepoint's code name. Project, folder and namespace names keep it (`WonderBuild.*`), and so do the
-names stored on your machine: the `wb.*` editor settings and the `WB_*` environment variables. Everything you see in
-the app and the editor says Contrepoint, and so do the files it reads in your workspace (`CONTREPOINT.md`, the
-`.contrepoint` folder).
-
-### Building from source (Windows)
-
-Needs the .NET 10 SDK, Node.js 18 or later with npm, and VS Code. Optional: the Godot 4.8 .NET editor for the Godot app,
-and Visual Studio 2022 with the extension development workload for Visual
-Studio extension (`scripts/build-hands-vs.ps1`).
-
-```powershell
-.\scripts\reinstall-extension.bat
-```
-
-It builds the app (Debug; pass `--release` for Release), packages the extension and installs it into VS Code. Then
-press **Ctrl+Alt+D** in VS Code.
-
-### Release builds
-
-```powershell
-dotnet publish src/WonderBuild.Brain.Wpf -p:PublishProfile=win-x64-small
-dotnet publish src/WonderBuild.Brain.Wpf -p:PublishProfile=win-x64-standalone
-.\scripts\export-godot.ps1 -Release
-node scripts/third-party-notices.js
-```
-
-The first two write the WPF app without and with .NET to `artifacts/publish/`; the third exports the Godot app to
-`artifacts/godot/`; the last regenerates [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) from the restore output.
-
-### Tests and coverage
-
-Unit tests use xUnit with `coverlet.collector`; the merged report comes from the ReportGenerator local tool
-(`.config/dotnet-tools.json`).
-
-```powershell
-dotnet tool restore
-foreach ($p in 'Core','Core.Orchestration','Architecture','Presentation','Presentation.Staging') {
-  dotnet test tests/WonderBuild.$p.Tests --collect:"XPlat Code Coverage" --settings coverlet.runsettings --results-directory artifacts/coverage/raw
-}
-dotnet reportgenerator -reports:"artifacts/coverage/raw/**/coverage.cobertura.xml" -targetdir:artifacts/coverage/report -reporttypes:"TextSummary;Html"
-```
-
-`artifacts/coverage/report/Summary.txt` has the line and branch percentages; `index.html` has the per-file view.
-`artifacts/` is git-ignored.
+To build or change Contrepoint, see [Building Contrepoint](docs/building.md). The source still uses its code name,
+WonderBuild (`WonderBuild.*` projects, `wb.*` settings); everything you see says Contrepoint.
 
 ### Contributing
 

@@ -9,10 +9,11 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { AddressInfo } from 'net';
 import {
-    ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, installFolder, installedFolders,
-    isAllowedUrl, manifestUrl, parseManifest, releaseBaseUrl, selectFile, versionsToRemove
+    DownloadOffer, ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, highestOlderVersion,
+    installFolder, installedFolders, isAllowedUrl, manifestUrl, offerDetail, offerLogLines, offerTitle, parseManifest,
+    releaseBaseUrl, releasePageUrl, selectFile, verifiedLogLines, verifiedMessage, versionsToRemove
 } from '../launcher/appRelease';
-import { downloadFile, fetchText, installRelease, installedProgram, removeOldVersions } from '../launcher/appInstall';
+import { downloadFile, fetchText, installRelease, installedProgram, previousInstalledVersion, removeOldVersions } from '../launcher/appInstall';
 import { downloadedProgram } from '../launcher/appDownload';
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
@@ -91,11 +92,76 @@ describe('the release manifest and the build this machine needs', () => {
         assert.ok(!hasDesktopRuntime({ ProgramFiles: path.join(os.tmpdir(), 'no-such-folder-contrepoint') }));
     });
 
+    it('names the highest older version as the one an update replaces', () => {
+        assert.equal(highestOlderVersion(['0.8.5', '0.9.0', '0.10.0', 'notes'], '0.9.1'), '0.9.0');
+        assert.equal(highestOlderVersion(['0.9.1', '0.10.0'], '0.9.1'), null);
+        assert.equal(highestOlderVersion([], '0.9.1'), null);
+    });
+
+    it('links the GitHub release page, not the file, and a fake release by its version folder', () => {
+        assert.equal(releasePageUrl('https://github.com/drealform/contrepoint/releases/download', '0.9.1'),
+            'https://github.com/drealform/contrepoint/releases/tag/v0.9.1');
+        assert.equal(releasePageUrl('http://localhost:9/rel/', '0.9.1'), 'http://localhost:9/rel/v0.9.1');
+    });
+
+    describe('the download question and the verified notice', () => {
+        const sha256 = 'a'.repeat(12) + 'b'.repeat(52);
+        const release = { ...manifest([{ name: 'contrepoint-wpf-win-x64-0.9.1.zip', size: 72.4 * 1024 * 1024, sha256 }]), commit: '0123456789abcdef0123456789abcdef01234567' };
+        const offer = (previousVersion: string | null, kind = 'app-wpf'): DownloadOffer => ({
+            version: '0.9.1', manifest: release,
+            file: { ...release.files[0], kind, url: 'https://github.com/drealform/contrepoint/releases/download/v0.9.1/contrepoint-wpf-win-x64-0.9.1.zip' },
+            folder: path.join('C:\\storage', 'app', '0.9.1', 'app-wpf-win-x64'),
+            releasePage: 'https://github.com/drealform/contrepoint/releases/tag/v0.9.1',
+            previousVersion
+        });
+
+        it('asks a first install as a download and an update as an update', () => {
+            assert.equal(offerTitle(offer(null)), 'Download the Contrepoint app 0.9.1?');
+            assert.equal(offerTitle(offer('0.9.0')), 'Update the Contrepoint app from 0.9.0 to 0.9.1?');
+        });
+
+        it('says only which app, version, size, the release and the checked SHA-256, in short forms', () => {
+            assert.equal(offerDetail(offer(null)), [
+                'Windows app 0.9.1, 72.4 MB.',
+                "It comes from the project's GitHub release v0.9.1 (commit 0123456).",
+                'Its SHA-256 (aaaaaaaaaaaa…) is checked before the app runs.'
+            ].join('\n'));
+            assert.match(offerDetail(offer(null, 'app-godot')), /^Cross-platform app 0\.9\.1, 72\.4 MB\./);
+            const detail = offerDetail(offer('0.9.0'));
+            for (const long of [sha256, release.commit, 'releases/download', 'storage', 'gh attestation']) {
+                assert.ok(!detail.includes(long), long);
+            }
+        });
+
+        it('logs the full addresses, folder, hash and attestation command', () => {
+            const lines = offerLogLines(offer('0.9.0')).join('\n');
+            assert.match(lines, /update from 0\.9\.0 offered/);
+            for (const full of [
+                'https://github.com/drealform/contrepoint/releases/download/v0.9.1/contrepoint-wpf-win-x64-0.9.1.zip',
+                'https://github.com/drealform/contrepoint/releases/tag/v0.9.1', release.sourceUrl,
+                path.join('C:\\storage', 'app', '0.9.1', 'app-wpf-win-x64'), sha256,
+                'gh attestation verify contrepoint-wpf-win-x64-0.9.1.zip --repo drealform/contrepoint'
+            ]) {
+                assert.ok(lines.includes(full), full);
+            }
+        });
+
+        it('says a verified download in one sentence and logs its proof', () => {
+            assert.equal(verifiedMessage('0.9.1'), 'Contrepoint 0.9.1 downloaded and verified: its SHA-256 matches the release. Starting the app…');
+            const lines = verifiedLogLines(offer(null)).join('\n');
+            for (const full of [sha256, release.commit, release.sourceUrl, 'releases/download/v0.9.1/', 'gh attestation verify']) {
+                assert.ok(lines.includes(full), full);
+            }
+        });
+    });
+
     it('keeps the current version, the one before it and every newer one', () => {
         assert.deepEqual(versionsToRemove(['0.9.0', '0.9.1', '0.8.5', '0.10.0'], '0.9.1'), ['0.8.5']);
         assert.deepEqual(versionsToRemove(['0.9.1'], '0.9.1'), []);
         // A rollback to 0.9.0 keeps 0.9.1 and 0.10.0 for the next upgrade.
         assert.deepEqual(versionsToRemove(['0.8.0', '0.8.5', '0.9.0', '0.9.1', '0.10.0'], '0.9.0'), ['0.8.0']);
+        // An empty 0.8.5 (a failed download) does not take the place of the real 0.8.0.
+        assert.deepEqual(versionsToRemove(['0.8.0', '0.8.5', '0.9.1'], '0.9.1', (v) => v !== '0.8.5'), ['0.8.5']);
     });
 
     it('lists the small WPF build only while the desktop runtime is installed, best first', () => {
@@ -179,7 +245,10 @@ describe('installing a release file from a fake release', () => {
     it('a file whose SHA-256 does not match leaves nothing behind', async () => {
         const bad = { ...file(), sha256: sha('something else') };
         await assert.rejects(
-            installRelease({ storageRoot: storage, version: '0.9.1', file: bad, host: 'godot', platform: 'linux-x64' }),
+            installRelease({
+                storageRoot: storage, version: '0.9.1', file: bad, host: 'godot', platform: 'linux-x64',
+                onVerified: () => assert.fail('not verified')
+            }),
             /does not match its SHA-256/
         );
         assert.equal(installedProgram(storage, '0.9.1', bad, 'godot', 'linux-x64'), null);
@@ -190,17 +259,23 @@ describe('installing a release file from a fake release', () => {
 
     it('follows the redirect, checks the file, unpacks it into its version folder and finds the program', async () => {
         let lastProgress = 0;
+        let verified = 0;
         const program = await installRelease({
             storageRoot: storage, version: '0.9.1', file: file(), host: 'godot', platform: 'linux-x64',
-            onProgress: (received) => { lastProgress = received; }
+            onProgress: (received) => { lastProgress = received; }, onVerified: () => { verified++; }
         });
+        assert.equal(verified, 1);
         assert.equal(path.basename(program), 'Contrepoint.Godot.x86_64');
         assert.ok(program.startsWith(installFolder(storage, '0.9.1', file())));
         assert.equal(lastProgress, archive.length);
 
         // A second install (another window) reuses it without downloading.
-        const again = await installRelease({ storageRoot: storage, version: '0.9.1', file: { ...file(), url: `${base}/missing` }, host: 'godot', platform: 'linux-x64' });
+        const again = await installRelease({
+            storageRoot: storage, version: '0.9.1', file: { ...file(), url: `${base}/missing` }, host: 'godot', platform: 'linux-x64',
+            onVerified: () => { verified++; }
+        });
         assert.equal(again, program);
+        assert.equal(verified, 1, 'a reused install is not a verified download');
     });
 
     it('a folder left without its program is replaced, not kept forever', async () => {
@@ -266,6 +341,20 @@ describe('installing a release file from a fake release', () => {
         await assert.rejects(fetchText(`${base}/nothing.json`), /HTTP 404/);
     });
 
+    it('an older version with an app in it makes the download an update; an empty one does not', () => {
+        const root = path.join(work, 'previous');
+        assert.equal(previousInstalledVersion(root, '0.9.1'), null);
+        fs.mkdirSync(path.join(root, 'app', '0.8.0', 'app-wpf-win-x64'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'app', '0.9.0'), { recursive: true }); // left empty by a failed download
+        fs.mkdirSync(path.join(root, 'app', '0.9.1', 'app-wpf-win-x64'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'app', '1.0.0', 'app-wpf-win-x64'), { recursive: true });
+        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.8.0');
+        fs.mkdirSync(path.join(root, 'app', '0.9.0', 'app-wpf-win-x64.partial-1-2'));
+        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.8.0');
+        fs.mkdirSync(path.join(root, 'app', '0.9.0', 'app-godot-win-x64'));
+        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.9.0');
+    });
+
     it('Cancel pressed while unpacking installs nothing and returns no program', async () => {
         const version = '0.9.3';
         const parent = path.dirname(installFolder(storage, version, file()));
@@ -282,8 +371,17 @@ describe('installing a release file from a fake release', () => {
 
     it('keeps only the current and the previous downloaded version', () => {
         for (const version of ['0.8.0', '0.9.0']) fs.mkdirSync(path.join(storage, 'app', version), { recursive: true });
+        fs.mkdirSync(path.join(storage, 'app', '0.9.0', 'app-godot-linux-x64'));
         assert.deepEqual(removeOldVersions(storage, '0.9.1'), ['0.8.0']);
         assert.deepEqual(fs.readdirSync(path.join(storage, 'app')).sort(), ['0.9.0', '0.9.1']);
+        // An empty folder above the kept version (a failed download) or one holding only a partial unpack goes; the
+        // version with an app stays.
+        fs.rmSync(path.join(storage, 'app', '0.9.0'), { recursive: true, force: true });
+        fs.mkdirSync(path.join(storage, 'app', '0.8.0', 'app-godot-linux-x64'), { recursive: true });
+        fs.mkdirSync(path.join(storage, 'app', '0.8.5'));
+        fs.mkdirSync(path.join(storage, 'app', '0.8.6', 'app-godot-linux-x64.partial-1-2'), { recursive: true });
+        assert.deepEqual(removeOldVersions(storage, '0.9.1').sort(), ['0.8.5', '0.8.6']);
+        assert.deepEqual(fs.readdirSync(path.join(storage, 'app')).sort(), ['0.8.0', '0.9.1']);
     });
 
     it('unpacks a Windows .zip with the system tar (Windows only)', { skip: process.platform !== 'win32' }, async () => {

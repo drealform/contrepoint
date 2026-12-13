@@ -70,6 +70,15 @@ jobs:
         run: npm ci
 
       # The Visual Studio extension's host library and its tests are not in the solution.
+      # THIRD-PARTY-NOTICES.md is generated from both apps' restore output (the build above restored them); a package
+      # update that forgot to rerun the script fails here.
+      - name: Third-party notices are current
+        run: |
+          node scripts/third-party-notices.js
+          if ($LASTEXITCODE -ne 0) { throw "node scripts/third-party-notices.js failed (exit code $LASTEXITCODE): a crash, or a licence that needs a look (exit code 2)." }
+          git diff --exit-code --ignore-cr-at-eol -- THIRD-PARTY-NOTICES.md
+          if ($LASTEXITCODE -ne 0) { throw 'THIRD-PARTY-NOTICES.md is out of date: run node scripts/third-party-notices.js after a restore and commit it.' }
+
       - name: Test Hands.Host
         run: dotnet test tests/WonderBuild.Hands.Host.Tests -c Debug --logger trx --results-directory TestResults
 

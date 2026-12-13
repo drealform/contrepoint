@@ -115,13 +115,13 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
             catch (WorkspaceUnavailableException ex)
             {
                 _logSink?.AppendLog($"[Dispatcher] Path resolution failed for '{item.FilePath}': {ex.Message}");
-                return new LocateMutationResultPayload(false);
+                return new LocateMutationResultPayload(false, Reason: ex.Message);
             }
 
             if (resolvedPath == null)
             {
                 _logSink?.AppendLog($"[Dispatcher] Path resolution failed for '{item.FilePath}': not found in the workspace.");
-                return new LocateMutationResultPayload(false);
+                return new LocateMutationResultPayload(false, Reason: $"'{item.FilePath}' was not found in the workspace.");
             }
 
             string formattedSnippet = isDeleteAction

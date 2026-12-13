@@ -291,19 +291,20 @@ public static partial class ArchSubsystemGrouping
     }
 
     /// <summary>
-    /// Saves where the user put outside cards in an opened group. Entries for cards the group no longer shows
-    /// (<paramref name="shownNodeIds"/>: its outside cards now) are dropped. Same instance when the group is absent.
+    /// Saves where the user put outside cards in an opened group: the moved ones are added or updated, every other saved
+    /// place stays. Same instance when the group is absent.
     /// </summary>
     public static WorkspaceArchitectureRecord SaveOutsidePositions(WorkspaceArchitectureRecord record, string groupId,
-        IReadOnlyDictionary<string, (double X, double Y)> moved, IReadOnlyCollection<string> shownNodeIds)
+        IReadOnlyDictionary<string, (double X, double Y)> moved)
     {
         var groups = record.SubsystemGroups ?? Array.Empty<ArchSubsystemGroup>();
         var group = groups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.OrdinalIgnoreCase));
         if (group == null || moved.Count == 0) return record;
 
-        var shown = new HashSet<string>(shownNodeIds, StringComparer.OrdinalIgnoreCase);
+        // Every other saved place stays, shown or not: a card a filter hides keeps its place for when it is shown again.
+        // A place whose card is gone is never applied; Sort clears them all.
         var kept = (group.OutsidePositions ?? Array.Empty<ArchOutsideCardPosition>())
-            .Where(p => shown.Contains(p.NodeId) && !moved.ContainsKey(p.NodeId));
+            .Where(p => !moved.ContainsKey(p.NodeId));
         var positions = kept.Concat(moved.Select(m => new ArchOutsideCardPosition(m.Key, m.Value.X, m.Value.Y)))
             .OrderBy(p => p.NodeId, StringComparer.OrdinalIgnoreCase)
             .ToList();

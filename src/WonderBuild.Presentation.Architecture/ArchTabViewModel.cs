@@ -65,6 +65,10 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
     private readonly ArchStepConnectionsBuilder _connections;
     private readonly ArchShellStateBuilder _shellBuilder;
 
+    // The editor's unsaved-file pushes (workspace/dirtyFilesChanged): a revert writes nothing to disk, so only this
+    // clears an "Unsaved" badge without another refresh.
+    private readonly IEditorWorkspaceActions? _workspaceActions;
+
     private bool _disposed;
 
     public event Action? ActivationRequested;
@@ -277,9 +281,10 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         var evaluator = stalenessEvaluator ?? new ArchStalenessEvaluator(git, peripheral);
         var level0Builder = new DeterministicLevel0Builder();
         // The Hands bridge is both the peripheral and the workspace-actions client.
+        _workspaceActions = workspaceActions ?? peripheral as IEditorWorkspaceActions;
         var services = new ArchRefreshServices(
             hostBridge, staging, peripheral, symbolSource, architectureRepo, git,
-            workspaceActions ?? peripheral as IEditorWorkspaceActions, evaluator, logSink);
+            _workspaceActions, evaluator, logSink);
 
         _store = new ArchRecordStore(dispatcher, hostBridge, architectureRepo, () => !_disposed && IsArchitectureDagEnabled);
         _exact = new ArchExactCheckCoordinator(
@@ -326,6 +331,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         _store.Committed += OnCommitted;
         _hostBridge.ScopeSelectionChanged += OnHostScopeSelectionChanged;
         _hostBridge.WorkspaceChanged += OnHostWorkspaceChanged;
+        if (_workspaceActions != null) _workspaceActions.DirtyFilesChanged += OnEditorDirtyFilesChanged;
         _settingsManager.SettingsChanged += OnSettingsChanged;
         ExtractionModelChoice.PropertyChanged += OnExtractionModelChoiceChanged;
         ArchFlowDeclutter.MinSteps = _settingsManager.Current.ArchitectureDeclutterMinSteps;
@@ -472,6 +478,15 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         });
     }
 
+    /// <summary>The re-evaluation the editor's last unsaved-file push started (tests await it).</summary>
+    internal Task PendingUnsavedRefresh { get; private set; } = Task.CompletedTask;
+
+    private void OnEditorDirtyFilesChanged(IReadOnlyList<string> files)
+    {
+        if (_disposed || !IsArchitectureDagEnabled) return;
+        PendingUnsavedRefresh = _refresh.OnUnsavedFilesChangedAsync(files);
+    }
+
     private void OnHostWorkspaceChanged()
     {
         if (_disposed) return;
@@ -518,6 +533,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         _store.Committed -= OnCommitted;
         _hostBridge.ScopeSelectionChanged -= OnHostScopeSelectionChanged;
         _hostBridge.WorkspaceChanged -= OnHostWorkspaceChanged;
+        if (_workspaceActions != null) _workspaceActions.DirtyFilesChanged -= OnEditorDirtyFilesChanged;
         _settingsManager.SettingsChanged -= OnSettingsChanged;
         ExtractionModelChoice.PropertyChanged -= OnExtractionModelChoiceChanged;
         _exact.Dispose();

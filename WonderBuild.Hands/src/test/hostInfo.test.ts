@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { mockVscode } from './setup';
 import { stub, stubSettings } from './stubs';
-import { HANDS_PROTOCOL_VERSION, handleGetHostInfo, hostKindOf } from '../commands/hostInfo';
+import { HANDS_PROTOCOL_VERSION, handleGetHostInfo, hostKindOf, onAppDescribed } from '../commands/hostInfo';
+import { HostInfoRequest } from '../ipc/types';
 import { createConfiguredRouter } from '../commands/dispatcher';
 
 describe('host/getInfo', () => {
@@ -45,6 +46,28 @@ describe('host/getInfo', () => {
     const res = await router.dispatch({ jsonrpc: '2.0', id: '1', method: 'host/getInfo' });
     assert.equal(res.error, undefined);
     assert.equal(res.result.capabilities.windowReload, true);
+  });
+
+  it('passes what the app says about itself to the listener, and null from an app that says nothing', async () => {
+    const heard: (HostInfoRequest | null)[] = [];
+    onAppDescribed((app) => heard.push(app));
+    try {
+      const router = createConfiguredRouter();
+      await router.dispatch({ jsonrpc: '2.0', id: '1', method: 'host/getInfo', params: { appVersion: '0.9.1', protocolVersion: 1, appPid: 42 } });
+      await router.dispatch({ jsonrpc: '2.0', id: '2', method: 'host/getInfo', params: null });
+    } finally {
+      onAppDescribed(null);
+    }
+    assert.deepEqual(heard, [{ appVersion: '0.9.1', protocolVersion: 1, appPid: 42 }, null]);
+  });
+
+  it('answers host/getInfo even when the listener throws', () => {
+    onAppDescribed(() => { throw new Error('boom'); });
+    try {
+      assert.equal(handleGetHostInfo(false, {}).protocolVersion, HANDS_PROTOCOL_VERSION);
+    } finally {
+      onAppDescribed(null);
+    }
   });
 
   it('disables foreground activation in automation and rejects malformed tokens', async () => {

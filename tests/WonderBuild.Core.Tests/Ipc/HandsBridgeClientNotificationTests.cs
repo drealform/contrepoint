@@ -26,6 +26,19 @@ public sealed class HandsBridgeClientNotificationTests
         Assert.Equal(isFocus ? 0 : 1, closeCount);
     }
 
+    [Fact]
+    public async Task Dispatch_DirtyFilesChanged_RaisesTheUnsavedFiles()
+    {
+        await using var client = new HandsBridgeClient();
+        IReadOnlyList<string>? received = null;
+        ((IEditorWorkspaceActions)client).DirtyFilesChanged += files => received = files;
+
+        bool handled = client.DispatchNotificationForTesting("workspace/dirtyFilesChanged", ParseJson("{\"files\":[\"C:\\\\src\\\\A.cs\"]}"));
+
+        Assert.True(handled);
+        Assert.Equal(new[] { @"C:\src\A.cs" }, received);
+    }
+
     [Theory]
     [InlineData("workspace/activeFileChanged", "{\"payload\":{\"filePath\":\"src/App.cs\",\"version\":7}}")]
     [InlineData("ACTIVE_FILE_CHANGED", "{\"filePath\":\"src/App.cs\",\"version\":7}")]

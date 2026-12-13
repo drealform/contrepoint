@@ -2,16 +2,18 @@ import * as vscode from 'vscode';
 import { contributedCommandIds, startWhenTrusted } from './restrictedMode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { createConfiguredRouter } from './commands/dispatcher';
+import { createConfiguredRouter, isAutomationWindow } from './commands/dispatcher';
 import { watchProblemsSummary } from './commands/problemsCommands';
+import { watchDirtyFiles } from './commands/dirtyFilesWatch';
 import { LanguageIndexWatch, watchLanguageIndex } from './commands/languageIndex';
 import { invalidateSymbolOutline, setHarnessFallbackHandler, setScopeMemory, warmWorkspaceSymbolCache } from './commands/workspaceCommands';
 import { showHarnessKnowledgeNotice } from './harnessKnowledgeNotice';
 import { NamedPipeServer, removeStaleUnixSocket } from './ipc/pipeServer';
 import { BrainScope, fallbackBrainScope, resolveBrainScope } from './ipc/brainScope';
-import { hostKindOf } from './commands/hostInfo';
-import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, GRACEFUL_CLOSE_TIMEOUT_MS, markBrainConnected, hasBrainEverConnected } from './launcher/brainlauncher';
-import { askBrainToClose, CLOSE_ANSWER_TIMEOUT_MS } from './launcher/closeRequest';
+import { HANDS_PROTOCOL_VERSION, handsVersion, hostKindOf, onAppDescribed } from './commands/hostInfo';
+import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, waitForProcessExit, GRACEFUL_CLOSE_TIMEOUT_MS, markBrainConnected, hasBrainEverConnected, usesUserSetApp } from './launcher/brainlauncher';
+import { askBrainToClose, CLOSE_ANSWER_TIMEOUT_MS, CloseOutcome } from './launcher/closeRequest';
+import { REOPEN_ACTION, StaleAppNotice, userSetAppWarning } from './launcher/appVersionCheck';
 import { initRepositoryContext, resetRepositoryChoice } from './repoContext';
 import { BRAIN_ATTACH_METHOD, BRAIN_STATUS_METHOD, BrainAttachReason, buildAttachRequest, controlPipePathFor, requestBrainControl } from './ipc/brainControl';
 import { mutationTracker } from './tracking/mutationTracker';
@@ -30,6 +32,8 @@ let logChannel: vscode.OutputChannel;
 let extensionContext: vscode.ExtensionContext | undefined;
 let problemsWatch: ReturnType<typeof watchProblemsSummary> | undefined;
 let languageIndexWatch: LanguageIndexWatch | undefined;
+let dirtyFilesWatch: ReturnType<typeof watchDirtyFiles> | undefined;
+let staleAppNotice: StaleAppNotice | undefined;
 let repositoryContext: { onBridgeConnected: () => Promise<void> } | undefined;
 
 /** Before falling back, the default pipe is retried briefly: a window just reloaded may still hold it for a moment. */
@@ -90,6 +94,8 @@ async function listenOn(scope: BrainScope): Promise<NamedPipeServer> {
   log(`IPC scope: pipe '${scope.pipeName}' (${scope.kind})${scope.isIsolated ? `, isolated profile '${scope.profileRoot}'` : ''}`);
   const server = new NamedPipeServer(scope.pipePath, createConfiguredRouter(), log, () => {
     markBrainConnected();
+    staleAppNotice?.connected();
+    dirtyFilesWatch?.reset();
     // Remembered per workspace: the next VS Code start warms this workspace's outline right away.
     void extensionContext?.workspaceState.update(BRAIN_USED_KEY, true);
     void warmWorkspaceSymbolCache();
@@ -169,6 +175,42 @@ async function attachToWaitingBrain(context: vscode.ExtensionContext): Promise<b
 }
 
 /**
+ * Asks the connected Brain to close (`window/closeBrain`, as Close App does). When it closes, waits for it to write its
+ * history and disconnect; only the Brain this window started is ended if it then hangs.
+ */
+async function closeConnectedBrain(server: NamedPipeServer): Promise<CloseOutcome> {
+  // The Brain asks its user first when there is work to lose and answers (see closeRequest.ts).
+  const outcome = await askBrainToClose(() => {
+    server.notify('window/closeBrain', {});
+    server.notify('CLOSE_BRAIN', {});
+  }, () => server.isConnected);
+  if (outcome === 'closing' && !(await waitForGracefulClose(() => server.isConnected, GRACEFUL_CLOSE_TIMEOUT_MS))) {
+    log(`The Brain did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending the one this window started, if any.`);
+    killBrainProcess();
+  }
+  return outcome;
+}
+
+/**
+ * Waits until the closed app is gone: its process when it said which (host/getInfo), else until its control pipe no
+ * longer answers (an older app). A second app started earlier would find the profile still held.
+ */
+async function waitUntilAppGone(appPid: number | null | undefined): Promise<void> {
+  if (appPid) {
+    if (!(await waitForProcessExit(appPid, GRACEFUL_CLOSE_TIMEOUT_MS))) log(`The app (PID ${appPid}) has not exited yet; opening it anyway.`);
+    return;
+  }
+  const scope = activeScope;
+  if (!scope) return;
+  const deadline = Date.now() + GRACEFUL_CLOSE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if ((await requestBrainControl(controlPipePathFor(scope), BRAIN_STATUS_METHOD)).kind === 'none') return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  log('The closed app still answers on its control pipe; opening it anyway.');
+}
+
+/**
  * Show or Open App / Open App (reason 'command'), and wb.autoLaunchApp at startup ('startup', so opening a window never
  * takes a Brain from another one): focus the connected Brain, else ask a running one to come here, else start one.
  */
@@ -234,11 +276,9 @@ function activateTrusted(context: vscode.ExtensionContext): void {
     const server = pipeServer;
     let leftAppRunning = false;
     if (server?.isConnected) {
-      // The Brain asks its user first when there is work to lose and answers (see closeRequest.ts).
-      const outcome = await askBrainToClose(() => {
-        server.notify('window/closeBrain', {});
-        server.notify('CLOSE_BRAIN', {});
-      }, () => server.isConnected);
+      // Closing: time to write its history and exit. Only the Brain this window started is ended if it hangs; a Brain
+      // started by hand or by another window is never killed.
+      const outcome = await closeConnectedBrain(server);
 
       if (outcome === 'cancelled') {
         log('The Brain was asked to close; its user kept it open. Still listening.');
@@ -252,13 +292,6 @@ function activateTrusted(context: vscode.ExtensionContext): void {
         vscode.window.showWarningMessage(
           `The Contrepoint app did not answer within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s, so it was left running. The extension stopped listening.`);
         return;
-      }
-
-      // Closing: time to write its history and exit. Only the Brain this window started is ended if it hangs; a Brain
-      // started by hand or by another window is never killed.
-      if (!(await waitForGracefulClose(() => server.isConnected, GRACEFUL_CLOSE_TIMEOUT_MS))) {
-        log(`The Brain did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending the one this window started, if any.`);
-        killBrainProcess();
       }
     } else {
       // Not connected: only end a Brain this window started that never connected. A Brain that already connected once
@@ -281,6 +314,48 @@ function activateTrusted(context: vscode.ExtensionContext): void {
         : 'The Contrepoint app was closed and the extension stopped listening.'
     );
   };
+
+  /**
+   * The warning's Close and reopen: closes the running app the normal way (it writes its history first; its user may
+   * cancel), waits until it is gone, then opens the app as Show or Open App (Ctrl+Alt+D) does. The pipe keeps serving.
+   */
+  const handleCloseAndReopen = async (appPid: number | null | undefined) => {
+    log('Close and reopen: asking the running app to close.');
+    const server = pipeServer;
+    if (server?.isConnected) {
+      const outcome = await closeConnectedBrain(server);
+      if (outcome === 'cancelled') {
+        void vscode.window.showInformationMessage('Contrepoint stays open: closing was cancelled in the app.');
+        return;
+      }
+      if (outcome === 'noAnswer') {
+        void vscode.window.showWarningMessage(
+          `The Contrepoint app did not answer within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s, so it was left running.`);
+        return;
+      }
+      await waitUntilAppGone(appPid);
+    }
+    await handleFocus();
+  };
+
+  // Shown once per connection, and never in automation windows (test drivers call host/getInfo without describing an app).
+  staleAppNotice = new StaleAppNotice(handsVersion, HANDS_PROTOCOL_VERSION, (message, app) => {
+    if (isAutomationWindow()) return;
+    log(message);
+    // An app the user set by path is theirs to update: reopening would start the same one, and the warning come back.
+    if (usesUserSetApp()) {
+      log('Not shown: the app is set by path in the settings.');
+      // A protocol change still matters: said without Close and reopen, which would start the same app.
+      const protocolWarning = userSetAppWarning(HANDS_PROTOCOL_VERSION, app);
+      if (protocolWarning) void vscode.window.showWarningMessage(`Contrepoint: ${protocolWarning}`);
+      return;
+    }
+    void vscode.window.showWarningMessage(message, REOPEN_ACTION).then((choice) => {
+      if (choice === REOPEN_ACTION) void handleCloseAndReopen(app?.appPid);
+    });
+  });
+  onAppDescribed((app) => staleAppNotice?.appDescribed(app));
+  context.subscriptions.push({ dispose: () => onAppDescribed(null) });
 
   context.subscriptions.push(
     // Canonical wb.* commands
@@ -338,6 +413,12 @@ function activateTrusted(context: vscode.ExtensionContext): void {
     if (pipeServer?.isConnected) pipeServer.notify('workspace/languageIndexChanged', status);
   });
   context.subscriptions.push(languageIndexWatch);
+
+  // 2e. Unsaved files for the app's Architecture map: a revert writes nothing to disk, so the app hears it from here
+  dirtyFilesWatch = watchDirtyFiles((payload) => {
+    if (pipeServer?.isConnected) pipeServer.notify('workspace/dirtyFilesChanged', payload);
+  });
+  context.subscriptions.push(dirtyFilesWatch);
 
   // 3. Mutation Tracker
 

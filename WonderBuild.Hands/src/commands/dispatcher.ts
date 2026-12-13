@@ -67,7 +67,7 @@ export function createConfiguredRouter(): CommandRouter {
   const automationWindow = isAutomationWindow();
 
   router
-    .register('host/getInfo', () => handleGetHostInfo(automationWindow))
+    .register('host/getInfo', (params) => handleGetHostInfo(automationWindow, params))
     .register('window/closeAnswer', (params) => receiveCloseAnswer(params))
     .register('editor/supportsWindowActivation', () => supportsWindowActivation(automationWindow))
     .register(['workspace/getActiveFile', 'GET_ACTIVE_FILE'], () =>

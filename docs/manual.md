@@ -81,6 +81,20 @@ code. Expect a short ramp-up in four places.
   the scope picker's last line before you send: it says what the next run will read. Keep the scope wide enough to
   include the callers and the other side of what you change (section 5).
 
+### The two apps, and how updates work
+
+* **Which app.** The extension downloads the app for your system: the Windows app (WPF) on Windows, the cross-platform
+  app (Godot) on Linux and macOS. On Windows you can pick the cross-platform app instead. It is a bigger download
+  (86 MB, against 12 MB for the Windows app, or 68 MB with .NET included) but has the visual effects. Set `wb.appKind`
+  to `godot` in VS Code, or Tools › Options › Contrepoint › App in Visual Studio.
+* **Updates.** The extension updates through its marketplace: VS Code does it on its own unless
+  `extensions.autoUpdate` is off; Visual Studio on its next restart. The app follows the extension. Each extension
+  version uses the app of its own version, offered as a download you confirm the next time you run *Show or Open App*.
+* **A running app is not interrupted.** An app that is still open keeps its version until you close it. The extension
+  warns when it is older than the extension and offers to close and reopen it.
+* **Cleanup.** Older downloads are removed, keeping one version back for a rollback. An app you set by path or built
+  yourself is never replaced, and the app itself does not check for updates.
+
 ---
 
 ## 2. Modes and editable prompts
@@ -108,7 +122,7 @@ slow reasoning model would otherwise have to work out. It narrows the context, s
 fixes the shape of every answer. A fast model is also what keeps a turn short enough to stay in flow.
 
 * **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Muse Ember 1.1, GPT-6 Luna/Terra, or
-  Qwen 4 on a fast GPU.
+  Qwen 4 on a fast GPU (as of December 2026).
 * **Plans and harder tasks:** a stronger model can pay off. Slicing a feature and designing a tricky change are where
   extra reasoning helps most.
 * **Mixing them:** one profile can use a stronger model for design (a task's Phase 1) and a faster, cheaper one for
@@ -129,7 +143,7 @@ fixes the shape of every answer. A fast model is also what keeps a turn short en
 
 **Quick add** sets a model up from two fields: pick Gemini, ChatGPT, Claude, Muse or Qwen and enter its API key. The
 profile gets the provider's endpoint, its quick model (Gemini Hydrogen, GPT-6 Luna, Claude Haiku, Muse Ember 1.1, or
-Qwen 4 on a local server at `http://127.0.0.1:8080/v1`, which needs no key) and the matching request preset. The dialog
+Qwen 4 on a local server at `http://127.0.0.1:8080/v1`, which needs no key; as of December 2026) and the matching request preset. The dialog
 opens at start while you have no profile, and from *Quick add…* in Settings → Agent Profiles; every value it sets
 stays editable there.
 

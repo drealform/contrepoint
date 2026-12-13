@@ -30,6 +30,23 @@ internal sealed class InfoBars
         await ShowBarAsync(message, isWarning, Array.Empty<string>(), cancellationToken);
     }
 
+    /// <summary>
+    /// A message with one button, such as Details, that runs <paramref name="onAction"/> when clicked. Returns once the
+    /// bar shows: nothing waits for the click. Not logged here (the caller logs the details the button shows).
+    /// </summary>
+    public async Task ShowWithActionAsync(string message, string actionLabel, Func<Task> onAction, CancellationToken cancellationToken)
+    {
+        var bar = await ShowBarAsync(message, isWarning: false, new[] { actionLabel }, cancellationToken);
+        if (bar == null) return;
+        _package.JoinableTaskFactory.RunAsync(async () =>
+        {
+#pragma warning disable VSTHRD003 // Completed by the bar's own events on the UI thread; nothing here blocks that thread.
+            string? choice = await bar.Choice.Task;
+#pragma warning restore VSTHRD003
+            if (choice == actionLabel) await onAction();
+        }).FileAndForget("Contrepoint/InfoBarAction");
+    }
+
     /// <summary>True when the user clicked <paramref name="confirmLabel"/>; false for the other button or closing the bar.</summary>
     public async Task<bool> AskAsync(string question, string confirmLabel, string declineLabel, CancellationToken cancellationToken)
     {

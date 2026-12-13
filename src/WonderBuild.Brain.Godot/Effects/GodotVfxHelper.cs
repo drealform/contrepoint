@@ -130,7 +130,7 @@ public static class GodotVfxHelper
             return;
         }
 
-        control.PivotOffset = control.Size / 2.0f;
+        CentrePivot(control);
         control.Scale = new Vector2(0.88f, 0.88f);
         control.Modulate = new Color(1f, 1f, 1f, 0f);
 
@@ -141,6 +141,98 @@ public static class GodotVfxHelper
         tween.TweenProperty(control, "modulate:a", 1.0f, durationSeconds * 0.85)
             .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
+    }
+
+    /// <summary>
+    /// Scales and turns <paramref name="control"/> about its centre from now on, also once it is laid out or resized: a
+    /// card just created has no size yet, so a pivot taken then is its top-left corner, and it would grow from there.
+    /// </summary>
+    private static void CentrePivot(Control control)
+    {
+        control.PivotOffset = control.Size / 2.0f;
+        if (control.HasMeta(PivotCentredMeta)) return;
+        control.SetMeta(PivotCentredMeta, true);
+        control.Resized += () => control.PivotOffset = control.Size / 2.0f;
+    }
+
+    private const string PivotCentredMeta = "wb_pivot_centred";
+
+    /// <summary>
+    /// A card materializing (a change new in the running Design), over <paramref name="durationSeconds"/> after
+    /// <paramref name="delaySeconds"/>: it opens out of the void. A thin seam of light appears where it will be, opens
+    /// into its full height, and its content emerges from a darkness that fades; the seam's edge fades last. No flash
+    /// and no sparks: that is the code-loaded flash. Hidden until then. With effects off it is simply shown, and null is returned.
+    /// </summary>
+    public static Tween? PlayMaterialize(Control control, double delaySeconds = 0, double durationSeconds = 0.7)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (!GodotObject.IsInstanceValid(control)) return null;
+        if (!AreEffectsEnabled)
+        {
+            control.Scale = Vector2.One;
+            control.Rotation = 0f;
+            control.Modulate = Colors.White;
+            return null;
+        }
+
+        CentrePivot(control);
+        control.Rotation = 0f;
+        control.Scale = new Vector2(0.96f, 0.02f);
+        control.Modulate = new Color(1f, 1f, 1f, 0f);
+        // The void the content emerges from, and the seam's edge over it.
+        var dark = CardLightOverlay.AddTo(control, CardLightKind.Void);
+        dark.Modulate = Colors.White;
+        var edge = CardLightOverlay.AddTo(control, CardLightKind.Edge);
+        edge.Modulate = Colors.White;
+
+        double d = durationSeconds;
+        var tween = control.CreateTween();
+        if (delaySeconds > 0) tween.TweenInterval(delaySeconds);
+        // The seam appears...
+        tween.TweenProperty(control, "modulate:a", 1f, d * 0.14)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.Out);
+        // ...and opens into the card's full height.
+        tween.TweenProperty(control, "scale", Vector2.One, d * 0.5)
+            .SetTrans(Tween.TransitionType.Expo)
+            .SetEase(Tween.EaseType.Out);
+        // The content emerges from the dark as it opens.
+        tween.Parallel().TweenProperty(dark, "modulate:a", 0f, d * 0.6).SetDelay(d * 0.12)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.InOut);
+        // The edge lingers, then fades.
+        tween.Parallel().TweenProperty(edge, "modulate:a", 0f, d * 0.4).SetDelay(d * 0.32)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.In);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(dark)) dark.QueueFree();
+            if (GodotObject.IsInstanceValid(edge)) edge.QueueFree();
+        }));
+        return tween;
+    }
+
+    /// <summary>
+    /// A change's code just arrived on its card: a flash of light over it (<see cref="CardLightOverlay"/>: a wash, a
+    /// bright edge and a glow, made for the theme) that swells and fades over <paramref name="durationSeconds"/>. Nothing
+    /// with effects off.
+    /// </summary>
+    public static Tween? PlayCodeLoadedFlash(Control control, double durationSeconds = 0.4)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (!AreEffectsEnabled || !GodotObject.IsInstanceValid(control)) return null;
+
+        var flash = CardLightOverlay.AddTo(control);
+
+        var tween = flash.CreateTween();
+        tween.TweenProperty(flash, "modulate:a", 1f, durationSeconds * 0.3)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(flash, "modulate:a", 0f, durationSeconds * 0.7)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.In);
+        tween.TweenCallback(Callable.From(flash.QueueFree));
+        return tween;
     }
 
     public static void PlayCardShake(Control control, float amplitude = 6.0f)

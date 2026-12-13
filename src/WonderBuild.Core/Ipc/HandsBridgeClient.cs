@@ -88,6 +88,9 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     public event Action<ProblemsSummaryPayload>? ProblemsSummaryChanged;
     public event Action<LanguageIndexStatusPayload?>? LanguageIndexChanged;
 
+    /// <inheritdoc/>
+    public event Action<IReadOnlyList<string>>? DirtyFilesChanged;
+
     /// <summary>The editor's last project-index check; null before one arrives and after a disconnect.</summary>
     public LanguageIndexStatusPayload? LanguageIndex => _languageIndex;
     private volatile LanguageIndexStatusPayload? _languageIndex;
@@ -108,6 +111,13 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     public HostCapabilities HostCapabilities => HostInfo.Capabilities;
 
     /// <summary>
+    /// What this app says about itself in <c>host/getInfo</c>: its version, protocol and process, so the editor can offer
+    /// to reopen an app older than the extension.
+    /// </summary>
+    internal static HostInfoRequest DescribeApp() =>
+        new(BuildInfo.GetVersion(), HandsProtocol.Version, Environment.ProcessId);
+
+    /// <summary>
     /// Asks the editor what it is and can do. A Hands without the request (or one answering without capabilities) is
     /// the VS Code extension from before it, so the legacy assumption is kept. Only cancellation propagates.
     /// </summary>
@@ -115,7 +125,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     {
         try
         {
-            var res = await _bridge.SendCommandAsync<object, HostInfoPayload>("host/getInfo", parameters: null, ct: ct).ConfigureAwait(false);
+            var res = await _bridge.SendCommandAsync<HostInfoRequest, HostInfoPayload>("host/getInfo", DescribeApp(), ct: ct).ConfigureAwait(false);
             if (res is { IsSuccess: true, Result: { HostKind: not null, Capabilities: not null } info })
             {
                 var normalized = info with
@@ -327,6 +337,10 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     [JsonRpcMethod("workspace/problemsChanged")]
     private void HandleProblemsChanged(ProblemsSummaryPayload summary) => ProblemsSummaryChanged?.Invoke(summary);
 
+    [JsonRpcMethod("workspace/dirtyFilesChanged")]
+    private void HandleDirtyFilesChanged(DirtyFilesPayload payload) =>
+        DirtyFilesChanged?.Invoke(payload?.Files ?? Array.Empty<string>());
+
     [JsonRpcMethod("workspace/languageIndexChanged")]
     private void HandleLanguageIndexChanged(LanguageIndexStatusPayload status)
     {
@@ -423,7 +437,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         if (!_bridge.IsConnected)
         {
             NotifyStatus("Cannot locate mutation: Peripheral disconnected.", false);
-            return new LocateMutationResultPayload(false);
+            return new LocateMutationResultPayload(false, Reason: "The editor is not connected.");
         }
 
         try
@@ -433,12 +447,15 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
             // An editor from before the replaced text answers { success: true } alone: located, without it.
             if (res?.IsSuccess == true) return new LocateMutationResultPayload(true, res.Result?.ReplacedText);
             LogUnusableAnswer("editor/locateMutation", res?.Error?.Message);
-            return new LocateMutationResultPayload(false);
+            // The editor's reason (e.g. the anchor is no longer in the target symbol) goes to the user with the failure.
+            return new LocateMutationResultPayload(false, Reason: string.IsNullOrWhiteSpace(res?.Error?.Message) ? "The editor gave no answer." : res!.Error!.Message);
         }
         catch (Exception ex) when (ex is not MutationConflictException)
         {
             Serilog.Log.Error(ex, "[IPC-Mutation] Exception locating mutation '{MutationId}'", payload.MutationId);
-            return new LocateMutationResultPayload(false);
+            return new LocateMutationResultPayload(false, Reason: ex is OperationCanceledException or TimeoutException
+                ? "The editor did not answer in time."
+                : ex.Message);
         }
     }
 

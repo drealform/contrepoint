@@ -134,6 +134,29 @@ public sealed class MutationWorkflowEngineTests
     }
 
     [Fact]
+    public async Task ArmAsync_WhenTheEditorFindsNothing_KeepsItsReasonForTheChangeUntilTheNextArm()
+    {
+        const string Reason = "Surgical anchor not found inside target symbol 'X' (lines 7-644).";
+        var dispatcher = new FakeMutationStagingDispatcher { StageAndLocateResult = false, LocateFailureReason = Reason };
+        var log = new TestDiagnosticsLogSink();
+        var engine = new MutationWorkflowEngine(dispatcher, log);
+        var item = CreateItem("m1");
+        var other = CreateItem("m2");
+        engine.InitializeChangeSet(new[] { item, other });
+
+        Assert.False(await engine.ArmAsync(item.Id));
+
+        Assert.Equal(Reason, engine.LocateFailureReason(item.Id));
+        Assert.Null(engine.LocateFailureReason(other.Id));
+        Assert.Equal(MutationLifecycleState.Pending, engine.Items[0].State);
+        Assert.Contains(log.Messages, m => m.Contains(Reason, StringComparison.Ordinal));
+
+        dispatcher.StageAndLocateResult = true;
+        Assert.True(await engine.ArmAsync(item.Id));
+        Assert.Null(engine.LocateFailureReason(item.Id));
+    }
+
+    [Fact]
     public async Task ArmAsync_BlockedByUnappliedFileCreation_ReturnsFalse()
     {
         var dispatcher = new FakeMutationStagingDispatcher();

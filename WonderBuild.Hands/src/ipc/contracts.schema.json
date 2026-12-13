@@ -103,6 +103,16 @@
       "required": ["hostKind", "hostName", "hostVersion", "handsVersion", "protocolVersion", "pid", "workspaceRoots", "capabilities"],
       "additionalProperties": true
     },
+    "HostInfoRequest": {
+      "type": "object",
+      "properties": {
+        "appVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "protocolVersion": {"anyOf":[{"type":"integer"},{"type":"null"}]},
+        "appPid": {"anyOf":[{"type":"integer"},{"type":"null"}]}
+      },
+      "required": [],
+      "additionalProperties": true
+    },
     "HostCapabilities": {
       "type": "object",
       "properties": {
@@ -163,7 +173,8 @@
       "type": "object",
       "properties": {
         "success": {"type":"boolean"},
-        "replacedText": {"anyOf":[{"type":"string"},{"type":"null"}]}
+        "replacedText": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "reason": {"anyOf":[{"type":"string"},{"type":"null"}]}
       },
       "required": ["success"],
       "additionalProperties": true

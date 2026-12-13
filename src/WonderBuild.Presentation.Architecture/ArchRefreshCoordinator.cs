@@ -45,6 +45,9 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     private TaskCompletionSource? _queuedRefresh;
     private volatile bool _hasLoadedOnce;
 
+    // The unsaved files (workspace-relative) the last staleness pass used; null before one asked the editor.
+    private IReadOnlySet<string>? _lastUnsavedFiles;
+
     // Drops every cache of the workspace shown before (UI thread): set by the tab, which owns the caches.
     private readonly Action _onWorkspaceReplaced;
 
@@ -618,6 +621,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
 
         string? effectiveRoot = workspaceRoot ?? record.WorkspaceRoot;
         var unsavedFiles = await TryListUnsavedFilesAsync(symbolMap, effectiveRoot, ct).ConfigureAwait(false);
+        Volatile.Write(ref _lastUnsavedFiles, unsavedFiles);
 
         var report = await _services.StalenessEvaluator.EvaluateAsync(
             enableArchitectureDag: true,
@@ -648,6 +652,38 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     }
 
     /// <summary>
+    /// The editor's set of unsaved files changed (<c>workspace/dirtyFilesChanged</c>: an edit, a save, a revert, a dirty
+    /// file closed without saving). A revert writes nothing to disk, so no other trigger would clear its "Unsaved"
+    /// badge. Staleness is evaluated again (the unsaved files are read with it) only when the set differs from the one
+    /// the shown report used; no symbol map is fetched unless a file was written since. Never throws.
+    /// </summary>
+    public Task OnUnsavedFilesChangedAsync(IReadOnlyList<string> files)
+    {
+        if (!_view.IsLive || !_view.IsArchitectureDagEnabled || !_hasLoadedOnce) return Task.CompletedTask;
+        return RunGuardedAsync("unsaved files", async token =>
+        {
+            var (record, map) = await _dispatcher.InvokeAsync(() => (_store.Current, _store.SymbolMap)).ConfigureAwait(false);
+            if (record == null) return;
+            var now = NormalizeUnsaved(files, map, record.WorkspaceRoot);
+            var used = Volatile.Read(ref _lastUnsavedFiles) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (now.SetEquals(used)) return;
+
+            await ReevaluateOnFreshFilesAsync(token).ConfigureAwait(false);
+            await _dispatcher.InvokeAsync(_view.RequestReproject).ConfigureAwait(false);
+        }, CancellationToken.None);
+    }
+
+    private static HashSet<string> NormalizeUnsaved(IEnumerable<string> files, WorkspaceSymbolMapPayload? symbolMap, string? workspaceRoot)
+    {
+        var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap?.WorkspaceRoot ?? workspaceRoot, symbolMap?.WorkspaceRoots);
+        return files
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => ArchSymbolUtilities.NormalizeRelativePath(p, roots))
+            .Where(p => p.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// The editor's unsaved files as workspace-relative paths, asked once per staleness pass so anchors edited only in
     /// unsaved buffers show as "Unsaved". Null (no call at all) when the feature is off or the editor is not
     /// connected; a failed or slow answer counts as no unsaved files.
@@ -664,12 +700,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         try
         {
             var dirty = await actions.ListDirtyFilesAsync(timeout.Token).ConfigureAwait(false);
-            var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap?.WorkspaceRoot ?? workspaceRoot, symbolMap?.WorkspaceRoots);
-            return dirty
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Select(p => ArchSymbolUtilities.NormalizeRelativePath(p, roots))
-                .Where(p => p.Length > 0)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return NormalizeUnsaved(dirty, symbolMap, workspaceRoot);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

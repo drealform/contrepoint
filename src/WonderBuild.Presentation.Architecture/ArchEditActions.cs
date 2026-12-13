@@ -148,8 +148,6 @@ internal sealed partial class ArchEditActions
                 byId.Remove(id);
             }
         }
-        var shownOutside = outside.Count == 0 ? Array.Empty<string>()
-            : (_view.ArchitectureGraph?.Vertices.OfType<ArchPortalVertex>().Select(v => v.NodeId).ToArray() ?? outside.Keys.ToArray());
 
         _store.Commit(current =>
         {
@@ -157,7 +155,7 @@ internal sealed partial class ArchEditActions
             var next = current;
             if (openGroupId != null && outside.Count > 0)
             {
-                next = ArchSubsystemGrouping.SaveOutsidePositions(next, openGroupId, outside, shownOutside);
+                next = ArchSubsystemGrouping.SaveOutsidePositions(next, openGroupId, outside);
             }
             foreach (var group in current.SubsystemGroups ?? Array.Empty<ArchSubsystemGroup>())
             {

@@ -110,6 +110,9 @@ internal sealed class FakeMutationStagingDispatcher : IMutationStagingDispatcher
     public int StageAndLocateCallCount { get; private set; }
     public int DisarmCallCount { get; private set; }
 
+    /// <summary>Why a failed locate found nothing (the editor's reason), sent with it.</summary>
+    public string? LocateFailureReason { get; set; }
+
     /// <summary>Thrown by StageAndLocateAsync when set: the editor refused the locate (a "Conflict:" error).</summary>
     public string? LocateConflictReason { get; set; }
 
@@ -148,7 +151,8 @@ internal sealed class FakeMutationStagingDispatcher : IMutationStagingDispatcher
         LastBaselineText = baselines?.SelectForSend(item.Id, item.FilePath, item.FilePath)?.Text;
         if (StageAndLocateGate != null) await StageAndLocateGate();
         DuringStageAndLocate?.Invoke(item, armSessionToken);
-        return new WonderBuild.Core.Ipc.LocateMutationResultPayload(StageAndLocateResult, StageAndLocateResult ? LocatedReplacedText : null);
+        return new WonderBuild.Core.Ipc.LocateMutationResultPayload(StageAndLocateResult, StageAndLocateResult ? LocatedReplacedText : null,
+            StageAndLocateResult ? null : LocateFailureReason);
     }
 
     public bool DirectApplyResult { get; set; } = true;

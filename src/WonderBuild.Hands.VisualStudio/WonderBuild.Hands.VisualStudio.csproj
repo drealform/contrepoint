@@ -58,6 +58,7 @@
     <VSCTCompile Include="HandsCommands.vsct" ResourceName="Menus.ctmenu" />
     <!-- The licence every copy carries (PolyForm Shield's Notices section); the manifest names it. -->
     <Content Include="..\..\LICENSE" Link="LICENSE" IncludeInVSIX="true" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\WonderBuild.Hands\images\icon.png" Link="icon.png" IncludeInVSIX="true" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--

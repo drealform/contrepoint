@@ -1,6 +1,8 @@
 /** Where log lines go: an editor's output panel, or nothing (the line is still written to the console). */
 export interface LogSink {
   appendLine(value: string): void;
+  /** Brings the log forward (an editor's output panel); a sink that cannot be shown leaves it out. */
+  show?(preserveFocus?: boolean): void;
 }
 
 class Logger {
@@ -8,6 +10,11 @@ class Logger {
 
   public init(sink: LogSink): void {
     this.sink = sink;
+  }
+
+  /** Opens the log for the user (a Details button), keeping the focus where it is. */
+  public show(): void {
+    this.sink?.show?.(true);
   }
 
   public info(scope: string, msg: string): void {

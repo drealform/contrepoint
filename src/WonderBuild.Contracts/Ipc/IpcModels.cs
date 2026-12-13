@@ -99,12 +99,14 @@ public sealed record ApplyMutationResultPayload(
 /// <summary>
 /// Returned from the peripheral when it located a mutation and armed it. <c>ReplacedText</c> on both answers: the code the
 /// change replaces or deletes, as the editor found it (Inspection Focus's Before/After); null for an insertion, a new
-/// file, or an editor that does not send it.
+/// file, or an editor that does not send it. <c>Reason</c> says why a locate failed (the editor's error, e.g. the anchor
+/// is no longer in the file); the app fills it in, the editor answers a failure with an error instead.
 /// </summary>
 [GenerateTypeScript]
 public sealed record LocateMutationResultPayload(
     [property: JsonPropertyName("success")] bool Success,
-    [property: JsonPropertyName("replacedText")] string? ReplacedText = null
+    [property: JsonPropertyName("replacedText")] string? ReplacedText = null,
+    [property: JsonPropertyName("reason")] string? Reason = null
 );
 
 /// <summary>

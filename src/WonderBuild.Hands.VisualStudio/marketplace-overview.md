@@ -22,8 +22,9 @@ where you see it happen, then checks the result.
 - **The Contrepoint app.** This extension does not include it. The first time you open it, the extension shows which
   app it would download (version, size, source and SHA-256) and asks; it then fetches the app of its own version from
   the project's [releases page](https://github.com/drealform/contrepoint/releases), checks the hash and starts it (the
-  small app when the .NET Desktop Runtime 10 or later is installed). Have one already, or built it from source? Set its
-  path in **Tools > Options > Contrepoint > App**.
+  small app when the .NET Desktop Runtime 10 or later is installed). Prefer the cross-platform app? It is a bigger
+  download (86 MB) but has the visual effects: choose it in **Tools > Options > Contrepoint > App**. Have one already,
+  or built it from source? Set its path there.
 - **A model profile** in the app's settings, such as your own API key for a model provider. The key is kept by
   Windows (DPAPI), never in a settings file, and is sent only to that provider.
 

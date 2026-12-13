@@ -54,6 +54,8 @@ public partial class StagingGraphViewNode
             _resizeRelayoutPending = false;
             ApplyMeasuredLayout(graph);
         }
+        // Every card is measured and laid out: a top edge still waiting to be kept has nothing left to keep it from.
+        if (allMeasured) _keepTop = null;
 
         foreach (var (vertex, card) in _vertexCards)
         {
@@ -114,6 +116,13 @@ public partial class StagingGraphViewNode
         _totalGraphWidth = layout.TotalWidth;
         _totalGraphHeight = layout.TotalHeight;
 
+        // A card whose content just changed keeps its top edge: the whole layout moves by what it would have moved.
+        if (_keepTop is { } keep && layout.Slots.TryGetValue(keep.Vertex, out var keptSlot) && !_userPinnedPositions.ContainsKey(keep.Vertex))
+        {
+            _layoutShiftY = keep.Top - (float)keptSlot.Y;
+        }
+        _keepTop = null;
+
         foreach (var (vertex, slot) in layout.Slots)
         {
             _layoutSizes[vertex] = new Vector2((float)slot.EstimatedWidth, (float)slot.EstimatedHeight);
@@ -121,10 +130,20 @@ public partial class StagingGraphViewNode
 
             var effectiveSlot = _userPinnedPositions.TryGetValue(vertex, out var pinnedPos)
                 ? slot with { X = pinnedPos.X, Y = pinnedPos.Y }
-                : slot;
+                : Shifted(slot);
             _activeLayoutSlots[vertex] = effectiveSlot;
             card.Position = new Vector2((float)effectiveSlot.X, (float)effectiveSlot.Y);
         }
+    }
+
+    /// <summary>A layout slot moved by the shift that keeps a changed card's top edge in place (none for the Architecture tab).</summary>
+    private VertexLayoutSlot Shifted(VertexLayoutSlot slot) =>
+        _externalGraph != null || _layoutShiftY == 0f ? slot : slot with { Y = slot.Y + _layoutShiftY };
+
+    private void ResetLayoutShift()
+    {
+        _layoutShiftY = 0f;
+        _keepTop = null;
     }
 
     private (double Width, double Height) ResolveMeasuredCardSize(IStagingVertex vertex)

@@ -31,6 +31,9 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     private bool _armInFlightSettled;
     private Guid? _disarmInFlightToken;
 
+    // Why the last Arm & Locate found nothing in the editor (the editor's reason), for the status line; under _gate.
+    private (ScopedMutationId Id, string Reason)? _lastLocateFailure;
+
     private readonly List<MutationItemState> _items = new();
 
     // INVARIANT: only the armed change's id is kept; its state and token are read from _items, so there is no second
@@ -176,8 +179,15 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     public Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct = default) =>
         OneTransitionAsync(() => ArmCoreAsync(id, bringEditorForward, ct), ct);
 
+    /// <inheritdoc/>
+    public string? LocateFailureReason(ScopedMutationId id)
+    {
+        lock (_gate) return _lastLocateFailure is { } failure && failure.Id.Equals(id) ? failure.Reason : null;
+    }
+
     private async Task<bool> ArmCoreAsync(ScopedMutationId id, bool bringEditorForward, CancellationToken ct)
     {
+        lock (_gate) _lastLocateFailure = null;
         var target = FindItem(id);
         if (target == null)
         {
@@ -211,11 +221,13 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
 
         bool staged;
         string? replacedText;
+        string? failureReason;
         try
         {
             var located = await _stagingDispatcher.StageAndLocateAsync(target, armToken, _baselines, ct, bringEditorForward);
             staged = located.Success;
             replacedText = located.ReplacedText;
+            failureReason = located.Reason;
         }
         catch (MutationConflictException ex)
         {
@@ -232,7 +244,9 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         if (!staged)
         {
             EndArmInFlight(id, armToken, restoreToken: previousToken, restore: true);
-            _logSink?.AppendLog($"[Workflow] Dispatcher failed to locate target '{target.TargetSymbol}'.");
+            string reason = string.IsNullOrWhiteSpace(failureReason) ? "The editor did not say why." : failureReason.Trim();
+            lock (_gate) _lastLocateFailure = (id, reason);
+            _logSink?.AppendLog($"[Workflow] Dispatcher failed to locate target '{target.TargetSymbol}': {reason}");
             return false;
         }
 

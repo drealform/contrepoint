@@ -47,6 +47,24 @@ export async function waitForGracefulClose(isConnected: () => boolean, timeoutMs
     return true;
 }
 
+/**
+ * Waits until the process has exited, or until the timeout: an app asked to close is gone before another is started
+ * (a second app on the same profile would find it still holding the profile). True when it exited (or none was given).
+ */
+export async function waitForProcessExit(
+    pid: number | null | undefined,
+    timeoutMs: number,
+    alive: (pid: number) => boolean = isProcessAlive
+): Promise<boolean> {
+    if (!pid) return true;
+    const deadline = Date.now() + timeoutMs;
+    while (alive(pid)) {
+        if (Date.now() >= deadline) return false;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return true;
+}
+
 export function killBrainProcess(): void {
     if (brainProcess && !brainProcess.killed) {
         brainProcess.kill();
@@ -95,6 +113,15 @@ function workspaceLaunchSource(): BrainLaunchSource {
 export function isGodotHost(source: BrainLaunchSource, platform: NodeJS.Platform = process.platform): boolean {
     if (platform !== 'win32') return true;
     return (source.get('appKind') ?? 'wpf').trim().toLowerCase() === 'godot';
+}
+
+/**
+ * The user names the app to start for the app kind in use (`wb.appExecutablePath`, or for the cross-platform app
+ * `wb.godotAppExecutablePath` / `wb.godotEditorPath`): Hands cannot update that app, so it does not warn that it is old.
+ */
+export function usesUserSetApp(source: BrainLaunchSource = workspaceLaunchSource(), platform: NodeJS.Platform = process.platform): boolean {
+    const set = (key: string) => (source.get(key) ?? '').trim().length > 0;
+    return isGodotHost(source, platform) ? set('godotAppExecutablePath') || set('godotEditorPath') : set('appExecutablePath');
 }
 
 /**

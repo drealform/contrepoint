@@ -84,7 +84,7 @@ async function getGitApi(): Promise<GitApi> {
   return exports.getAPI(1);
 }
 
-function dirtyFileDocuments(): vscode.TextDocument[] {
+export function dirtyFileDocuments(): vscode.TextDocument[] {
   return vscode.workspace.textDocuments.filter((d) => d.isDirty && d.uri.scheme === 'file');
 }
 

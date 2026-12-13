@@ -341,7 +341,9 @@ jobs:
   publish-open-vsx:
     name: Publish to Open VSX
     needs: [prepare, checksums]
-    if: github.repository == 'drealform/contrepoint'
+    # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
+    # release go ahead without it), which would skip publishing.
+    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
@@ -368,7 +370,9 @@ jobs:
   publish-vscode-marketplace:
     name: Publish to the VS Code Marketplace
     needs: [prepare, checksums]
-    if: github.repository == 'drealform/contrepoint'
+    # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
+    # release go ahead without it), which would skip publishing.
+    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
@@ -399,7 +403,9 @@ jobs:
   publish-visualstudio-marketplace:
     name: Publish to the Visual Studio Marketplace
     needs: [prepare, checksums]
-    if: github.repository == 'drealform/contrepoint'
+    # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
+    # release go ahead without it), which would skip publishing.
+    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
     runs-on: windows-latest
     timeout-minutes: 15
     environment: marketplace
@@ -420,9 +426,18 @@ jobs:
         run: |
           gh release download $env:TAG --pattern "contrepoint-visualstudio-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $vs = & $vswhere -latest -prerelease -property installationPath
-          $publisher = Join-Path $vs 'VSSDK\VisualStudioIntegration\Tools\Bin\VsixPublisher.exe'
+          # VsixPublisher from a pinned Microsoft.VSSDK.BuildTools, not the runner's Visual Studio: the one there
+          # (1.0.0's run) sent its OIDC token exchange without an api-version and failed with VsixPub0047.
+          # 18.13.1091 calls _apis/gallery/token?api-version=7.2-preview.1.
+          $sdkVersion = '18.13.1091'
+          $sdkSha256 = 'F6C274341770A5B1AE8AB12122157C37B6DF5D6E03CC44E28E9EFDB7AA737207'
+          $package = Join-Path $env:RUNNER_TEMP 'vssdk-buildtools.zip'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.vssdk.buildtools/$sdkVersion/microsoft.vssdk.buildtools.$sdkVersion.nupkg" -OutFile $package
+          $hash = (Get-FileHash $package -Algorithm SHA256).Hash
+          if ($hash -ne $sdkSha256) { throw "Microsoft.VSSDK.BuildTools $sdkVersion has SHA-256 $hash, expected $sdkSha256." }
+          $sdk = Join-Path $env:RUNNER_TEMP 'vssdk-buildtools'
+          Expand-Archive $package $sdk
+          $publisher = Join-Path $sdk 'tools\vssdk\bin\VsixPublisher.exe'
           if (-not (Test-Path $publisher)) { throw "VsixPublisher.exe not found at $publisher." }
           & $publisher publish -payload "contrepoint-visualstudio-$env:VERSION.vsix" `
             -publishManifest src/WonderBuild.Hands.VisualStudio/publishManifest.json `

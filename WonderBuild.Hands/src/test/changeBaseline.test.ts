@@ -607,7 +607,9 @@ describe('saveDroppedEdit', () => {
   });
 
   it('is false when a hook brought the old lines back next to the new ones', () => {
-    const both = edited.replace('run(label);', "const label2 = 'old label';\nrun(label);");
+    // The exact old line, next to the new one that is still there.
+    const both = edited.replace('run(label);', "const label = 'old label';\nrun(label);");
+    assert.ok(both.includes("const label = 'old label';") && both.includes("const label = 'new label';"));
     assert.equal(saveDroppedEdit(original, edited, both), false);
   });
 

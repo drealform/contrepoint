@@ -34,9 +34,10 @@ public sealed class HandsCommands : IDisposable
     private readonly ArchCallEdges _archCallEdges;
     private readonly Problems _problems;
     private readonly CommitDiff _commitDiff;
+    private readonly DirtyFilesWatch _dirtyFiles;
     private readonly Action<string> _log;
 
-    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null)
+    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null, TimeSpan? dirtyFilesDebounce = null)
     {
         _editor = editor;
         _locator = locator;
@@ -49,6 +50,7 @@ public sealed class HandsCommands : IDisposable
         _archCallEdges = new ArchCallEdges(editor, write, time);
         _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
+        _dirtyFiles = new DirtyFilesWatch(editor, (method, payload) => Notify(method, payload), dirtyFilesDebounce);
         Tracker = new MutationTracker(editor, locator, (method, payload) =>
         {
             Notify(method, payload);
@@ -67,15 +69,33 @@ public sealed class HandsCommands : IDisposable
     /// <summary>The armed change, followed until the user makes it.</summary>
     public MutationTracker Tracker { get; }
 
+    /// <summary>
+    /// Hears what the app says about itself in each host/getInfo (null from an app that sends nothing: one older than
+    /// the request's parameters), so the editor can offer to reopen an app older than this extension.
+    /// </summary>
+    public Action<HostInfoRequest?>? AppDescribed { get; set; }
+
     public void Dispose()
     {
         Tracker.Dispose();
         _problems.Dispose();
+        _dirtyFiles.Dispose();
     }
 
-    /// <summary>A Brain connected: it gets the problem counts at once (when this editor pushes them).</summary>
+    /// <summary>
+    /// A Brain connected: it gets the problem counts at once (when this editor pushes them); the unsaved files it reads
+    /// itself, so only later changes to them are pushed.
+    /// </summary>
     public async Task OnBrainConnectedAsync(CancellationToken ct)
     {
+        try
+        {
+            await _dirtyFiles.ResetAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log($"Reading the unsaved files failed: {ex.Message}");
+        }
         if (_capabilities.ProblemsPush) await _problems.PushNowAsync(ct).ConfigureAwait(false);
     }
 
@@ -205,10 +225,26 @@ public sealed class HandsCommands : IDisposable
 
     private async Task<object?> GetHostInfoAsync(RpcParams p, CancellationToken ct)
     {
+        try
+        {
+            AppDescribed?.Invoke(ReadAppDescription(p));
+        }
+        catch (Exception ex)
+        {
+            _log($"Reading the app's description failed: {ex.Message}");
+        }
         var id = _editor.Identity;
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
         return new HostInfoPayload(id.HostKind, id.HostName, id.HostVersion, id.HandsVersion, ProtocolVersion, id.Pid,
             workspace.Name, workspace.Roots, _capabilities);
+    }
+
+    /// <summary>The app's host/getInfo parameters (all optional); null when it sent none.</summary>
+    internal static HostInfoRequest? ReadAppDescription(RpcParams p)
+    {
+        if (!p.IsObject) return null;
+        int? Int(string name) => p.Get(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out int n) ? n : null;
+        return new HostInfoRequest(p.OptionalString("appVersion"), Int("protocolVersion"), Int("appPid"));
     }
 
     private async Task<object?> GetWorkspaceInfoAsync(RpcParams p, CancellationToken ct)

@@ -29,6 +29,21 @@ public sealed record HostInfoPayload(
     [property: JsonPropertyName("capabilities")] HostCapabilities Capabilities
 );
 
+/// <summary>
+/// What the Brain says about itself in <c>host/getInfo</c> (optional parameters: a Brain from before them sends none,
+/// and a Hands from before them ignores them). Hands compares the versions with its own and offers to reopen an app
+/// older than the extension.
+/// </summary>
+/// <param name="AppVersion">The app's version, e.g. "0.9.1".</param>
+/// <param name="ProtocolVersion">The Hands protocol revision the app speaks (<see cref="HandsProtocol.Version"/>).</param>
+/// <param name="AppPid">The app's process, so Hands can wait for it to exit before starting the app again.</param>
+[GenerateTypeScript]
+public sealed record HostInfoRequest(
+    [property: JsonPropertyName("appVersion")] string? AppVersion,
+    [property: JsonPropertyName("protocolVersion")] int? ProtocolVersion,
+    [property: JsonPropertyName("appPid")] int? AppPid
+);
+
 /// <summary>Editor features the Brain may rely on. A missing feature hides or replaces the Brain UI that needs it.</summary>
 /// <param name="Decorations">Highlights the armed change in the editor.</param>
 /// <param name="DiffView">Shows a commit's changes in a diff view (<c>scm/showCommitChanges</c>).</param>

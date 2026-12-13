@@ -15,6 +15,8 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
   asks. On **Download and verify** it fetches the app of its own version from the project's
   [releases page](https://github.com/drealform/contrepoint/releases), checks the hash, unpacks it and starts it:
   - **Windows 10 or 11, x64:** the Windows app; the small one when the .NET Desktop Runtime 10 or later is installed.
+    Prefer the cross-platform app? It is a bigger download (86 MB) but has the visual effects: set `wb.appKind` to
+    `godot`.
   - **Linux x64:** the cross-platform app. API keys need a Secret Service keyring (GNOME Keyring or KWallet) with
     `secret-tool`, or an environment variable.
   - **macOS (experimental, not yet run on a real Mac):** the cross-platform app (Apple Silicon and Intel).

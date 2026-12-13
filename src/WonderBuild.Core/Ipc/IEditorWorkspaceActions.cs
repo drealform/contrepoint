@@ -11,6 +11,12 @@ public interface IEditorWorkspaceActions
     /// <summary>What the connected editor can do (host/getInfo); everything when it is unknown (an older Hands).</summary>
     HostCapabilities HostCapabilities => HandsProtocol.LegacyVsCodeHost.Capabilities;
 
+    /// <summary>
+    /// The editor's set of files with unsaved edits changed (an edit, a save, a revert, a dirty file closed without
+    /// saving): the files unsaved now (absolute paths). An editor from before <c>workspace/dirtyFilesChanged</c> never raises it.
+    /// </summary>
+    event Action<IReadOnlyList<string>>? DirtyFilesChanged { add { } remove { } }
+
     /// <summary>Files with unsaved edits (absolute paths).</summary>
     Task<IReadOnlyList<string>> ListDirtyFilesAsync(CancellationToken ct = default);
 

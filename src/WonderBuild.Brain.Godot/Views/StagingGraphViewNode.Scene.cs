@@ -28,6 +28,8 @@ public partial class StagingGraphViewNode
         if (!IsInsideTree()) return;
         _rebuildQueued = false;
         if (_staleWhileHidden && !IsVisibleInTree()) return;
+        // Catching up on what changed while hidden (a switch back to this view) shows every card at once.
+        bool catchingUp = _staleWhileHidden;
         if (!_staleWhileHidden) ClearVertexCards();
         _staleWhileHidden = !IsVisibleInTree();
         if (_staleWhileHidden)
@@ -65,15 +67,23 @@ public partial class StagingGraphViewNode
             _orbitPhysicsNode.ConfigureViewportSize(Size.X > 0 ? Size.X : 1200f, Size.Y > 0 ? Size.Y : 760f);
             _orbitPhysicsNode.ApplyBrushes(StagingGraphBrushSet.Get(GetActivePalette().Theme));
             _orbitPhysicsNode.SetGraph(graph, true);
+            _orbitShown = true;
             return;
         }
 
         _orbitPhysicsNode.SetGraph(null, false);
         _nodeLayer.Visible = true;
         _edgeLayer.Visible = true;
+        if (_orbitShown)
+        {
+            _orbitShown = false;
+            HideWorldUntilFit();
+        }
 
         var mountTimer = System.Diagnostics.Stopwatch.StartNew();
-        MountVertexCards(graph);
+        // A run's phases hand over (Design to Coding) with a short gap in the generating flag: still the same run.
+        bool inRun = _isGenerating || (_generationEndedMs != 0 && Time.GetTicksMsec() - _generationEndedMs < 3000);
+        MountVertexCards(graph, materializeArrivals: inRun && !catchingUp && GodotVfxHelper.AreEffectsEnabled);
         Serilog.Log.Debug("[Graph] Rebuilt the whole graph: {Cards} cards in {Elapsed:0.0} ms.", _vertexCards.Count, mountTimer.Elapsed.TotalMilliseconds);
 
         if (_needsAutoFit && (hasAskNode || !hasLoadingNodes))
@@ -90,7 +100,14 @@ public partial class StagingGraphViewNode
     {
         ClearBlinks();
         ClearCardSubscriptions();
+        _lastMounted = new HashSet<IStagingVertex>(_vertexCards.Keys);
+        _lastMeasured = new Dictionary<IStagingVertex, Vector2>();
+        foreach (var (vertex, card) in _vertexCards)
+        {
+            if (GodotObject.IsInstanceValid(card) && card.Size.X > 1f && card.Size.Y > 1f) _lastMeasured[vertex] = card.Size;
+        }
         _vertexCards.Clear();
+        _materializing.Clear();
         _draggedVertex = null;
         _activeLayoutSlots.Clear();
         _layoutSizes.Clear();
@@ -104,20 +121,27 @@ public partial class StagingGraphViewNode
         }
     }
 
-    private void MountVertexCards(StagingGraph graph)
+    /// <param name="materializeArrivals">
+    /// A Design is running and this view is shown: a change whose card it has never shown materializes (staggered when
+    /// several arrive together) instead of popping in.
+    /// </param>
+    private void MountVertexCards(StagingGraph graph, bool materializeArrivals = false)
     {
-        var layout = CalculateViewLayout(graph, null);
+        var layout = CalculateViewLayout(graph, _lastMeasured.Count == 0 ? null : LastMeasuredSize);
         _totalGraphWidth = layout.TotalWidth;
         _totalGraphHeight = layout.TotalHeight;
 
         var palette = GetActivePalette();
         var brushes = StagingGraphBrushSet.Get(palette.Theme);
         Dictionary<string, (double X, double Y)>? newlyComputedArchPositions = null;
+        int arrivals = 0;
+        int carriedOn = 0;
+        ForgetFinishedEffects();
         foreach (var (vertex, slot) in layout.Slots)
         {
             var effectiveSlot = _userPinnedPositions.TryGetValue(vertex, out var pinnedPos)
                 ? slot with { X = pinnedPos.X, Y = pinnedPos.Y }
-                : slot;
+                : Shifted(slot);
 
             if (vertex is IArchPositionedVertex archVertex && (!archVertex.SavedX.HasValue || !archVertex.SavedY.HasValue))
             {
@@ -131,7 +155,37 @@ public partial class StagingGraphViewNode
             _layoutSizes[vertex] = new Vector2((float)slot.EstimatedWidth, (float)slot.EstimatedHeight);
 
             var card = MountVertexCard(vertex, palette, brushes, (float)effectiveSlot.EstimatedWidth, new Vector2((float)effectiveSlot.X, (float)effectiveSlot.Y));
-            GodotVfxHelper.PlayPopIn(card, 0.20);
+            // Every change shown is remembered, whether it materializes or not.
+            if (vertex is MutationVertex mut && MarkShown(mut) && materializeArrivals)
+            {
+                _pendingCodeFlash.Remove(mut);
+                double delay = Math.Min(arrivals++ * MaterializeStagger, MaterializeStaggerCap);
+                _arrivals[mut] = (Time.GetTicksMsec(), delay);
+                Materialize(card, delay);
+            }
+            else if (vertex is MutationVertex arriving && ContinueArrival(arriving, card))
+            {
+                // A rebuild while it arrived: the new card carries the arrival on from where it was.
+                carriedOn++;
+            }
+            else if (vertex is MutationVertex loaded && _pendingCodeFlash.Remove(loaded))
+            {
+                StartCodeFlash(loaded, card);
+            }
+            else if (vertex is MutationVertex flashing && ContinueCodeFlash(flashing, card))
+            {
+                // A rebuild while its code-loaded flash ran: the new card carries it on.
+            }
+            else if (!_lastMounted.Contains(vertex))
+            {
+                // Only a card that was not on screen before this rebuild pops in; the others stay put.
+                GodotVfxHelper.PlayPopIn(card, 0.20);
+            }
+        }
+
+        if (arrivals > 0 || carriedOn > 0)
+        {
+            Serilog.Log.Information("[Graph] Change cards materializing: {New} new, {CarriedOn} carried on through a rebuild.", arrivals, carriedOn);
         }
 
         if (newlyComputedArchPositions is { Count: > 0 })
@@ -143,6 +197,122 @@ public partial class StagingGraphViewNode
         // it is skipped while the edge layer is hidden or the orbit runs, and edges of the previous graph must not linger.
         _edgeLayer.BindGraphEdges(graph, _activeLayoutSlots, palette, _orientation, positionalRouting: _externalGraph != null, newScene: true);
         _edgeAnchorsDirty = true;
+    }
+
+    private const double MaterializeSeconds = 0.7;
+    private const double CodeLoadedFlashSeconds = 0.4;
+    private const double MaterializeStagger = 0.07;
+    private const double MaterializeStaggerCap = 0.42;
+
+    /// <summary>
+    /// <paramref name="mut"/>'s arrival is still running (a rebuild of the whole graph replaced its card mid-way): the
+    /// new card plays it on from the same point. False when it has none running.
+    /// </summary>
+    private bool ContinueArrival(MutationVertex mut, Control card)
+    {
+        if (!_arrivals.TryGetValue(mut, out var arrival)) return false;
+        double elapsed = (Time.GetTicksMsec() - arrival.StartedMs) / 1000.0;
+        if (elapsed >= arrival.Delay + MaterializeSeconds || !GodotVfxHelper.AreEffectsEnabled)
+        {
+            _arrivals.Remove(mut);
+            return false;
+        }
+        // Its sparks only if the replaced card had not reached them yet.
+        if (GodotVfxHelper.PlayMaterialize(card, arrival.Delay, MaterializeSeconds) is not { } tween) return false;
+        tween.CustomStep(elapsed);
+        TrackMaterializing(card, tween);
+        return true;
+    }
+
+    /// <summary>The size a card had before the last rebuild, or none (the layout estimates it).</summary>
+    private (double Width, double Height) LastMeasuredSize(IStagingVertex vertex) =>
+        _lastMeasured.TryGetValue(vertex, out var size) ? (size.X, size.Y) : (0.0, 0.0);
+
+    /// <summary>Drops arrivals and flashes that have finished: only running ones are carried through a rebuild.</summary>
+    private void ForgetFinishedEffects()
+    {
+        ulong now = Time.GetTicksMsec();
+        foreach (var (mut, arrival) in _arrivals.ToList())
+        {
+            if ((now - arrival.StartedMs) / 1000.0 >= arrival.Delay + MaterializeSeconds) _arrivals.Remove(mut);
+        }
+        foreach (var (mut, started) in _codeFlashes.ToList())
+        {
+            if ((now - started) / 1000.0 >= CodeLoadedFlashSeconds) _codeFlashes.Remove(mut);
+        }
+    }
+
+    private void StartCodeFlash(MutationVertex mut, Control card)
+    {
+        // The flash takes over from an arrival still on record: a rebuild must not replay the arrival over it.
+        _arrivals.Remove(mut);
+        if (GodotVfxHelper.PlayCodeLoadedFlash(card, CodeLoadedFlashSeconds) != null) _codeFlashes[mut] = Time.GetTicksMsec();
+    }
+
+    /// <summary>
+    /// <paramref name="mut"/>'s code-loaded flash is still running (a rebuild replaced its card): the new card plays it on
+    /// from the same point. False when none runs.
+    /// </summary>
+    private bool ContinueCodeFlash(MutationVertex mut, Control card)
+    {
+        if (!_codeFlashes.TryGetValue(mut, out var started)) return false;
+        double elapsed = (Time.GetTicksMsec() - started) / 1000.0;
+        if (elapsed >= CodeLoadedFlashSeconds)
+        {
+            _codeFlashes.Remove(mut);
+            return false;
+        }
+        if (GodotVfxHelper.PlayCodeLoadedFlash(card, CodeLoadedFlashSeconds) is not { } tween) return false;
+        tween.CustomStep(elapsed);
+        return true;
+    }
+
+    /// <summary>Remembers that <paramref name="mut"/>'s card was shown; true the first time.</summary>
+    private bool MarkShown(MutationVertex mut)
+    {
+        if (_shownMutations.TryGetValue(mut, out _)) return false;
+        _shownMutations.AddOrUpdate(mut, true);
+        return true;
+    }
+
+    private void Materialize(Control card, double delay)
+    {
+        if (GodotVfxHelper.PlayMaterialize(card, delay, MaterializeSeconds) is { } tween) TrackMaterializing(card, tween);
+    }
+
+    /// <summary>Keeps <paramref name="tween"/> as <paramref name="card"/>'s arrival until it finishes.</summary>
+    private void TrackMaterializing(Control card, Tween tween)
+    {
+        _materializing[card] = tween;
+        // Only while the card still maps to this tween: a replaced card's new arrival is not dropped by the old one.
+        tween.Finished += () =>
+        {
+            if (_materializing.TryGetValue(card, out var current) && ReferenceEquals(current, tween)) _materializing.Remove(card);
+        };
+    }
+
+    /// <summary>
+    /// Another task is shown (its cards were just mounted, before any of them is drawn): they are not new in this run,
+    /// so any card still materializing is shown at once.
+    /// </summary>
+    private void SettleMaterializing()
+    {
+        foreach (var (card, tween) in _materializing)
+        {
+            if (GodotObject.IsInstanceValid(tween)) tween.Kill();
+            if (!GodotObject.IsInstanceValid(card)) continue;
+            card.Scale = Vector2.One;
+            card.Rotation = 0f;
+            card.Modulate = Colors.White;
+            CardLightOverlay.RemoveFrom(card);
+        }
+        _materializing.Clear();
+        _arrivals.Clear();
+        _codeFlashes.Clear();
+        ResetLayoutShift();
+        // A flash pending for the task left behind is not played on the one now shown. (It survives a rebuild of the
+        // same task: the code may arrive while the whole graph is redrawn.)
+        _pendingCodeFlash.Clear();
     }
 
     /// <summary>Builds the card of <paramref name="vertex"/>, puts it on the node layer and files its teardowns under the vertex.</summary>
@@ -221,9 +391,15 @@ public partial class StagingGraphViewNode
     {
         var old = _vertexCards[mut];
         var position = old.Position;
+        // Its content changes (and so may its height): the next measured layout keeps its top edge where it is.
+        _keepTop = (mut, position.Y);
         var oldSize = old.Size;
         int index = old.GetIndex();
         if (ReferenceEquals(_draggedVertex, mut)) _draggedVertex = null;
+
+        // A card replaced while it materializes: the new one picks up where it was and finishes the arrival quickly.
+        bool wasMaterializing = _materializing.Remove(old, out var arrival) && GodotObject.IsInstanceValid(arrival) && arrival.IsRunning();
+        var (arrivalScale, arrivalModulate) = (old.Scale, old.Modulate);
 
         RunTeardowns(mut);
         _nodeLayer.RemoveChild(old);
@@ -234,6 +410,9 @@ public partial class StagingGraphViewNode
         _layoutSizes[mut] = new Vector2((float)estimatedWidth, (float)estimatedHeight);
         var card = MountVertexCard(mut, palette, brushes, (float)estimatedWidth, position);
         _nodeLayer.MoveChild(card, Math.Min(index, _nodeLayer.GetChildCount() - 1));
+        // Its code just arrived: the card flashes (and ends any arrival still running); else an arrival carries on.
+        if (_pendingCodeFlash.Remove(mut)) StartCodeFlash(mut, card);
+        else if (wasMaterializing) FinishMaterializing(card, arrivalScale, arrivalModulate);
 
         if (_pendingStateEffects.Remove(mut, out var state))
         {
@@ -269,6 +448,21 @@ public partial class StagingGraphViewNode
             ? card.GetGlobalTransformWithCanvas() * (card.Size / 2f)
             : viewportCenter;
         CathodeRaySunshine.Play(this, origin);
+    }
+
+    private void FinishMaterializing(Control card, Vector2 scale, Color modulate)
+    {
+        card.PivotOffset = card.Size / 2.0f;
+        card.Scale = scale;
+        card.Modulate = modulate;
+        var tween = card.CreateTween().SetParallel();
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(card)) card.PivotOffset = card.Size / 2.0f;
+        }));
+        tween.TweenProperty(card, "scale", Vector2.One, MaterializeSeconds * 0.5).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(card, "modulate", Colors.White, MaterializeSeconds * 0.5).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+        TrackMaterializing(card, tween);
     }
 
     private void RunTeardowns(IStagingVertex vertex)
@@ -448,6 +642,12 @@ public partial class StagingGraphViewNode
                     _pendingStateEffects.Remove(mut);
                 }
                 _lastAppliedMs = mut.State == MutationState.Applied ? Time.GetTicksMsec() : 0;
+            }
+
+            // Its code arrived (a synthesis or a load finished): the refreshed card flashes.
+            if (e.PropertyName == nameof(MutationVertex.ReplacementCode) && !string.IsNullOrWhiteSpace(mut.ReplacementCode))
+            {
+                _pendingCodeFlash.Add(mut);
             }
 
             // A rejection finishing the task is no apply.

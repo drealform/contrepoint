@@ -209,16 +209,18 @@ public static class AppRelease
 
     /// <summary>
     /// Version folders to delete after <paramref name="installed"/> was installed: the versions below it, but the
-    /// highest of them. Newer versions are kept, so a rollback to an older extension does not delete the build the
-    /// user gets back on upgrading. Folders that are not versions are never named.
+    /// highest of them that holds an app (<paramref name="hasApp"/>; a folder left empty by a failed download is not
+    /// kept in place of a real app). Newer versions are kept, so a rollback to an older extension does not delete the
+    /// build the user gets back on upgrading. Folders that are not versions are never named.
     /// </summary>
-    public static IReadOnlyList<string> VersionsToRemove(IEnumerable<string> versionFolders, string installed)
+    public static IReadOnlyList<string> VersionsToRemove(IEnumerable<string> versionFolders, string installed, Func<string, bool>? hasApp = null)
     {
         var older = versionFolders
             .Where(v => TryParseVersion(v, out _) && v != installed && CompareVersions(v, installed) < 0)
             .OrderBy(v => v, VersionComparer.Instance)
             .ToList();
-        return older.Take(Math.Max(0, older.Count - 1)).ToList();
+        string? keep = older.LastOrDefault(v => hasApp?.Invoke(v) ?? true);
+        return older.Where(v => v != keep).ToList();
     }
 
     /// <summary>Semantic version order (major.minor.patch, a pre-release below its release); ordinal for anything unparsable.</summary>
@@ -260,22 +262,80 @@ public static class AppRelease
 
     public static string FormatSize(long bytes) => (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
 
-    /// <summary>The question asked before the first download of a version: what, from where, to where, and how to check it.</summary>
-    public static string Question(AppManifest manifest, AppReleaseFile file, string fileUrl, string targetFolder) =>
-        string.Join(Environment.NewLine, new[]
-        {
-            $"Contrepoint {manifest.Version} needs its app, which is not on this computer yet.",
-            "",
-            $"Build: {Describe(file)}",
-            $"From: {fileUrl}",
-            $"Source: {manifest.SourceUrl}",
-            $"To: {targetFolder}",
-            $"SHA-256 (checked after download): {file.Sha256}",
-            $"Check its origin: gh attestation verify {file.Name} --repo {manifest.Repository}",
-            $"How to build it: {ReadmeUrl(manifest)}",
-        });
+    /// <summary>What the user sees: the Windows or the cross-platform app.</summary>
+    public static string AppName(AppReleaseFile file) => file.Kind == KindGodot ? "Cross-platform app" : "Windows app";
 
-    public static string ReadmeUrl(AppManifest manifest) => $"https://github.com/{manifest.Repository}#readme";
+    public static string ShortCommit(string commit) => commit.Length > 7 ? commit.Substring(0, 7) : commit;
+
+    public static string ShortSha256(string sha256) => sha256.Length > 12 ? sha256.Substring(0, 12) : sha256;
+
+    /// <summary>
+    /// The release page of a version: <c>…/releases/tag/v&lt;version&gt;</c> for a GitHub release address, else the
+    /// version folder of the release address (a fake release in tests, a draft). Built from the address the files come
+    /// from, not from the manifest.
+    /// </summary>
+    public static string ReleasePageUrl(string baseUrl, string version)
+    {
+        const string download = "/releases/download";
+        string trimmed = baseUrl.TrimEnd('/');
+        return trimmed.EndsWith(download, StringComparison.Ordinal)
+            ? $"{trimmed.Substring(0, trimmed.Length - "/download".Length)}/tag/{Tag(version)}"
+            : $"{trimmed}/{Tag(version)}";
+    }
+
+    /// <summary>The highest version folder below <paramref name="current"/>, or null: an older app makes the download an update.</summary>
+    public static string? HighestOlderVersion(IEnumerable<string> versionFolders, string current) =>
+        versionFolders.Where(v => TryParseVersion(v, out _) && CompareVersions(v, current) < 0)
+            .OrderByDescending(v => v, VersionComparer.Instance)
+            .FirstOrDefault();
+
+    /// <summary>The question's title: an update names both versions.</summary>
+    public static string OfferTitle(string version, string? previousVersion) => previousVersion != null
+        ? $"Update the Contrepoint app from {previousVersion} to {version}?"
+        : $"Download the Contrepoint app {version}?";
+
+    /// <summary>The question's text: only what the user decides on. The rest goes to the log (<see cref="OfferLogLines"/>).</summary>
+    public static string OfferSummary(AppManifest manifest, AppReleaseFile file)
+    {
+        string commit = ShortCommit(manifest.Commit);
+        return string.Join(Environment.NewLine, new[]
+        {
+            $"{AppName(file)} {manifest.Version}, {FormatSize(file.Size)}.",
+            $"It comes from the project's GitHub release {Tag(manifest.Version)}{(commit.Length > 0 ? $" (commit {commit})" : "")}.",
+            $"Its SHA-256 ({ShortSha256(file.Sha256)}…) is checked before the app runs.",
+        });
+    }
+
+    /// <summary>The full details of an offer, for the log when the question opens.</summary>
+    public static IReadOnlyList<string> OfferLogLines(AppManifest manifest, AppReleaseFile file, string fileUrl, string releasePage, string targetFolder, string? previousVersion) => new[]
+    {
+        $"App {manifest.Version}: {(previousVersion != null ? $"update from {previousVersion} offered" : "download offered")}: {Describe(file)}",
+        $"  File: {fileUrl}",
+        $"  Release: {releasePage}",
+        $"  Source: {manifest.SourceUrl}",
+        $"  Saved in: {targetFolder}",
+        $"  SHA-256: {file.Sha256}",
+        $"  To check where it was built: {AttestationCommand(manifest, file)}",
+        $"  How to build it: {BuildGuideUrl(manifest)}",
+    };
+
+    /// <summary>Said while the app starts, right after a download whose SHA-256 matched.</summary>
+    public static string VerifiedMessage(string version) =>
+        $"Contrepoint {version} downloaded and verified: its SHA-256 matches the release. Starting the app…";
+
+    /// <summary>The full details of a verified download, for the log.</summary>
+    public static IReadOnlyList<string> VerifiedLogLines(AppManifest manifest, AppReleaseFile file, string fileUrl) => new[]
+    {
+        $"App {manifest.Version} downloaded and verified: its SHA-256 matches the release.",
+        $"  SHA-256: {file.Sha256}",
+        $"  Source commit: {manifest.Commit} ({manifest.SourceUrl})",
+        $"  Downloaded from: {fileUrl}",
+        $"  To check where it was built: {AttestationCommand(manifest, file)}",
+    };
+
+    public static string AttestationCommand(AppManifest manifest, AppReleaseFile file) => $"gh attestation verify {file.Name} --repo {manifest.Repository}";
+
+    public static string BuildGuideUrl(AppManifest manifest) => $"https://github.com/{manifest.Repository}/blob/main/docs/building.md";
 
     internal static bool IsPlainFileName(string name) =>
         name.Length > 0 && name != "." && name != ".." && name.IndexOfAny(new[] { '/', '\\', ':' }) < 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;

@@ -195,6 +195,75 @@ public sealed class BrainLauncher
     }
 
     /// <summary>
+    /// Waits until the process has exited, or until <paramref name="timeout"/>: an app asked to close is gone before
+    /// another is started (a second app on the same profile would find it still holding the profile). True when it
+    /// exited, or when no process was given.
+    /// </summary>
+    public static async Task<bool> WaitForProcessExitAsync(int? pid, TimeSpan timeout, CancellationToken ct, Func<int, bool>? isAlive = null)
+    {
+        if (pid is not int id || id <= 0) return true;
+        var alive = isAlive ?? IsProcessAlive;
+        var clock = Stopwatch.StartNew();
+        while (alive(id))
+        {
+            if (clock.Elapsed >= timeout) return false;
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The fallback for an app too old to send its process ID: waits until no Contrepoint app process (Windows app or
+    /// cross-platform app) runs, or until <paramref name="timeout"/>. An app on another profile only makes this wait the
+    /// full timeout; the caller then goes ahead as before. True when none runs.
+    /// </summary>
+    public static async Task<bool> WaitForAppProcessesExitAsync(TimeSpan timeout, CancellationToken ct, Func<bool>? anyRunning = null)
+    {
+        var running = anyRunning ?? AnyAppProcessRunning;
+        var clock = Stopwatch.StartNew();
+        while (running())
+        {
+            if (clock.Elapsed >= timeout) return false;
+            await Task.Delay(100, ct).ConfigureAwait(false);
+        }
+        return true;
+    }
+
+    private static bool AnyAppProcessRunning()
+    {
+        foreach (var program in new[] { AppRelease.WpfProgram, AppRelease.GodotProgram })
+        {
+            var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(program));
+            try
+            {
+                if (processes.Length > 0) return true;
+            }
+            finally
+            {
+                foreach (var process in processes) process.Dispose();
+            }
+        }
+        return false;
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false; // no such process
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return true; // there, but not ours to inspect
+        }
+    }
+
+    /// <summary>
     /// Ends the Brain this window started, if it is still running: a Brain that said it was closing and then hung. A
     /// Brain started by hand or by another window is never ended.
     /// </summary>

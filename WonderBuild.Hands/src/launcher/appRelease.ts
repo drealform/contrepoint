@@ -145,7 +145,7 @@ export function selectFile(manifest: ReleaseManifest, host: AppHost, platform: A
 }
 
 export function describeFile(file: ReleaseFile): string {
-    const megabytes = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+    const megabytes = formatSize(file.size);
     switch (file.kind) {
         case 'app-wpf-small': return `Windows app (WPF), small: needs the .NET Desktop Runtime ${SMALL_BUILD_RUNTIME_MAJOR} or later — ${megabytes}`;
         case 'app-wpf': return `Windows app (WPF), .NET included — ${megabytes}`;
@@ -194,19 +194,141 @@ function walk(folder: string, depth: number): { name: string; full: string; isDi
     return found;
 }
 
-function compareVersions(a: string, b: string): number {
-    const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
-    const pb = b.split('.').map((n) => Number.parseInt(n, 10) || 0);
-    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-        const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+/**
+ * Orders versions as semantic versions: the numbers first, then a pre-release below its release (1.0.1-rc.1 < 1.0.1).
+ * Build metadata (+commit) is ignored.
+ */
+export function compareVersions(a: string, b: string): number {
+    const split = (v: string) => {
+        const core = v.trim().split('+')[0];
+        const dash = core.indexOf('-');
+        const numbers = (dash >= 0 ? core.slice(0, dash) : core).split('.').map((n) => Number.parseInt(n, 10) || 0);
+        return { numbers, pre: dash >= 0 ? core.slice(dash + 1) : null };
+    };
+    const pa = split(a);
+    const pb = split(b);
+    for (let i = 0; i < Math.max(pa.numbers.length, pb.numbers.length); i++) {
+        const diff = (pa.numbers[i] ?? 0) - (pb.numbers[i] ?? 0);
         if (diff !== 0) return diff;
     }
-    return 0;
+    if (pa.pre === pb.pre) return 0;
+    if (pa.pre === null) return 1;
+    if (pb.pre === null) return -1;
+    // As semantic versions (and AppRelease.CompareVersions in C#): part by part, numbers as numbers and below words,
+    // so rc.2 < rc.10; more parts above fewer when the rest is equal.
+    const xs = pa.pre.split('.');
+    const ys = pb.pre.split('.');
+    for (let i = 0; i < Math.min(xs.length, ys.length); i++) {
+        const xn = /^\d+$/.test(xs[i]);
+        const yn = /^\d+$/.test(ys[i]);
+        const c = xn && yn ? Number(xs[i]) - Number(ys[i]) : xn ? -1 : yn ? 1 : xs[i] < ys[i] ? -1 : xs[i] > ys[i] ? 1 : 0;
+        if (c !== 0) return c;
+    }
+    return xs.length - ys.length;
 }
 
-/** The downloaded versions to delete: all but the current one and the highest one below it. */
-export function versionsToRemove(installed: string[], current: string): string[] {
-    // Only older versions: a rollback to an older extension keeps the newer build for when the user upgrades again.
+/**
+ * The downloaded versions to delete: the older ones, but the highest older one that holds an app (`hasApp`; a folder
+ * left empty by a failed download is not kept in place of a real app). Newer versions are kept: a rollback to an older
+ * extension keeps the newer build for when the user upgrades again.
+ */
+export function versionsToRemove(installed: string[], current: string, hasApp: (version: string) => boolean = () => true): string[] {
     const older = installed.filter((v) => v !== current && compareVersions(v, current) < 0).sort(compareVersions);
-    return older.slice(0, -1);
+    const withApp = older.filter(hasApp);
+    const keepPrevious = withApp.length > 0 ? withApp[withApp.length - 1] : undefined;
+    return older.filter((v) => v !== keepPrevious);
+}
+
+/** The highest downloaded version below `current`, or null: an older app means the download is an update. */
+export function highestOlderVersion(installed: string[], current: string): string | null {
+    const older = installed.filter((v) => /^\d+\.\d+\.\d+/.test(v) && compareVersions(v, current) < 0).sort(compareVersions);
+    return older.length > 0 ? older[older.length - 1] : null;
+}
+
+/** What the user sees: the Windows or the cross-platform app. */
+export function appName(file: ReleaseFile): string {
+    return file.kind === 'app-godot' ? 'Cross-platform app' : 'Windows app';
+}
+
+export function shortCommit(commit: string): string {
+    return commit.slice(0, 7);
+}
+
+export function shortSha256(sha256: string): string {
+    return sha256.slice(0, 12);
+}
+
+/**
+ * The release page of a version: `…/releases/tag/v<version>` for a GitHub release address, else the version folder of
+ * the release address (a fake release in tests, a draft). Built from the address the files come from, not the manifest.
+ */
+export function releasePageUrl(baseUrl: string, version: string): string {
+    const base = baseUrl.replace(/\/+$/, '');
+    return base.endsWith('/releases/download') ? `${base.slice(0, -'/download'.length)}/tag/v${version}` : `${base}/v${version}`;
+}
+
+/** The download offered to the user, with all it needs for the question and the log. */
+export interface DownloadOffer {
+    version: string;
+    manifest: ReleaseManifest;
+    /** The file to download, with its link built from the release address (see fileUrl). */
+    file: ReleaseFile;
+    folder: string;
+    releasePage: string;
+    /** The highest older version already downloaded, or null for a first install. */
+    previousVersion: string | null;
+}
+
+/** The question's title: an update names both versions. */
+export function offerTitle(offer: DownloadOffer): string {
+    return offer.previousVersion
+        ? `Update the Contrepoint app from ${offer.previousVersion} to ${offer.version}?`
+        : `Download the Contrepoint app ${offer.version}?`;
+}
+
+/** The question's text: only what the user decides on. The rest goes to the log (offerLogLines). */
+export function offerDetail(offer: DownloadOffer): string {
+    const commit = shortCommit(offer.manifest.commit ?? '');
+    return [
+        `${appName(offer.file)} ${offer.version}, ${formatSize(offer.file.size)}.`,
+        `It comes from the project's GitHub release v${offer.version}${commit ? ` (commit ${commit})` : ''}.`,
+        `Its SHA-256 (${shortSha256(offer.file.sha256)}…) is checked before the app runs.`
+    ].join('\n');
+}
+
+/** The full details of an offer, for the log when the question opens. */
+export function offerLogLines(offer: DownloadOffer): string[] {
+    return [
+        `App ${offer.version}: ${offer.previousVersion ? `update from ${offer.previousVersion} offered` : 'download offered'}: ${describeFile(offer.file)}`,
+        `  File: ${offer.file.url}`,
+        `  Release: ${offer.releasePage}`,
+        `  Source: ${offer.manifest.sourceUrl}`,
+        `  Saved in: ${offer.folder}`,
+        `  SHA-256: ${offer.file.sha256}`,
+        `  To check where it was built: ${attestationCommand(offer)}`
+    ];
+}
+
+/** Said while the app starts, right after a download whose SHA-256 matched. */
+export function verifiedMessage(version: string): string {
+    return `Contrepoint ${version} downloaded and verified: its SHA-256 matches the release. Starting the app…`;
+}
+
+/** The full details of a verified download, for the log. */
+export function verifiedLogLines(offer: DownloadOffer): string[] {
+    return [
+        `App ${offer.version} downloaded and verified: its SHA-256 matches the release.`,
+        `  SHA-256: ${offer.file.sha256}`,
+        `  Source commit: ${offer.manifest.commit} (${offer.manifest.sourceUrl})`,
+        `  Downloaded from: ${offer.file.url}`,
+        `  To check where it was built: ${attestationCommand(offer)}`
+    ];
+}
+
+function attestationCommand(offer: DownloadOffer): string {
+    return `gh attestation verify ${offer.file.name} --repo ${offer.manifest.repository}`;
+}
+
+function formatSize(bytes: number): string {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

@@ -125,8 +125,45 @@ public sealed class AppInstallerTests : IDisposable
         var removed = AppRelease.VersionsToRemove(new[] { "0.7.0", "0.8.0", "0.8.1-beta.2", "0.9.0", "1.0.0", "notes", ".partial-x" }, "0.9.0");
         Assert.Equal(new[] { "0.7.0", "0.8.0" }, removed);
         Assert.Empty(AppRelease.VersionsToRemove(new[] { "0.9.0", "1.0.0" }, "0.9.0"));
+        // An empty 0.8.5 (a failed download) does not take the place of the real 0.8.0.
+        Assert.Equal(new[] { "0.8.5" }, AppRelease.VersionsToRemove(new[] { "0.8.0", "0.8.5", "0.9.0" }, "0.9.0", v => v != "0.8.5"));
         Assert.True(AppRelease.CompareVersions("0.9.0-rc.1", "0.9.0") < 0);
         Assert.True(AppRelease.CompareVersions("0.10.0", "0.9.0") > 0);
+    }
+
+    [Fact]
+    public void The_question_says_only_what_the_user_decides_on_and_the_log_has_the_rest()
+    {
+        string sha = new string('a', 12) + new string('b', 52);
+        var manifest = new AppManifest(1, "0.9.1", "v0.9.1", "0123456789abcdef0123456789abcdef01234567", "drealform/contrepoint",
+            "https://github.com/drealform/contrepoint/releases/tag/v0.9.1",
+            "https://github.com/drealform/contrepoint/tree/0123456789abcdef0123456789abcdef01234567", Array.Empty<AppReleaseFile>());
+        var file = new AppReleaseFile("contrepoint-wpf-win-x64-0.9.1.zip", AppRelease.KindWpf, "win-x64", null, (long)(72.4 * 1024 * 1024), sha, "");
+        string fileUrl = AppRelease.FileUrl(AppRelease.DefaultBaseUrl, "0.9.1", file.Name);
+        string releasePage = AppRelease.ReleasePageUrl(AppRelease.DefaultBaseUrl, "0.9.1");
+
+        Assert.Equal("https://github.com/drealform/contrepoint/releases/tag/v0.9.1", releasePage);
+        Assert.Equal("http://localhost:9/rel/v0.9.1", AppRelease.ReleasePageUrl("http://localhost:9/rel/", "0.9.1"));
+        Assert.Equal("Download the Contrepoint app 0.9.1?", AppRelease.OfferTitle("0.9.1", null));
+        Assert.Equal("Update the Contrepoint app from 0.9.0 to 0.9.1?", AppRelease.OfferTitle("0.9.1", "0.9.0"));
+        Assert.Equal(string.Join(Environment.NewLine,
+            "Windows app 0.9.1, 72.4 MB.",
+            "It comes from the project's GitHub release v0.9.1 (commit 0123456).",
+            "Its SHA-256 (aaaaaaaaaaaa…) is checked before the app runs."), AppRelease.OfferSummary(manifest, file));
+        Assert.StartsWith("Cross-platform app 0.9.1,", AppRelease.OfferSummary(manifest, file with { Kind = AppRelease.KindGodot }));
+
+        string logged = string.Join("\n", AppRelease.OfferLogLines(manifest, file, fileUrl, releasePage, @"C:\storage\app\0.9.1\app-wpf-win-x64", "0.9.0"));
+        foreach (string full in new[] { fileUrl, releasePage, manifest.SourceUrl, @"C:\storage\app\0.9.1\app-wpf-win-x64", sha, "gh attestation verify contrepoint-wpf-win-x64-0.9.1.zip --repo drealform/contrepoint", "update from 0.9.0" })
+        {
+            Assert.Contains(full, logged);
+        }
+
+        Assert.Equal("Contrepoint 0.9.1 downloaded and verified: its SHA-256 matches the release. Starting the app…", AppRelease.VerifiedMessage("0.9.1"));
+        string verified = string.Join("\n", AppRelease.VerifiedLogLines(manifest, file, fileUrl));
+        foreach (string full in new[] { sha, manifest.Commit, manifest.SourceUrl, fileUrl, "gh attestation verify" }) Assert.Contains(full, verified);
+
+        Assert.Equal("0.9.0", AppRelease.HighestOlderVersion(new[] { "0.8.5", "0.9.0", "0.10.0", "notes" }, "0.9.1"));
+        Assert.Null(AppRelease.HighestOlderVersion(new[] { "0.9.1", "1.0.0" }, "0.9.1"));
     }
 
     [Fact]
@@ -160,21 +197,30 @@ public sealed class AppInstallerTests : IDisposable
         server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip))));
         server.Redirect($"/v{Version}/{name}", $"/cdn/{name}");
         server.Add($"/cdn/{name}", zip);
-        Directory.CreateDirectory(Path.Combine(_root, "app", "0.7.0"));
-        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.0"));
-        using var installer = new AppInstaller(Version, _root, server.BaseUrl, _ => { }, hasDesktopRuntime: () => false);
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.7.0", "app-wpf-win-x64"));
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.0", "app-wpf-win-x64"));
+        var log = new List<string>();
+        using var installer = new AppInstaller(Version, _root, server.BaseUrl, log.Add, hasDesktopRuntime: () => false);
 
         int asked = 0;
         var result = await installer.ProvideAsync("wpf", (offer, _) =>
         {
             asked++;
-            Assert.Contains($"gh attestation verify {name} --repo drealform/contrepoint", offer.Question);
-            Assert.Contains(Sha(zip), offer.Question);
-            Assert.Contains(Path.Combine(_root, "app", Version, "app-wpf-win-x64"), offer.Question);
+            Assert.Equal("Update the Contrepoint app from 0.8.0 to 0.9.0?", offer.Title);
+            Assert.DoesNotContain(Sha(zip), offer.Summary);
+            Assert.Contains(Sha(zip).Substring(0, 12) + "…", offer.Summary);
+            // The full details are in the log once the question is asked.
+            string logged = string.Join("\n", log);
+            Assert.Contains($"gh attestation verify {name} --repo drealform/contrepoint", logged);
+            Assert.Contains(Sha(zip), logged);
+            Assert.Contains(Path.Combine(_root, "app", Version, "app-wpf-win-x64"), logged);
+            Assert.Contains($"{server.BaseUrl}/v{Version}/{name}", logged);
             return Task.FromResult(AppChoice.Download);
         }, (_, _) => Task.FromResult(false), CancellationToken.None);
 
         Assert.Equal(AppProvision.Installed, result.Outcome);
+        Assert.True(result.Downloaded);
+        Assert.Contains("App 0.9.0 downloaded and verified: its SHA-256 matches the release.", log);
         Assert.Equal(Path.Combine(_root, "app", Version, "app-wpf-win-x64", "Contrepoint", "Contrepoint.Wpf.exe"), result.Executable);
         Assert.Equal(1, asked);
         Assert.Equal(new[] { "app-wpf-win-x64" }, Directory.GetFileSystemEntries(Path.Combine(_root, "app", Version)).Select(Path.GetFileName));
@@ -182,16 +228,29 @@ public sealed class AppInstallerTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(_root, "app", "0.8.0")));
         Assert.Equal(result.Executable, installer.FindInstalled("wpf"));
 
+        // Removing old versions: an empty 0.8.5 above the real 0.8.0 goes, 0.8.0 stays.
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.5"));
+        installer.RemoveOldVersions();
+        Assert.False(Directory.Exists(Path.Combine(_root, "app", "0.8.5")));
+        Assert.True(Directory.Exists(Path.Combine(_root, "app", "0.8.0")));
+
+        // A version folder without an app (left by a failed download, or a partial unpack) is not an older app.
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.9", ".partial-x"));
+        Assert.Equal("0.8.0", installer.PreviousVersion());
+        Directory.Delete(Path.Combine(_root, "app", "0.8.9"), recursive: true);
+
         // Present: used as it is, nothing fetched.
         int requests = server.Requests;
         var again = await installer.ProvideAsync("wpf", (_, _) => throw new InvalidOperationException("asked again"), (_, _) => Task.FromResult(false), CancellationToken.None);
         Assert.Equal(result.Executable, again.Executable);
+        Assert.False(again.Downloaded); // started again: no "downloaded and verified"
         Assert.Equal(requests, server.Requests);
 
         // Gone: downloaded again without asking (the answer is remembered for this version).
         Directory.Delete(Path.Combine(_root, "app", Version), recursive: true);
         var silent = await installer.ProvideAsync("wpf", (_, _) => throw new InvalidOperationException("asked again"), (_, _) => Task.FromResult(false), CancellationToken.None);
         Assert.Equal(AppProvision.Installed, silent.Outcome);
+        Assert.True(silent.Downloaded);
 
         // Already installed (as after another window won): InstallAsync returns that folder's program.
         var offer = await installer.PrepareAsync("wpf", CancellationToken.None);

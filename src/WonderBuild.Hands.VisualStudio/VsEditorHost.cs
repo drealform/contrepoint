@@ -326,6 +326,10 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     public Task ShowMessageAsync(string message, bool isWarning, CancellationToken cancellationToken) =>
         _infoBars.ShowAsync(message, isWarning, cancellationToken);
 
+    /// <summary>An information bar with one button (Details) that runs <paramref name="onAction"/>; does not wait for the click.</summary>
+    public Task ShowMessageWithActionAsync(string message, string actionLabel, Func<Task> onAction, CancellationToken cancellationToken) =>
+        _infoBars.ShowWithActionAsync(message, actionLabel, onAction, cancellationToken);
+
     public System.Threading.Tasks.Task<bool> ConfirmAsync(string question, string confirmLabel, string declineLabel, CancellationToken cancellationToken) =>
         _infoBars.AskAsync(question, confirmLabel, declineLabel, cancellationToken);
 

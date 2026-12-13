@@ -35,6 +35,23 @@ public sealed class HandsBridgeClientHostInfoTests
     }
 
     [Fact]
+    public async Task Connect_TellsTheEditorTheAppsVersionProtocolAndProcess()
+    {
+        string pipe = NewPipeName();
+        JsonElement? sent = null;
+        _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(CursorHostInfo) : MethodNotFound(method),
+            (method, @params) => { if (method == "host/getInfo") sent = @params.Clone(); });
+        await using var client = new HandsBridgeClient(pipe);
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.NotNull(sent);
+        Assert.Equal(BuildInfo.GetVersion(), sent.Value.GetProperty("appVersion").GetString());
+        Assert.Equal(HandsProtocol.Version, sent.Value.GetProperty("protocolVersion").GetInt32());
+        Assert.Equal(Environment.ProcessId, sent.Value.GetProperty("appPid").GetInt32());
+    }
+
+    [Fact]
     public async Task Connect_ToAHandsWithoutTheRequest_AssumesTheLegacyVsCodeExtension()
     {
         string pipe = NewPipeName();
@@ -69,7 +86,7 @@ public sealed class HandsBridgeClientHostInfoTests
         id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
 
     /// <summary>A one-client Hands that answers each request with answer(method)(id) until the client leaves.</summary>
-    private static Task ServeAsync(string pipeName, Func<string, Func<string, string>> answer)
+    private static Task ServeAsync(string pipeName, Func<string, Func<string, string>> answer, Action<string, JsonElement>? received = null)
     {
         // Listening before the client starts, so its connect never races this fake Hands' start.
         var created = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
@@ -84,6 +101,7 @@ public sealed class HandsBridgeClientHostInfoTests
                 using var request = JsonDocument.Parse(line);
                 string id = request.RootElement.GetProperty("id").GetString()!;
                 string method = request.RootElement.GetProperty("method").GetString()!;
+                received?.Invoke(method, request.RootElement.TryGetProperty("params", out var p) ? p : default);
                 await writer.WriteLineAsync(answer(method)(id));
             }
         });

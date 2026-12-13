@@ -319,6 +319,12 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
             // INVARIANT: a failed write ends only the connection it was written on. The read loop may have seen the same
             // break first and a reconnect may already have opened a new connection, which must stay open.
             await DisconnectAndNotifyAsync(new IOException($"The Contrepoint extension {what}.", writeException), onlyIfCurrent: writtenTo).ConfigureAwait(false);
+            // The read loop may close the stream while this write still runs (the editor went away): that is a
+            // disconnect too, reported as one, not as the stream's ObjectDisposedException.
+            if (writeException is ObjectDisposedException disposed)
+            {
+                throw new IOException("The editor (the Contrepoint extension) disconnected before answering.", disposed);
+            }
             throw writeException!;
         }
 

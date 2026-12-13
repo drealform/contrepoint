@@ -68,6 +68,12 @@ export interface HostInfoPayload {
   capabilities: HostCapabilities;
 }
 
+export interface HostInfoRequest {
+  appVersion?: string | null;
+  protocolVersion?: number | null;
+  appPid?: number | null;
+}
+
 export interface HostCapabilities {
   decorations: boolean;
   diffView: boolean;
@@ -111,6 +117,7 @@ export interface ApplyMutationResultPayload {
 export interface LocateMutationResultPayload {
   success: boolean;
   replacedText?: string | null;
+  reason?: string | null;
 }
 
 export interface MutationStatusEventPayload {

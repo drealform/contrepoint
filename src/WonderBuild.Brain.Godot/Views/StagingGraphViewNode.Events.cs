@@ -31,6 +31,7 @@ public partial class StagingGraphViewNode
             _cameraAdjustedByUser = false;
             _orientation = _viewModel?.PreferredGraphOrientation ?? StagingDagLayoutCalculator.ViewOrientation;
             _userPinnedPositions.Clear();
+            ResetLayoutShift();
             _edgeLayer.SetHoveredVertex(null);
             RebuildGraphScene();
         }

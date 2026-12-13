@@ -47,9 +47,19 @@ public sealed class StagingActions
         if (!await _session.Engine.ArmAsync(id, bringEditorForward))
         {
             // The editor refused because the code changed since: the engine holds its reason on the conflict.
-            _status.Report(_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason }
-                ? $"[CONFLICT] '{node.TargetSymbol}': {reason}"
-                : $"Failed to arm {node.TargetSymbol}.");
+            if (_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason })
+            {
+                _status.Report($"[CONFLICT] '{node.TargetSymbol}': {reason}");
+            }
+            else if (_session.Engine.LocateFailureReason(id) is { } notFound)
+            {
+                // The editor found nothing to arm (the anchor is gone): said where Peek says it, with the editor's reason.
+                _status.Report("WARN", $"Could not locate '{node.TargetSymbol}' in {Path.GetFileName(node.FilePath)}: {notFound}");
+            }
+            else
+            {
+                _status.Report($"Failed to arm {node.TargetSymbol}.");
+            }
             return false;
         }
 

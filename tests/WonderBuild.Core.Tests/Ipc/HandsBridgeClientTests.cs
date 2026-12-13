@@ -40,6 +40,34 @@ public sealed class HandsBridgeClientTests
         Assert.False(result.WasReverted);
     }
 
+    [Fact]
+    public async Task ALocateTheEditorCannotDo_CarriesTheEditorsReason()
+    {
+        const string Reason = "Surgical anchor not found inside target symbol 'X' (lines 7-644).";
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        _ = ServeAsync(pipe, method => method == "editor/locateMutation"
+            ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Reason + "\"}}"
+            : MethodNotFound(method));
+        await using var client = new HandsBridgeClient(pipe);
+        await client.StartAsync(timeoutMs: 5000);
+
+        var result = await client.LocateMutationWithTextAsync(new LocateMutationPayload("m1", @"C:\Work\A.cs", MutationAction.ReplaceBlock));
+
+        Assert.False(result.Success);
+        Assert.Equal(Reason, result.Reason);
+    }
+
+    [Fact]
+    public async Task ALocateWhileDisconnected_SaysTheEditorIsNotConnected()
+    {
+        await using var client = new HandsBridgeClient("wbt-none-" + Guid.NewGuid().ToString("N")[..12]);
+
+        var result = await client.LocateMutationWithTextAsync(new LocateMutationPayload("m1", @"C:\Work\A.cs", MutationAction.ReplaceBlock));
+
+        Assert.False(result.Success);
+        Assert.Equal("The editor is not connected.", result.Reason);
+    }
+
     internal static Func<string, string> MethodNotFound(string method) =>
         id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
 

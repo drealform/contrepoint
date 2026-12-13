@@ -40,12 +40,20 @@ public enum AppProvision
     Failed,
 }
 
-public sealed record AppProvisionResult(AppProvision Outcome, string? Executable = null, string? Message = null);
+/// <param name="Downloaded">True right after a download whose SHA-256 matched; false when an installed app was found.</param>
+public sealed record AppProvisionResult(AppProvision Outcome, string? Executable = null, string? Message = null, bool Downloaded = false);
 
-/// <summary>The download offered to the user: the release, the build, where it comes from and goes, and the question text.</summary>
-public sealed record AppOffer(AppManifest Manifest, AppReleaseFile File, string FileUrl, string TargetFolder, string Host)
+/// <summary>
+/// The download offered to the user: the release, the build, where it comes from and goes, the version it replaces
+/// (null for a first install), and the question's text. The full details go to the log (<see cref="LogLines"/>).
+/// </summary>
+public sealed record AppOffer(AppManifest Manifest, AppReleaseFile File, string FileUrl, string TargetFolder, string Host, string ReleasePage, string? PreviousVersion)
 {
-    public string Question => AppRelease.Question(Manifest, File, FileUrl, TargetFolder);
+    public string Title => AppRelease.OfferTitle(Manifest.Version, PreviousVersion);
+
+    public string Summary => AppRelease.OfferSummary(Manifest, File);
+
+    public IReadOnlyList<string> LogLines => AppRelease.OfferLogLines(Manifest, File, FileUrl, ReleasePage, TargetFolder, PreviousVersion);
 }
 
 /// <summary>
@@ -164,7 +172,7 @@ public sealed class AppInstaller : IDisposable
 
         if (remembered != ChoiceDownload)
         {
-            _log($"Asking whether to download the app: {offer.FileUrl}");
+            foreach (string line in offer.LogLines) _log(line);
             switch (await ask(offer, ct).ConfigureAwait(false))
             {
                 case AppChoice.Download:
@@ -180,10 +188,10 @@ public sealed class AppInstaller : IDisposable
 
         try
         {
-            string program = await InstallAsync(offer, ct).ConfigureAwait(false);
+            var (program, downloaded) = await InstallCoreAsync(offer, ct).ConfigureAwait(false);
             if (remembered != ChoiceDownload) SetChoice(ChoiceDownload);
             RemoveOldVersions();
-            return new AppProvisionResult(AppProvision.Installed, program);
+            return new AppProvisionResult(AppProvision.Installed, program, Downloaded: downloaded);
         }
         catch (AppInstallException ex)
         {
@@ -216,7 +224,40 @@ public sealed class AppInstaller : IDisposable
         var manifest = AppRelease.Parse(json, Version);
         var file = AppRelease.Select(manifest, host, _hasDesktopRuntime())
             ?? throw new AppInstallException($"The release of Contrepoint {Version} has no {(AppRelease.IsGodot(host) ? "cross-platform app (Godot)" : "Windows app (WPF)")} for this computer.");
-        return new AppOffer(manifest, file, AppRelease.FileUrl(_baseUrl, Version, file.Name), Path.Combine(VersionFolder, file.FolderName), host);
+        return new AppOffer(manifest, file, AppRelease.FileUrl(_baseUrl, Version, file.Name), Path.Combine(VersionFolder, file.FolderName), host,
+            AppRelease.ReleasePageUrl(_baseUrl, Version), PreviousVersion());
+    }
+
+    /// <summary>
+    /// The highest version below this one with a downloaded app in it, or null. A version folder holding no app (only
+    /// a partial unpack, or nothing) does not count.
+    /// </summary>
+    public string? PreviousVersion()
+    {
+        try
+        {
+            if (!Directory.Exists(AppsRoot)) return null;
+            var withApp = Directory.GetDirectories(AppsRoot).Where(HasApp).Select(Path.GetFileName);
+            return AppRelease.HighestOlderVersion(withApp, Version);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log($"Could not look for an older app: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Whether a version folder holds an app: a folder that is not a partial unpack.</summary>
+    private static bool HasApp(string versionFolder)
+    {
+        try
+        {
+            return Directory.GetDirectories(versionFolder).Any(app => !Path.GetFileName(app).StartsWith(".partial-", StringComparison.Ordinal));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Reads text of at most <paramref name="maxBytes"/> bytes, or null when there is more.</summary>
@@ -238,10 +279,13 @@ public sealed class AppInstaller : IDisposable
     /// Downloads the offered file beside its folder, checks its size and SHA-256, unpacks it into a partial folder and
     /// moves that into place. When another window got there first, its folder is used. Returns the program.
     /// </summary>
-    public async Task<string> InstallAsync(AppOffer offer, CancellationToken ct)
+    public async Task<string> InstallAsync(AppOffer offer, CancellationToken ct) => (await InstallCoreAsync(offer, ct).ConfigureAwait(false)).Program;
+
+    /// <summary><see cref="InstallAsync"/>, and whether this call downloaded and verified the file (false when it was there).</summary>
+    private async Task<(string Program, bool Downloaded)> InstallCoreAsync(AppOffer offer, CancellationToken ct)
     {
         string program = AppRelease.ProgramName(offer.Host);
-        if (AppRelease.FindProgram(offer.TargetFolder, program) is { } existing) return existing;
+        if (AppRelease.FindProgram(offer.TargetFolder, program) is { } existing) return (existing, false);
 
         bool createdVersionFolder = !Directory.Exists(VersionFolder);
         try
@@ -259,6 +303,7 @@ public sealed class AppInstaller : IDisposable
         {
             await DownloadAsync(offer, download, ct).ConfigureAwait(false);
             Verify(offer.File, download);
+            foreach (string line in AppRelease.VerifiedLogLines(offer.Manifest, offer.File, offer.FileUrl)) _log(line);
             Unpack(offer.File, download, partial);
             if (AppRelease.FindProgram(partial, program) == null) throw new AppInstallException($"The downloaded file {offer.File.Name} has no {program}.");
 
@@ -280,13 +325,13 @@ public sealed class AppInstaller : IDisposable
                 if (AppRelease.FindProgram(offer.TargetFolder, program) is { } installed)
                 {
                     _log($"Another window installed {offer.TargetFolder} first; using it.");
-                    return installed;
+                    return (installed, true);
                 }
                 throw new AppInstallException($"The app could not be put in {offer.TargetFolder}: {ex.Message}", ex);
             }
 
-            return AppRelease.FindProgram(offer.TargetFolder, program)
-                ?? throw new AppInstallException($"The app folder {offer.TargetFolder} has no {program}.");
+            return (AppRelease.FindProgram(offer.TargetFolder, program)
+                ?? throw new AppInstallException($"The app folder {offer.TargetFolder} has no {program}."), true);
         }
         finally
         {
@@ -301,7 +346,7 @@ public sealed class AppInstaller : IDisposable
     {
         if (!Directory.Exists(AppsRoot)) return;
         var folders = Directory.GetDirectories(AppsRoot).Select(Path.GetFileName).ToList();
-        foreach (string version in AppRelease.VersionsToRemove(folders, Version))
+        foreach (string version in AppRelease.VersionsToRemove(folders, Version, v => HasApp(Path.Combine(AppsRoot, v))))
         {
             if (version == Version) continue;
             _log($"Removing the app of Contrepoint {version}.");

@@ -64,6 +64,37 @@ public partial class StagingGraphViewNode
         UpdateHudAndShader();
     }
 
+    /// <summary>
+    /// The cards replace the loading orbit: the world stays out of sight until the first fit snaps the camera onto them
+    /// (a frame or two, once their sizes are measured). If no fit comes, it is shown anyway after a moment.
+    /// </summary>
+    private void HideWorldUntilFit()
+    {
+        // A view transition animates the world itself: leave it to that.
+        if (!_visualEffectsEnabled || _pendingViewTransition != null || IsTweenRunning(_transitionTween)) return;
+        _snapFitUntilMs = Time.GetTicksMsec() + 800;
+        _worldCanvas.Modulate = new Color(1f, 1f, 1f, 0f);
+        GetTree().CreateTimer(0.8).Timeout += () =>
+        {
+            if (!GodotObject.IsInstanceValid(_worldCanvas) || _worldCanvas.Modulate.A >= 1f) return;
+            _snapFitUntilMs = 0;
+            _worldCanvas.Modulate = Colors.White;
+        };
+    }
+
+    private void SnapCameraTo(Vector2 targetPan, float targetZoom)
+    {
+        if (IsDiving) return;
+        _zoom = Math.Clamp(targetZoom, MinZoom, MaxZoom);
+        _panOffset = targetPan;
+        _transitionTween?.Kill();
+        _transitionTween = null;
+        _cameraTween?.Kill();
+        _cameraTween = null;
+        _worldCanvas.Modulate = Colors.White;
+        ApplyTransformToWorld();
+    }
+
     private void ApplyTransformToWorld()
     {
         if (!IsInsideTree()) return;
@@ -135,6 +166,7 @@ public partial class StagingGraphViewNode
 
         _cameraAdjustedByUser = false;
         _userPinnedPositions.Clear();
+        ResetLayoutShift();
         RebuildGraphScene();
         if (_nodeLayer.Visible && _vertexCards.Count > 0)
         {
@@ -346,6 +378,14 @@ public partial class StagingGraphViewNode
             maxZoom: 1.0);
 
         var centeredPan = (viewSize / 2.0f) - (bounds.GetCenter() * fitZoom);
+        if (Time.GetTicksMsec() < _snapFitUntilMs && transition == null)
+        {
+            // The cards just replaced the loading orbit: put the camera on them at once and show them, rather than
+            // sliding the new graph in from where the orbit left the camera.
+            _snapFitUntilMs = 0;
+            SnapCameraTo(centeredPan, fitZoom);
+            return;
+        }
         if (transition is { } t)
         {
             PlayZoomTransition(centeredPan, fitZoom, t.Inward, t.Focus, t.Duration, t.Wind);

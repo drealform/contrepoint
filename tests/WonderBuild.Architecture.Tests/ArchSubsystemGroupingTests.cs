@@ -318,4 +318,27 @@ public sealed class ArchSubsystemGroupingTests
         Assert.Same(record.Subsystems, ungrouped.Subsystems);
         Assert.Same(ungrouped, ArchSubsystemGrouping.Ungroup(ungrouped, "grp:ab"));
     }
+
+    [Fact]
+    public void Moving_an_outside_card_keeps_the_saved_places_of_the_others_shown_or_not()
+    {
+        var group = new ArchSubsystemGroup("grp:core", "Core", null, new[] { "sub:a" })
+        {
+            OutsidePositions = new[]
+            {
+                new ArchOutsideCardPosition("portal:moved", 1, 1),
+                new ArchOutsideCardPosition("portal:hidden-by-filter", 50, 60),
+            }
+        };
+        var record = WorkspaceArchitectureRecord.Empty("ws") with { SubsystemGroups = new[] { group } };
+
+        var saved = ArchSubsystemGrouping.SaveOutsidePositions(record, "grp:core",
+            new Dictionary<string, (double X, double Y)> { ["portal:moved"] = (300, 400) });
+
+        Assert.Equal(new[]
+        {
+            new ArchOutsideCardPosition("portal:hidden-by-filter", 50, 60),
+            new ArchOutsideCardPosition("portal:moved", 300, 400),
+        }, saved.SubsystemGroups!.Single().OutsidePositions);
+    }
 }

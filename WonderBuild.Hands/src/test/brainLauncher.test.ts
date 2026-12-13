@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import fs = require('fs');
-import { GODOT_BRAIN_ARG, hasBrainEverConnected, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath, resolveGodotLaunch } from '../launcher/brainlauncher';
+import { GODOT_BRAIN_ARG, hasBrainEverConnected, waitForProcessExit, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath, resolveGodotLaunch, usesUserSetApp } from '../launcher/brainlauncher';
 
 describe('resolveBrainPath debug marker', () => {
   let extDir: string;
@@ -141,6 +141,17 @@ describe('resolveBrainLaunch Godot host', () => {
     assert.equal(isGodotHost(wpf, 'darwin'), true);
   });
 
+  it('knows when the user names the app to start, for the app kind in use', () => {
+    const with_ = (values: Record<string, string>) => ({ get: (key: string) => values[key], env: {} });
+    assert.equal(usesUserSetApp(with_({}), 'win32'), false);
+    assert.equal(usesUserSetApp(with_({ appExecutablePath: 'C:\\app\\Contrepoint.Wpf.exe' }), 'win32'), true);
+    // The Windows app's path says nothing about the cross-platform app.
+    assert.equal(usesUserSetApp(with_({ appKind: 'godot', appExecutablePath: 'C:\\app\\Contrepoint.Wpf.exe' }), 'win32'), false);
+    assert.equal(usesUserSetApp(with_({ appKind: 'godot', godotAppExecutablePath: '/opt/c/Contrepoint.Godot' }), 'win32'), true);
+    assert.equal(usesUserSetApp(with_({ godotEditorPath: '/opt/godot' }), 'linux'), true);
+    assert.equal(usesUserSetApp(with_({ appExecutablePath: '  ' }), 'win32'), false);
+  });
+
   it('finds nothing without an editor or an export', () => {
     assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'godot' })), null);
   });
@@ -191,5 +202,21 @@ describe('resolveAutomationEnv', () => {
   it('markBrainConnected records that a Brain connected to this window', () => {
     markBrainConnected();
     assert.equal(hasBrainEverConnected(), true);
+  });
+});
+
+describe('waitForProcessExit', () => {
+  it('returns at once without a process to wait for', async () => {
+    assert.equal(await waitForProcessExit(undefined, 1000, () => true), true);
+  });
+
+  it('waits until the process has exited', async () => {
+    let checks = 0;
+    assert.equal(await waitForProcessExit(1234, 5000, () => ++checks < 3), true);
+    assert.equal(checks, 3);
+  });
+
+  it('gives up after the timeout while the process still runs', async () => {
+    assert.equal(await waitForProcessExit(1234, 60, () => true), false);
   });
 });
