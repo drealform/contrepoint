@@ -118,6 +118,15 @@ describe('resolveBrainLaunch Godot host', () => {
     assert.ok(logs.some(m => m.includes('GODOT')));
   });
 
+  it('gives a user install without a source checkout no hint about a Godot editor or project', () => {
+    fs.rmSync(project, { recursive: true, force: true });
+    const logs: string[] = [];
+
+    assert.equal(resolveGodotLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }), 'win32', 'x64'), null);
+
+    assert.deepEqual(logs, []);
+  });
+
   it('finds the repo export by the program name this system runs', () => {
     const folder = path.join(root, 'artifacts', 'godot');
     fs.mkdirSync(folder, { recursive: true });

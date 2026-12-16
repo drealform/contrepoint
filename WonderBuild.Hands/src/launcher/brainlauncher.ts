@@ -175,10 +175,12 @@ export function resolveGodotLaunch(
             return { host: 'godot', exe: resolvedEditor, args: ['--path', project, '--', GODOT_BRAIN_ARG], cwd: project };
         }
         log(`The Godot editor ${editorSetting ? 'in wb.godotEditorPath' : `in ${GODOT_ENV}`} does not exist: ${resolvedEditor}`);
-    } else if (!editor) {
-        log(`No Godot editor: set wb.godotEditorPath or the ${GODOT_ENV} environment variable.`);
-    } else {
+    } else if (editor) {
         log('No Godot project: set wb.godotProjectPath or rerun scripts/reinstall-extension.bat.');
+    } else if (project || source.get('godotProjectPath')?.trim() || context.extensionMode === vscode.ExtensionMode.Development) {
+        // A source run is plausible here (a checkout's project, a configured one, a development host): say what is missing.
+        // A user's install has neither, and is not sent toward a Godot editor that only a source checkout uses.
+        log(`No Godot editor: set wb.godotEditorPath or the ${GODOT_ENV} environment variable.`);
     }
 
     const appPlatform = currentPlatform(platform, arch);

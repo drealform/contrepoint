@@ -179,10 +179,39 @@ public sealed class EditCommands
         }
 
         var armedAt = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
-        _tracker.Arm(Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version), plan.EditRange);
+        var armed = Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version);
+        if (!change.Traits.IsInsert)
+        {
+            // What the paste must replace, so a paste beside it (the old code left in place) is caught at the save.
+            string highlighted = MutationTracker.TextIn(document.Text, plan.EditRange);
+            armed = armed with { HighlightedText = highlighted, HighlightedCount = MutationTracker.CountSquashed(document.Text, highlighted) };
+        }
+        _tracker.Arm(armed, plan.EditRange, (saved, checkCt) => CheckSavedPasteAsync(path, plan, change, document, symbols, saved, checkCt));
         _tracker.OnApplied(change.MutationId, ClearHighlights);
         _log($"Armed [{change.MutationId}] in {path} at lines {plan.EditRange.Start.Line + 1}-{plan.EditRange.End.Line + 1} ({plan.Source}).");
         return change.Traits.IsInsert ? null : MutationTracker.TextIn(document.Text, plan.EditRange);
+    }
+
+    /// <summary>
+    /// The saved file after the user's paste, checked as a direct apply is (locator/verifyEdit): null when the file keeps
+    /// its structure, else why not. It catches what an editor without a language server never reports, such as the code
+    /// put beside the highlighted range instead of over it.
+    /// </summary>
+    private async Task<string?> CheckSavedPasteAsync(string path, Plan plan, Change change, OpenDocument before,
+        IReadOnlyList<DocumentSymbol>? symbolsBefore, string savedText, CancellationToken ct)
+    {
+        var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, savedText, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var verification = _locator.Call("locator/verifyEdit", new
+        {
+            plan = plan.Raw,
+            payload = change.Payload,
+            languageId = before.LanguageId,
+            before = new { text = before.Text, symbols = CoreLocator.WireSymbols(symbolsBefore) },
+            after = new { text = savedText, symbols = CoreLocator.WireSymbols(symbolsAfter) },
+        });
+        if (verification.GetProperty("valid").GetBoolean()) return null;
+        return verification.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : "Verification failed.";
     }
 
     private async Task ArmCreateFileAsync(Change change, CancellationToken ct)
@@ -366,9 +395,18 @@ public sealed class EditCommands
                 return await UndoAsync(path, originalText, appliedVersion.Value, "Persist", $"Edit verified but '{name}' could not be saved to disk.", ct).ConfigureAwait(false);
             }
 
+            // A save can change the file again (a format-on-save in the editor). The baseline stays the verified text:
+            // the file's next change was written against it, so a Conflict there is the safe answer; the log says why.
+            var afterSave = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
+            if (afterSave?.Text is { } savedText && ChangeText.Normalize(savedText) != ChangeText.Normalize(appliedText))
+            {
+                _log($"Saving '{name}' changed the file after the verified edit (a format-on-save?). " +
+                     "A later change to this file may report a Conflict: regenerate it from the current code.");
+            }
+
             string nextBaseline = plan.NextBaselineText ?? ChangeText.Normalize(appliedText);
             _tracker.Arm(Armed(change, path, plan.Text, nextBaseline, appliedVersion.Value));
-            _tracker.Complete("Applied directly");
+            _tracker.Complete(DirectApplyReasons.Applied);
             _log($"Applied [{change.MutationId}] directly: verified and saved.");
             string? replacedText = change.Traits.IsInsert ? null : MutationTracker.TextIn(originalText, plan.EditRange);
             return new ApplyMutationResultPayload(true, false, null, "Applied directly and verified AST integrity.", nextBaseline, replacedText);
@@ -400,7 +438,7 @@ public sealed class EditCommands
 
         string nextBaseline = ChangeText.Normalize(content);
         _tracker.Arm(Armed(change, path, content, nextBaseline, 0));
-        _tracker.Complete("File created and saved directly");
+        _tracker.Complete(DirectApplyReasons.FileCreated);
         return new ApplyMutationResultPayload(true, false, null, "File created and saved directly.", nextBaseline);
     }
 
@@ -412,7 +450,7 @@ public sealed class EditCommands
         if (whole.Text != null && !await _editor.MoveToTrashAsync(path, ct).ConfigureAwait(false)) return UnsavedChanges(path);
 
         _tracker.Arm(Armed(change, path, "", null, 0));
-        _tracker.Complete("File deleted directly");
+        _tracker.Complete(DirectApplyReasons.FileDeleted);
         return new ApplyMutationResultPayload(true, false, null, "File deleted directly.");
     }
 

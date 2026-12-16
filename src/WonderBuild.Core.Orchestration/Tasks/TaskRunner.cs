@@ -237,6 +237,11 @@ public sealed class TaskRunner
                 Status = TaskRunStatus.Cancelled;
                 ErrorMessage = null;
             }
+            else if (Status == TaskRunStatus.Failed && !string.IsNullOrEmpty(ErrorMessage))
+            {
+                // The first failure is the cause: a phase reports its own error, then the stage after it throws a
+                // generic "failed to produce a valid change set" that would hide it.
+            }
             else
             {
                 Status = TaskRunStatus.Failed;

@@ -89,6 +89,10 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
     [GenProp]
     private bool _enableCraftMode;
 
+    [SettingProperty("Minimize to Show the Editor", Description = "When this desktop does not let Contrepoint bring the editor forward (GNOME on Wayland), the app minimizes itself so the editor gets the focus. Off: the app stays in front and you switch to the editor yourself.", Order = 9, LinuxOnly = true)]
+    [GenProp]
+    private bool _minimizeToShowEditor = true;
+
     public override void LoadFrom(UserSettings settings)
     {
         SelectedGraphTheme = settings.GraphTheme;
@@ -101,6 +105,7 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         ArchitectureMapTokenBudget = settings.ArchitectureMapTokenBudget;
         ArchitectureRoomTokenBudget = settings.ArchitectureRoomTokenBudget;
         ArchitectureReferenceRankedOutline = settings.ArchitectureReferenceRankedOutline;
+        MinimizeToShowEditor = settings.MinimizeToShowEditor;
     }
 
     public override void SaveTo(UserSettings settings)
@@ -114,6 +119,7 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         settings.ArchitectureMapTokenBudget = Math.Clamp(ArchitectureMapTokenBudget, 5000, 40000);
         settings.ArchitectureRoomTokenBudget = Math.Clamp(ArchitectureRoomTokenBudget, 2000, 15000);
         settings.ArchitectureReferenceRankedOutline = ArchitectureReferenceRankedOutline;
+        settings.MinimizeToShowEditor = MinimizeToShowEditor;
     }
 
     private void SetGlobalFontSizeOffset(string option)

@@ -4,6 +4,9 @@ using Serilog;
 
 namespace WonderBuild.Presentation.Common.Interop;
 
+/// <summary>A saved window placement: the window's outer bounds in screen pixels (the normal bounds when maximized).</summary>
+public readonly record struct SavedWindowPlacement(int Left, int Top, int Width, int Height, bool Maximized);
+
 public sealed class WindowsWindowPlacement : IDisposable
 {
     private const uint WindowPositionChanged = 0x0047;
@@ -12,31 +15,37 @@ public sealed class WindowsWindowPlacement : IDisposable
     private const uint NonClientDestroy = 0x0082;
     private const uint MonitorDefaultToNearest = 2;
     private const uint NoZOrderOrActivation = 0x0014;
+    private const uint ShowMaximized = 3;
     private const uint SaveDelayMilliseconds = 250;
     private const nuint PlacementId = 0x5742504C;
 
     private readonly IntPtr _window;
     private readonly string _path;
     private readonly SubclassProcedure _subclass;
+    private readonly Action<SavedWindowPlacement>? _onSaved;
     private bool _attached;
     private Placement? _current;
     private Placement? _saved;
 
-    private WindowsWindowPlacement(IntPtr window, string path)
+    private WindowsWindowPlacement(IntPtr window, string path, Action<SavedWindowPlacement>? onSaved)
     {
         _window = window;
         _path = path;
+        _onSaved = onSaved;
         _subclass = HandleWindowMessage;
     }
 
-    public static WindowsWindowPlacement Attach(IntPtr window, string path, Action maximize)
+    /// <param name="onSaved">Called with the placement once it is restored and after each one written to
+    /// <paramref name="path"/>, such as for a copy the app's next start reads before it can run any code (Godot's
+    /// start-up window settings).</param>
+    public static WindowsWindowPlacement Attach(IntPtr window, string path, Action maximize, Action<SavedWindowPlacement>? onSaved = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (window == IntPtr.Zero) throw new ArgumentException("A native window is required.", nameof(window));
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(maximize);
 
-        var placement = new WindowsWindowPlacement(window, path);
+        var placement = new WindowsWindowPlacement(window, path, onSaved);
         placement.Restore(maximize);
         placement._attached = SetWindowSubclass(window, placement._subclass, PlacementId, 0);
         if (!placement._attached)
@@ -45,6 +54,8 @@ public sealed class WindowsWindowPlacement : IDisposable
         }
 
         placement.TrackPlacement();
+        placement.CapturePlacement();
+        if (placement._current is { } restored) placement.NotifySaved(restored);
         return placement;
     }
 
@@ -78,6 +89,20 @@ public sealed class WindowsWindowPlacement : IDisposable
 
             if (info.WorkArea != saved.WorkArea || !bounds.Intersects(info.WorkArea))
                 bounds = bounds.FitInside(info.WorkArea);
+            if (saved.Maximized && IsZoomed(_window))
+            {
+                // Opened maximized already (Godot's start-up window settings): only the normal bounds are set, since
+                // moving a maximized window shows it at those bounds while it still counts as maximized.
+                var placement = new NativePlacement { Length = (uint)Marshal.SizeOf<NativePlacement>() };
+                if (!GetWindowPlacement(_window, ref placement))
+                    throw new InvalidOperationException("Could not read the window placement.");
+                placement.NormalPosition = bounds.Offset(info.Screen.Left - info.WorkArea.Left, info.Screen.Top - info.WorkArea.Top);
+                placement.ShowCommand = ShowMaximized;
+                if (!SetWindowPlacement(_window, in placement))
+                    throw new InvalidOperationException("Could not restore the window bounds.");
+                return;
+            }
+
             if (!SetWindowPos(_window, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, NoZOrderOrActivation))
                 throw new InvalidOperationException("Could not restore the window bounds.");
 
@@ -146,12 +171,17 @@ public sealed class WindowsWindowPlacement : IDisposable
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(current));
             File.Move(temporaryPath, _path, overwrite: true);
             _saved = current;
+            NotifySaved(current);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Warning(ex, "Could not save window placement to {Path}.", _path);
         }
     }
+
+    private void NotifySaved(Placement placement) =>
+        _onSaved?.Invoke(new SavedWindowPlacement(
+            placement.Bounds.Left, placement.Bounds.Top, placement.Bounds.Width, placement.Bounds.Height, placement.Maximized));
 
     private static bool TryGetMonitor(IntPtr monitor, out MonitorInfo info)
     {
@@ -244,6 +274,10 @@ public sealed class WindowsWindowPlacement : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowPlacement(IntPtr window, ref NativePlacement placement);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPlacement(IntPtr window, in NativePlacement placement);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);

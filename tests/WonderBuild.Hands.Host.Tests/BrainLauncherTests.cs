@@ -133,7 +133,7 @@ public sealed class BrainLauncherTests : IDisposable
     }
 
     [Fact]
-    public async Task An_applied_change_brings_the_brain_to_the_front_and_window_reload_exists_only_when_offered()
+    public async Task A_direct_apply_leaves_the_brain_where_it_is_and_window_reload_exists_only_when_offered()
     {
         string path = _editor.Write("a.ts", "let x = 1;\n");
         var notes = new List<string>();
@@ -146,7 +146,8 @@ public sealed class BrainLauncherTests : IDisposable
             jsonrpc = "2.0", id = "1", method = "editor/applyMutation",
             @params = new { mutationId = "m", filePath = path, action = "ReplaceBlock", targetSymbol = "a.ts", anchor = "let x = 1;", expectedReplacement = "let x = 2;", baselineText = "let x = 1;\n" },
         }), CancellationToken.None);
-        Assert.Equal(new[] { "editor/mutationStatusChanged", "window/focusBrain" }, notes);
+        // The Brain started the apply: it is not brought to the front again (a saved paste is: EditCommandsTests).
+        Assert.Equal(new[] { "editor/mutationStatusChanged" }, notes);
 
         string missing = (await router.AnswerAsync("""{"jsonrpc":"2.0","id":"2","method":"window/reload"}""", CancellationToken.None))!;
         Assert.Equal(-32601, JsonDocument.Parse(missing).RootElement.GetProperty("error").GetProperty("code").GetInt32());

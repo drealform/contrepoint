@@ -1,7 +1,6 @@
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;

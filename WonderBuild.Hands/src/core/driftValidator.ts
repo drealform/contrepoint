@@ -36,7 +36,8 @@ export function assertNoDrift(document: TextSnapshot, targetRange: Range, change
     const where = changed.length > 0 ? ` (line ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ', ...' : ''})` : '';
     throw new Error(
       `Conflict: '${change.targetSymbol || 'the target code'}' was edited after this change was generated${where}. ` +
-      'Applying it would overwrite those edits; ask again so the change is made from the current code.');
+      'Applying it would overwrite those edits. Regenerate it from the current code, or revise the task: its plan ' +
+      'was made from the old code.');
   }
 }
 

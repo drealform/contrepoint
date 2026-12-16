@@ -32,7 +32,10 @@ public sealed partial class PlanCoordinator
                 if (!policy.MayStart(plan)) return null;
 
                 plan = PauseTasksAfterRejection(plan);
-                if (policy.Next(plan, first) is not { } start)
+                // A revision asked for while another run was going is still owed: it goes first once it may start.
+                var preferred = first ?? plan.Tasks.OrderBy(t => t.Order)
+                    .FirstOrDefault(t => t.Status == PlanTaskStatus.Pending && t.StartRequest != null)?.Id;
+                if (policy.Next(plan, preferred) is not { } start)
                 {
                     await SaveAsync(plan);
                     return null;

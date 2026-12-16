@@ -8,17 +8,21 @@ namespace WonderBuild.Presentation.Common;
 /// </summary>
 public static class LineIcons
 {
-    /// <summary>Settings: an armillary sphere on its stand, rim, equator and the tilted ecliptic ring.</summary>
-    public const string Armillary =
-        "M2.5,7 A5.5,5.5 0 1,1 13.5,7 A5.5,5.5 0 1,1 2.5,7 Z " +
-        "M2.5,7 A5.5,1.8 0 1,0 13.5,7 A5.5,1.8 0 1,0 2.5,7 Z " +
-        "M3.495,10.155 A5.5,1.6 -35 1,0 12.505,3.845 A5.5,1.6 -35 1,0 3.495,10.155 Z " +
-        "M8,12.5 L8,14.4 M5.6,14.8 L10.4,14.8";
+    /// <summary>Settings: a plain gear, eight teeth around a hub (the usual settings sign, no colour of its own).</summary>
+    public const string Gear =
+        "M6.74,2.95 L7.03,1.07 L8.97,1.07 L9.26,2.95 L10.68,3.54 L12.21,2.41 L13.59,3.79 L12.46,5.32 L13.05,6.74 " +
+        "L14.93,7.03 L14.93,8.97 L13.05,9.26 L12.46,10.68 L13.59,12.21 L12.21,13.59 L10.68,12.46 L9.26,13.05 " +
+        "L8.97,14.93 L7.03,14.93 L6.74,13.05 L5.32,12.46 L3.79,13.59 L2.41,12.21 L3.54,10.68 L2.95,9.26 L1.07,8.97 " +
+        "L1.07,7.03 L2.95,6.74 L3.54,5.32 L2.41,3.79 L3.79,2.41 L5.32,3.54 Z " +
+        "M5.8,8 A2.2,2.2 0 1,1 10.2,8 A2.2,2.2 0 1,1 5.8,8 Z";
 
-    /// <summary>Always on top: the pole star above the horizon, the one star that never sets.</summary>
-    public const string Polaris =
-        "M8,1.4 L8,9.2 M4.1,5.3 L11.9,5.3 M6.4,3.7 L9.6,6.9 M9.6,3.7 L6.4,6.9 " +
-        "M1.5,14.5 A9,9 0 0,1 14.5,14.5";
+    /// <summary>
+    /// Always on top: a plain push pin, upright: its cap, body, collar and needle. Straight lines only, so the Godot
+    /// pin button draws the same segments itself (PinGlyph).
+    /// </summary>
+    public const string Pushpin =
+        "M5.5,1.8 L10.5,1.8 M6.6,1.8 L6.6,6.6 M9.4,1.8 L9.4,6.6 " +
+        "M6.6,6.6 L4.2,9.2 L11.8,9.2 L9.4,6.6 M8,9.2 L8,14.6";
 
     /// <summary>Apply: a wax seal with its two ribbon tails, the change set sealed into the code.</summary>
     public const string WaxSeal =

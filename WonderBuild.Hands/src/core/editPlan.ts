@@ -240,6 +240,14 @@ function memberIndentLine(container: SymbolNode, closingLine: number): number {
     : Math.max(container.range.start.line, closingLine - 1);
 }
 
+/** The nearest non-blank line above `line`, or `line` itself when there is none. */
+function codeLineAbove(document: TextSnapshot, line: number): number {
+  for (let above = line - 1; above >= 0; above--) {
+    if (document.lineAt(above).text.trim().length > 0) return above;
+  }
+  return line;
+}
+
 function walkUpLeadingAttributesAndDocComments(
   document: TextSnapshot,
   startLine: number,
@@ -344,9 +352,14 @@ export function computeAdditionInsertPosition(
     );
     // Before the container's own closing delimiter the new code is a member, so it takes member indentation.
     const closesContainer = isContainer && documentSymbol !== undefined && effectiveRange.start.line === documentSymbol.range.end.line;
+    // Without a symbol (no language server), code put before a lone closing brace goes inside its block: it takes the
+    // indentation of the nearest code above, the block's last member or statement, not the brace's own.
+    const beforeLoneBrace = documentSymbol === undefined && /^\s*\};?\s*$/.test(document.lineAt(effectiveRange.start.line).text);
     return {
       insertLine,
-      indentLine: closesContainer ? memberIndentLine(documentSymbol!, effectiveRange.start.line) : effectiveRange.start.line,
+      indentLine: closesContainer
+        ? memberIndentLine(documentSymbol!, effectiveRange.start.line)
+        : beforeLoneBrace ? codeLineAbove(document, effectiveRange.start.line) : effectiveRange.start.line,
       isAtOrPastEof: false
     };
   }

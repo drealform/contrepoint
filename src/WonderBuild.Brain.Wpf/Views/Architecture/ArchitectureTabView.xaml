@@ -345,6 +345,15 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+                        <!-- Stop: cancels the running paid call (shown only while one runs) -->
+                        <Button Style="{DynamicResource PillDangerIconButtonStyle}" Width="18" Height="18" Margin="6,0,0,0"
+                                VerticalAlignment="Center" Command="{Binding StopModelCallCommand}"
+                                AutomationProperties.AutomationId="Arch.StopModelCall" AutomationProperties.Name="Stop"
+                                ToolTip="Stop this model call. Nothing of its answer is saved; what was sent may still be billed."
+                                Visibility="{Binding IsModelBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Rectangle Width="7" Height="7" RadiusX="1" RadiusY="1"
+                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
                     </StackPanel>
                     <Button x:Name="IssuesChip" AutomationProperties.AutomationId="Arch.IssuesChip"
                             Style="{StaticResource ArchIssuesChipStyle}" Content="{Binding IssuesChipText}"

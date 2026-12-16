@@ -18,11 +18,20 @@ describe('indentationAligner', () => {
     ['attribute at column 0 followed by an 8-space declaration', '[Fact]\n        public void TestFoo()\n        {\n        }', '    ', false, '    [Fact]\n    public void TestFoo()\n    {\n    }'],
     ['LLM artifact: first line over-indented relative to the rest', '        int a = 1;\nint b = 2;\nint c = 3;', '  ', false, '  int a = 1;\n  int b = 2;\n  int c = 3;'],
     [
-      'tag continuation lines copied from the first token keep their file indentation',
-      '<TextBlock Text="{Binding Count}"\n                           FontSize="11"\n                           Foreground="White"/>', '                ', false,
-      '                <TextBlock Text="{Binding Count}"\n                           FontSize="11"\n                           Foreground="White"/>'
+      'tag continuation lines keep their offset from the open tag',
+      '                <TextBlock Text="{Binding Count}"\n                           FontSize="11"\n                           Foreground="White"/>', '    ', false,
+      '    <TextBlock Text="{Binding Count}"\n               FontSize="11"\n               Foreground="White"/>'
     ],
-    ['call continuation lines copied from the first token keep their file indentation', 'Run(first,\n            second);', '        ', false, '        Run(first,\n            second);'],
+    ['call continuation lines keep their offset from the call', 'Run(first,\n    second);', '        ', false, '        Run(first,\n            second);'],
+    ['a first line at column 0 that continues keeps its continuation lines deeper', 'total = (value +\n         2)', '    ', false, '    total = (value +\n             2)'],
+    ['a doc comment ending in ? or = is complete, not continued', '/// Is it ready?\n    public bool Ready => true;', '    ', false, '    /// Is it ready?\n    public bool Ready => true;'],
+    ['a preprocessor line ending in \\ is still continued', '#define TWICE(x) \\\n    ((x) * 2)', '', false, '#define TWICE(x) \\\n    ((x) * 2)'],
+    ['a doc comment at column 0 with the rest at file indentation lost its indent', '/// <summary>Runs.</summary>\n    /// <returns>Done.</returns>\n    public bool Run() => true;', '    ', false, '    /// <summary>Runs.</summary>\n    /// <returns>Done.</returns>\n    public bool Run() => true;'],
+    [
+      'expression-bodied member sent with its indent keeps its body one level deeper',
+      '    public bool IsNear(DateOnly d) =>\n        !Contains(d) &&\n        ((a && b) ||\n         (c && d));', '    ', false,
+      '    public bool IsNear(DateOnly d) =>\n        !Contains(d) &&\n        ((a && b) ||\n         (c && d));'
+    ],
     ['tab target indentation with a nested block', 'if (c) {\n    nested();\n}', '\t', false, '\tif (c) {\n\t\tnested();\n\t}']
   ];
 

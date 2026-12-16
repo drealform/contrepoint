@@ -148,6 +148,43 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task A_new_symbol_map_lets_go_of_the_rooms_and_reached_files_built_from_the_old_one()
+    {
+        static WorkspaceSymbolMapPayload MapOf() => new(new[]
+        {
+            new FileSymbolOutline("src/Core/Engine.cs", new[]
+            {
+                new OutlineSymbol("Engine", "class", 1, 20, new[] { new OutlineSymbol("Run(Audit audit)", "method", 3, 10) })
+            }),
+            new FileSymbolOutline("src/Core/Audit.cs", new[]
+            {
+                new OutlineSymbol("Audit", "class", 1, 20, new[] { new OutlineSymbol("Record()", "method", 3, 10) })
+            })
+        }, WorkspaceRoot: "C:/FakeRepo");
+        var map = MapOf();
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core,
+            new[] { new ArchStepNode("step:sub:src/core:run", core, "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", "Engine.Run", "method", string.Empty) }) },
+            Array.Empty<ArchStepEdge>(),
+            MappedFiles: new[] { "src/Core/Engine.cs", "src/Core/Audit.cs" })));
+        var extraction = new WonderBuild.Architecture.Llm.ArchLevel1ExtractionService(
+            (_, _, _, _, _) => Task.FromException<(string, WonderBuild.Core.Llm.TokenUsageInfo?)>(new InvalidOperationException("unused")),
+            new FakePromptCatalog());
+        var harness = CreateHarness(enableArchDag: true, repo: repo, extraction: extraction, profile: TestProfile);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+        vm.CacheExactCallEdges(coreId, new[] { new ArchSymbolCallEdge("src/Core/Engine.cs", "Engine.Run", "src/Core/Audit.cs", "Audit.Record", 5) });
+        vm.SelectNode(coreId);
+        Assert.True(vm.MapCachesHold(map));
+        // Nothing redraws the project after this, so nothing would replace its cache entries.
+        vm.SelectNode(null);
+
+        await vm.RefreshWithSymbolMapAsync(MapOf());
+
+        Assert.False(vm.MapCachesHold(map));
+    }
+
+    [Fact]
     public async Task The_called_files_follow_new_call_data_although_they_are_kept_between_redraws()
     {
         var map = new WorkspaceSymbolMapPayload(new[]

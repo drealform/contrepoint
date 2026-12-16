@@ -28,7 +28,7 @@ public sealed class RetryFailedMutationsTests
             return Task.CompletedTask;
         }
 
-        public Task RetryMutationSynthesisAsync(ScopedMutationId targetId, IStagingSynthesisTarget coordinator, IAgentProfileProvider agentConfig, CancellationToken ct = default, IReadOnlyList<string>? contextFiles = null) => Task.CompletedTask;
+        public Task RetryMutationSynthesisAsync(ScopedMutationId targetId, IStagingSynthesisTarget coordinator, IAgentProfileProvider agentConfig, CancellationToken ct = default, IReadOnlyList<string>? contextFiles = null, bool readFilesAgain = false) => Task.CompletedTask;
         public Task SynthesizeAlternativeBranchAsync(PlanAlternative option, IStagingSynthesisTarget coordinator, IAgentProfileProvider agentConfig, CancellationToken ct = default) => Task.CompletedTask;
     }
 

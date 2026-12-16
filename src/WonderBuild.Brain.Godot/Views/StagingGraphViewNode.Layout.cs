@@ -60,12 +60,15 @@ public partial class StagingGraphViewNode
         foreach (var (vertex, card) in _vertexCards)
         {
             if (!GodotObject.IsInstanceValid(card) || !_activeLayoutSlots.TryGetValue(vertex, out var slot)) continue;
+            // A group card's stacked sheets reach past it, right and down: edges end at their outer edge, so an arrow
+            // coming from below or from the right keeps its head instead of ending under the sheets.
+            float stack = vertex is ArchGroupVertex ? ArchStackBackdropNode.Depth : 0f;
             _activeLayoutSlots[vertex] = slot with
             {
                 X = card.Position.X,
                 Y = card.Position.Y,
-                EstimatedWidth = card.Size.X,
-                EstimatedHeight = card.Size.Y
+                EstimatedWidth = card.Size.X + stack,
+                EstimatedHeight = card.Size.Y + stack
             };
         }
 

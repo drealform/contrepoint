@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Runs;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
@@ -328,7 +327,7 @@ public sealed class PromptExecutionEngine
             _prompts,
             new PlanDraftRequest(options.UserPrompt, options.Attachments, options.IsQuickMode, _contextCoordinator.AstSource?.LastLeanOutlineFiles, profile.ProfileName, options.PlanRevision, archScopeText, settings.EnableCraftMode),
             tail => PromptLayoutComposer.Compose(
-                resolvedContext.Ledger, runSegment, tail, forcedToolChoice, actualCachedTokens: 0, PlanDraftingPhase.PhaseId, PlanDraftingPhase.PhaseName),
+                resolvedContext.Ledger, runSegment, tail, forcedToolChoice, PlanDraftingPhase.PhaseId, PlanDraftingPhase.PhaseName),
             (composed, onAnswer, token) => ExecuteConsultationTransportLoopAsync(
                 profile, client, composed, reasoningEffort, token, composed.OutputSpec, onAnswer, reportFailure: false),
             ct);
@@ -492,7 +491,6 @@ public sealed class PromptExecutionEngine
             runSegment,
             tail,
             profile.UsesForcedToolChoice(options.ReasoningEffort),
-            actualCachedTokens: 0,
             phaseId: options.PromptType.ToString(),
             phaseName: $"{options.PromptType}: Free-Text Consultation");
 
@@ -541,7 +539,9 @@ public sealed class PromptExecutionEngine
                 reasoningEffort: reasoningEffort,
                 output: output,
                 cachedContentName: effectiveCacheKey,
-                ct: ct);
+                ct: ct,
+                phaseName: composed.Composition.PhaseName,
+                phaseId: composed.Composition.PhaseId);
 
             TokenUsageInfo? lastUsage = null;
             while (await result.ProgressReader.WaitToReadAsync(ct))
@@ -555,29 +555,11 @@ public sealed class PromptExecutionEngine
 
             if (result.Succeeded && result.LastError == null)
             {
-                int cachedTokens = lastUsage?.CachedTokens ?? 0;
-                var (verdict, detail, isHit) = PromptLayoutComposer.EvaluateCacheVerdict(
-                    composed.Proof.SessionPrefixHash,
-                    composed.Composition.ExpectedCacheableTokens,
-                    cachedTokens,
-                    isResponseReceived: true,
-                    tracker: _contextCoordinator.PromptLedger);
-
-                var verifiedComposition = composed.Composition with
-                {
-                    ActualCachedTokens = cachedTokens,
-                    CacheVerdict = verdict,
-                    CacheVerdictDetail = detail,
-                    IsCacheHit = isHit
-                };
-
                 onAnswer?.Invoke(result.Content);
 
                 yield return new PromptExecutionProgress(
                     result.Content,
-                    Usage: lastUsage,
-                    StructuredPayload: verifiedComposition,
-                    LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [CACHE VERIFIED] {verdict}: {detail} (Session Hash: {composed.Proof.SessionPrefixHash})",
+                    Usage: lastUsage, // already passed on by the transport: its call id makes the composition count it once
                     CutAtOutputLimit: result.CutAtOutputLimit);
 
                 yield break;
@@ -616,11 +598,12 @@ public sealed class PromptExecutionEngine
         string? phaseName = null,
         bool keepChat = false,
         string? continueChat = null,
-        int reusedChatTokens = 0)
+        int reusedChatTokens = 0,
+        string? phaseId = null)
     {
         return LlmTransportDispatcher.DispatchAttemptAsync(
             client, profile, messages, isFallback, reasoningEffort, output, cachedContentName, ct, phaseName, keepChat, continueChat,
-            reusedChatTokens);
+            reusedChatTokens, phaseId: phaseId);
     }
 
     public static LlmRequest BuildTransportRequest(

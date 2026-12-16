@@ -270,6 +270,47 @@ public sealed class StageFailoverExecutorTests : IDisposable
         Assert.Empty(RetriesFor(primary));
     }
 
+    // Design calls once reached Health named after their schema (TaskOutlineSchema), so their per-phase latency
+    // thresholds never applied. A second pass shows its own name and still counts as Phase 1.
+    [Fact]
+    public async Task DesignCall_IsRecordedWithThePhase1IdAndItsCompositionsName()
+    {
+        var primary = Profile("Primary");
+        var executor = new StageFailoverExecutor(FactoryWith((primary, new ScriptedClient(Ok("not a change set")))), primary, new[] { primary });
+        var design = new DesignPhase(executor, TestPrompts.Catalog);
+        var composed = WonderBuild.Core.Orchestration.PromptCache.PromptLayoutComposer.Compose(
+            new WonderBuild.Core.Llm.PromptCache.LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
+            new WonderBuild.Core.Llm.PromptCache.RunSegment(R0_BaseContext: "base"),
+            new WonderBuild.Core.Orchestration.PromptCache.PhaseTail(UserPrompt: "Plan it", OutputSpec: design.CreateOutputSpec()),
+            supportsForcedTools: false,
+            phaseId: PipelinePhases.DesignPass2,
+            phaseName: PipelinePhases.DesignPass2Name);
+
+        var dispatches = new ConcurrentQueue<LlmDispatchTelemetry>();
+        void OnDispatch(LlmDispatchTelemetry t) { if (t.ProfileName == primary.ProfileName) dispatches.Enqueue(t); }
+        SystemHealthTelemetryStore.Instance.LlmDispatchRecorded += OnDispatch;
+        try
+        {
+            try
+            {
+                await foreach (var _ in design.ExecuteComposedAsync(composed, reasoningEffort: null, cachedContentName: null,
+                    allowMissingFilesEject: false, onEjectTriggered: null, CancellationToken.None, onCompleted: _ => { })) { }
+            }
+            catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
+            {
+                // The scripted answer is no change set; only the call's record matters here.
+            }
+        }
+        finally
+        {
+            SystemHealthTelemetryStore.Instance.LlmDispatchRecorded -= OnDispatch;
+        }
+
+        var dispatch = Assert.Single(dispatches);
+        Assert.Equal(PipelinePhases.Design, dispatch.PhaseId);
+        Assert.Equal(PipelinePhases.DesignPass2Name, dispatch.PhaseName);
+    }
+
     private ModelProviderConfig Profile(string name, string? fallback = null, int maxRetries = 1) => new()
     {
         ProfileName = $"{name}-{_suffix}",

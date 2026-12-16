@@ -149,7 +149,7 @@ public sealed class SystemHealthPresentationTests
         };
         var telemetry = new LlmDispatchTelemetry(
             Guid.NewGuid(), DateTime.UtcNow, "Phase 1 Planning", "Default", "model-a", "https://api",
-            false, 200, latencyMs, 100, 50, 100, 1000.0, 100.0, true, null);
+            false, 200, latencyMs, 100, 50, 100, 1000.0, 100.0, true, null, PhaseId: LlmDispatchPhases.Design);
 
         var vm = new LlmDispatchTelemetryViewModel(telemetry, settings);
 
@@ -175,7 +175,7 @@ public sealed class SystemHealthPresentationTests
         };
         LlmDispatchTelemetryViewModel Call(string profile) => new(new LlmDispatchTelemetry(
             Guid.NewGuid(), DateTime.UtcNow, "Phase 1 Planning", profile, "model-a", "https://api",
-            false, 200, 30000, 100, 50, 100, 1000.0, 100.0, true, null), settings);
+            false, 200, 30000, 100, 50, 100, 1000.0, 100.0, true, null, PhaseId: LlmDispatchPhases.Design), settings);
 
         Assert.Equal("Nominal", Call("slow").LatencySeverity);
         Assert.Equal("Danger", Call("Fast").LatencySeverity);

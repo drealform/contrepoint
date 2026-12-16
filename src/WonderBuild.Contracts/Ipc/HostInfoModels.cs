@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using WonderBuild.Core.Attributes;
 
@@ -16,6 +17,8 @@ namespace WonderBuild.Core.Ipc;
 /// <param name="WorkspaceName">The editor's workspace name, if it has one.</param>
 /// <param name="WorkspaceRoots">Absolute paths of the open workspace folders.</param>
 /// <param name="Capabilities">What the editor can do.</param>
+/// <param name="Keys">The editor's own keys for pasting, saving and deleting, shown in the app's hints; null (or any
+/// key left out) means the usual keys of the app's OS.</param>
 [GenerateTypeScript]
 public sealed record HostInfoPayload(
     [property: JsonPropertyName("hostKind")] string HostKind,
@@ -26,8 +29,79 @@ public sealed record HostInfoPayload(
     [property: JsonPropertyName("pid")] int Pid,
     [property: JsonPropertyName("workspaceName")] string? WorkspaceName,
     [property: JsonPropertyName("workspaceRoots")] IReadOnlyList<string> WorkspaceRoots,
-    [property: JsonPropertyName("capabilities")] HostCapabilities Capabilities
+    [property: JsonPropertyName("capabilities")] HostCapabilities Capabilities,
+    [property: JsonPropertyName("keys")] EditorKeys? Keys = null
 );
+
+/// <summary>
+/// What the user presses in the editor to paste, save and delete, as the app's hints name it ("p", ":w"). Read
+/// leniently: anything that is not an object of short one-line strings is dropped key by key (see <see cref="Clean"/>),
+/// so a wrong value never fails the host info it came with.
+/// </summary>
+[GenerateTypeScript]
+[JsonConverter(typeof(EditorKeysConverter))]
+public sealed record EditorKeys(
+    [property: JsonPropertyName("paste")] string? Paste = null,
+    [property: JsonPropertyName("save")] string? Save = null,
+    [property: JsonPropertyName("delete")] string? Delete = null)
+{
+    /// <summary>The longest key text shown; longer text is dropped as not a key.</summary>
+    public const int MaxLength = 20;
+
+    /// <summary>The key text trimmed, or null when it is empty, too long or holds control characters.</summary>
+    public static string? Clean(string? key)
+    {
+        string? trimmed = key?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed!.Length > MaxLength) return null;
+        foreach (char c in trimmed)
+        {
+            if (char.IsControl(c)) return null;
+        }
+        return trimmed;
+    }
+
+    /// <summary>The keys as read from JSON: each cleaned, and null when none is left.</summary>
+    public static EditorKeys? From(string? paste, string? save, string? delete)
+    {
+        var keys = new EditorKeys(Clean(paste), Clean(save), Clean(delete));
+        return keys.Paste == null && keys.Save == null && keys.Delete == null ? null : keys;
+    }
+}
+
+/// <summary>Reads <see cref="EditorKeys"/> without ever throwing on its shape: a non-object or a non-string key is left out.</summary>
+public sealed class EditorKeysConverter : JsonConverter<EditorKeys?>
+{
+    public override bool HandleNull => true;
+
+    public override EditorKeys? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        using var document = JsonDocument.ParseValue(ref reader);
+        string? Key(string name) =>
+            document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        return EditorKeys.From(Key("paste"), Key("save"), Key("delete"));
+    }
+
+    public override void Write(Utf8JsonWriter writer, EditorKeys? value, JsonSerializerOptions options)
+    {
+        if (value == null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartObject();
+        if (value.Paste != null) writer.WriteString("paste", value.Paste);
+        if (value.Save != null) writer.WriteString("save", value.Save);
+        if (value.Delete != null) writer.WriteString("delete", value.Delete);
+        writer.WriteEndObject();
+    }
+}
 
 /// <summary>
 /// What the Brain says about itself in <c>host/getInfo</c> (optional parameters: a Brain from before them sends none,

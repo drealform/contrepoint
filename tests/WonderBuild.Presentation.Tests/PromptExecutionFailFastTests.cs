@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using WonderBuild.Core.Llm;
 using WonderBuild.Presentation.ViewModels;
 using WonderBuild.Presentation.ViewModels.Components;
 
@@ -67,6 +68,41 @@ public class PromptExecutionFailFastTests
             .FirstOrDefault();
         Assert.NotNull(askVertex);
         Assert.True(askVertex.IsError);
+    }
+
+    // A failure in Phase 2 once cleared the whole graph: the design and every change that already had code were gone,
+    // with no card in their place. The loaded change set now stays, and the error says so.
+    [Fact]
+    public void A_failure_after_the_change_set_loaded_keeps_the_change_set_and_its_generated_code()
+    {
+        var sp = CreateServiceProvider();
+        sp.GetRequiredService<AgentConfigViewModel>().SelectedPromptType = WonderBuild.Core.Llm.PromptType.Task;
+        var vm = sp.GetRequiredService<PromptExecutionViewModel>();
+        var staging = sp.GetRequiredService<IStagingAreaCoordinator>();
+        var coordinator = vm.PipelineCoordinator;
+        var context = coordinator.BeginExecution("Add a method", null, AttachmentPhases.Default);
+
+        var outline = new WonderBuild.Core.Orchestration.Schemas.TaskOutlineSchema(targetChanges: new[]
+        {
+            new WonderBuild.Core.Orchestration.Schemas.TargetChangeItem("m1", "src/a.cs", "d", "Run", WonderBuild.Core.Models.MutationAction.ReplaceSymbol, string.Empty),
+            new WonderBuild.Core.Orchestration.Schemas.TargetChangeItem("m2", "src/b.cs", "d", "Stop", WonderBuild.Core.Models.MutationAction.ReplaceSymbol, string.Empty)
+        });
+        coordinator.ApplyProgress(new PromptExecutionProgress(string.Empty, StructuredPayload: outline), context);
+        coordinator.ApplyProgress(new PromptExecutionProgress(string.Empty,
+            StructuredPayload: new WonderBuild.Core.Orchestration.Schemas.MutationCodeResult("m1", "void Run() { }", string.Empty)), context);
+        Assert.True(context.HasLoadedChangeSet);
+
+        context.RecordFailure(new InvalidOperationException("[Pipeline Fail-Fast] Phase 2 requested 1 missing file(s)."));
+        coordinator.EndExecution(context);
+
+        Assert.NotNull(staging.CurrentChangeSet);
+        var changes = ((WonderBuild.Presentation.Staging.ViewModels.Graph.StagingGraph)staging.StagingGraph!).Vertices
+            .OfType<WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex>().ToList();
+        Assert.Equal(2, changes.Count);
+        Assert.Equal("void Run() { }", changes.Single(c => c.Id == "m1").ReplacementCode);
+        Assert.All(changes, c => Assert.False(c.IsSynthesizing));
+        Assert.Contains("Phase 2 requested 1 missing file(s)", vm.AgentResponse);
+        Assert.Contains(WonderBuild.Presentation.Services.PromptPipelineCoordinator.ChangeSetKeptNotice, vm.AgentResponse);
     }
 
     [Fact]

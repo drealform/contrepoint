@@ -106,7 +106,7 @@ public partial class SettingsModalViewNode : Control
             CustomMinimumSize = new Vector2(1, 0)
         };
         header.AddThemeColorOverride("font_color", FoldHintColor);
-        header.AddThemeFontSizeOverride("font_size", 11);
+        header.SetAppFontSize(11);
         latencyCol.AddChild(header);
 
         // One row per pass, warning and danger side by side (as in WPF).
@@ -124,7 +124,7 @@ public partial class SettingsModalViewNode : Control
                 VerticalAlignment = VerticalAlignment.Center
             };
             label.AddThemeColorOverride("font_color", expand ? ProfileRowLabelColor : FoldHintColor);
-            label.AddThemeFontSizeOverride("font_size", expand ? 12 : 11);
+            label.SetAppFontSize(expand ? 12 : 11);
             return label;
         }
 
@@ -216,7 +216,7 @@ public partial class SettingsModalViewNode : Control
         var row = new HBoxContainer();
         var text = new Label { Text = label, CustomMinimumSize = new Vector2(labelWidth, 0), TooltipText = tooltip ?? string.Empty };
         text.AddThemeColorOverride("font_color", ProfileRowLabelColor);
-        text.AddThemeFontSizeOverride("font_size", 12);
+        text.SetAppFontSize(12);
         row.AddChild(text);
 
         var spin = CreateProfileSpin(label.TrimEnd(':'), automationId, min, max, step, tooltip, read, write);

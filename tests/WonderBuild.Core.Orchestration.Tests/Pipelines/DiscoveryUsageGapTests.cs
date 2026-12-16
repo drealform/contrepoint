@@ -90,6 +90,31 @@ public sealed class DiscoveryUsageGapTests
         Assert.Empty(statuses);
     }
 
+    // Phase 0 read its call's progress and dropped it, so a long call on a large outline showed nothing until it ended.
+    [Fact]
+    public async Task ThePhase0Call_PassesItsLogLinesOnWhileItRuns_ButNeverItsText()
+    {
+        var factory = new LlmServiceFactory(TestSettings.NewManager());
+        var clients = typeof(LlmServiceFactory).GetField("_clients", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((ConcurrentDictionary<string, ILlmClient>)clients.GetValue(factory)!)[Profile.ProfileName] = new ScriptedClient(DiscoveryReply);
+        var discovery = new WorkspaceDiscoveryPhase(factory, TestPrompts.Catalog, OrchestrationJsonContext.Default.Options);
+        var passedOn = new List<PromptExecutionProgress>();
+
+        var result = await discovery.RequestFilesAsync(
+            new LedgerSnapshot("sys", "knowledge"), "Rename Charge to Bill", attachments: null, "=== OUTLINE ===", Profile,
+            reasoningEffort: null, conversationJournal: null, new[] { Profile }, CancellationToken.None, onProgress: passedOn.Add);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Contains(passedOn, p => p.LogMessage != null);
+        Assert.All(passedOn, p =>
+        {
+            Assert.Equal(string.Empty, p.ContentSnapshot);
+            Assert.Null(p.Chunk);
+            Assert.Null(p.StructuredPayload);
+            Assert.True(p.Usage is not { IsFinal: true });
+        });
+    }
+
     /// <summary>One discovery run; each lookup answers with the next index status (the last one repeats).</summary>
     private static async Task<(PipelineRun Run, List<string> Statuses, List<ReferenceExcerptsRequest> Lookups)> RunDiscoveryAsync(
         IReadOnlyList<LanguageIndexStatusPayload?> indexPerLookup, UsageGapPolicy? policy)

@@ -10,6 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\WonderBuild.Presentation.Common\WonderBuild.Presentation.Common.csproj" />
     <ProjectReference Include="..\WonderBuild.Core\WonderBuild.Core.csproj" />
+    <!-- The Hands host runs inside the app for thin editor plugins (docs/editor-protocol.md). -->
+    <ProjectReference Include="..\WonderBuild.Hands.Host\WonderBuild.Hands.Host.csproj" />
     <ProjectReference Include="..\WonderBuild.Architecture\WonderBuild.Architecture.csproj" />
     <ProjectReference Include="..\WonderBuild.Benchmarking\WonderBuild.Benchmarking.csproj" />
     <ProjectReference Include="..\WonderBuild.Core.Llm\WonderBuild.Core.Llm.csproj" />

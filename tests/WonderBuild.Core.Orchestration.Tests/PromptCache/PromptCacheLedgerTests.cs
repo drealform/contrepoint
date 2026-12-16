@@ -48,22 +48,4 @@ public sealed class PromptCacheLedgerTests
         ledger.StoreActiveRunContext(snapshot, new RunSegment("unnamed"), null);
         Assert.False(ledger.TryGetRunContext(runA, out _, out _));
     }
-
-    [Fact]
-    public void PrefixHashCommitment_TracksAndClearsCorrectly()
-    {
-        var ledger = new PromptCacheLedger();
-
-        Assert.False(ledger.HasCommitted("hash_xyz"));
-        Assert.False(ledger.HasCommitted(null!));
-        Assert.False(ledger.HasCommitted(string.Empty));
-
-        ledger.CommitSessionPrefixHash("hash_xyz");
-        Assert.Equal("hash_xyz", ledger.CommittedHash);
-        Assert.True(ledger.HasCommitted("hash_xyz"));
-        Assert.False(ledger.HasCommitted("hash_other"));
-
-        ledger.ResetSessionHash();
-        Assert.Null(ledger.CommittedHash);
-    }
 }

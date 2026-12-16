@@ -22,6 +22,9 @@ public partial class ActiveArmingHudViewNode : PanelContainer
     private const float GlowAlphaMax = 0.85f;
     private const float PanelAlphaMin = 0.85f;
     private const float FilePathMaxWidth = 180.0f;
+    private const float TargetSymbolMaxWidth = 260.0f;
+    private const float ReadyHeadlineMaxWidth = 420.0f;
+    private const float ReadyPathMaxWidth = 260.0f; // WPF's MaxWidth for the same path
     private const float AnchorPreviewMaxWidth = 340.0f;
 
     private readonly List<Action> _vfxTeardowns = new();
@@ -195,14 +198,14 @@ public partial class ActiveArmingHudViewNode : PanelContainer
 
         _readyLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
         _readyLabel.AddThemeFontOverride("font", GodotFonts.MonoBold);
-        _readyLabel.AddThemeFontSizeOverride("font_size", 13);
+        _readyLabel.SetAppFontSize(13);
         _readyLabel.ClipText = true;
         _readyLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _readyRow.AddChild(_readyLabel);
 
         _readyPathLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
         _readyPathLabel.AddThemeFontOverride("font", GodotFonts.Mono);
-        _readyPathLabel.AddThemeFontSizeOverride("font_size", 12);
+        _readyPathLabel.SetAppFontSize(12);
         _readyPathLabel.ClipText = true;
         _readyPathLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _readyRow.AddChild(_readyPathLabel);
@@ -296,9 +299,13 @@ public partial class ActiveArmingHudViewNode : PanelContainer
 
         if (isReady)
         {
+            // A clipped label asks its row for no width: sized to its text here, or it shows as a 1 px sliver.
             _readyLabel.Text = $"✓ Applied · Next: {_viewModel.NextTargetSymbol}";
+            GodotStyleFactory.FitLabelWidth(_readyLabel, ReadyHeadlineMaxWidth);
             _readyPathLabel.Text = _viewModel.NextFilePath ?? string.Empty;
+            _readyPathLabel.TooltipText = _viewModel.NextFilePath ?? string.Empty;
             _readyPathLabel.Visible = !string.IsNullOrWhiteSpace(_viewModel.NextFilePath);
+            GodotStyleFactory.FitLabelWidth(_readyPathLabel, ReadyPathMaxWidth);
             _armNextBtn.Disabled = _viewModel.ArmNextCommand.CanExecute(null) != true;
             _dismissNextBtn.Disabled = _viewModel.DismissNextCommand.CanExecute(null) != true;
         }
@@ -308,6 +315,8 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         _inspectBtn.Disabled = _viewModel.InspectCommand.CanExecute(null) != true;
         _actionBadgeLabel.Text = _viewModel.ActionBadgeText ?? string.Empty;
         _targetSymbolLabel.Text = _viewModel.ArmedTargetSymbol ?? string.Empty;
+        _targetSymbolLabel.TooltipText = _viewModel.ArmedTargetSymbol ?? string.Empty;
+        GodotStyleFactory.FitLabelWidth(_targetSymbolLabel, TargetSymbolMaxWidth); // clipped: without a width it is a 1 px sliver
 
         bool hasFile = !string.IsNullOrWhiteSpace(_viewModel.ArmedFilePath);
         _filePathLabel.Visible = hasFile;

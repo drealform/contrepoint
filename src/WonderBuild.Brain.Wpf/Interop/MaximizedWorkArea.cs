@@ -42,6 +42,19 @@ internal static class MaximizedWorkArea
         Marshal.StructureToPtr(mmi, lParam, fDeleteOld: false);
     }
 
+    /// <summary>The work area of the monitor nearest <paramref name="window"/>, in device pixels.</summary>
+    public static bool TryGetWorkArea(IntPtr window, out System.Windows.Rect workArea)
+    {
+        workArea = default;
+        IntPtr monitor = MonitorFromWindow(window, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return false;
+
+        Rect work = info.WorkArea;
+        workArea = new System.Windows.Rect(work.Left, work.Top, work.Right - work.Left, work.Bottom - work.Top);
+        return true;
+    }
+
     private static bool HasAutoHideBar(uint edge, Rect screen)
     {
         var data = new AppBarData { Size = (uint)Marshal.SizeOf<AppBarData>(), Edge = edge, Bounds = screen };

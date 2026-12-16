@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using System.Windows;
 using WonderBuild.Brain.Wpf.Interop;
+using WonderBuild.Core.Ipc;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common.Interop;
 
@@ -11,6 +12,7 @@ public sealed class WpfHostDockingService : IHostDockingService
 {
     private readonly Func<Window?> _windowAccessor;
     private readonly bool _suppressFocusRequests;
+    private readonly Func<IEditorPeripheral?> _peripheral;
     private int _hostPid;
     private HostEditorProfile _hostProfile = HostEditorProfiles.VsCodeFamily;
     private string? _workspaceName;
@@ -19,10 +21,12 @@ public sealed class WpfHostDockingService : IHostDockingService
     /// <param name="suppressFocusRequests">
     /// True for unattended automation runs: editor-initiated focus requests must not pull the Brain in front of the user.
     /// </param>
-    public WpfHostDockingService(Func<Window?> windowAccessor, bool suppressFocusRequests = false)
+    /// <param name="peripheral">The editor link, read lazily, to ask a terminal editor to reveal its own tab.</param>
+    public WpfHostDockingService(Func<Window?> windowAccessor, bool suppressFocusRequests = false, Func<IEditorPeripheral?>? peripheral = null)
     {
         _windowAccessor = windowAccessor ?? throw new ArgumentNullException(nameof(windowAccessor));
         _suppressFocusRequests = suppressFocusRequests;
+        _peripheral = peripheral ?? (() => null);
         _workspaceName = Environment.GetEnvironmentVariable("WB_WORKSPACE_NAME");
         if (int.TryParse(Environment.GetEnvironmentVariable("WB_HOST_PID"), out var envPid))
         {
@@ -125,5 +129,6 @@ public sealed class WpfHostDockingService : IHostDockingService
         {
             WindowManipulationExtensions.FocusHostWindow(_hostHwnd);
         }
+        EditorTabReveal.AfterFocus(_peripheral(), _hostProfile);
     }
 }

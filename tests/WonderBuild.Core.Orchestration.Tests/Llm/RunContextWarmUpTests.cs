@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Collections.Concurrent;
+using WonderBuild.Core.Telemetry;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
 
@@ -84,5 +86,49 @@ public sealed class RunContextWarmUpTests
     {
         Assert.Null(RunContextWarmUp.Build(Meta(), new[] { new LlmChatMessage(LlmRole.User, "only") }, null, "low", "k"));
         Assert.Null(RunContextWarmUp.Build(Meta(), new[] { new LlmChatMessage(LlmRole.System, "s"), new LlmChatMessage(LlmRole.User, "u") }, null, "low", "k"));
+    }
+
+    // A warm-up is in Health under its own id (General thresholds, never part of a run); a failed one too, and neither throws.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async System.Threading.Tasks.Task SendAsync_RecordsTheWarmUpInHealth(bool fails)
+    {
+        var profile = Meta() with { ProfileName = $"Meta-{System.Guid.NewGuid():N}", UseStreaming = false };
+        var request = RunContextWarmUp.ForPrefix(profile, new[] { new LlmChatMessage(LlmRole.User, "shared start") }, null, "low", "k")!;
+        var recorded = new ConcurrentQueue<LlmDispatchTelemetry>();
+        void OnDispatch(LlmDispatchTelemetry t) { if (t.ProfileName == profile.ProfileName) recorded.Enqueue(t); }
+        SystemHealthTelemetryStore.Instance.LlmDispatchRecorded += OnDispatch;
+        try
+        {
+            bool answered = await RunContextWarmUp.SendAsync(new OneShotClient(fails), profile, request, System.Threading.CancellationToken.None,
+                "PHASE 0 WARM-UP", RunContextWarmUp.Phase0Name);
+            Assert.Equal(!fails, answered);
+        }
+        finally
+        {
+            SystemHealthTelemetryStore.Instance.LlmDispatchRecorded -= OnDispatch;
+        }
+
+        var call = Assert.Single(recorded);
+        Assert.Equal(LlmDispatchPhases.WarmUp, call.PhaseId);
+        Assert.Equal(RunContextWarmUp.Phase0Name, call.PhaseName);
+        Assert.Equal(!fails, call.WasSuccessful);
+        Assert.Equal(fails ? 0 : 900, call.InputTokens);
+        Assert.Equal(fails ? 0 : 800, call.CachedTokens);
+        Assert.Equal(fails ? "boom" : null, call.ErrorMessage);
+    }
+
+    private sealed class OneShotClient(bool fails) : ILlmClient
+    {
+        public string ProviderId => "scripted";
+        public string DefaultModel => "scripted";
+
+        public System.Threading.Tasks.Task<LlmResponse> GenerateAsync(LlmRequest request, System.Threading.CancellationToken ct = default) =>
+            fails ? throw new System.Net.Http.HttpRequestException("boom")
+                  : System.Threading.Tasks.Task.FromResult(new LlmResponse("x", "scripted", PromptTokens: 900, CompletionTokens: 1, CachedTokens: 800));
+
+        public IAsyncEnumerable<string> GenerateStreamAsync(LlmRequest request, System.Threading.CancellationToken ct = default) =>
+            throw new System.NotSupportedException("The profile does not stream.");
     }
 }

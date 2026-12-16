@@ -32,6 +32,7 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
     private HBoxContainer _busyBox = null!;
     private WonderBuild.Brain.Godot.Views.Components.PromptBarWorkingSpinner _busySpinner = null!;
     private Label _busyLabel = null!;
+    private Button _busyStop = null!;
     private HBoxContainer _primaryHost = null!;
     private Button _moreButton = null!;
 
@@ -156,6 +157,28 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _busyBox.AddChild(_busySpinner);
         _busyLabel = ArchUi.Label(string.Empty, WpfColors.AccentLight, 11, GodotFonts.SemiBold);
         _busyBox.AddChild(_busyLabel);
+        // Stop: cancels the running paid call (shown only while one runs).
+        _busyStop = new Button
+        {
+            Text = "■",
+            TooltipText = "Stop this model call. Nothing of its answer is saved; what was sent may still be billed.",
+            CustomMinimumSize = new Vector2(18, 18),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FocusMode = FocusModeEnum.None,
+            Visible = false
+        }.WithAutomationId("Arch.StopModelCall", "Stop");
+        _busyStop.SetAppFontSize(9);
+        GodotStyleFactory.ApplyButtonStates(_busyStop,
+            GodotStyleFactory.CreateBox(Colors.Transparent, Colors.Transparent, 9, 0, 0, 0),
+            GodotStyleFactory.CreateBox(WpfColors.AccentDanger, Colors.Transparent, 9, 0, 0, 0),
+            GodotStyleFactory.CreateBox(WpfColors.AccentDanger, Colors.Transparent, 9, 0, 0, 0),
+            GodotStyleFactory.CreateBox(Colors.Transparent, Colors.Transparent, 9, 0, 0, 0),
+            WpfColors.TextPrimary, WpfColors.TextBright, WpfColors.TextPrimary);
+        ArchUi.OnPressed(_busyStop, () =>
+        {
+            if (_viewModel?.StopModelCallCommand is { } stop && stop.CanExecute(null)) stop.Execute(null);
+        }, _teardowns);
+        _busyBox.AddChild(_busyStop);
         row.AddChild(_busyBox);
 
         _issuesChip = new Button { FocusMode = FocusModeEnum.None, Visible = false, TooltipText = "Show the hints about this view" }
@@ -340,6 +363,7 @@ internal sealed partial class ArchHeaderBarNode : VBoxContainer
         _busyBox.Visible = vm.IsBusy;
         _busyLabel.Text = vm.BusyText ?? "Working…";
         _busySpinner.Visible = vm.IsModelBusy;
+        _busyStop.Visible = vm.IsModelBusy;
         _busyLabel.AddThemeColorOverride("font_color", vm.IsModelBusy ? WpfColors.AccentLight : WpfColors.TextMuted);
         _busyLabel.AddThemeFontOverride("font", vm.IsModelBusy ? GodotFonts.SemiBold : GodotFonts.Ui);
         RebuildPrimaryAction(vm);

@@ -142,7 +142,10 @@ internal sealed class ArchStepConnectionsBuilder
     }
 
     /// <summary>Drops the outline index and the reached files: they belong to the previous workspace's map and flows.</summary>
-    public void ForgetWorkspace()
+    public void ForgetWorkspace() => ForgetSymbolMap();
+
+    /// <summary>Drops the outline index and the reached files of the previous symbol map, so it is not kept alive.</summary>
+    public void ForgetSymbolMap()
     {
         _reachedCache.Clear();
         _indexedMap = null;

@@ -148,12 +148,13 @@ public partial class SessionManagerModalViewNode : Control
         AddChild(centerContainer);
         centerContainer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        _modalCard = new PanelContainer { CustomMinimumSize = new Vector2(760, 540) };
+        _modalCard = new PanelContainer();
         centerContainer.AddChild(_modalCard);
+        var cardBody = ModalCardFit.Attach(_modalCard, new Vector2(760, 540));
 
         var mainVBox = new VBoxContainer();
         mainVBox.AddThemeConstantOverride("separation", 10);
-        _modalCard.AddChild(mainVBox);
+        ModalCardFit.AddContent(cardBody, mainVBox);
 
         mainVBox.AddChild(BuildHeader());
         mainVBox.AddChild(BuildList());

@@ -181,7 +181,7 @@ public partial class ProblemsPillNode : HBoxContainer
     private static Label CreateLabel(string text, int fontSize)
     {
         var label = new Label { Text = text, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
+        label.SetAppFontSize(fontSize);
         return label;
     }
 
@@ -203,7 +203,7 @@ public partial class ProblemsPillNode : HBoxContainer
             ToggleMode = true;
             FocusMode = FocusModeEnum.None;
             MouseDefaultCursorShape = CursorShape.PointingHand;
-            AddThemeFontSizeOverride("font_size", 11);
+            this.SetAppFontSize(11);
             var pad = new StyleBoxEmpty { ContentMarginLeft = PadLeft + BoxSize + 5, ContentMarginRight = 8 };
             foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" })
             {

@@ -67,6 +67,37 @@ public sealed class CorrectionDisplayTests
     }
 
     [Fact]
+    public void DoneBanner_CountsHowTheChangesSettled_AndIsNeutralWhenNoneWasApplied()
+    {
+        var coordinator = CreateCoordinatorWithPlan();
+        var root = Root(coordinator);
+        var queue = coordinator.QueueStore.OrderedQueue;
+
+        foreach (var v in queue) v.IsRejected = true;
+        coordinator.RefreshCompletionState();
+        Assert.True(root.IsDone);
+        Assert.True(root.IsDoneNothingApplied);
+        Assert.False(root.IsDoneApplied);
+        Assert.Equal("DESIGN CLOSED — NO CHANGE APPLIED (2 REJECTED)", root.DoneBannerText);
+
+        queue[0].IsRejected = false;
+        queue[0].State = MutationState.Applied;
+        coordinator.RefreshCompletionState();
+        Assert.True(root.IsDoneApplied);
+        Assert.False(root.IsDoneNothingApplied);
+        Assert.Equal("✓ DESIGN COMPLETED — 1 APPLIED · 1 REJECTED", root.DoneBannerText);
+
+        queue[1].IsRejected = false;
+        queue[1].State = MutationState.Applied;
+        coordinator.RefreshCompletionState();
+        Assert.Equal("✓ DESIGN COMPLETED — ALL 2 CHANGES APPLIED", root.DoneBannerText);
+
+        queue[1].State = MutationState.Skipped;
+        coordinator.RefreshCompletionState();
+        Assert.Equal("✓ DESIGN COMPLETED — 1 APPLIED · 1 SKIPPED", root.DoneBannerText);
+    }
+
+    [Fact]
     public void ShowCorrection_OffersTheFix_AndMarksOnlyMutationsInFilesWithNewErrors()
     {
         var coordinator = CreateCoordinatorWithPlan();

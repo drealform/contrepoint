@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -42,6 +44,21 @@ public sealed class ClaudeClient : ILlmClient
     public const int MaxCacheMarkers = 4;
     public const int DefaultMaxTokens = 32000;
 
+    // One connection pool for every ClaudeClient: the factory rebuilds its clients on each settings save and benchmarks
+    // build one per call, and an SDK-owned HttpClient each time is never disposed. The SDK applies its own Timeout per
+    // request and adds every header (the API key too) to the request, so profiles share it safely; an HttpClient timeout
+    // other than infinite would cut long streams. Pooled connections are renewed so a DNS change is picked up.
+    // INVARIANT: never call Dispose on an AnthropicClient made here: it disposes this shared HttpClient.
+    private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = DecompressionMethods.All,
+        UseCookies = false,
+    })
+    {
+        Timeout = System.Threading.Timeout.InfiniteTimeSpan,
+    };
+
     private readonly IAnthropicClient _client;
     private readonly ModelProviderConfig _config;
     private readonly ILogger _logger;
@@ -55,6 +72,7 @@ public sealed class ClaudeClient : ILlmClient
         _logger = (logger ?? Log.Logger).ForContext("SourceContext", "ClaudeClient");
         _client = new AnthropicClient
         {
+            HttpClient = SharedHttpClient,
             ApiKey = config.ApiKey,
             MaxRetries = 0,
             Timeout = TimeSpan.FromMinutes(5),

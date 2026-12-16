@@ -515,11 +515,9 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
     {
         var settings = _settingsManager.Current;
 
-        AvailableProfiles.Clear();
-        foreach (var profile in settings.AgentProfiles)
-        {
-            AvailableProfiles.Add(profile.ProfileName);
-        }
+        // In place: every model or effort pick saves the settings and comes back here, and a Clear and refill collapsed
+        // the open picker's list (its popup shrank and redrew on each step of the effort slider).
+        OrderedListSync.Sync(AvailableProfiles, settings.AgentProfiles.Select(p => p.ProfileName).ToList());
 
         _profiles.RefreshFromSettings();
 

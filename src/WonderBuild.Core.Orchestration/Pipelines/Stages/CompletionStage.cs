@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
@@ -39,7 +38,8 @@ internal sealed class CompletionStage : IPipelineStage
         var targets = ChangeSetAssemblyService.ApplyAnchorOverrides(plan.AllTargets, synthesis.Anchors);
         var targetFiles = TargetFilePaths(plan, targets);
         var warnings = PlannedCallerCheck.Merge(
-            await SoftValidationWarningsAsync(run, targets, targetFiles, synthesis.Code, ct), synthesis.CallerWarnings);
+            PlannedCallerCheck.Merge(await SoftValidationWarningsAsync(run, targets, targetFiles, synthesis.Code, ct), synthesis.CallerWarnings),
+            synthesis.MissingFileWarnings);
         if (warnings.Count > 0)
         {
             var flagged = string.Join(" | ", warnings.Select(w => $"{w.Key}: {w.Value}"));
@@ -56,7 +56,7 @@ internal sealed class CompletionStage : IPipelineStage
         var codegen = synthesis.SynthesisModel;
         yield return new PromptExecutionProgress(
             JsonSerializer.Serialize(finalPlan, OrchestrationJsonContext.Default.SovereignFlowResponse),
-            plan.AllTargets.Count == 0 ? NoChangesStatus : $"Completed: {plan.AllTargets.Count} mutations staged.",
+            plan.AllTargets.Count == 0 ? NoChangesStatus : CompletedStatus(plan.AllTargets.Count, WithoutCode(plan, synthesis)),
             codegen.IsFallback,
             codegen.Profile.ProfileName,
             StructuredPayload: finalPlan,
@@ -75,8 +75,19 @@ internal sealed class CompletionStage : IPipelineStage
             PipelineLog.Line("MODELS", $"Phase 0: {ModelLabel(PhaseProfileResolver.ResolveDiscoveryProfile(_profile, run.Settings.AgentProfiles))} | Phase 1: {ModelLabel(plan.Profile)} | Phase 2: {ModelLabel(synthesis.SynthesisModel.Profile)}"),
             plan.AllTargets.Count == 0
                 ? PipelineLog.Line("STAGING", "No changes: the plan has no targets, so nothing was staged.")
-                : PipelineLog.Line("STAGING", $"All {plan.AllTargets.Count} mutations staged in Visual Staging Area. Ready for review."));
+                : WithoutCode(plan, synthesis) is var failed and > 0
+                    ? PipelineLog.Line("STAGING", $"{plan.AllTargets.Count - failed} of {plan.AllTargets.Count} mutations staged in Visual Staging Area; {failed} have no code (Retry Failed generates them again).")
+                    : PipelineLog.Line("STAGING", $"All {plan.AllTargets.Count} mutations staged in Visual Staging Area. Ready for review."));
     }
+
+    /// <summary>The changes Phase 2 produced no code for (a deletion needs none and counts as done).</summary>
+    private static int WithoutCode(Phase1Result plan, SynthesisOutcome synthesis) =>
+        plan.AllTargets.Count(t => !synthesis.Code.ContainsKey(t.Id));
+
+    /// <summary>The run's closing status: how many changes are staged, and how many came out without code.</summary>
+    internal static string CompletedStatus(int total, int withoutCode) => withoutCode == 0
+        ? $"Completed: {total} mutations staged."
+        : $"Completed: {total - withoutCode} of {total} mutations staged, {withoutCode} failed (Retry Failed generates them again).";
 
     /// <summary>The status of a run whose plan has no changes: it can be right, so it is not a failure, but it is said plainly.</summary>
     public const string NoChangesStatus = "Completed: no changes. The plan has no targets.";

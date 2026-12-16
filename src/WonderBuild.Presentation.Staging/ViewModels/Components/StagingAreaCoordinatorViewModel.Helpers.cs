@@ -1,7 +1,6 @@
 #nullable enable
 using WonderBuild.Presentation.Segments;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Ipc.Contracts;
@@ -129,8 +128,20 @@ public sealed partial class StagingAreaCoordinatorViewModel
         public Task MarkDoneMutationAsync(ScopedMutationId targetId) => Services.Actions.MarkDoneAsync(targetId);
         public void RejectMutation(ScopedMutationId targetId) => Services.Actions.ToggleReject(targetId, () => _owner.NotifyGraphChanged(_session));
 
-        public Task RetryMutationAsync(ScopedMutationId targetId) =>
-            _owner._branchSynthesisService.RetryMutationSynthesisAsync(targetId, this, _owner._agentConfig, contextFiles: ContextFiles);
+        /// <summary>
+        /// Generates the change's code again. A change in conflict is regenerated from the file as it is now, once the
+        /// user has been warned that its plan was made from the old code.
+        /// </summary>
+        public async Task RetryMutationAsync(ScopedMutationId targetId)
+        {
+            // Already generating (from another entry point) or nothing to retry: no second dialog, no second call.
+            if (_session.Queue.Find(targetId) is not { CanRetry: true } change) return;
+            var conflicted = change.State == MutationState.Conflict ? change : null;
+            if (conflicted != null && !await _owner.ConfirmRegenerateFromCurrentCodeAsync(conflicted)) return;
+
+            await _owner._branchSynthesisService.RetryMutationSynthesisAsync(targetId, this, _owner._agentConfig,
+                contextFiles: ContextFiles, readFilesAgain: conflicted != null);
+        }
 
         public Task LoadUnloadedActiveMutationsAsync() =>
             Services.Results.GenerateMissingAsync((changes, title) => _owner._branchSynthesisService.SynthesizeMutationsBatchAsync(changes, title, this, _owner._agentConfig, contextFiles: ContextFiles));

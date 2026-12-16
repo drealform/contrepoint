@@ -142,12 +142,13 @@ public partial class PromptBarView : UserControl
     {
         if (DataContext is not MainWindowViewModel vm) return;
 
-        // Ctrl+V: Check if clipboard has an image screenshot (Snipping Tool, PrtScn)
+        // Ctrl+V: a screenshot (Snipping Tool, PrtScn) is attached. Excel, Word and OneNote put a picture of the copied
+        // content next to its text: then the text is pasted, as the user meant.
         if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             try
             {
-                if (Clipboard.ContainsImage())
+                if (Clipboard.ContainsImage() && !Clipboard.ContainsText())
                 {
                     e.Handled = true;
                     await vm.PromptExecution.PasteClipboardAttachmentAsync();
@@ -192,9 +193,9 @@ public partial class PromptBarView : UserControl
             // Shift+Enter or Ctrl+Enter: Insert newline
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
-                int caret = PromptTextBox.CaretIndex;
-                PromptTextBox.Text = PromptTextBox.Text.Insert(caret, Environment.NewLine);
-                PromptTextBox.CaretIndex = caret + Environment.NewLine.Length;
+                // Through the selection, as typing does: it replaces a selection and stays on the undo stack.
+                PromptTextBox.SelectedText = Environment.NewLine;
+                PromptTextBox.CaretIndex = PromptTextBox.SelectionStart + PromptTextBox.SelectionLength;
                 e.Handled = true;
                 return;
             }

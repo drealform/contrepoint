@@ -110,7 +110,9 @@ public sealed class DesignPhase
             reasoningEffort,
             cachedContentName,
             linkedCts.Token,
-            keepChat: true))
+            keepChat: true,
+            phaseName: composed.Composition.PhaseName,
+            phaseId: PipelinePhases.Design))
         {
             if (item.StructuredPayload is StageAttemptPackage pkg)
             {

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
@@ -283,15 +282,29 @@ internal sealed class DesignStage : IPipelineStage
     internal static bool UsesPromptCacheForRunContext(ModelProviderConfig profile) =>
         profile.CacheRunContext && !profile.KeepProxyChats;
 
-    private ComposedPrompt Compose(PipelineRun run, PhaseTail tail, string phaseId, string phaseName) =>
-        PromptLayoutComposer.Compose(
+    private ComposedPrompt Compose(PipelineRun run, PhaseTail tail, string phaseId, string phaseName)
+    {
+        var composed = PromptLayoutComposer.Compose(
             run.Ledger,
             run.RunSegment,
             tail,
             _profile.UsesForcedToolChoice(run.ReasoningEffort),
-            actualCachedTokens: 0,
             phaseId: phaseId,
             phaseName: phaseName);
+        string? note = CacheNote(_profile);
+        return note == null ? composed
+            : composed with { Composition = PromptCacheReport.Report(composed.Composition with { CacheNote = note }) };
+    }
+
+    /// <summary>Phase 1's note in the Prompt Composition view: what its profile does with the run context.</summary>
+    internal static string? CacheNote(ModelProviderConfig profile) =>
+        profile.KeepProxyChats
+            ? profile.CacheRunContext
+                ? "A local proxy has no prompt cache; Phase 2 continues this call's chat instead of sending the run context again."
+                : "A local proxy has no prompt cache."
+            : UsesPromptCacheForRunContext(profile)
+                ? "The run context is sent in cache-marked parts, so Phase 2 can reuse this call's cache."
+                : null;
 
     private PromptExecutionProgress Status(string status, string tag, string message) =>
         PipelineLog.Status(status, _profile.ProfileName, isFallback: false, tag, message);

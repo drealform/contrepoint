@@ -10,7 +10,7 @@
         mc:Ignorable="d" 
         Title="{Binding Title}" 
         Width="1024" Height="800"
-        MinWidth="400" MinHeight="400"
+        MinWidth="800" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         ResizeMode="CanResize"
@@ -169,7 +169,7 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#13273D"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#00D2FF"/>
-                                <Setter Property="Foreground" Value="#00F0FF"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
                                 <Setter TargetName="Bd" Property="Effect">
                                     <Setter.Value>
                                         <DropShadowEffect Color="#00D2FF" BlurRadius="8" ShadowDepth="0" Opacity="0.85"/>
@@ -183,7 +183,7 @@
                                 </MultiTrigger.Conditions>
                                 <Setter TargetName="Bd" Property="Background" Value="#1B3857"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#38E1FF"/>
-                                <Setter Property="Foreground" Value="#66F5FF"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
                                 <Setter TargetName="Bd" Property="Effect">
                                     <Setter.Value>
                                         <DropShadowEffect Color="#00E5FF" BlurRadius="12" ShadowDepth="0" Opacity="1.0"/>
@@ -294,7 +294,7 @@
                             </ToggleButton>
 
                             <Popup x:Name="ToolsMenuPopup"
-                                   IsOpen="{Binding IsChecked, ElementName=ToolsMenuToggle, Mode=TwoWay}"
+                                   IsOpen="{Binding IsChecked, ElementName=ToolsMenuToggle, Mode=TwoWay}" helpers:PopupToggleGuard.IsEnabled="True"
                                    PlacementTarget="{Binding ElementName=ToolsMenuToggle}"
                                    Placement="Custom"
                                    StaysOpen="False"
@@ -407,8 +407,8 @@
                                 Command="{Binding OpenSettingsCommand}"
                                 ToolTip="Settings"
                                 Margin="4,0,8,0">
-                            <!-- Line armillary sphere (stroke, like the settings tab icons) -->
-                            <Path Data="{x:Static helpers:LineIconGeometry.Armillary}"
+                            <!-- Plain line gear (stroke in the text colour, like the settings tab icons) -->
+                            <Path Data="{x:Static helpers:LineIconGeometry.Gear}"
                                   Stroke="{DynamicResource TextSecondaryBrush}"
                                   StrokeThickness="1.2"
                                   StrokeStartLineCap="Round"
@@ -433,8 +433,8 @@
                                       Style="{StaticResource ZCodePinToggleButtonStyle}"
                                       Click="OnPinClick"
                                       ToolTip="Pin (Always on Top)">
-                            <!-- Line Polaris star in the toggle's text colour (cyan when pinned, see ZCodePinToggleButtonStyle) -->
-                            <Path Data="{x:Static helpers:LineIconGeometry.Polaris}"
+                            <!-- Plain line push pin in the toggle's text colour (bright when pinned, see ZCodePinToggleButtonStyle) -->
+                            <Path Data="{x:Static helpers:LineIconGeometry.Pushpin}"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
                                   StrokeThickness="1.2"
                                   StrokeStartLineCap="Round"

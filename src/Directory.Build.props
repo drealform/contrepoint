@@ -2,7 +2,7 @@
   <!-- The .NET version (ContrepointTargetFramework) lives in the root Directory.Build.props. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
   </PropertyGroup>
 
   <!-- Release builds keep their symbols inside the assembly: the WPF single-file exe bundles them, so its crash log

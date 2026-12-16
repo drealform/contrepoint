@@ -84,6 +84,7 @@ public partial class PromptCompositionViewNode : VBoxContainer
     {
         ValidateExportedNodes();
         _verdictDetailLabel.EnableTextContextMenu();
+        _actualTokensValueLabel.MouseFilter = MouseFilterEnum.Pass; // its tooltip explains where the cached part came from
         _flushRefreshCallable = Callable.From(FlushRefresh);
         _copySegmentBtn.Pressed += OnCopySegmentPressed;
         _copyBtnJuiceTeardown = GodotVfxHelper.AttachButtonJuice(_copySegmentBtn);
@@ -123,7 +124,7 @@ public partial class PromptCompositionViewNode : VBoxContainer
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             MouseFilter = MouseFilterEnum.Pass
         };
-        _compactJournalStatus.AddThemeFontSizeOverride("font_size", 10);
+        _compactJournalStatus.SetAppFontSize(10);
         _compactJournalStatus.AddThemeColorOverride("font_color", Starlight.Darkened(0.3f));
 
         _compactJournalBtn = new Button
@@ -134,7 +135,7 @@ public partial class PromptCompositionViewNode : VBoxContainer
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             TooltipText = "Summarise this session's earlier runs into a short journal summary for later prompts (asks first)"
         }.WithAutomationId("PromptComposition.CompactJournal", "Compact Journal");
-        _compactJournalBtn.AddThemeFontSizeOverride("font_size", 10);
+        _compactJournalBtn.SetAppFontSize(10);
         GodotStyleFactory.ApplyButtonStates(
             _compactJournalBtn,
             GodotStyleFactory.CreateBox(CopyBtnBg, BrassDim, 3, 10, 2),
@@ -416,7 +417,7 @@ public partial class PromptCompositionViewNode : VBoxContainer
     {
         if (_viewModel == null) return;
 
-        _verdictDetailLabel.Text = _viewModel.CacheVerdictDetail;
+        _verdictDetailLabel.Text = $"{_viewModel.CacheVerdict} · {_viewModel.CacheVerdictDetail}";
         _verdictDetailLabel.TooltipText = _viewModel.CacheVerdictDetail;
 
         _prefixLengthValueLabel.Text = _viewModel.SessionPrefixLength;
@@ -425,6 +426,7 @@ public partial class PromptCompositionViewNode : VBoxContainer
         _totalContextSizeValueLabel.Text = _viewModel.TotalContextSizeDisplay;
         _expectedTokensValueLabel.Text = _viewModel.ExpectedCacheableTokens;
         _actualTokensValueLabel.Text = _viewModel.ActualCachedTokens;
+        _actualTokensValueLabel.TooltipText = _viewModel.CacheVerdictDetail;
     }
 
     private void RefreshInspector()

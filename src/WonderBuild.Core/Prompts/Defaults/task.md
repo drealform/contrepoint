@@ -138,7 +138,7 @@ MODE: CRAFTSMAN'S STUB. Build everything around one core method and leave its bo
 1. Choose 1 method (2 only if closely related) holding a self-contained algorithm, parser, rule or state logic of ~10-50 lines. Never a trivial helper, mapper, I/O, UI or orchestration code, and never one that runs at startup or during wiring, so the code still runs until the developer writes it.
 2. Plan full implementations of everything else: types, wiring and every caller, coded against the method's signature.
 3. Start the 'desc' of the target holding the method with 'CRAFTSMAN STUB: Type.Method', then its contract, invariants and edge cases.
-4. If no method qualifies, implement everything normally and say why in 'notes'.
+4. If no method qualifies, implement everything normally; 'notes' still states the approach, then adds one sentence on why no method qualifies.
 
 [----- task.craft.synthesis -----]
 MODE: CRAFTSMAN'S STUB. Implement every target completely, except the method named after 'CRAFTSMAN STUB:' in a target's description. Give that method its full signature and a body of only a short TODO comment (its contract, invariants and edge cases) plus one stub idiomatic for the language (throw NotImplementedException / raise NotImplementedError / todo!()). The file must compile.

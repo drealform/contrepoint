@@ -14,6 +14,10 @@ namespace WonderBuild.Core.Llm.Transport;
 
 public static class LlmTransportDispatcher
 {
+    // A streamed chunk's ContentSnapshot is rebuilt at most this often (the UI shows progress every 50 ms too): copying
+    // the whole answer on every chunk made each call allocate quadratically in the answer's length.
+    private static readonly TimeSpan SnapshotInterval = TimeSpan.FromMilliseconds(50);
+
     public static Task<TransportAttemptResult> DispatchAttemptAsync(
         ILlmClient client,
         ModelProviderConfig profile,
@@ -28,7 +32,8 @@ public static class LlmTransportDispatcher
         string? continueChat = null,
         int reusedChatTokens = 0,
         bool recordTelemetry = true,
-        bool logToPromptsFile = true)
+        bool logToPromptsFile = true,
+        string? phaseId = null)
     {
         string correlationId = Guid.NewGuid().ToString("N")[..8];
         var responseBuilder = new StringBuilder();
@@ -51,7 +56,7 @@ public static class LlmTransportDispatcher
             (m.Attachments?.Sum(a => (int)a.ByteLength) ?? 0));
 
         int runningOutputTokens = 0;
-        TokenUsageInfo? lastUsage = new(estimatedInputTokens, 0, estimatedInputTokens, reusedTokens);
+        TokenUsageInfo? lastUsage = new(estimatedInputTokens, 0, estimatedInputTokens, reusedTokens, HeldByChatTokens: reusedTokens);
 
         // 1. Log full prompt with AST, file sources, and attachments to the separate prompts log
         if (logToPromptsFile)
@@ -76,7 +81,7 @@ public static class LlmTransportDispatcher
             sentTokens,
             sentMessages);
 
-        EmitDispatchHeader(channelWriter, profile, sentMessages, isFallback, reasoningEffort, output, cachedContentName, sentTokens, payloadBytes, lastUsage, request, reusedTokens);
+        EmitDispatchHeader(channelWriter, profile, sentMessages, isFallback, reasoningEffort, output, cachedContentName, sentTokens, payloadBytes, lastUsage, request, reusedTokens, correlationId);
 
         var attemptResult = new TransportAttemptResult(false, null, progressChannel.Reader, responseBuilder);
 
@@ -101,6 +106,11 @@ public static class LlmTransportDispatcher
             {
                 if (profile.UseStreaming)
                 {
+                    // INVARIANT: between rebuilds a chunk carries the previous snapshot, which may not hold its own Chunk yet;
+                    // the first answer text, a replacement, an error and the closing progress always carry the whole text.
+                    var snapshotClock = profile.GetStallClock();
+                    string snapshot = string.Empty;
+                    long snapshotTakenAt = 0;
                     await foreach (var streamChunk in client.GenerateStreamWithUsageAsync(request, stallCts.Token).WithCancellation(stallCts.Token))
                     {
                         chunkCount++;
@@ -116,13 +126,15 @@ public static class LlmTransportDispatcher
                         if (streamChunk.Usage != null)
                         {
                             providerReportedUsage = true;
-                            lastUsage = streamChunk.Usage;
+                            // Stamped with this call's id: a provider's final usage (Claude marks it IsFinal) is passed on
+                            // with this chunk and again at completion, and the run counts a call once by its id.
+                            lastUsage = streamChunk.Usage with { CallId = correlationId };
                         }
                         else if (!string.IsNullOrEmpty(streamChunk.Text))
                         {
                             runningOutputTokens += (streamChunk.Text.Length + 3) / 4;
-                            int cachedSoFar = lastUsage.CachedTokens;
-                            lastUsage = new TokenUsageInfo(estimatedInputTokens, runningOutputTokens, estimatedInputTokens + runningOutputTokens, cachedSoFar);
+                            lastUsage = new TokenUsageInfo(estimatedInputTokens, runningOutputTokens, estimatedInputTokens + runningOutputTokens,
+                                lastUsage.CachedTokens, HeldByChatTokens: lastUsage.HeldByChatTokens);
                         }
 
                         if (!string.IsNullOrEmpty(streamChunk.Text) && !streamChunk.IsReasoning)
@@ -136,7 +148,16 @@ public static class LlmTransportDispatcher
                         if (streamChunk.ReplacementContent != null)
                         {
                             ReplaceStreamedText(channelWriter, responseBuilder, streamChunk.ReplacementContent, isFallback, profile.ProfileName, correlationId, lastUsage);
+                            snapshot = streamChunk.ReplacementContent;
+                            snapshotTakenAt = snapshotClock.GetTimestamp();
                             continue;
+                        }
+
+                        if (responseBuilder.Length != snapshot.Length &&
+                            (snapshot.Length == 0 || snapshotClock.GetElapsedTime(snapshotTakenAt) >= SnapshotInterval))
+                        {
+                            snapshot = responseBuilder.ToString();
+                            snapshotTakenAt = snapshotClock.GetTimestamp();
                         }
 
                         string? logMsg = streamChunk.LogMessage;
@@ -146,7 +167,7 @@ public static class LlmTransportDispatcher
                         }
 
                         channelWriter.TryWrite(new PromptExecutionProgress(
-                            responseBuilder.ToString(),
+                            snapshot,
                             IsFallback: isFallback,
                             ActiveProfile: profile.ProfileName,
                             Usage: lastUsage,
@@ -193,12 +214,14 @@ public static class LlmTransportDispatcher
                     }
 
                     providerReportedUsage = response.PromptTokens != null;
-                    int cachedTokens = response.CachedTokens ?? (providerReportedUsage ? 0 : reusedTokens);
+                    bool chatHeld = response.CachedTokens == null && !providerReportedUsage;
+                    int cachedTokens = response.CachedTokens ?? (chatHeld ? reusedTokens : 0);
                     lastUsage = new TokenUsageInfo(
                         response.PromptTokens ?? estimatedInputTokens,
                         response.CompletionTokens ?? runningOutputTokens,
                         (response.PromptTokens ?? estimatedInputTokens) + (response.CompletionTokens ?? runningOutputTokens),
-                        cachedTokens);
+                        cachedTokens,
+                        HeldByChatTokens: chatHeld ? reusedTokens : 0);
 
                     chunkCount = 1;
                     contentChunks = hasAnswer ? 1 : 0;
@@ -321,7 +344,7 @@ public static class LlmTransportDispatcher
                             ? (genElapsed >= 100 ? outTok / (genElapsed / 1000.0) : 0)
                             : (totalElapsed >= 100 ? outTok / (totalElapsed / 1000.0) : 0);
 
-                        string dispatchPhase = phaseName ?? output?.SchemaType.Name ?? (string.IsNullOrEmpty(cachedContentName) ? "Consultation" : "Plan Phase");
+                        string dispatchPhase = phaseName ?? output?.SchemaType.Name ?? "Consultation";
                         bool isCancelled = ct.IsCancellationRequested;
 
                         var telemetry = new LlmDispatchTelemetry(
@@ -344,7 +367,8 @@ public static class LlmTransportDispatcher
                             WasCancelled: isCancelled,
                             ReasoningEffort: request.ReasoningEffort,
                             OutputMode: request.Output == null ? LlmOutputModes.Text : request.UseToolCall ? LlmOutputModes.Tools : LlmOutputModes.Json,
-                            UsageLimits: client.LatestUsageLimits
+                            UsageLimits: client.LatestUsageLimits,
+                            PhaseId: phaseId
                         );
 
                         SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry);
@@ -458,10 +482,12 @@ public static class LlmTransportDispatcher
         int bytes,
         TokenUsageInfo usage,
         LlmRequest request,
-        int reusedTokens)
+        int reusedTokens,
+        string correlationId)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"[{DateTime.Now:HH:mm:ss.fff}] === API DISPATCH START ===");
+        // The id pairs this block with its "API COMPLETED" block (the Diagnostics tab folds them into one call).
+        sb.AppendLine($"[{DateTime.Now:HH:mm:ss.fff}] === API DISPATCH START (ID: {correlationId}) ===");
         sb.AppendLine($"Profile: {profile.ProfileName} | Model: {profile.ModelName} | Endpoint: {LlmServiceFactory.ResolveEndpoint(profile)}");
         sb.AppendLine($"Thinking: {(profile.PassReasoningEffort ? reasoningEffort ?? "off" : "disabled")} | Schema: {output?.SchemaType.Name ?? "Standard"} | CachedContent: {cachedContentName ?? "None"}");
         sb.AppendLine($"Payload: ~{inputTokens:N0} tokens ({bytes / 1024.0:0.0} KB across {messages.Count} messages)");
@@ -506,7 +532,7 @@ public static class LlmTransportDispatcher
             usage.CachedTokens,
             logicSummary);
 
-        writer.TryWrite(new PromptExecutionProgress(rawResponse, IsFallback: isFallback, ActiveProfile: profileName, Usage: usage with { IsFinal = true }, LogMessage: log,
+        writer.TryWrite(new PromptExecutionProgress(rawResponse, IsFallback: isFallback, ActiveProfile: profileName, Usage: usage with { IsFinal = true, CallId = correlationId }, LogMessage: log,
             CutAtOutputLimit: cutAtOutputLimit));
     }
 }

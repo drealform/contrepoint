@@ -27,15 +27,15 @@ public partial class FocusSpotlightModalViewNode
         _allDoneTitle.GetParent()?.RemoveChild(_allDoneTitle);
         _allDoneTitle.HorizontalAlignment = HorizontalAlignment.Center;
         _allDoneTitle.AddThemeFontOverride("font", GodotFonts.Bold);
-        _allDoneTitle.AddThemeFontSizeOverride("font_size", 18);
+        _allDoneTitle.SetAppFontSize(18);
 
         _allDoneSummaryLabel = new Label { Name = "AllDoneSummary", HorizontalAlignment = HorizontalAlignment.Center };
-        _allDoneSummaryLabel.AddThemeFontSizeOverride("font_size", 13);
+        _allDoneSummaryLabel.SetAppFontSize(13);
         _allDoneSummaryLabel.SetMeta("automation_id", "InspectionFocus.AllDoneSummary");
 
         _allDoneNextLabel = new Label { Name = "AllDoneNext", HorizontalAlignment = HorizontalAlignment.Center };
         _allDoneNextLabel.AddThemeFontOverride("font", GodotFonts.SemiBold);
-        _allDoneNextLabel.AddThemeFontSizeOverride("font_size", 14);
+        _allDoneNextLabel.SetAppFontSize(14);
 
         _allDoneContinueBtn = new Button { Name = "AllDoneContinue", FocusMode = FocusModeEnum.None };
         _allDoneContinueBtn.SetMeta("automation_id", "InspectionFocus.AllDoneContinue");

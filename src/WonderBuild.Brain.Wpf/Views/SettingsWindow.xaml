@@ -10,6 +10,7 @@
         Title="Settings - Agent Configuration"
         Height="800" Width="900"
         WindowStartupLocation="CenterOwner"
+        helpers:WorkAreaFit.IsEnabled="True"
         Background="{DynamicResource CanvasBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         d:DataContext="{d:DesignInstance vm:SettingsViewModel}">

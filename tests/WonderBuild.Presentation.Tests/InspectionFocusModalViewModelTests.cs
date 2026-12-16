@@ -636,7 +636,7 @@ public sealed class InspectionFocusModalViewModelTests
         await ((AsyncRelayCommand)modal.LocateAndCopyCommand).ExecuteAsync();
 
         Assert.NotNull(coord.WorkflowEngine.CurrentlyArmedItem);
-        Assert.Contains(statuses, s => s.Contains("Press Ctrl+V", StringComparison.Ordinal));
+        Assert.Contains(statuses, s => s.Contains("Paste to apply (", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -778,6 +778,24 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.Equal(MutationState.Applied, oneClick.State);
         Assert.Equal(1, dispatcher.ShowAppliedCallCount);
         Assert.Equal("void Foo() { }", dispatcher.LastShownAppliedCode);
+    }
+
+    [Fact]
+    public async Task DirectApplyAndShow_WorksOnAHarderChange_OnceTheLimitIsOff()
+    {
+        var held = PendingChange("m2", "Bar", challengeLevel: "moderate");
+        var (_, modal, dispatcher) = CreateApplyContext(held);
+        using var _ = modal;
+
+        modal.EnterFocusModeFor(held);
+        Assert.False(modal.DirectApplyAndShowCommand.CanExecute(null));
+
+        held.DirectApplyLimited = false; // Limit Direct Apply turned off: no hold, so Apply & see may run
+        Assert.True(modal.DirectApplyAndShowCommand.CanExecute(null));
+        await ((AsyncRelayCommand)modal.DirectApplyAndShowCommand).ExecuteAsync();
+
+        Assert.Equal(1, dispatcher.DirectApplyCallCount);
+        Assert.Equal(1, dispatcher.ShowAppliedCallCount);
     }
 
     [Fact]

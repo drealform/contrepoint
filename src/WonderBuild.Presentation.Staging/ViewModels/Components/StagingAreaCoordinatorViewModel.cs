@@ -1,7 +1,6 @@
 #nullable enable
 using WonderBuild.Presentation.Segments;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Ipc.Contracts;
@@ -33,6 +32,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
     private readonly ICueSoundPlayer? _cueSounds;
     private readonly IDiagnosticsLogSink? _logSink;
     private readonly IMutationStagingDispatcher? _stagingDispatcher;
+    private readonly WonderBuild.Presentation.Abstractions.IUserConfirmationService? _confirmation;
 
     private readonly DirectApplyLimitDecorator _directApplyLimit;
     private readonly IReadOnlyList<IVertexDecorator> _decorators;
@@ -94,7 +94,8 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         DirectApplyGate? directApplyGate = null,
         ICueSoundPlayer? cueSounds = null,
         IPlanTaskSnapshotSource? planSnapshots = null,
-        IMutationStagingDispatcher? stagingDispatcher = null)
+        IMutationStagingDispatcher? stagingDispatcher = null,
+        WonderBuild.Presentation.Abstractions.IUserConfirmationService? confirmation = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -108,6 +109,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
         _cueSounds = cueSounds;
         _logSink = logSink;
         _stagingDispatcher = stagingDispatcher;
+        _confirmation = confirmation;
 
         _directApplyLimit = new DirectApplyLimitDecorator(directApplyGate ?? DirectApplyGate.Shared, _dispatcher,
             () => _settings.Current.LimitDirectApply);

@@ -86,6 +86,13 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
                     _pipeName, BuildInfo.GetDisplayString("Contrepoint"));
                 _lastActivityUtc = DateTime.UtcNow;
             }
+            catch (TimeoutException)
+            {
+                // No editor serves the pipe (none running yet, or one that uses another pipe): the usual case at start-up.
+                Serilog.Log.Information("[IPC-Pipe] No editor is serving pipe '{PipeName}'.", _pipeName);
+                await pipeStream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
             catch (Exception ex)
             {
                 Serilog.Log.Warning("[IPC-Pipe] Failed to connect to pipe '{PipeName}': {Message}", _pipeName, ex.Message);

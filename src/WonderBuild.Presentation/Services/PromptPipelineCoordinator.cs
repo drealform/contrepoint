@@ -254,8 +254,9 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         if (run == null) return;
 
         if (telemetry.PhaseName is LlmDispatchPhases.QuickAsk or LlmDispatchPhases.JournalCompaction or LlmDispatchPhases.CommitMessage or LlmDispatchPhases.ArchitectureExtraction) return;
+        if (telemetry.PhaseId == LlmDispatchPhases.WarmUp) return; // In Health only: the run's calls and phase summaries stay as before.
 
-        string phase = PipelinePhases.ForSchema(telemetry.PhaseName) ?? run.PromptType.ToString();
+        string phase = telemetry.PhaseId ?? run.PromptType.ToString();
         run.LlmCalls.Enqueue(TaskLifecycleMapper.ToLlmCallRecord(telemetry, phase));
 
         _ = _dispatcher.InvokeAsync(() => PushCallSummary(run, phase));

@@ -142,7 +142,6 @@ public sealed class SingleMutationGenerator
             runSegment,
             tail,
             forcedTools,
-            actualCachedTokens: 0,
             phaseId: PipelinePhases.Synthesis,
             phaseName: phaseName);
         progressWriter?.TryWrite(new PromptExecutionProgress(string.Empty, StructuredPayload: composed.Composition));
@@ -152,7 +151,7 @@ public sealed class SingleMutationGenerator
         {
             var (followUp, newFiles) = runChat.FollowUp(_prompts, ledger, runSegment, tail, forcedTools, PipelinePhases.Synthesis, phaseName);
             WriteLog(progressWriter, profile, "RUN CHAT", runChat.DescribeContinue(newFiles.Count, Chars(followUp), Chars(composed.Messages)));
-            var continued = await DispatchAsync(client, profile, followUp, outputSpec, reasoningEffort, cachedContentName,
+            var continued = await DispatchAsync(phaseName, client, profile, followUp, outputSpec, reasoningEffort, cachedContentName,
                 progressWriter, runChat.Handle, ct, runChat.ReusedTokens(followUp, composed.Messages));
             if (continued.Result.Succeeded && continued.Result.LastError == null && ParsesAsResult(continued.Result.Content))
             {
@@ -168,7 +167,7 @@ public sealed class SingleMutationGenerator
             }
         }
 
-        var (result, lastUsage, thinking) = attempt ?? await DispatchAsync(client, profile, composed.Messages.ToList(), outputSpec,
+        var (result, lastUsage, thinking) = attempt ?? await DispatchAsync(phaseName, client, profile, composed.Messages.ToList(), outputSpec,
             reasoningEffort, cachedContentName, progressWriter, continueChat: null, ct);
 
         sw.Stop();
@@ -203,7 +202,7 @@ public sealed class SingleMutationGenerator
             var isDelete = target.Action.IsDeletion();
             var finalCode = target.Action == MutationAction.DeleteFile
                 ? string.Empty
-                : TaskOutlineNormalizer.HealDoubledQuotes(parsed?.ReplacementCode ?? string.Empty, target.FilePath);
+                : TaskOutlineNormalizer.HealDoubledQuotesInCode(parsed?.ReplacementCode ?? string.Empty, target.FilePath);
 
             if (!isDelete && string.IsNullOrWhiteSpace(finalCode))
             {
@@ -262,6 +261,7 @@ public sealed class SingleMutationGenerator
 
     /// <summary>One transport call, its progress forwarded to <paramref name="progressWriter"/>: usage, log lines, thinking.</summary>
     private async Task<(TransportAttemptResult Result, TokenUsageInfo? Usage, string Thinking)> DispatchAsync(
+        string phaseName,
         ILlmClient client,
         ModelProviderConfig profile,
         IReadOnlyList<LlmChatMessage> messages,
@@ -284,7 +284,9 @@ public sealed class SingleMutationGenerator
             ct: ct,
             keepChat: _keepChats && continueChat == null,
             continueChat: continueChat,
-            reusedChatTokens: reusedChatTokens);
+            reusedChatTokens: reusedChatTokens,
+            phaseName: phaseName,
+            phaseId: PipelinePhases.Synthesis);
 
         TokenUsageInfo? lastUsage = null;
         var thinking = new System.Text.StringBuilder();

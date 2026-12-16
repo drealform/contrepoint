@@ -1,17 +1,24 @@
 using System.Text.Json;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
+using WonderBuild.Core.Telemetry;
 
 namespace WonderBuild.Core.Tests.Configuration;
 
 public sealed class ProfileLatencyThresholdsTests
 {
+    // Thresholds follow the call's phase id only: display names such as "Phase 2: Coding (T1)" or a schema name never
+    // pick a pass (they once did, by any digit or word in them).
     [Theory]
-    [InlineData("Phase 0 (Discovery & Hydration)", 5.0, 10.0)]
-    [InlineData("Phase 1 - Task Planning", 8.0, 20.0)]
-    [InlineData("Phase 2: Code Mutation", 6.0, 12.0)]
-    [InlineData("Free-Text Consultation", 7.0, 15.0)]
-    public void PhaseLatencyThresholds_ResolveCorrectly(string phaseName, double warning, double danger)
+    [InlineData(LlmDispatchPhases.Discovery, 5.0, 10.0)]
+    [InlineData(LlmDispatchPhases.Design, 8.0, 20.0)]
+    [InlineData(LlmDispatchPhases.Plan, 8.0, 20.0)]
+    [InlineData(LlmDispatchPhases.Synthesis, 6.0, 12.0)]
+    [InlineData("Ask", 7.0, 15.0)]
+    [InlineData(LlmDispatchPhases.QuickAsk, 7.0, 15.0)]
+    [InlineData("Phase 2: Coding (T1)", 7.0, 15.0)]
+    [InlineData("TaskOutlineSchema", 7.0, 15.0)]
+    public void PhaseLatencyThresholds_ResolveCorrectly(string phaseId, double warning, double danger)
     {
         var profile = new ModelProviderConfig
         {
@@ -25,19 +32,19 @@ public sealed class ProfileLatencyThresholdsTests
             GeneralLatencyDangerSeconds = 15.0
         };
 
-        Assert.Equal((warning, danger), profile.GetLatencyThresholds(phaseName));
+        Assert.Equal((warning, danger), profile.GetLatencyThresholds(phaseId));
     }
 
     // The defaults are the values the global settings had before they moved onto each profile.
     [Theory]
-    [InlineData("Phase 0 (Discovery & Hydration)", 10.0, 15.0)]
-    [InlineData("Phase 1 - Task Planning", 10.0, 20.0)]
-    [InlineData("Phase 2: Code Mutation", 12.0, 22.0)]
-    [InlineData("Free-Text Consultation", 12.0, 18.0)]
+    [InlineData(LlmDispatchPhases.Discovery, 10.0, 15.0)]
+    [InlineData(LlmDispatchPhases.Design, 10.0, 20.0)]
+    [InlineData(LlmDispatchPhases.Synthesis, 12.0, 22.0)]
+    [InlineData("Ask", 12.0, 18.0)]
     [InlineData(null, 12.0, 18.0)]
-    public void DefaultAndZeroedThresholds_ReturnTheDefaults(string? phaseName, double warning, double danger)
+    public void DefaultAndZeroedThresholds_ReturnTheDefaults(string? phaseId, double warning, double danger)
     {
-        Assert.Equal((warning, danger), new ModelProviderConfig().GetLatencyThresholds(phaseName));
+        Assert.Equal((warning, danger), new ModelProviderConfig().GetLatencyThresholds(phaseId));
 
         var zeroed = new ModelProviderConfig
         {
@@ -50,7 +57,7 @@ public sealed class ProfileLatencyThresholdsTests
             GeneralLatencyWarningSeconds = 0,
             GeneralLatencyDangerSeconds = 0
         };
-        Assert.Equal((warning, danger), zeroed.GetLatencyThresholds(phaseName));
+        Assert.Equal((warning, danger), zeroed.GetLatencyThresholds(phaseId));
     }
 
     [Fact]

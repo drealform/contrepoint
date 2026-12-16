@@ -118,6 +118,8 @@ internal sealed partial class ArchLlmActions
         Func<WorkspaceArchitectureRecord, WorkspaceArchitectureRecord?> mutate,
         bool reproject = false)
     {
+        // From here on the answer is being saved: a Stop has no effect, and one that came before ends the call unsaved.
+        Volatile.Read(ref _paidCallStop)?.BeginSaving();
         bool same = false;
         await _store.CommitAsync(current =>
         {
@@ -198,9 +200,13 @@ internal sealed partial class ArchLlmActions
     /// <paramref name="work"/> (the call, its commit, its navigation); a failure is reported with what Try again needs
     /// (<see cref="ArchLlmFailure"/>, from <paramref name="call"/>), and the busy state always ends.
     /// </summary>
-    private async Task RunPaidCallAsync(PaidCall call, Func<Task> work)
+    private async Task RunPaidCallAsync(PaidCall call, Func<CancellationToken, Task> work)
     {
         if (!TryBeginPaidCall()) return;
+        // Stop (StopPaidCall) cancels this; the work checks it once the answer is in, and CommitPaidAsync before saving.
+        using var stop = new PaidCallStop(call.Cancellation);
+        Volatile.Write(ref _paidCallStop, stop);
+        bool stopped = false;
         // INVARIANT: the slot is freed exactly once, on every path (a start that never reached the UI thread too), and
         // only once this call's busy state is cleared, on the UI thread, so a second paid call started at once never has
         // its busy text and mapping mark cleared by this one. Not freed again after that: a call started once it was
@@ -227,10 +233,16 @@ internal sealed partial class ArchLlmActions
                     _view.MappingSubsystemId = call.SubsystemId;
                 }
             });
-            await work().ConfigureAwait(false);
+            await work(stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (call.Cancellation.IsCancellationRequested)
         {
+            // The app closing (Map flow's own token): ends quietly, neither stopped nor failed.
+        }
+        catch (Exception ex) when (stop.Stopped && IsCancellation(ex))
+        {
+            // Stopped before the answer was being saved. Any other failure, Stop pending or not, is reported below.
+            stopped = true;
         }
         catch (Exception ex)
         {
@@ -247,6 +259,8 @@ internal sealed partial class ArchLlmActions
                 {
                     try
                     {
+                        Interlocked.CompareExchange(ref _paidCallStop, null, stop);
+                        if (stopped) _view.StatusMessage = $"Stopped: {call.What}. Nothing was changed.";
                         if (busyStarted)
                         {
                             _view.EndBusy();
@@ -264,6 +278,7 @@ internal sealed partial class ArchLlmActions
             finally
             {
                 // The dispatch failed (the app closing): freed here, or no paid call could run again.
+                Interlocked.CompareExchange(ref _paidCallStop, null, stop);
                 Free();
             }
         }
@@ -288,6 +303,76 @@ internal sealed partial class ArchLlmActions
         string text = string.Join(" ", (ex.Message ?? ex.GetType().Name).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (text.Length == 0) text = ex.GetType().Name;
         return text.Length > 220 ? text[..219] + "…" : text;
+    }
+
+    /// <summary>A cancellation, also one a provider wrapped in its own exception.</summary>
+    private static bool IsCancellation(Exception ex)
+    {
+        for (Exception? e = ex; e != null; e = e.InnerException)
+        {
+            if (e is OperationCanceledException) return true;
+        }
+        return false;
+    }
+
+    // The running paid call's Stop; null when none runs.
+    private PaidCallStop? _paidCallStop;
+
+    /// <summary>
+    /// One paid call's Stop, linked to the call's own token (the app closing). A Stop counts only before the answer is
+    /// being saved (<see cref="BeginSaving"/>): one that comes later has no effect, so a saved answer is never reported as
+    /// "Nothing was changed.".
+    /// </summary>
+    private sealed class PaidCallStop(CancellationToken appClosing) : IDisposable
+    {
+        private readonly CancellationTokenSource _source = CancellationTokenSource.CreateLinkedTokenSource(appClosing);
+        private readonly object _gate = new();
+        private bool _saving;
+
+        public CancellationToken Token => _source.Token;
+
+        /// <summary>True once the user's Stop took effect.</summary>
+        public bool Stopped { get; private set; }
+
+        public void Stop()
+        {
+            lock (_gate)
+            {
+                if (_saving || Stopped) return;
+                Stopped = true;
+            }
+            // Outside the lock: Cancel runs the request's callbacks.
+            _source.Cancel();
+        }
+
+        /// <summary>The answer is about to be saved: throws when the call was stopped (or the app is closing) first.</summary>
+        public void BeginSaving()
+        {
+            lock (_gate)
+            {
+                if (Stopped) throw new OperationCanceledException(Token);
+                Token.ThrowIfCancellationRequested();
+                _saving = true;
+            }
+        }
+
+        public void Dispose() => _source.Dispose();
+    }
+
+    /// <summary>
+    /// Stops the running paid call: the model request is cancelled (what was sent so far may still be billed), and an
+    /// answer that arrives anyway is not saved. Nothing happens when no call runs or its answer is being saved already.
+    /// </summary>
+    public void StopPaidCall()
+    {
+        try
+        {
+            Volatile.Read(ref _paidCallStop)?.Stop();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The call ended meanwhile.
+        }
     }
 
     /// <summary>True while a paid call runs (tests).</summary>
@@ -319,7 +404,7 @@ internal sealed partial class ArchLlmActions
             $"Mapping {sub.Title} flow · {ModelName}", ShowsMapping: true, Cancellation: ct);
         if (RefusedWithoutModel(profile, call)) return;
 
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var neighbors = ArchRecordQueries.NeighborEdgesOf(architecture, sub.Id);
 
@@ -332,9 +417,9 @@ internal sealed partial class ArchLlmActions
                 neighbors,
                 architecture.LastSyncedCommitSha,
                 architecture.SyncedBranch,
-                ct: ct).ConfigureAwait(false);
+                ct: stop).ConfigureAwait(false);
 
-            ct.ThrowIfCancellationRequested();
+            stop.ThrowIfCancellationRequested();
 
             // Merged once, into the record as it is now, not the one captured before the (paid) extraction: a step or
             // edge deleted while the model ran stays deleted.
@@ -395,7 +480,7 @@ internal sealed partial class ArchLlmActions
             return;
         }
 
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.PatchAsync(
                 sub,
@@ -405,7 +490,8 @@ internal sealed partial class ArchLlmActions
                 profile,
                 ResolveArchitectureLlm().Effort,
                 architecture.LastSyncedCommitSha,
-                architecture.SyncedBranch).ConfigureAwait(false);
+                architecture.SyncedBranch, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
 
             // Merged once, into the record as it is now (see MapLevel1Async).
             int syncedSteps = 0;
@@ -584,10 +670,11 @@ internal sealed partial class ArchLlmActions
 
         // Hashed as sent: a file the model finds no step in is left out of the next Map the rest until it changes.
         var sent = CheckedFiles(files);
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.ExtendAsync(
-                sub, files, symbolMap, profile, effort, architecture.LastSyncedCommitSha, architecture.SyncedBranch).ConfigureAwait(false);
+                sub, files, symbolMap, profile, effort, architecture.LastSyncedCommitSha, architecture.SyncedBranch, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
 
             // The answer is added to the flow as it is now, not as it was when the call started: edits made while the
             // model ran (Still correct, anchors, portals, edges) stay.
@@ -672,9 +759,10 @@ internal sealed partial class ArchLlmActions
         }
 
         var symbolMap = _store.SymbolMap;
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
-            var result = await _refineService.RefineAsync(architecture, symbolMap, profile, effort).ConfigureAwait(false);
+            var result = await _refineService.RefineAsync(architecture, symbolMap, profile, effort, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
 
             // Applied to the record as it is now, not the one captured before the (paid) call.
             ArchRefinementOutcome? outcome = null;

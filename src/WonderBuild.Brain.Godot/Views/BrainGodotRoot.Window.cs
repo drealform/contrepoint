@@ -44,7 +44,9 @@ public partial class BrainGodotRoot
         window.GuiSnapControlsToPixels = true;
         window.Oversampling = true;
         ApplyDisplayScale(window, initial: true);
-        window.Unresizable = false;
+        // Only when it changes: setting it rewrites the window style (SWP_FRAMECHANGED) even when it is already
+        // resizable, and that repaint took Godot's boot splash off the window ~0.1 s before the app could draw its copy.
+        if (window.Unresizable) window.Unresizable = false;
         GetTree().AutoAcceptQuit = false;
         window.CloseRequested += OnCloseRequested;
     }
@@ -59,7 +61,8 @@ public partial class BrainGodotRoot
         _windowPlacement = WindowsWindowPlacement.Attach(
             handle,
             Path.Combine(UserSettingsManager.Instance.AppFolder, "window-placement-godot.json"),
-            () => WindowsWindowFrame.SetMaximized(handle, maximized: true));
+            () => WindowsWindowFrame.SetMaximized(handle, maximized: true),
+            saved => GodotWindowStartPlacement.Write(saved, _sessionBar.HasNativeFrame ? WindowsWindowFrame.GetFrameInsets(handle) : (0, 0)));
     }
 
     /// <summary>
@@ -84,6 +87,14 @@ public partial class BrainGodotRoot
         }
         window.MinSize = minimum;
         Log.Information("[BrainGodotRoot] Display scale {Scale} (screen DPI {Dpi}).", _displayScale, DisplayServer.ScreenGetDpi(window.CurrentScreen));
+
+        if (initial && GodotWindowStartPlacement.OpenedFromSavedPlacement)
+        {
+            // Godot opened the window where it was last (GodotWindowStartPlacement): it stays there.
+            if (GodotWindowStartPlacement.AppliesToThisRun) return;
+            // That placement is the default profile's: another profile, a test or the self-test starts as before.
+            if (window.Mode != Window.ModeEnum.Windowed) window.Mode = Window.ModeEnum.Windowed;
+        }
 
         if (window.Mode != Window.ModeEnum.Windowed) return;
         Vector2I size = initial
@@ -202,6 +213,7 @@ public partial class BrainGodotRoot
             return;
         }
 
+        ShellInputGate.SetSource(null);
         _lifetime.Cancel();
         _stallWatchdog?.Dispose();
         _windowPlacement?.Dispose();

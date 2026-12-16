@@ -1,6 +1,7 @@
 <UserControl AutomationProperties.AutomationId="ModelEffort" x:Class="WonderBuild.Brain.Wpf.Views.ModelEffortPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:abs="clr-namespace:WonderBuild.Presentation.Abstractions;assembly=WonderBuild.Presentation.Common"
@@ -35,7 +36,7 @@
             </DockPanel>
         </ToggleButton>
 
-        <Popup IsOpen="{Binding IsChecked, ElementName=ModelEffortPopupToggle, Mode=TwoWay}"
+        <Popup IsOpen="{Binding IsChecked, ElementName=ModelEffortPopupToggle, Mode=TwoWay}" common:PopupToggleGuard.IsEnabled="True"
                StaysOpen="False"
                AllowsTransparency="True"
                PlacementTarget="{Binding ElementName=ModelEffortPopupToggle}"

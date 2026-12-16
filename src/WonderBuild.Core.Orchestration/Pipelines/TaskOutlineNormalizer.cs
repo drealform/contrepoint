@@ -117,15 +117,32 @@ internal static class TaskOutlineNormalizer
     /// to be markup is repaired: in code a doubled quote is valid (an empty string, a verbatim string), so the text
     /// of any other file, or of no file, comes back as it is.
     /// </summary>
-    public static string HealDoubledQuotes(string? code, string? filePath = null)
+    public static string HealDoubledQuotes(string? code, string? filePath = null) => Heal(code, filePath).Trim();
+
+    /// <summary>
+    /// As <see cref="HealDoubledQuotes"/> for generated code: drops blank leading lines and trailing whitespace but
+    /// keeps the first line's indentation, which the editor needs to place the lines after it.
+    /// </summary>
+    public static string HealDoubledQuotesInCode(string? code, string? filePath = null)
+    {
+        string healed = Heal(code, filePath);
+        int start = 0;
+        for (int i = 0; i < healed.Length && char.IsWhiteSpace(healed[i]); i++)
+        {
+            if (healed[i] == '\n') start = i + 1;
+        }
+
+        return healed[start..].TrimEnd();
+    }
+
+    private static string Heal(string? code, string? filePath)
     {
         if (string.IsNullOrWhiteSpace(code)) return string.Empty;
-        if (!code.Contains("\"\"") || !IsMarkupFile(filePath)) return code.Trim();
+        if (!code.Contains("\"\"") || !IsMarkupFile(filePath)) return code;
 
         string healed = XmlEmptyAttributeRegex.Replace(code, "=\"\"");
         healed = XmlAttributeOpenRegex.Replace(healed, "=\"");
-        healed = XmlAttributeCloseRegex.Replace(healed, "\"");
-        return healed.Trim();
+        return XmlAttributeCloseRegex.Replace(healed, "\"");
     }
 
     private static bool IsMarkupFile(string? filePath) =>

@@ -157,4 +157,14 @@ public sealed class TaskOutlineNormalizerTests
         _ = caseName;
         Assert.Equal(expected, TaskOutlineNormalizer.HealDoubledQuotes(input, filePath));
     }
+
+    // The editor places every line by its offset from the first: a stripped first-line indent flattened the body of
+    // an expression-bodied member to the header's column (seen 2026-12-15, Generation.IsNear).
+    [Theory]
+    [InlineData("Generation.cs", "\n    public bool IsNear(DateOnly d) =>\n        !Contains(d) &&\n        d > Start;  \n\n", "    public bool IsNear(DateOnly d) =>\n        !Contains(d) &&\n        d > Start;")]
+    [InlineData("MainWindow.xaml", "\r\n  \r\n    <Grid Width=\"\"10\"\">\r\n        <Border />\r\n    </Grid>\r\n", "    <Grid Width=\"10\">\r\n        <Border />\r\n    </Grid>")]
+    public void HealDoubledQuotesInCode_KeepsTheFirstLineIndent(string filePath, string input, string expected)
+    {
+        Assert.Equal(expected, TaskOutlineNormalizer.HealDoubledQuotesInCode(input, filePath));
+    }
 }

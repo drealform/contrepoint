@@ -253,7 +253,7 @@
     "expected": {
       "ok": false,
       "stage": "Drift",
-      "reason": "Conflict: 'test.ts' was edited after this change was generated (line 1). Applying it would overwrite those edits; ask again so the change is made from the current code."
+      "reason": "Conflict: 'test.ts' was edited after this change was generated (line 1). Applying it would overwrite those edits. Regenerate it from the current code, or revise the task: its plan was made from the old code."
     }
   },
   {

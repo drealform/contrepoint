@@ -47,9 +47,12 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
         if (value)
         {
             IsRawPlanViewSelected = false;
+            IsRawLogViewSelected = false;
             IsCompositionViewSelected = false;
             UpdateDisplayedText();
         }
+        OnPropertyChanged(nameof(IsEntriesViewSelected));
+        OnPropertyChanged(nameof(IsTextViewSelected));
     }
 
     [GenProp]
@@ -60,6 +63,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
         if (value)
         {
             IsLogViewSelected = false;
+            IsRawLogViewSelected = false;
             IsCompositionViewSelected = false;
             UpdateDisplayedText();
         }
@@ -75,6 +79,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
         {
             IsLogViewSelected = false;
             IsRawPlanViewSelected = false;
+            IsRawLogViewSelected = false;
         }
     }
 
@@ -146,7 +151,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
     [GenCommand(Name = "CopyDiagnosticsLogCommand")]
     private async Task CopyDiagnosticsLogAsync()
     {
-        var text = IsLogViewSelected ? DiagnosticsLog : DisplayedDiagnosticsText;
+        var text = IsLogViewSelected || IsRawLogViewSelected ? DiagnosticsLog : DisplayedDiagnosticsText;
         if (!string.IsNullOrEmpty(text))
         {
             await _clipboard.SetTextAsync(text);
@@ -206,7 +211,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
             Volatile.Write(ref _logRefreshPending, 0);
             try
             {
-                if (IsLogViewSelected) UpdateDisplayedText();
+                if (IsLogViewSelected || IsRawLogViewSelected) UpdateDisplayedText();
                 OnPropertyChanged(nameof(DiagnosticsLog));
             }
             catch (Exception ex)
@@ -394,23 +399,6 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
         });
     }
 
-    public void CommitRun()
-    {
-        _dispatcher.Invoke(() =>
-        {
-            Composition.CommitCurrentRun();
-        });
-    }
-
-    /// <summary>Commits <paramref name="record"/>'s prefix hash: the last record of a run whose compositions are not shown.</summary>
-    public void CommitRun(PromptCompositionRecord? record)
-    {
-        _dispatcher.Invoke(() =>
-        {
-            Composition.CommitRun(record);
-        });
-    }
-
     public void EnsureSelectionAndSegments()
     {
         _dispatcher.Invoke(() =>
@@ -421,7 +409,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
 
     private void UpdateDisplayedText()
     {
-        if (IsLogViewSelected)
+        if (IsLogViewSelected || IsRawLogViewSelected)
         {
             string preview;
             lock (_logLock)
@@ -429,6 +417,7 @@ public sealed partial class DiagnosticConsoleViewModel : ViewModelBase, IDiagnos
                 preview = GetLogPreview();
             }
             DisplayedDiagnosticsText = preview;
+            RefreshEntries(preview);
         }
         else if (IsRawPlanViewSelected)
         {

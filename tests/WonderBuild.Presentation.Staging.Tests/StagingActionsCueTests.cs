@@ -12,16 +12,35 @@ public sealed class StagingActionsCueTests
     [InlineData(MutationAction.DeleteSymbol, CueSound.Delete)]
     public async Task ArmAsync_PlaysLocateCueOrDeleteCueForDeletions(MutationAction action, CueSound expected)
     {
-        var (actions, change, cues) = Create(action);
+        var (actions, change, cues, _) = Create(action);
 
         await actions.ArmAsync(change.Id);
 
         Assert.Equal([expected], cues.Played);
     }
 
-    private static (StagingActions Actions, MutationItemState Change, SpyCueSounds Cues) Create(MutationAction action)
+    // A change left in Conflict by an earlier refusal kept its old reason when it was armed again and the locate then
+    // failed for another reason: the status showed that stale conflict instead of why this arm failed.
+    [Fact]
+    public async Task ArmAsync_ConflictedChangeThatFailsToLocate_ReportsThisArmsReason()
     {
-        var session = new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()).Create();
+        var dispatcher = new FakeMutationStagingDispatcher { LocateConflictReason = "Conflict: the code changed." };
+        var (actions, change, _, status) = Create(MutationAction.ReplaceSymbol, dispatcher);
+        Assert.False(await actions.ArmAsync(change.Id));
+
+        dispatcher.LocateConflictReason = null;
+        dispatcher.StageAndLocateResult = false;
+        dispatcher.LocateFailureReason = "Target 'Run' not found.";
+        Assert.False(await actions.ArmAsync(change.Id));
+
+        Assert.Contains("[WARN] Could not locate 'Run'", status.Last);
+        Assert.EndsWith(": Target 'Run' not found.", status.Last);
+    }
+
+    private static (StagingActions Actions, MutationItemState Change, SpyCueSounds Cues, StagingStatus Status) Create(
+        MutationAction action, FakeMutationStagingDispatcher? stagingDispatcher = null)
+    {
+        var session = new TaskStagingSessionFactory(stagingDispatcher ?? new FakeMutationStagingDispatcher()).Create();
         session.BindRun(Guid.NewGuid(), Guid.NewGuid());
         var change = new MutationItemState
         {
@@ -36,10 +55,11 @@ public sealed class StagingActionsCueTests
 
         var dispatcher = new ImmediateUiDispatcher();
         var cues = new SpyCueSounds();
+        var status = new StagingStatus(null);
         var actions = new StagingActions(
-            session, new StagingStatus(null), new DirectApplyLimitDecorator(DirectApplyGate.Shared, dispatcher, () => false),
+            session, status, new DirectApplyLimitDecorator(DirectApplyGate.Shared, dispatcher, () => false),
             dispatcher, TestSettings.NewManager(), cues);
-        return (actions, change, cues);
+        return (actions, change, cues, status);
     }
 
     private sealed class SpyCueSounds : ICueSoundPlayer

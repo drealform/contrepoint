@@ -1,7 +1,6 @@
 #nullable enable
 using WonderBuild.Presentation.Segments;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Ipc.Contracts;
@@ -28,7 +27,8 @@ public sealed partial class StagingAreaCoordinatorViewModel
 
     private StagingSessionServices CreateServices(TaskStagingSession session) =>
         new(session, new StagingStatus(_logSink), _directApplyLimit, _dispatcher, _clipboard, _settings, _cueSounds,
-            () => NotifyGraphChanged(session), status => OnSessionStatus(session, status), OnDirectlyApplied);
+            () => NotifyGraphChanged(session), status => OnSessionStatus(session, status), OnDirectlyApplied,
+            () => _stagingDispatcher?.EditorKeys);
 
     /// <summary>Another task's session is shown: redraw it (its events already come through the tracker).</summary>
     private void OnSelectedSessionSwitched() =>

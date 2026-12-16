@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels.Settings;assembly=WonderBuild.Presentation"
+             xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance Type=vm:AutoSettingsSectionViewModel}">
 
@@ -206,7 +207,7 @@
                         </TextBlock>
                         <StackPanel>
                             <!-- Direct Text Input -->
-                            <TextBox AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}'}" AutomationProperties.Name="{Binding DisplayName}" Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat={}{0:0.##}}"
+                            <TextBox AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}'}" AutomationProperties.Name="{Binding DisplayName}" common:DecimalTextBox.IsEnabled="True" Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static common:DecimalInputConverter.Instance}, ConverterParameter=0.##}"
                                      Width="140" 
                                      HorizontalAlignment="Left" 
                                      Height="28" 

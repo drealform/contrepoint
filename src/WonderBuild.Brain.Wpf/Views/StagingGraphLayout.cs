@@ -5,7 +5,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using GraphShape.Controls;
+using System.Windows.Threading;
 using QuikGraph;
+using WonderBuild.Presentation.Architecture.Graph;
 using WonderBuild.Presentation.Staging.Common;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 
@@ -26,10 +28,26 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
     private static readonly Dictionary<string, Pen> MoonEdgePenCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Brush> PipBrushCache = new(StringComparer.OrdinalIgnoreCase);
 
+    // Rebuilt on every render from Graph.Vertices (UI thread), so a vertex added or removed mid-orbit is never missed.
+    private readonly Dictionary<string, LoadingNodeVertex> _loadingNodesById = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _drawnMoonParents = new(StringComparer.Ordinal);
+    private readonly List<SolarRayTarget> _rayBuffer = new();
+
     // IsLoadingGraph is strictly true only when the planetary spinner nodes are active and no consultation node is mounted
-    private bool IsLoadingGraph => Graph != null &&
-                                   Graph.Vertices.OfType<LoadingNodeVertex>().Any() &&
-                                   !Graph.Vertices.OfType<AskResponseVertex>().Any();
+    private bool IsLoadingGraph
+    {
+        get
+        {
+            if (Graph == null) return false;
+            bool hasLoadingNode = false;
+            foreach (var v in Graph.Vertices)
+            {
+                if (v is AskResponseVertex) return false;
+                if (v is LoadingNodeVertex) hasLoadingNode = true;
+            }
+            return hasLoadingNode;
+        }
+    }
 
     public StagingGraphLayout()
     {
@@ -88,8 +106,60 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
         }
     }
 
+    // ---- A redraw of the same Architecture cards (ArchCardKey): no fades, no moves.
+    // GraphShape keys its card controls by vertex, and every map redraw (a model, effort or scope change among others)
+    // brings new vertices for the same cards: each card faded out and in again (its default Fade transitions), so the
+    // whole map flickered. When the new graph has the same cards, this swap runs without transitions or move animation;
+    // they are back for the next change.
+    private (ITransition? Creation, ITransition? Destruction, bool Animate)? _animationsBeforeQuietSwap;
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        // Before the base call: that is where GraphShape's Graph callback drops the old cards and makes the new ones.
+        if (e.Property == GraphProperty && e.OldValue is StagingGraph shown && e.NewValue is StagingGraph next &&
+            ArchCardKey.SameCards(shown.Vertices, next.Vertices))
+        {
+            BeginQuietSwap();
+        }
+        base.OnPropertyChanged(e);
+    }
+
+    private void BeginQuietSwap()
+    {
+        _animationsBeforeQuietSwap ??= (CreationTransition, DestructionTransition, IsAnimationEnabled);
+        CreationTransition = InstantTransition.Instance;
+        DestructionTransition = InstantTransition.Instance;
+        IsAnimationEnabled = false;
+        // After the new cards are laid out and drawn (a later quiet swap just keeps them off until then).
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(EndQuietSwap));
+    }
+
+    private void EndQuietSwap()
+    {
+        if (_animationsBeforeQuietSwap is not { } before) return;
+        _animationsBeforeQuietSwap = null;
+        CreationTransition = before.Creation;
+        DestructionTransition = before.Destruction;
+        IsAnimationEnabled = before.Animate;
+    }
+
+    /// <summary>A card shown or removed at once.</summary>
+    private sealed class InstantTransition : ITransition
+    {
+        public static readonly InstantTransition Instance = new();
+
+        public void Run(IAnimationContext context, Control control, TimeSpan duration, Action<Control>? endMethod) =>
+            endMethod?.Invoke(control);
+    }
+
     /// <summary>The factory this layout resolves algorithms with; it carries the staging-tree orientation state.</summary>
     public StagingLayoutAlgorithmFactory StagingLayoutFactory { get; }
+
+    /// <summary>
+    /// A card was made for a vertex, before it is first drawn: the view starts its arrival effect here, so the card
+    /// never shows at full opacity first.
+    /// </summary>
+    public event Action<IStagingVertex, VertexControl>? VertexControlCreated;
 
     // INVARIANT: GraphShape queues the graph's edge and vertex changes and replays them after a short delay (OnMutation),
     // removals first. It queues a removal each time the graph raises one while the control exists, and every addition,
@@ -118,6 +188,7 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
         if (VerticesControls.TryGetValue(vertex, out var existing)) return existing;
 
         var created = base.CreateVertexControl(vertex);
+        VertexControlCreated?.Invoke(vertex, created);
         if (Graph != null && !Graph.ContainsVertex(vertex))
         {
             // Removed before the replay reached it. The replay positions every card it adds (a missing one throws), so
@@ -275,14 +346,14 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
 
         if (Graph == null || !IsLoadingGraph) return;
 
+        // INVARIANT: OnRender runs every frame while the orbit animates: no LINQ or new collections below (AGENTS.md hot paths).
         LoadingNodeVertex? core = null;
+        _loadingNodesById.Clear();
         foreach (var v in Graph.Vertices)
         {
-            if (v is LoadingNodeVertex { IsCenterCore: true } c)
-            {
-                core = c;
-                break;
-            }
+            if (v is not LoadingNodeVertex node) continue;
+            if (core == null && node.IsCenterCore) core = node;
+            _loadingNodesById.TryAdd(node.Id, node);
         }
 
         if (core == null) return;
@@ -302,15 +373,14 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
         }
 
         // 2. Satellite mini-orbits around host planets
-        var drawnMoonParents = new HashSet<string>(StringComparer.Ordinal);
+        _drawnMoonParents.Clear();
         foreach (var v in Graph.Vertices)
         {
             if (v is LoadingNodeVertex { IsSubOrbiter: true } moon && !string.IsNullOrEmpty(moon.ParentSatelliteId))
             {
-                if (drawnMoonParents.Add(moon.ParentSatelliteId))
+                if (_drawnMoonParents.Add(moon.ParentSatelliteId))
                 {
-                    var parent = Graph.Vertices.OfType<LoadingNodeVertex>().FirstOrDefault(p => p.Id == moon.ParentSatelliteId);
-                    if (parent != null)
+                    if (_loadingNodesById.TryGetValue(moon.ParentSatelliteId, out var parent))
                     {
                         double planetCenterX = parent.X + (parent.NodeSize / 2.0);
                         double planetCenterY = parent.Y + (parent.NodeSize / 2.0);
@@ -326,8 +396,7 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
         {
             if (v is LoadingNodeVertex { IsSubOrbiter: true } moon && !string.IsNullOrEmpty(moon.ParentSatelliteId))
             {
-                var parent = Graph.Vertices.OfType<LoadingNodeVertex>().FirstOrDefault(p => p.Id == moon.ParentSatelliteId);
-                if (parent == null) continue;
+                if (!_loadingNodesById.TryGetValue(moon.ParentSatelliteId, out var parent)) continue;
 
                 double parentCenterX = parent.X + (parent.NodeSize / 2.0);
                 double parentCenterY = parent.Y + (parent.NodeSize / 2.0);
@@ -358,16 +427,15 @@ public sealed class StagingGraphLayout : GraphLayout<IStagingVertex, Edge<IStagi
         // 4. Dynamic solar rays connecting the Sun to targeted planets
         if (Graph.ActiveRays is { Count: > 0 })
         {
-            List<SolarRayTarget> raysCopy;
+            _rayBuffer.Clear();
             lock (Graph.ActiveRays)
             {
-                raysCopy = Graph.ActiveRays.ToList();
+                _rayBuffer.AddRange(Graph.ActiveRays);
             }
 
-            foreach (var ray in raysCopy)
+            foreach (var ray in _rayBuffer)
             {
-                var targetPlanet = Graph.Vertices.OfType<LoadingNodeVertex>().FirstOrDefault(p => p.Id == ray.PlanetId);
-                if (targetPlanet == null) continue;
+                if (ray.PlanetId == null || !_loadingNodesById.TryGetValue(ray.PlanetId, out var targetPlanet)) continue;
 
                 double targetCenterX = targetPlanet.X + (targetPlanet.NodeSize / 2.0);
                 double targetCenterY = targetPlanet.Y + (targetPlanet.NodeSize / 2.0);

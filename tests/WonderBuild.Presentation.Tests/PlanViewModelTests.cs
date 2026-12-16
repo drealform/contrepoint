@@ -823,6 +823,32 @@ public sealed class PlanViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task An_applied_task_whose_run_changed_no_file_says_so_in_amber()
+    {
+        await ReceiveAsync(ThreeTasks());
+        var task = _vm.Tasks[0];
+        var ran = task.ToPlannedTask(1) with { Status = PlanTaskStatus.Applied, TaskRecordId = Guid.NewGuid() };
+
+        task.ApplyRun(ran with { ActualFiles = new[] { "src/A.cs" } });
+        Assert.False(task.RanWithoutChanges);
+        Assert.Equal("Applied", task.StatusText);
+        Assert.Equal("#4EC9B0", task.StatusColorHex);
+
+        var announced = new List<string?>();
+        task.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
+        task.ApplyRun(ran with { ActualFiles = Array.Empty<string>() });
+        Assert.True(task.RanWithoutChanges);
+        Assert.Equal(PlanTaskItemViewModel.RanWithoutChangesText, task.StatusText);
+        Assert.Equal("#E5C07B", task.StatusColorHex);
+        Assert.Contains(nameof(PlanTaskItemViewModel.RanWithoutChanges), announced);
+
+        // Saved before the files were recorded: not known, so a plain Applied.
+        task.ApplyRun(ran with { ActualFiles = null });
+        Assert.False(task.RanWithoutChanges);
+        Assert.Equal("Applied", task.StatusText);
+    }
+
+    [Fact]
     public async Task A_task_names_the_files_it_creates_while_they_are_still_listed()
     {
         var draft = ThreeTasks();

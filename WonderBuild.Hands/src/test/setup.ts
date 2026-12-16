@@ -55,6 +55,16 @@ export enum EndOfLine {
   CRLF = 2
 }
 
+export class RelativePattern {
+  constructor(public readonly base: unknown, public readonly pattern: string) {}
+}
+
+export enum ExtensionMode {
+  Production = 1,
+  Development = 2,
+  Test = 3
+}
+
 export enum DiagnosticSeverity {
   Error = 0,
   Warning = 1,
@@ -152,6 +162,8 @@ export const mockVscode = {
   ThemeColor,
   EndOfLine,
   DiagnosticSeverity,
+  ExtensionMode,
+  RelativePattern,
   SymbolKind,
   OverviewRulerLane,
   TextEditorRevealType,

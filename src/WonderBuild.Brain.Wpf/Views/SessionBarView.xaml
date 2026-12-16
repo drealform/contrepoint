@@ -116,16 +116,8 @@
                                       Height="24"
                                       Padding="0"
                                       Focusable="False"
+                                      Style="{StaticResource SecondaryDarkToggleButtonStyle}"
                                       ToolTip="Session actions (Rename, Delete, Manage sessions, Workspace filter)">
-                            <ToggleButton.Style>
-                                <Style TargetType="ToggleButton" BasedOn="{StaticResource SecondaryDarkToggleButtonStyle}">
-                                    <Style.Triggers>
-                                        <Trigger Property="IsChecked" Value="True">
-                                            <Setter Property="IsHitTestVisible" Value="False"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ToggleButton.Style>
                             <TextBlock Text="⋯"
                                        FontSize="{DynamicResource AppFontSize.14}"
                                        FontWeight="Bold"
@@ -135,7 +127,7 @@
                         </ToggleButton>
 
                         <Popup x:Name="SessionMoreActionsPopup"
-                               IsOpen="{Binding IsChecked, ElementName=SessionMoreActionsToggle, Mode=TwoWay}"
+                               IsOpen="{Binding IsChecked, ElementName=SessionMoreActionsToggle, Mode=TwoWay}" common:PopupToggleGuard.IsEnabled="True"
                                PlacementTarget="{Binding ElementName=SessionMoreActionsToggle}"
                                Placement="Bottom"
                                VerticalOffset="4"

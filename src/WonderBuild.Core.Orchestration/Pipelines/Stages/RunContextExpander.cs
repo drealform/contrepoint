@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using WonderBuild.Architecture;
 using WonderBuild.Architecture.Runs;
 using WonderBuild.Contracts.Workspace;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;

@@ -278,6 +278,27 @@ public sealed class ChangeBaselineTests
         Assert.Null(engine.CurrentlyArmedItem);
     }
 
+    // A locate that failed for another reason (not found, time limit) once reported only "Failed to arm X."; the
+    // editor's reason was in the log alone. The change is left as it was, and the reason is kept for the status line.
+    [Fact]
+    public async Task LocateFailedForAnotherReason_LeavesTheChangeAsItWas_AndKeepsTheEditorsReason()
+    {
+        var dispatcher = new FakeMutationStagingDispatcher { StageAndLocateResult = false, LocateFailureReason = "Target 'Widget' not found." };
+        var (engine, _) = Engine(dispatcher);
+
+        Assert.False(await engine.ArmAsync(ScopedMutationId.Direct("m1")));
+
+        var item = engine.Items.Single(i => i.Id.Equals(ScopedMutationId.Direct("m1")));
+        Assert.Equal(MutationLifecycleState.Pending, item.State);
+        Assert.Null(item.CurrentArmSessionToken);
+        Assert.Equal("Target 'Widget' not found.", engine.LocateFailureReason(ScopedMutationId.Direct("m1")));
+        Assert.False(engine.IsArming);
+
+        dispatcher.StageAndLocateResult = true;
+        Assert.True(await engine.ArmAsync(ScopedMutationId.Direct("m1")));
+        Assert.Null(engine.LocateFailureReason(ScopedMutationId.Direct("m1")));
+    }
+
     // ================= HELPERS =================
 
     private static FileBaselineStore Store(params FileBaseline[] baselines)

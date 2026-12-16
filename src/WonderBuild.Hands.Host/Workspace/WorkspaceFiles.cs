@@ -128,6 +128,19 @@ public sealed class WorkspaceFiles
 
     private static IEnumerable<string> EnumerateSearchable(string root)
     {
+        // A git workspace: git's list (GitFileList), so what .gitignore ignores is never searched.
+        if (GitFileList.For(root) is { } listed)
+        {
+            string rootFull = Normalize(root).TrimEnd('\\', '/');
+            foreach (string relative in listed)
+            {
+                string[] parts = relative.Split('/');
+                if (parts.Take(parts.Length - 1).Any(SkippedFolders.Contains)) continue;
+                yield return Path.Combine(rootFull, relative.Replace('/', Path.DirectorySeparatorChar));
+            }
+            yield break;
+        }
+
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.Count > 0)

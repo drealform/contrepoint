@@ -63,6 +63,7 @@ public partial class TaskStripViewNode : PanelContainer
     public override void _Ready()
     {
         ValidateAndWireExportedNodes();
+        _shownLook = StripLook.Of(UserSettingsManager.Instance.Current);
         UserSettingsManager.Instance.SettingsChanged += OnSettingsChanged;
         _settingsSubscribed = true;
     }
@@ -281,8 +282,22 @@ public partial class TaskStripViewNode : PanelContainer
         _collapseOverlayButton.DrawPolyline(_chevronPoints, stroke, 1.5f, true);
     }
 
-    private void OnSettingsChanged(UserSettings _)
+    // What the strip is drawn with. Settings are saved on every workspace tab switch; only a change here rebuilds the
+    // strip, so a save of anything else no longer scrolls it back to the selected task.
+    private readonly record struct StripLook(
+        TaskCircleDecoratorStyle Decorator, bool Corona, CelestialGraphTheme Theme, int FontSizeOffset)
     {
+        public static StripLook Of(UserSettings s) =>
+            new(s.TaskCircleDecorator, s.EnableTelemetryCorona, s.GraphTheme, s.GlobalFontSizeOffset);
+    }
+
+    private StripLook? _shownLook;
+
+    private void OnSettingsChanged(UserSettings settings)
+    {
+        var look = StripLook.Of(settings);
+        if (_shownLook == look) return;
+        _shownLook = look;
         Callable.From(OnSettingsChangedDeferred).CallDeferred();
     }
 

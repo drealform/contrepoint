@@ -77,6 +77,23 @@ internal sealed partial class ArchLlmActions
         _view.LlmFailure = null;
     }
 
+    /// <summary>
+    /// Drops what was built from the previous symbol map (UI thread): a subsystem not shown again would otherwise keep
+    /// that whole map alive.
+    /// </summary>
+    public void ForgetSymbolMap()
+    {
+        _roomSignals.Clear();
+        _roomIndexes.Clear();
+        _estimates.ForgetMapped();
+    }
+
+    /// <summary>The room caches or the estimates hold <paramref name="map"/> (test hook).</summary>
+    internal bool Holds(WorkspaceSymbolMapPayload map) =>
+        _roomSignals.Values.Any(e => ReferenceEquals(e.Map, map)) ||
+        _roomIndexes.Values.Any(e => ReferenceEquals(e.Map, map)) ||
+        _estimates.Holds(map);
+
     /// <summary>The files a room of <paramref name="stepIds"/> is mapped over: their anchored files first, then the code behind them.</summary>
     private IReadOnlyList<string> RoomFiles(ArchSubsystemNode sub, IEnumerable<string> stepIds)
     {
@@ -249,11 +266,12 @@ internal sealed partial class ArchLlmActions
         if (RefusedWithoutModel(profile, call)) return;
 
         var files = RoomFiles(sub, withIds.Prepend(step.Id));
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.ExpandRoomAsync(
                 sub, step.Id, files, symbolMap, profile, effort, sub.MapFocus, architecture.LastSyncedCommitSha, architecture.SyncedBranch,
-                withStepIds: withIds.Count > 0 ? withIds : null).ConfigureAwait(false);
+                withStepIds: withIds.Count > 0 ? withIds : null, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
 
             string? roomId = null;
             bool stepGone = true;
@@ -318,11 +336,12 @@ internal sealed partial class ArchLlmActions
         if (RefusedWithoutModel(profile, call)) return;
 
         var files = RoomFiles(sub, ArchRoomTree.From(graph)!.StepIdsOf(room.FlowId));
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.RemapRoomAsync(
                 sub, room.FlowId, files, symbolMap, profile, effort, RoomFocus(graph, room.FlowId) ?? sub.MapFocus,
-                architecture.LastSyncedCommitSha, architecture.SyncedBranch).ConfigureAwait(false);
+                architecture.LastSyncedCommitSha, architecture.SyncedBranch, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
             bool changed = false, roomGone = true;
             if (!await CommitPaidAsync(architecture, current =>
             {
@@ -387,10 +406,11 @@ internal sealed partial class ArchLlmActions
 
         // Hashed as sent, as Map the rest does: files the model finds no step in leave the areas until their outline changes.
         var sent = CheckedFiles(area.Files);
-        await RunPaidCallAsync(call, async () =>
+        await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.ExtendAsync(
-                sub, area.Files, symbolMap, profile, effort, architecture.LastSyncedCommitSha, architecture.SyncedBranch).ConfigureAwait(false);
+                sub, area.Files, symbolMap, profile, effort, architecture.LastSyncedCommitSha, architecture.SyncedBranch, ct: stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
             // The area's room is the flow of the steps it adds (a map of one flow also gains its "Main flow" then).
             // The steps before the answer is added, read in the commit: steps added while the model ran are not the area's.
             var stepsBefore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

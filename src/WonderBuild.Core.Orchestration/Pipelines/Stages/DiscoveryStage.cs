@@ -113,11 +113,15 @@ internal sealed class DiscoveryStage : IPipelineStage
             }
             else
             {
-                var discovery = await _discovery.RequestFilesAsync(
+                // Phase 0 is one awaited call: its log lines and token counts are passed on while it runs, so a long
+                // call on a large outline is not silent.
+                var live = System.Threading.Channels.Channel.CreateUnbounded<PromptExecutionProgress>();
+                string leanOutline = await _composer.LeanOutlineAsync(run.PrecomputedPhase0Ast, run.ScopePatterns, ct);
+                var discovering = _discovery.RequestFilesAsync(
                     run.Ledger,
                     run.UserPrompt,
                     run.AttachmentsFor(AttachmentPhases.Discovery),
-                    await _composer.LeanOutlineAsync(run.PrecomputedPhase0Ast, run.ScopePatterns, ct),
+                    leanOutline,
                     _profile,
                     run.ReasoningEffort,
                     run.InitialRunSegment.H0_ConversationJournal,
@@ -125,7 +129,17 @@ internal sealed class DiscoveryStage : IPipelineStage
                     ct,
                     scopeExtraPromptIds: _promptSet.DiscoveryExtraIds,
                     architecturalScope: archScope?.ArchitecturalScopeText,
-                    workspaceRoot: run.SymbolMap.WorkspaceRoot);
+                    workspaceRoot: run.SymbolMap.WorkspaceRoot,
+                    onProgress: item => live.Writer.TryWrite(item));
+                // Completed whether the call returned, threw or was cancelled: the await below then reports which.
+                // A failure is read here too, so it is never left unobserved when the stream is abandoned (a stopped run).
+                _ = discovering.ContinueWith(done => { _ = done.Exception; live.Writer.TryComplete(); }, System.Threading.Tasks.TaskScheduler.Default);
+                await foreach (var item in live.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+                {
+                    yield return item;
+                }
+
+                var discovery = await discovering;
 
                 if (discovery.CacheLog != null)
                 {

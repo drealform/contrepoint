@@ -51,7 +51,7 @@ public delegate IAsyncEnumerable<PromptExecutionProgress> PlanDraftTransport(
 /// </summary>
 public static class PlanDraftingPhase
 {
-    public const string PhaseId = "Plan";
+    public const string PhaseId = WonderBuild.Core.Telemetry.LlmDispatchPhases.Plan;
     public const string PhaseName = "Plan: Task Breakdown";
 
     /// <summary>One re-dispatch when the answer does not parse or fails validation, as Phase 0 does for truncated JSON.</summary>

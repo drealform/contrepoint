@@ -150,6 +150,9 @@ public sealed class KeptChatTransportTests
         Assert.True(usage!.IsFinal);
         Assert.Equal(sent + 1000, usage.InputTokens);
         Assert.Equal(1000, usage.CachedTokens);
+        // Brain's estimate, marked as such for the Prompt Composition view; the final usage names its call.
+        Assert.Equal(1000, usage.HeldByChatTokens);
+        Assert.False(string.IsNullOrEmpty(usage.CallId));
     }
 
     [Fact]
@@ -168,7 +171,9 @@ public sealed class KeptChatTransportTests
 
         Assert.Equal(3, reported!.InputTokens);
         Assert.Equal(0, reported.CachedTokens);
+        Assert.Equal(0, reported.HeldByChatTokens);
         Assert.Equal(0, fresh!.CachedTokens);
+        Assert.Equal(0, fresh.HeldByChatTokens);
         Assert.True(fresh.InputTokens < 1000);
     }
 

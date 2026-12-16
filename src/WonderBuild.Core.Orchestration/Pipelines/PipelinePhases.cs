@@ -1,5 +1,5 @@
 using System;
-using WonderBuild.Core.Orchestration.Schemas;
+using WonderBuild.Core.Telemetry;
 
 namespace WonderBuild.Core.Orchestration.Pipelines;
 
@@ -9,13 +9,13 @@ namespace WonderBuild.Core.Orchestration.Pipelines;
 /// </summary>
 public static class PipelinePhases
 {
-    public const string Discovery = "Phase 0";
-    public const string Design = "Phase 1";
-    public const string Synthesis = "Phase 2";
+    public const string Discovery = LlmDispatchPhases.Discovery;
+    public const string Design = LlmDispatchPhases.Design;
+    public const string Synthesis = LlmDispatchPhases.Synthesis;
 
     /// <summary>
     /// The terminal Phase 1 pass after missing files were loaded. Only its prompt composition carries this id (saved in
-    /// task logs); its LLM call is still attributed to <see cref="Design"/> through <see cref="ForSchema"/>.
+    /// task logs); its LLM call's <see cref="LlmDispatchTelemetry.PhaseId"/> is still <see cref="Design"/>.
     /// </summary>
     public const string DesignPass2 = "Phase 1 (Pass 2)";
 
@@ -40,16 +40,5 @@ public static class PipelinePhases
         _ when phaseName.StartsWith(LegacySynthesisPrefix, StringComparison.Ordinal) =>
             $"{SynthesisName} ({phaseName[LegacySynthesisPrefix.Length..]}",
         _ => phaseName
-    };
-
-    /// <summary>
-    /// The phase that requests the given structured-output schema, or null for a free-form (consultation) call.
-    /// </summary>
-    public static string? ForSchema(string? schemaName) => schemaName switch
-    {
-        nameof(FileRequisitionSchema) => Discovery,
-        nameof(TaskOutlineSchema) => Design,
-        nameof(MutationCodeResult) or nameof(BatchMutationCodeResultSchema) => Synthesis,
-        _ => null
     };
 }

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using WonderBuild.Core.Configuration;
+using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 using WonderBuild.Presentation.Staging.ViewModels.Manuscript;
 
@@ -24,6 +25,20 @@ public partial class LinearManuscriptView : UserControl
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        LinearScrollViewer.SizeChanged += (_, _) => UpdateCodexWidth();
+    }
+
+    /// <summary>
+    /// The column fills the view less its 32 px side margins (CodexContentRoot's Margin), up to
+    /// LinearCodexWidth.MaxWidth screen pixels, as in the Godot app. MaxWidth is in the column's own units, before its
+    /// zoom (a LayoutTransform), hence the division.
+    /// </summary>
+    private void UpdateCodexWidth()
+    {
+        double zoom = CodexScaleTransform.ScaleX <= 0 ? 1 : CodexScaleTransform.ScaleX;
+        double view = LinearScrollViewer.ViewportWidth > 0 ? LinearScrollViewer.ViewportWidth : LinearScrollViewer.ActualWidth;
+        if (view <= 0) return;
+        CodexContentRoot.MaxWidth = LinearCodexWidth.Content((float)view) / zoom;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -167,6 +182,7 @@ public partial class LinearManuscriptView : UserControl
         CodexScaleTransform.ScaleX = clamped;
         CodexScaleTransform.ScaleY = clamped;
         CodexZoomPercentLabel.Text = $"{Math.Round(clamped * 100)}%";
+        UpdateCodexWidth();
 
         var current = UserSettingsManager.Instance.Current;
         if (Math.Abs(current.CodexZoomScale - clamped) > 0.001)

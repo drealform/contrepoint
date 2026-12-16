@@ -98,11 +98,11 @@ internal sealed class SynthesisStage : IPipelineStage
         if (targets.Count > 0)
         {
             string cacheKey = run.Ledger.SessionPrefixHash;
-            await foreach (var progress in GenerateAsync(run, outcome, targets, cacheKey, ct)) yield return progress;
+            await foreach (var progress in GenerateAsync(run, outcome, targets, cacheKey, ct)) yield return WithCacheNote(progress, cache.Log);
 
             if (outcome.MissingFiles.Count > 0 && _context.IsConnected)
             {
-                await foreach (var progress in ReboundAsync(run, outcome, targets, examples, cache, cacheKey, ct)) yield return progress;
+                await foreach (var progress in ReboundAsync(run, outcome, targets, examples, cache, cacheKey, ct)) yield return WithCacheNote(progress, cache.Log);
             }
         }
 
@@ -161,9 +161,21 @@ internal sealed class SynthesisStage : IPipelineStage
         }
         if (unmatched.Count > 0)
         {
-            var (failure, error) = PipelineLog.FailFast(PipelinePhases.Synthesis, unmatched);
-            yield return failure;
-            throw error;
+            // INVARIANT: a file Phase 2 asked for that the workspace does not have never stops the run: the other
+            // changes are good, and this one keeps its first result with a review warning naming the file, because its
+            // code may rely on something that does not exist. (Phase 1 still stops: a design on a missing file is not one.)
+            foreach (var (targetId, files) in outcome.MissingFiles)
+            {
+                var absent = files.Where(f => unmatched.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (absent.Count > 0)
+                {
+                    outcome.MissingFileWarnings[targetId] =
+                        $"Asked for {string.Join(", ", absent)}, which {(absent.Count == 1 ? "is" : "are")} not in the workspace: check that the code does not rely on {(absent.Count == 1 ? "it" : "them")}";
+                }
+            }
+
+            yield return PipelineLog.Log("PHASE 2 REBOUND",
+                $"{unmatched.Count} requested file(s) are not in the workspace: [{string.Join(", ", unmatched)}]. The changes that asked keep their code, with a review warning.");
         }
         if (resolution.ResolvedPaths.Count == 0) yield break;
 
@@ -296,6 +308,12 @@ internal sealed class SynthesisStage : IPipelineStage
     }
 
     internal sealed record RunContextCache(RunContextCacheMode Mode, string? Log);
+
+    /// <summary>A Phase 2 call's composition with the cache decision's log as its note (the Prompt Composition view shows it).</summary>
+    internal static PromptExecutionProgress WithCacheNote(PromptExecutionProgress progress, string? log) =>
+        progress.StructuredPayload is PromptCompositionRecord composition && !string.IsNullOrWhiteSpace(log)
+            ? progress with { StructuredPayload = PromptCacheReport.Report(composition with { CacheNote = log.Trim() }) }
+            : progress;
 
     /// <summary>
     /// Whether Phase 2 can reuse the run context Phase 1 cached. It compares Phase 2's model with the profile Phase 1

@@ -381,9 +381,18 @@ public sealed partial class ModelBenchmarkModalViewNode
     private void SyncSelectedCaseEditors()
     {
         var sel = _viewModel?.SelectedCase;
-        _detailsText.Text = sel?.DetailsText ?? string.Empty;
-        _rawAnswerText.Text = sel?.RawResponse ?? string.Empty;
-        _goldenAnswerText.Text = sel?.GoldenAnswer ?? string.Empty;
+        SetTextIfChanged(_detailsText, sel?.DetailsText);
+        SetTextIfChanged(_rawAnswerText, sel?.RawResponse);
+        SetTextIfChanged(_goldenAnswerText, sel?.GoldenAnswer);
+    }
+
+    // Every stage update of a run rebuilds the cases tree and syncs these again; setting the same text would scroll
+    // the box back to the top and drop the reader's selection. Compared as the box keeps it: a TextEdit drops every
+    // '\r', and on Windows the texts have "\r\n" (AppendLine, indented JSON), so they never compared equal.
+    private static void SetTextIfChanged(TextEdit box, string? text)
+    {
+        text = (text ?? string.Empty).Replace("\r", string.Empty);
+        if (box.Text != text) box.Text = text;
     }
 
     private void SyncHistoryLists()

@@ -52,8 +52,8 @@ public partial class BrainGodotRoot : Control
     private bool _suppressTabCallback;
     private CelestialGraphTheme? _shellTheme;
     private float _displayScale = 1f;
-    private const int MinimumWindowWidth = 600;  // UI units (WPF's MinWidth is 400)
-    private const int MinimumWindowHeight = 200; // UI units (half of WPF's 400)
+    private const int MinimumWindowWidth = 800;  // UI units, as WPF's MinWidth: the header row fits without cutting
+    private const int MinimumWindowHeight = 600; // UI units, as WPF's MinHeight: the map stays usable over the prompt bar
     private bool _closing;
 
     // Main Layout Views
@@ -137,6 +137,7 @@ public partial class BrainGodotRoot : Control
     public override void _Ready()
     {
         if (_launchOptionsInvalid) return; // reported and quitting (TryReadLaunchOptions)
+        ShellInputGate.SetSource(AreShellShortcutsBlocked);
         var launchOptions = BrainLaunchOptions.Current;
         if (launchOptions.ProfileRoot is { } profileRoot)
         {
@@ -169,6 +170,7 @@ public partial class BrainGodotRoot : Control
         GodotGlobalTextContextMenu.Initialize(this);
 
         ValidateAndWireExportedNodes();
+        ShowStartupSplash();
         // Low-processor mode draws only on change; this caps how often idle animations cause a change.
         AddChild(new GodotFrameBudget());
         _ = StartAsync(launchOptions, _lifetime.Token);

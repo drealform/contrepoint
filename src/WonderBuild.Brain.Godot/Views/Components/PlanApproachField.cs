@@ -97,7 +97,7 @@ internal static class PlanApproachField
         edit.AddThemeColorOverride("font_placeholder_color", new Color(textColor, 0.55f));
         edit.AddThemeColorOverride("caret_color", WpfColors.AccentPrimary);
         edit.AddThemeColorOverride("selection_color", new Color(WpfColors.PlanTaskAccent, 0.3f));
-        edit.AddThemeFontSizeOverride("font_size", fontSize);
+        edit.SetAppFontSize(fontSize);
     }
 
     private static StyleBoxFlat CreateBottomBorderStyle(Color bg, Color border, int borderWidth, int padX, int padY) => new()

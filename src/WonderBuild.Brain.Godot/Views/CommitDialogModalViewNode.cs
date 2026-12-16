@@ -100,6 +100,12 @@ public partial class CommitDialogModalViewNode : Control
             GetViewport().SetInputAsHandled();
             ExecuteIfAllowed(_viewModel.CancelCommand);
         }
+        else if (keyEvent.Keycode is Key.Enter or Key.KpEnter && keyEvent.CtrlPressed)
+        {
+            // Ctrl+Enter commits from the message box (here first: the text box would take it as a new line).
+            GetViewport().SetInputAsHandled();
+            ExecuteIfAllowed(_viewModel.CommitCommand);
+        }
     }
 
     public override void _ExitTree()
@@ -133,12 +139,13 @@ public partial class CommitDialogModalViewNode : Control
         AddChild(centerContainer);
         centerContainer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        _modalCard = new PanelContainer { CustomMinimumSize = new Vector2(640, 520) };
+        _modalCard = new PanelContainer();
         centerContainer.AddChild(_modalCard);
+        var cardBody = ModalCardFit.Attach(_modalCard, new Vector2(640, 520));
 
         var mainVBox = new VBoxContainer();
         mainVBox.AddThemeConstantOverride("separation", 10);
-        _modalCard.AddChild(mainVBox);
+        ModalCardFit.AddContent(cardBody, mainVBox);
 
         mainVBox.AddChild(BuildHeader());
         mainVBox.AddChild(BuildFiles());

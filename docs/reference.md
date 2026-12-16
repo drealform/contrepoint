@@ -66,7 +66,7 @@ Settings live in two places: the app (its Settings window) and the extension (VS
 | Agent Profiles | *Max Concurrent Requests* | How many code generation requests the profile sends at once (default 3, Phase 2 only). Set 1 if a provider objects to bursts. A yellow ⓘ shows when only the first call can continue a kept proxy chat. |
 | Agent Profiles | *Stall Timeout* | Streaming only: no answer within this many seconds and the pass switches to the fallback profile. 0 is off. |
 | Agent Profiles | Latency thresholds | Folded section: when the health instruments turn to warning and danger for this profile's calls, per pass. |
-| Pipeline | *Limit Direct Apply* | The lock on one-click apply for harder tasks (manual, section 4). |
+| Pipeline | *Limit Direct Apply* | The lock on one-click apply for harder tasks: the two-second hold above Low, and no Direct Apply for Complex tasks (manual, section 4). Off, Apply is one click for every task. |
 | Pipeline | *Auto-Expand Changes*, *Default Collapse Threshold* | Which changes and challenges open by themselves (manual, section 5). |
 | Pipeline | *Start the next plan task before the previous one is applied* | Generate ahead while you apply, or keep strict order (manual, section 5). |
 | Pipeline | *Mutation Synthesis Mode* | How the code is generated: per change or in batches of up to 3 changes. |
@@ -79,6 +79,7 @@ Settings live in two places: the app (its Settings window) and the extension (VS
 | Sounds & Narrator | *Use Sounds*, *Flash*, *Desktop Notification* | How you are told a task is ready while you are in the editor (section 5). |
 | General | Theme, *Global Font Size*, *Disable Visual Effects* | The look of the app, text size, and whether anything animates. |
 | General | *Architecture Map* | The Architecture map tab and map pins, for every workspace. On by default; off, the app does no map work at all ([Architecture map tab](#architecture-map-tab)). |
+| General | *Minimize to Show the Editor* | Linux only, shown only there. On GNOME with Wayland the app minimizes itself so the editor gets the focus (on by default). Off, the app stays in front and you switch to the editor yourself. |
 | Appearance | *Kairos Decorator*, *Telemetry Corona*, *Spinner Intensity*, *Graph Font Family* | Decoration only: how task circles, spinners and graph text look. Nothing here changes what the app does. |
 
 Why exclusions, scopes and the workspace knowledge files matter: [manual](manual.md#giving-the-model-the-right-context),
@@ -336,7 +337,8 @@ can be turned off in Settings → Sounds & Narrator.
 > dictation may not find a microphone. On GNOME with Wayland the desktop does not let the app bring the editor
 > forward, so after **Arm & Locate** and **Open in editor** the app steps aside (minimizes) and the desktop gives the focus to the window
 > below, normally the editor; the first time, a notification says so, in case the focus went elsewhere. The app comes
-> back when the change is applied. To have VS Code brought forward instead, run it through XWayland (start it with
+> back when the change is applied. To switch to the editor yourself instead, turn off *Minimize to Show the Editor*
+> (Settings › General). To have VS Code brought forward instead, run it through XWayland (start it with
 > `code --ozone-platform=x11`, or add `--ozone-platform=x11` to the `Exec=` line of its `.desktop` file, usually a copy
 > in `~/.local/share/applications/`) and turn on `wb.raiseWithCommandLine`; GNOME then lets VS Code's own `code -r`
 > raise the window. On KDE Plasma, Sway and X11 desktops the app brings the editor forward itself (not yet tried on a

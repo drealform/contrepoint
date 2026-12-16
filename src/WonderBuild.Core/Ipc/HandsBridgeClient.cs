@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Attributes;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc.Contracts;
 using WonderBuild.Core.Telemetry;
 
@@ -22,6 +21,17 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         if (!_bridge.IsConnected) return false;
         var response = await _bridge.SendCommandAsync<object, bool>(
             "editor/supportsWindowActivation", parameters: null, timeoutMs: 5000, ct: ct).ConfigureAwait(false);
+        return response is { IsSuccess: true, Result: true };
+    }
+
+    /// <summary>How long the editor may take to bring its tab or pane forward (<c>editor/reveal</c>).</summary>
+    internal const int RevealTimeoutMs = 2000;
+
+    public async Task<bool> RevealEditorAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return false;
+        var response = await _bridge.SendCommandAsync<object, bool>(
+            "editor/reveal", new { deadlineMs = RevealTimeoutMs }, timeoutMs: RevealTimeoutMs + 500, ct: ct).ConfigureAwait(false);
         return response is { IsSuccess: true, Result: true };
     }
 
@@ -176,6 +186,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Serilog.Log.Information("[IPC-Flow] HandsBridgeClient.StartAsync entered. Timeout: {TimeoutMs}ms", timeoutMs);
+        bool pipeOpened = false;
 
         try
         {
@@ -185,6 +196,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
             handshakeCts.CancelAfter(timeoutMs);
 
             await _bridge.ConnectAsync(timeoutMs, handshakeCts.Token).ConfigureAwait(false);
+            pipeOpened = true;
 
             HostInfo = await FetchHostInfoAsync(handshakeCts.Token).ConfigureAwait(false);
 
@@ -228,6 +240,14 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
             Serilog.Log.Warning(ex, "[IPC-Flow] Handshake timed out after {ElapsedMs}ms. Fallback to Standalone.", sw.ElapsedMilliseconds);
             await DropHalfOpenConnectionAsync().ConfigureAwait(false);
             NotifyStatus("Standalone Mode (Handshake Timeout)", false);
+        }
+        catch (TimeoutException ex) when (!pipeOpened)
+        {
+            // No editor serves the pipe yet: not an error. A timeout once the pipe opened (an editor that stopped
+            // answering) is still logged as one below.
+            Serilog.Log.Information("[IPC-Flow] No editor answered within {ElapsedMs}ms. Standalone until one connects.", sw.ElapsedMilliseconds);
+            await DropHalfOpenConnectionAsync().ConfigureAwait(false);
+            NotifyStatus($"Standalone Mode ({ex.Message})", false);
         }
         catch (Exception ex)
         {

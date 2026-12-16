@@ -121,6 +121,7 @@ export function resolveTargetRange(
   let documentSymbol: SymbolNode | undefined;
   let resolvedTargetSymbol: string | undefined;
   let preserveMembers: boolean | undefined;
+  let boundsGuessed = false;
 
   if (!analysis.warning && payload.targetSymbol && isFileLevel) {
     logger.info(
@@ -203,6 +204,7 @@ export function resolveTargetRange(
       symbolKind = symbolRes.symbolKind;
       documentSymbol = symbolRes.documentSymbol;
       preserveMembers = symbolRes.preserveMembers;
+      boundsGuessed = Boolean(symbolRes.boundsGuessed);
       if (symbolRes.boundsGuessed && symbolRes.range) {
         const warnMsg = `'${effectiveTargetSymbol}' has unbalanced braces, so where it ends (L${symbolRes.range.end.line + 1}) is a guess. Check the selection before pasting.`;
         logger.warn('anchorMatcher', warnMsg);
@@ -265,8 +267,13 @@ export function resolveTargetRange(
   const endLine =
     scopeRange && !isDegradedSignatureOnly ? scopeRange.end.line : document.lineCount - 1;
 
-  // 3. Find normalized anchor inside scope
-  let anchorSpan = isNew && scopeRange && resolutionSource === 'AST' && isTypeSymbol(symbolKind) && isClosingBraceAnchor(anchor)
+  // 3. Find normalized anchor inside scope. An insertion anchored on a type's lone closing brace means the type's own
+  // brace, never the first inner one (the first member's end). The type is known from the language server, or, without
+  // one, from balanced braces (its range then ends on its own brace) whose declaration line says it is a type.
+  const isType = (resolutionSource === 'AST' && isTypeSymbol(symbolKind))
+    || (resolutionSource === 'BRACE_HEURISTIC' && !boundsGuessed && scopeRange !== undefined
+      && declaresType(document, scopeRange, effectiveTargetSymbol));
+  let anchorSpan = isNew && scopeRange && isType && isClosingBraceAnchor(anchor)
     ? closingBraceSpan(document, scopeRange)
     : findNormalizedAnchorRange(document, anchor, startLine, endLine, { strict });
 
@@ -348,6 +355,13 @@ export function resolveTargetRange(
     );
   }
 
+  // Arm & Locate takes the first match where direct apply refuses: the user sees the selection, so they are told to check it.
+  if (!strict && (anchorSpan.matchCount ?? 1) > 1) {
+    warnings.push(
+      `Contrepoint: Anchor matches ${anchorSpan.matchCount} places inside '${effectiveTargetSymbol ?? path.basename(document.fileName)}'; selected the first, at Line ${anchorSpan.startPos.line + 1}. Please verify selection before pasting.`
+    );
+  }
+
   if (!strict && anchorSpan.isPartialFallback) {
     warnings.push(
       `Contrepoint: Anchor matched partially at Line ${anchorSpan.startPos.line + 1}. Please verify selection before pasting.`
@@ -392,6 +406,21 @@ function isTypeSymbol(kind: SymbolKind | undefined): boolean {
  * An InsertBefore anchor consisting only of a closing brace on a type can only mean "before the type's own closing
  * brace" (append a member); matching it against inner member braces is always wrong.
  */
+/**
+ * True when the first lines of a brace-matched range declare `name` as a type (class, interface, struct, enum, record,
+ * trait, object, namespace, module or impl): what a language server's symbol kind would say, read from the code.
+ */
+function declaresType(document: TextSnapshot, range: Range, name: string | undefined): boolean {
+  if (!name) return false;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const declaration = new RegExp(`\\b(class|interface|struct|enum|record|trait|object|namespace|module|impl)\\s+${escaped}\\b`);
+  const last = Math.min(range.end.line, range.start.line + 3);
+  for (let line = range.start.line; line <= last; line++) {
+    if (declaration.test(document.lineAt(line).text)) return true;
+  }
+  return false;
+}
+
 function isClosingBraceAnchor(anchor: string): boolean {
   const trimmed = anchor.trim();
   return trimmed === '}' || trimmed === '};';

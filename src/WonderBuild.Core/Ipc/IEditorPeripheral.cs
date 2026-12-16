@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using WonderBuild.Core.Context;
 
 namespace WonderBuild.Core.Ipc;
 
@@ -73,5 +72,11 @@ public interface IEditorPeripheral
     Task<bool> ReplaceSelectionAsync(string text, CancellationToken ct = default);
     Task<bool> ActivateWindowAsync(string? activationToken, CancellationToken ct = default) => Task.FromResult(false);
     Task<bool> SupportsWindowActivationAsync(CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>
+    /// Asks the editor to bring its own tab or pane forward in the window the app just raised (Neovim in a terminal
+    /// multiplexer or a terminal tab: <c>editor/reveal</c>). False when it did not, or offers no such thing.
+    /// </summary>
+    Task<bool> RevealEditorAsync(CancellationToken ct = default) => Task.FromResult(false);
     IpcHealthSnapshot GetHealthSnapshot();
 }

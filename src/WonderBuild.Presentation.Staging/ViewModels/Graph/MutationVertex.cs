@@ -324,8 +324,19 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     public bool IsError => State == MutationState.Error;
     public bool IsReadOnly { get; init; }
     public bool CanLoad => !IsDeleteAction && !IsLoaded && !IsSynthesizing && State != MutationState.Error;
-    public bool CanRetry => !IsReadOnly && (State == MutationState.Error || CanLoad);
-    public string RetryButtonText => State == MutationState.Error ? "↻ Retry Synthesis" : "Load Mutation";
+    /// <summary>
+    /// A failed change is generated again, one in conflict is regenerated from the current code (after a warning that
+    /// its plan was made from the old code), and one without code is loaded. Never while its code is being generated,
+    /// and never for a delete in conflict: a delete has no code to regenerate, so it would only be reset to its old anchor.
+    /// </summary>
+    public bool CanRetry => !IsReadOnly && !IsSynthesizing &&
+        (State is MutationState.Error || (State is MutationState.Conflict && !IsDeleteAction) || CanLoad);
+    public string RetryButtonText => State switch
+    {
+        MutationState.Error => "↻ Retry Synthesis",
+        MutationState.Conflict => "↻ Regenerate from current code",
+        _ => "Load Mutation",
+    };
 
     public bool IsCreateFile => Action == MutationAction.CreateFile;
     public bool IsReplaceFile => Action == MutationAction.ReplaceFile;
@@ -376,10 +387,22 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     [AlsoNotify(nameof(ReDirectApplyToolTip))]
     private string? _directApplyBlockedReason;
 
+    /// <summary>
+    /// Whether the "Limit Direct Apply" setting is on for this change: on, a change above Low needs the two-second hold;
+    /// off, Direct Apply is one click at every level. On until the limit's decorator says otherwise.
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(RequiresHoldToApply))]
+    [AlsoNotify(nameof(DirectApplyButtonText))]
+    [AlsoNotify(nameof(DirectApplyToolTip))]
+    private bool _directApplyLimited = true;
+
     /// <summary>Direct Apply is possible: the change can be armed and the setting does not hold it back.</summary>
     public bool CanDirectApply => CanArm && DirectApplyBlockedReason == null;
 
+    /// <summary>Direct Apply takes the two-second hold: the limit is on and the task is harder than Low.</summary>
     public bool RequiresHoldToApply =>
+        DirectApplyLimited &&
         !string.Equals(ChallengeLevel, "trivial", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(ChallengeLevel, "low", StringComparison.OrdinalIgnoreCase);
 

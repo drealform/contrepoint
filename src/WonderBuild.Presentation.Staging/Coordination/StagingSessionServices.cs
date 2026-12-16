@@ -1,4 +1,5 @@
 #nullable enable
+using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
 
@@ -16,6 +17,7 @@ internal sealed class StagingSessionServices : IDisposable
 
     /// <param name="statusReported">Hears every status message of the session; unsubscribed on <see cref="Dispose"/>.</param>
     /// <param name="directlyApplied">Hears each change of the session a direct apply wrote.</param>
+    /// <param name="editorKeys">The attached editor's keys for the hints (null: the OS's usual keys).</param>
     public StagingSessionServices(
         TaskStagingSession session,
         StagingStatus status,
@@ -26,12 +28,13 @@ internal sealed class StagingSessionServices : IDisposable
         ICueSoundPlayer? cueSounds,
         Action notifyGraphChanged,
         Action<string>? statusReported = null,
-        Action<MutationVertex>? directlyApplied = null)
+        Action<MutationVertex>? directlyApplied = null,
+        Func<EditorKeys?>? editorKeys = null)
     {
         Status = status ?? throw new ArgumentNullException(nameof(status));
         _statusReported = statusReported;
         if (_statusReported != null) Status.Reported += _statusReported;
-        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, settings, cueSounds, directlyApplied);
+        Actions = new StagingActions(session, status, directApplyLimit, dispatcher, settings, cueSounds, directlyApplied, editorKeys);
         Results = new SynthesisResults(session, status, dispatcher, notifyGraphChanged);
         Branches = new AlternativeBranches(session, dispatcher, notifyGraphChanged);
         AskAnswers = new AskResponsePresenter(session, dispatcher, clipboard);

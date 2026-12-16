@@ -1,7 +1,6 @@
 #nullable enable
 using WonderBuild.Presentation.Segments;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Ipc.Contracts;
@@ -28,6 +27,24 @@ public sealed partial class StagingAreaCoordinatorViewModel
     public void UpdateMutationState(ScopedMutationId scopedId, MutationState state) => Services.Results.SetState(scopedId, state);
 
     public Task RetryMutationAsync(ScopedMutationId targetId) => ActionsFor(Session).RetryMutationAsync(targetId);
+
+    /// <summary>
+    /// Warns before a change in conflict is regenerated: the new code is made from the file as it is now, but the
+    /// task's plan, and this change's description, were made from the old code. Without a dialog (tests, headless) the
+    /// user's click stands.
+    /// </summary>
+    private async Task<bool> ConfirmRegenerateFromCurrentCodeAsync(MutationVertex change)
+    {
+        if (_confirmation == null) return true;
+
+        string target = string.IsNullOrWhiteSpace(change.TargetSymbol) ? "This change's target" : $"'{change.TargetSymbol}'";
+        return await _confirmation.ConfirmAsync(
+            "Regenerate from the current code?",
+            $"{target} was edited after this change was generated. Regenerating asks for this one change again, made from " +
+            "the code as it is now.\n\nThe task's plan was made from the old code, so the new change may no longer do " +
+            "what the plan meant, or may undo your edits' purpose. Check it before applying. To plan the task again from " +
+            "the current code, use Revise on the task instead.");
+    }
 
     public Task LoadUnloadedActiveMutationsAsync() => ActionsFor(Session).LoadUnloadedActiveMutationsAsync();
 
@@ -137,5 +154,10 @@ public sealed partial class StagingAreaCoordinatorViewModel
             ArmedItemChanged?.Invoke(armedItem);
         });
 
-    private void OnSettingsChanged(UserSettings settings) => _dispatcher.Invoke(() => Redecorate(Session));
+    // Every live session: the plan graph shows other tasks' nodes too, and a setting such as the Direct Apply limit
+    // must change their [Hold] at once, not when each is next selected.
+    private void OnSettingsChanged(UserSettings settings) => _dispatcher.Invoke(() =>
+    {
+        foreach (var session in _sessions.All.ToList()) Redecorate(session);
+    });
 }

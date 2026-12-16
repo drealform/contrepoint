@@ -17,7 +17,8 @@ public sealed class ProtocolTests(HostUnderTest host)
         Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("hostKind").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("hostName").GetString()));
         Assert.True(info.GetProperty("protocolVersion").GetInt32() >= 1);
-        Assert.True(info.GetProperty("pid").GetInt32() > 0);
+        // 0 is "unknown": an editor in WSL, whose Linux pid means nothing to Windows (docs/editor-protocol.md).
+        Assert.True(info.GetProperty("pid").GetInt32() >= 0);
         Assert.Contains(info.GetProperty("workspaceRoots").EnumerateArray(), r => SamePath(r.GetString(), host.Root));
 
         var capabilities = info.GetProperty("capabilities");

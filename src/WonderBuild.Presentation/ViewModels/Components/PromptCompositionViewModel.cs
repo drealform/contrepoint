@@ -16,7 +16,6 @@ namespace WonderBuild.Presentation.ViewModels.Components;
 public sealed partial class PromptCompositionViewModel : ViewModelBase
 {
     private readonly IClipboardService _clipboard;
-    private readonly IPrefixHashTracker? _hashTracker;
 
     [GenProp(nameof(SelectedPhaseComposition))]
     private PromptCompositionRecord? _currentRecord;
@@ -63,8 +62,14 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
     // Proof Card Metrics (Single Unified Cached Prefix Hash)
     public string SessionPrefixLength => _currentRecord != null ? $"{_currentRecord.Proof.SessionPrefixBytes:N0} B (~{_currentRecord.Proof.EstimatedSessionTokens:N0}t)" : "--";
     public string SessionPrefixHash => _currentRecord?.Proof.SessionPrefixHash ?? "--";
-    public string ExpectedCacheableTokens => _currentRecord != null ? $"~{_currentRecord.ExpectedCacheableTokens:N0}" : "--";
-    public string ActualCachedTokens => _currentRecord != null ? $"{_currentRecord.ActualCachedTokens:N0}" : "--";
+    // Only the pipeline's own expectation (Phase 0's outline tracker); "–" where it gives none.
+    public string ExpectedCacheableTokens => _currentRecord is { ExpectedCacheableTokens: > 0 } r ? $"~{r.ExpectedCacheableTokens:N0}" : "–";
+
+    // What the calls reported: cached input and its share; "~" when a kept proxy chat held it (Brain's estimate).
+    public string ActualCachedTokens => _currentRecord is not { } r || PromptCacheReport.CallsOf(r) == 0 ? "--"
+        : r.ActualCachedTokens <= 0 ? "0"
+        : $"{(r.HeldByChatTokens >= r.ActualCachedTokens ? "~" : string.Empty)}{r.ActualCachedTokens:N0}"
+          + (r.InputTokens > 0 ? $" ({Math.Clamp(r.ActualCachedTokens * 100.0 / r.InputTokens, 0, 100):0.#}%)" : string.Empty);
     public string CallSummary => _currentRecord?.CallSummary ?? string.Empty;
     public bool HasCallSummary => !string.IsNullOrEmpty(CallSummary);
     public string CacheVerdict => _currentRecord?.CacheVerdict ?? "Awaiting Prompt Execution";
@@ -106,10 +111,9 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
     }
 
     public PromptCompositionViewModel(
-        IClipboardService clipboard, IPrefixHashTracker? hashTracker = null, JournalCompactionViewModel? journal = null)
+        IClipboardService clipboard, JournalCompactionViewModel? journal = null)
     {
         _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
-        _hashTracker = hashTracker;
         Journal = journal;
     }
 
@@ -159,6 +163,8 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
             }
         }
 
+        // The phase's next call (Phase 2 makes one per change or batch) keeps the calls counted so far.
+        record = PromptCacheReport.CarryCalls(existingIndex >= 0 ? PhaseCompositions[existingIndex] : null, record);
         if (existingIndex >= 0)
         {
             PhaseCompositions[existingIndex] = record;
@@ -212,38 +218,11 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         ReplacePhaseRecord(phaseId, record => WithCallUsage(record, usage, contextWindow));
 
     /// <summary>
-    /// <paramref name="record"/> with what its finished call used, the cache verdict that gives, and the context window
-    /// of the run's profile.
+    /// <paramref name="record"/> with one more finished call's figures added, the report they give, and the context
+    /// window of the run's profile (see <see cref="PromptCacheReport.WithCall"/>).
     /// </summary>
-    public static PromptCompositionRecord WithCallUsage(PromptCompositionRecord record, TokenUsageInfo usage, int contextWindow)
-    {
-        ArgumentNullException.ThrowIfNull(usage);
-        return WithActualCachedTokens(record, usage.CachedTokens) with
-        {
-            InputTokens = Math.Max(0, usage.InputTokens),
-            OutputTokens = Math.Max(0, usage.OutputTokens),
-            ContextWindow = Math.Max(0, contextWindow)
-        };
-    }
-
-    /// <summary><paramref name="record"/> with the provider's cached token count and the cache verdict it gives.</summary>
-    public static PromptCompositionRecord WithActualCachedTokens(PromptCompositionRecord record, int actualCachedTokens)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-        var (verdict, detail, isHit) = PromptLayoutComposer.EvaluateCacheVerdict(
-            record.Proof.SessionPrefixHash,
-            record.ExpectedCacheableTokens,
-            actualCachedTokens,
-            isResponseReceived: true);
-
-        return record with
-        {
-            ActualCachedTokens = actualCachedTokens,
-            CacheVerdict = verdict,
-            CacheVerdictDetail = detail,
-            IsCacheHit = isHit
-        };
-    }
+    public static PromptCompositionRecord WithCallUsage(PromptCompositionRecord record, TokenUsageInfo usage, int contextWindow) =>
+        PromptCacheReport.WithCall(record, usage, contextWindow);
 
     public void UpdateCallSummary(string phaseId, string callSummary)
     {
@@ -293,17 +272,6 @@ public sealed partial class PromptCompositionViewModel : ViewModelBase
         {
             RefreshDisplayedSegments();
             NotifyMetricsChanged();
-        }
-    }
-
-    public void CommitCurrentRun() => CommitRun(_currentRecord);
-
-    /// <summary>Commits the prefix hash of a run's record (a run not shown commits its own, not the displayed one).</summary>
-    public void CommitRun(PromptCompositionRecord? record)
-    {
-        if (record != null)
-        {
-            _hashTracker?.CommitSessionPrefixHash(record.Proof.SessionPrefixHash);
         }
     }
 

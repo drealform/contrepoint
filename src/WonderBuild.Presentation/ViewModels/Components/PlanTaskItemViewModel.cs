@@ -243,6 +243,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
 
     [GenProp]
     [AlsoNotify(nameof(StatusText))]
+    [AlsoNotify(nameof(RanWithoutChanges))]
     [AlsoNotify(nameof(IsActive))]
     [AlsoNotify(nameof(HasSettledRun))]
     [AlsoNotify(nameof(IsKept))]
@@ -293,8 +294,18 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     /// <summary>Why it is stale, one cause per line (each names the task and change); empty when it is not.</summary>
     public IReadOnlyList<string> StaleCauses => IsStale ? _task.StaleReason!.Split('\n') : Array.Empty<string>();
 
+    /// <summary>
+    /// Settled as Applied, but its run changed no file (its plan had no targets, or nothing was staged): the plan goes on,
+    /// as it would after a real apply, and the row says so instead of a plain "Applied". Read from the saved files;
+    /// a task saved before they were recorded (null) shows as Applied.
+    /// </summary>
+    public bool RanWithoutChanges => Status == PlanTaskStatus.Applied && TaskRecordId != null && _task.ActualFiles is { Count: 0 };
+
+    public const string RanWithoutChangesText = "Done: no changes. Its run changed no file; check that this is expected";
+
     public string StatusText => HoldsPlan ? "Applied, with new errors: the plan waits (fix them, or Continue)"
         : IsStale ? "Stale: a task it needs changed after it ran; Regenerate, or apply its changes from its tab anyway"
+        : RanWithoutChanges ? RanWithoutChangesText
         : Status switch
     {
         PlanTaskStatus.Pending => "Pending",
@@ -311,10 +322,10 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     };
 
     /// <summary>The colour of <see cref="StatusText"/> (applied green, failed red, waiting amber); every view uses it.</summary>
-    public string StatusColorHex => PlanColors.StatusText(Status, HoldsPlan, IsStale);
+    public string StatusColorHex => PlanColors.StatusText(Status, HoldsPlan, IsStale, RanWithoutChanges);
 
     /// <summary><see cref="StatusColorHex"/> on a light theme: the same hue, darkened to read on its pale panels.</summary>
-    public string StatusColorLightHex => PlanColors.StatusTextOnLight(Status, HoldsPlan, IsStale);
+    public string StatusColorLightHex => PlanColors.StatusTextOnLight(Status, HoldsPlan, IsStale, RanWithoutChanges);
 
     /// <summary>The status colour for the active theme, for a shell that knows it (Godot).</summary>
     public string StatusColorHexFor(bool lightTheme) => lightTheme ? StatusColorLightHex : StatusColorHex;
@@ -475,6 +486,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         Status = task.Status;
         OnPropertyChanged(nameof(HoldsPlan));
         OnPropertyChanged(nameof(IsStale));
+        OnPropertyChanged(nameof(RanWithoutChanges));
         OnPropertyChanged(nameof(StaleCauses));
         OnPropertyChanged(nameof(RunActions)); // a hold changes the actions while the status stays Applied
         OnPropertyChanged(nameof(PrimaryRunAction));

@@ -49,6 +49,7 @@ public static class SettingPropertyInspector
 
             var attr = prop.GetCustomAttribute<SettingPropertyAttribute>()
                 ?? FindFieldAttribute(type, prop.Name);
+            if (attr is { LinuxOnly: true } && !OperatingSystem.IsLinux()) continue;
 
             var item = CreateItem(target, prop, attr, i);
             if (item != null)

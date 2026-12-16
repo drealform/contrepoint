@@ -87,6 +87,18 @@ internal sealed class ExecutionRunContext
     public TokenUsageInfo? RunUsage { get; set; }
     public string? ActiveCompositionPhaseId { get; set; }
 
+    private readonly HashSet<string> _countedCalls = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a call's final usage is new to this run's compositions: false when <paramref name="callId"/> was counted
+    /// already (a usage passed on twice); a usage without a call id always counts.
+    /// </summary>
+    public bool CountCall(string? callId)
+    {
+        if (callId == null) return true;
+        lock (_countedCalls) return _countedCalls.Add(callId);
+    }
+
     /// <summary>Every LLM call of this run, in completion order; appended from dispatcher threads.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<TaskLlmCallRecord> LlmCalls { get; } = new();
     public bool HasLoadedChangeSet { get; set; }

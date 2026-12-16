@@ -354,6 +354,9 @@ internal sealed partial class ArchDecisionNotchesNode : Control
 /// </summary>
 internal sealed partial class ArchStackBackdropNode : Control
 {
+    /// <summary>How far the back sheet reaches past the plate, right and down: edges end there, not under the sheets.</summary>
+    public const float Depth = 10f;
+
     private readonly StyleBoxFlat _backSheet;
     private readonly StyleBoxFlat _midSheet;
 
@@ -377,8 +380,8 @@ internal sealed partial class ArchStackBackdropNode : Control
         // This node sits in the plate's content rect: draw relative to the plate itself.
         var origin = -Position;
         var size = plate.Size;
-        DrawStyleBox(_backSheet, new Rect2(origin + new Vector2(10f, 10f), size));
-        DrawStyleBox(_midSheet, new Rect2(origin + new Vector2(5f, 5f), size));
+        DrawStyleBox(_backSheet, new Rect2(origin + new Vector2(Depth, Depth), size));
+        DrawStyleBox(_midSheet, new Rect2(origin + new Vector2(Depth / 2f, Depth / 2f), size));
     }
 }
 

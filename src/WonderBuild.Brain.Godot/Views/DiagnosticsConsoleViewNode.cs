@@ -23,8 +23,20 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
     private readonly List<Action> _vfxTeardowns = new();
     private readonly List<HealthCommandBinding> _commandBindings = new();
     private readonly Action<UserSettings> _settingsChangedHandler;
-    private readonly Callable _scrollToEndCallable;
+    private readonly Callable _restoreLogPlaceCallable;
     private readonly Callable _applyThemeCallable;
+
+    // Where the reader was in the raw log before this frame's first text change, put back once at the end of the frame.
+    // Setting the text moves the caret and the view to line 0 at once, so a second change in the same frame (a stream
+    // of updates) must not read the place again.
+    private bool _logPlacePending;
+    private bool _logFollowsEnd;
+    private double _logScrollVertical;
+    private int _logScrollHorizontal;
+    private bool _logHadSelection;
+    private int _logFromLine, _logFromColumn, _logToLine, _logToColumn;
+    // Lines cut from the top since the place was read: past 32 KB the log shows its end, so new lines push old ones out.
+    private int _logLinesDropped;
 
     private DiagnosticConsoleViewModel? _viewModel;
     // INVARIANT: while its workspace tab is hidden the page is not rebuilt, only marked stale; it is rebuilt once when shown.
@@ -47,7 +59,7 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
     public DiagnosticsConsoleViewNode()
     {
         _settingsChangedHandler = OnSettingsChanged;
-        _scrollToEndCallable = Callable.From(ScrollLogToEnd);
+        _restoreLogPlaceCallable = Callable.From(RestoreLogPlace);
         _applyThemeCallable = Callable.From(ApplyCurrentTheme);
     }
 
@@ -130,6 +142,8 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
 
         if (_logViewCheck != null) _logViewCheck.Toggled -= OnLogViewToggled;
         if (_rawPlanCheck != null) _rawPlanCheck.Toggled -= OnRawPlanToggled;
+        if (_rawLogCheck != null) _rawLogCheck.Toggled -= OnRawLogToggled;
+        if (_searchEdit != null) _searchEdit.TextChanged -= OnSearchChanged;
         if (_copyBtn != null) _copyBtn.Pressed -= OnCopyPressed;
         if (_clearBtn != null) _clearBtn.Pressed -= OnClearPressed;
 
@@ -150,6 +164,7 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
 
         _logViewCheck.Toggled += OnLogViewToggled;
         _rawPlanCheck.Toggled += OnRawPlanToggled;
+        BuildEntriesView();
 
         _copyBtn.Pressed += OnCopyPressed;
         _clearBtn.Pressed += OnClearPressed;
@@ -184,6 +199,7 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
         ApplyToolbarTheme(palette);
         ApplyContextBadgeTheme(palette);
         ApplyLogViewerTheme(palette);
+        ApplyEntriesTheme(palette);
     }
 
     private void ApplyToolbarTheme(CelestialThemeDescriptor palette)
@@ -285,14 +301,94 @@ public partial class DiagnosticsConsoleViewNode : VBoxContainer
         _logViewCheck.SetPressedNoSignal(_viewModel.IsLogViewSelected);
         _rawPlanCheck.SetPressedNoSignal(_viewModel.IsRawPlanViewSelected);
 
-        string newText = _viewModel.DisplayedDiagnosticsText ?? string.Empty;
-        if (_logTextEdit.Text != newText)
+        // The text box holds the raw log and the raw plan; the structured log is the entries tree.
+        // As the box keeps it: a TextEdit drops every '\r', and the log has "\r\n" on Windows. Compared with the raw
+        // text, no update ever counted as appended (each reset the box and followed the end) and none as unchanged.
+        string newText = _viewModel.IsTextViewSelected
+            ? (_viewModel.DisplayedDiagnosticsText ?? string.Empty).Replace("\r", string.Empty)
+            : string.Empty;
+        string oldText = _logTextEdit.Text;
+        if (oldText != newText)
         {
+            // New lines follow only while the end is in view; someone reading or selecting above keeps their place.
+            // Past 32 KB the shown end slides: the old text is no longer a prefix, but its end is still in the new text.
+            bool appended = oldText.Length > 0 && newText.StartsWith(oldText, StringComparison.Ordinal);
+            int? dropped = appended ? 0 : LinesSlidOut(oldText, newText);
+            if (!_logPlacePending)
+            {
+                _logPlacePending = true;
+                _logFollowsEnd = dropped == null || _logTextEdit.GetLastFullVisibleLine() >= _logTextEdit.GetLineCount() - 2;
+                _logLinesDropped = dropped ?? 0;
+                _logScrollVertical = _logTextEdit.ScrollVertical;
+                _logScrollHorizontal = _logTextEdit.ScrollHorizontal;
+                _logHadSelection = _logTextEdit.HasSelection();
+                _logFromLine = _logTextEdit.GetSelectionOriginLine();
+                _logFromColumn = _logTextEdit.GetSelectionOriginColumn();
+                _logToLine = _logTextEdit.GetCaretLine();
+                _logToColumn = _logTextEdit.GetCaretColumn();
+                _restoreLogPlaceCallable.CallDeferred();
+            }
+            else if (dropped == null)
+            {
+                _logFollowsEnd = true; // replaced, not appended (another view): the old place means nothing
+            }
+            else
+            {
+                _logLinesDropped += dropped.Value;
+            }
+
             _logTextEdit.Text = newText;
-            _scrollToEndCallable.CallDeferred();
         }
 
+        RefreshEntriesView();
+
         RefreshTokenBudget();
+    }
+
+    private void RestoreLogPlace()
+    {
+        _logPlacePending = false;
+        if (!IsInstanceValid(this) || !IsInstanceValid(_logTextEdit)) return;
+        if (_logFollowsEnd)
+        {
+            ScrollLogToEnd();
+            return;
+        }
+
+        // The same lines moved up by what was cut from the top; a selection cut off at its start begins at line 0.
+        int fromLine = _logFromLine - _logLinesDropped, toLine = _logToLine - _logLinesDropped;
+        if (_logHadSelection && Math.Max(fromLine, toLine) >= 0)
+        {
+            int fromColumn = fromLine < 0 ? 0 : _logFromColumn, toColumn = toLine < 0 ? 0 : _logToColumn;
+            _logTextEdit.Select(Math.Max(0, fromLine), fromColumn, Math.Max(0, toLine), toColumn);
+        }
+        _logTextEdit.ScrollVertical = Math.Max(0, _logScrollVertical - _logLinesDropped);
+        _logTextEdit.ScrollHorizontal = _logScrollHorizontal;
+    }
+
+    /// <summary>
+    /// How many lines left the top (negative: came in above) when <paramref name="newText"/> is <paramref name="oldText"/>'s window slid on (its
+    /// end found again, followed by new lines); null when it is not (another view, a cleared log).
+    /// </summary>
+    internal static int? LinesSlidOut(string oldText, string newText)
+    {
+        if (oldText.Length == 0) return null;
+        // The end of the old text, long enough to be unique: each log line starts with its time.
+        string tail = oldText.Length > 512 ? oldText[^512..] : oldText;
+        int found = newText.IndexOf(tail, StringComparison.Ordinal);
+        if (found < 0) return null;
+        // Negative when lines came in above instead (the "Showing the end of the log" notice, once the log passes 32 KB).
+        return CountLines(oldText, oldText.Length) - CountLines(newText, found + tail.Length);
+    }
+
+    private static int CountLines(string text, int end)
+    {
+        int count = 0;
+        for (int i = 0; i < end; i++)
+        {
+            if (text[i] == '\n') count++;
+        }
+        return count;
     }
 
     private void ScrollLogToEnd()

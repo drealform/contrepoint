@@ -19,6 +19,7 @@ import { BRAIN_ATTACH_METHOD, BRAIN_STATUS_METHOD, BrainAttachReason, buildAttac
 import { mutationTracker } from './tracking/mutationTracker';
 import { clearMutationDecorations } from './commands/editorShared';
 import { logger } from './core/logger';
+import { isDirectApplyReason } from './core/applyReasons';
 import { getHandsVersionAndBuildInfo } from './utils/version';
 import { getSettingWithLegacy } from './utils/legacySettings';
 import { BRAIN_USED_KEY, LAST_SCOPES_KEY, STARTUP_WARMUP_CONCURRENCY, shouldWarmUpOnStartup } from './startupWarmup';
@@ -427,7 +428,8 @@ function activateTrusted(context: vscode.ExtensionContext): void {
     (statusEvent) => {
       log(`[MutationTracker] Status event: ${statusEvent.state} (${statusEvent.reason ?? 'No reason'})`);
       pipeServer?.notify('editor/mutationStatusChanged', statusEvent);
-      if (statusEvent.state === 'Applied') {
+      // A paste the user saved here sends them back to the app; a direct apply was started there and moves nothing.
+      if (statusEvent.state === 'Applied' && !isDirectApplyReason(statusEvent.reason)) {
         log('[MutationTracker] Mutation applied on save. Requesting focus back to Brain.');
         pipeServer?.notify('window/focusBrain', {});
       }

@@ -395,7 +395,7 @@ public partial class SettingsModalViewNode : Control
             Visible = false
         };
         _cacheShapeNote.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
-        _cacheShapeNote.AddThemeFontSizeOverride("font_size", 11);
+        _cacheShapeNote.SetAppFontSize(11);
         column.AddChild(_cacheShapeNote.WithAutomationId("Settings.CacheShapeNote", "Prompt cache note"));
         column.MoveChild(_cacheShapeNote, _warmRunContextCacheCheck.GetIndex() + 1);
 

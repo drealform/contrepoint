@@ -109,7 +109,10 @@ public partial class PromptBarViewNode
                 AcceptEvent();
                 _viewModel.CancelGenerationCommand.Execute(null);
             }
-            else if (keyEvent.Keycode == Key.V && keyEvent.CtrlPressed && _viewModel is { CanConfigurePrompt: true } && DisplayServer.ClipboardHasImage())
+            // A screenshot is attached; Excel, Word and OneNote put a picture next to the copied text, and then the text
+            // is pasted (as in WPF).
+            else if (keyEvent.Keycode == Key.V && keyEvent.CtrlPressed && _viewModel is { CanConfigurePrompt: true } &&
+                     DisplayServer.ClipboardHasImage() && !DisplayServer.ClipboardHas())
             {
                 AcceptEvent();
                 await _viewModel.PromptExecution.PasteClipboardAttachmentAsync();

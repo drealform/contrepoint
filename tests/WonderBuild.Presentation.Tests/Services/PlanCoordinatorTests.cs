@@ -477,6 +477,35 @@ public sealed class PlanCoordinatorTests : IDisposable
         Assert.Equal(PlanTaskStatus.Pending, Current(second).Status);
     }
 
+    // Chained, the next task is often generating while the user reviews this one. Revise then set the task Pending and
+    // returned, the note was dropped, and the task later ran again from its plain prompt.
+    [Fact]
+    public async Task A_revision_asked_for_while_another_task_generates_runs_with_its_note_when_that_task_ends()
+    {
+        _chained = true;
+        DeltaNamesNeedsNotOnDisk();
+        var a = Task(0, "A");
+        var b = Task(1, "B", a);
+        string revisedA = ChangeSetRevisionPrompt.Compose("A", "Use a lock.");
+        _executor.Stages("A", "src/A.cs");
+        _executor.Stages(WithDelta("B", "A"), "src/B.cs");
+        _executor.Stages(revisedA, "src/A.cs");
+        var (bGenerating, releaseB) = _executor.HoldsUntilReleased(WithDelta("B", "A"));
+        var started = _plans.StartAsync(Plan(a, b));
+        await bGenerating;
+        var aRun = _executor.TaskIds[0];
+
+        Assert.True(await _plans.ReviseStagedRunAsync(aRun, "Use a lock.")); // B is generating: A cannot start yet
+        Assert.Equal(new[] { "A", WithDelta("B", "A") }, _executor.Ran);
+
+        releaseB.SetResult();
+        await started;
+        await Idle();
+
+        Assert.Contains(revisedA, _executor.Ran);
+        Assert.DoesNotContain("A", _executor.Ran.Skip(1)); // never again from its plain prompt
+    }
+
     [Fact]
     public async Task Chained_a_revision_asked_while_another_task_generates_keeps_its_note_until_the_task_runs()
     {
@@ -1715,6 +1744,17 @@ public sealed class PlanCoordinatorTests : IDisposable
         public void Succeeds(string prompt) => _failing.Remove(prompt);
         public void BlocksUntilCancelled(string prompt) => _blocking.Add(prompt);
 
+        private readonly Dictionary<string, (TaskCompletionSource Reached, TaskCompletionSource Release)> _held = new();
+
+        /// <summary>The next run of <paramref name="prompt"/> waits, generating, until Release is completed; Reached completes when it waits.</summary>
+        public (Task Reached, TaskCompletionSource Release) HoldsUntilReleased(string prompt)
+        {
+            var hold = (Reached: new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+                Release: new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            _held[prompt] = hold;
+            return (hold.Reached.Task, hold.Release);
+        }
+
         /// <summary>A later run of <paramref name="prompt"/> no longer blocks (one already blocking waits on).</summary>
         public void StopsBlocking(string prompt) => _blocking.Remove(prompt);
 
@@ -1746,6 +1786,12 @@ public sealed class PlanCoordinatorTests : IDisposable
             if (HitsLargeOutline && !await run.ConfirmLargeOutline(50_000, 25_000, ct))
             {
                 return Outcome(taskId, TaskRunStatus.Cancelled, null);
+            }
+
+            if (_held.Remove(Key(run.Prompt), out var hold))
+            {
+                hold.Reached.TrySetResult();
+                await hold.Release.Task;
             }
 
             if (_blocking.Contains(Key(run.Prompt)))

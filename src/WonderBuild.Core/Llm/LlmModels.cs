@@ -95,12 +95,16 @@ namespace WonderBuild.Core.Llm
     }
 
     // IsFinal marks the usage emitted once the provider's response completed; only then is CachedTokens the provider-reported value.
+    // HeldByChatTokens: the part of CachedTokens a kept proxy chat already held (Brain's estimate; the proxy reports no cache).
+    // CallId: the call the final usage belongs to, so a usage passed on twice is counted once.
     public sealed record TokenUsageInfo(
         int InputTokens,
         int OutputTokens,
         int TotalTokens = 0,
         int CachedTokens = 0,
-        bool IsFinal = false
+        bool IsFinal = false,
+        int HeldByChatTokens = 0,
+        string? CallId = null
     );
 
     public record class ModelProviderConfig
@@ -184,8 +188,8 @@ namespace WonderBuild.Core.Llm
         [System.Text.Json.Serialization.JsonIgnore]
         internal TimeSpan? StallTimeoutOverride { get; init; }
 
-        // The clock the stall timer runs on; the system clock unless a test sets its own, so the timer fires where the
-        // test says rather than with the runner's speed.
+        // The clock the stream's timers run on (the stall timer, the snapshot interval); the system clock unless a test
+        // sets its own, so they fire where the test says rather than with the runner's speed.
         [System.Text.Json.Serialization.JsonIgnore]
         internal TimeProvider? StallClock { get; init; }
 
@@ -215,32 +219,22 @@ namespace WonderBuild.Core.Llm
         public double GeneralLatencyWarningSeconds { get; init; } = DefaultGeneralLatencyWarningSeconds;
         public double GeneralLatencyDangerSeconds { get; init; } = DefaultGeneralLatencyDangerSeconds;
 
-        /// <summary>The warning and danger thresholds for a call of <paramref name="phaseName"/>; a value of 0 or less reads as its default.</summary>
-        public (double Warning, double Danger) GetLatencyThresholds(string? phaseName)
+        /// <summary>
+        /// The warning and danger thresholds for a call of <paramref name="phaseId"/> (its
+        /// <see cref="WonderBuild.Core.Telemetry.LlmDispatchTelemetry.PhaseId"/>); the Plan call reads as Phase 1, any
+        /// other id as General. A value of 0 or less reads as its default.
+        /// </summary>
+        public (double Warning, double Danger) GetLatencyThresholds(string? phaseId)
         {
             static double Or(double value, double fallback) => value > 0 ? value : fallback;
 
-            return LatencyPassOf(phaseName) switch
+            return phaseId switch
             {
-                0 => (Or(Phase0LatencyWarningSeconds, DefaultPhase0LatencyWarningSeconds), Or(Phase0LatencyDangerSeconds, DefaultPhase0LatencyDangerSeconds)),
-                1 => (Or(Phase1LatencyWarningSeconds, DefaultPhase1LatencyWarningSeconds), Or(Phase1LatencyDangerSeconds, DefaultPhase1LatencyDangerSeconds)),
-                2 => (Or(Phase2LatencyWarningSeconds, DefaultPhase2LatencyWarningSeconds), Or(Phase2LatencyDangerSeconds, DefaultPhase2LatencyDangerSeconds)),
+                WonderBuild.Core.Telemetry.LlmDispatchPhases.Discovery => (Or(Phase0LatencyWarningSeconds, DefaultPhase0LatencyWarningSeconds), Or(Phase0LatencyDangerSeconds, DefaultPhase0LatencyDangerSeconds)),
+                WonderBuild.Core.Telemetry.LlmDispatchPhases.Design or WonderBuild.Core.Telemetry.LlmDispatchPhases.Plan => (Or(Phase1LatencyWarningSeconds, DefaultPhase1LatencyWarningSeconds), Or(Phase1LatencyDangerSeconds, DefaultPhase1LatencyDangerSeconds)),
+                WonderBuild.Core.Telemetry.LlmDispatchPhases.Synthesis => (Or(Phase2LatencyWarningSeconds, DefaultPhase2LatencyWarningSeconds), Or(Phase2LatencyDangerSeconds, DefaultPhase2LatencyDangerSeconds)),
                 _ => (Or(GeneralLatencyWarningSeconds, DefaultGeneralLatencyWarningSeconds), Or(GeneralLatencyDangerSeconds, DefaultGeneralLatencyDangerSeconds))
             };
-        }
-
-        private static int LatencyPassOf(string? phaseName)
-        {
-            if (string.IsNullOrWhiteSpace(phaseName)) return -1;
-            if (phaseName.Contains("0", StringComparison.OrdinalIgnoreCase)
-                || phaseName.Contains("Discovery", StringComparison.OrdinalIgnoreCase)
-                || phaseName.Contains("Hydration", StringComparison.OrdinalIgnoreCase)) return 0;
-            if (phaseName.Contains("1", StringComparison.OrdinalIgnoreCase)
-                || phaseName.Contains("Plan", StringComparison.OrdinalIgnoreCase)) return 1;
-            if (phaseName.Contains("2", StringComparison.OrdinalIgnoreCase)
-                || phaseName.Contains("Mutation", StringComparison.OrdinalIgnoreCase)
-                || phaseName.Contains("Synthesis", StringComparison.OrdinalIgnoreCase)) return 2;
-            return -1;
         }
 
         // Phase 0 (Discovery) configuration

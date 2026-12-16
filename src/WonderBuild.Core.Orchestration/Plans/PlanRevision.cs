@@ -120,7 +120,14 @@ public static class PlanRevision
                 bool useCraftStub = matchedPrevious && original!.UseCraftStub != original.IsCraftCandidate
                     ? original.UseCraftStub
                     : task.UseCraftStub;
-                tasks.Add(task with { Order = tasks.Count, UseCraftStub = useCraftStub });
+                // The planner never sends a profile or reasoning level, so the ones the user set on that task stay.
+                tasks.Add(task with
+                {
+                    Order = tasks.Count,
+                    UseCraftStub = useCraftStub,
+                    ProfileName = matchedPrevious ? original!.ProfileName : task.ProfileName,
+                    ReasoningLevel = matchedPrevious ? original!.ReasoningLevel : task.ReasoningLevel
+                });
             }
             else if (restored.Contains(originalId))
             {

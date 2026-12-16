@@ -19,6 +19,7 @@ using WonderBuild.Core.Logging;
 using WonderBuild.Persistence.LiteDb;
 using WonderBuild.Presentation;
 using WonderBuild.Presentation.Abstractions;
+using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Common.Abstractions;
 using WonderBuild.Presentation.Common.Interop;
 using WonderBuild.Presentation.Services;
@@ -40,6 +41,9 @@ public partial class BrainGodotRoot
     {
         try
         {
+            // The splash copy is drawn before the startup work holds the main thread (StartupSplashNode).
+            await WaitForDrawnFrameAsync(cancellationToken);
+            StartupTimeline.Mark("first frame");
             await StartupWithLockCheckAsync(options, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -86,11 +90,6 @@ public partial class BrainGodotRoot
         }
 
         StartupTimeline.Mark("instance lock");
-        if (OperatingSystem.IsWindows() && !options.IsUnattended)
-        {
-            // The caption controls install the native frame in their own deferred startup callback.
-            Callable.From(RestoreWindowPlacement).CallDeferred();
-        }
         SyncProjectSettingsToUserSettings();
         InitializeDependencyInjection();
         StartupTimeline.Mark("services built");
@@ -112,11 +111,70 @@ public partial class BrainGodotRoot
         cancellationToken.ThrowIfCancellationRequested();
         BindMainViewModel();
         StartupTimeline.Mark("main view model bound");
+        FinishWindowFrame();
+        // The bound app (and the frame) are drawn under the splash once before it fades, so neither shows half done.
+        await WaitForDrawnFrameAsync(cancellationToken);
+        DismissStartupSplash(fade: VisualEffects.IsEnabled(UserSettingsManager.Instance.Current));
 
         if (options.IsSelfTest) await RunSelfTestAsync(options.SelfTestSkipsKeyStore, cancellationToken);
     }
 
     private const int SelfTestFailedExitCode = 2;
+
+    private StartupSplashNode? _startupSplash;
+
+    /// <summary>
+    /// Covers the window with the boot splash until the main view model is bound. Any startup dialog (another instance,
+    /// a prompt-load question) takes it away at once, since it would sit over the dialog.
+    /// </summary>
+    private void ShowStartupSplash()
+    {
+        _startupSplash = new StartupSplashNode(_displayScale);
+        AddChild(_startupSplash);
+        _promptDialog.VisibilityChanged += OnPromptDialogVisibilityChanged;
+    }
+
+    private void OnPromptDialogVisibilityChanged()
+    {
+        if (_promptDialog.Visible) DismissStartupSplash(fade: false);
+    }
+
+    private bool _windowFrameFinished;
+
+    /// <summary>
+    /// The window's frame, then its saved placement, once the splash is about to go: Godot's splash window is plain and
+    /// borderless, and the frame arriving earlier changed its edge under the logo. The placement comes after the frame
+    /// because it is saved with the frame's invisible borders; restored first, the frame would add them again.
+    /// </summary>
+    private void FinishWindowFrame()
+    {
+        if (_windowFrameFinished) return;
+        _windowFrameFinished = true;
+        _sessionBar.InstallWindowFrame();
+        if (OperatingSystem.IsWindows() && !BrainLaunchOptions.Current.IsUnattended) RestoreWindowPlacement();
+    }
+
+    private void DismissStartupSplash(bool fade)
+    {
+        FinishWindowFrame(); // a startup dialog dismisses the splash early: the window is finished for it too
+        if (_startupSplash == null) return;
+        if (IsInstanceValid(_promptDialog)) _promptDialog.VisibilityChanged -= OnPromptDialogVisibilityChanged;
+        if (IsInstanceValid(_startupSplash)) _startupSplash.Dismiss(fade);
+        _startupSplash = null;
+    }
+
+    /// <summary>
+    /// Returns once a frame has been drawn: the first ProcessFrame comes before that frame's drawing, the second after it.
+    /// (Not FramePostDraw: a headless run, such as the self-test, may never draw.)
+    /// </summary>
+    private async Task WaitForDrawnFrameAsync(CancellationToken cancellationToken)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
 
     /// <summary>
     /// --self-test: the app got this far (services, prompts, history, main view model, a few frames drawn), its main view

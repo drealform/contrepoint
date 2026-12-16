@@ -1,0 +1,6 @@
+# Godot rewrites its import files with LF line endings on every export. Keeping them LF in the working tree too
+# (core.autocrlf would expect CRLF) stops them showing as changed after an export.
+*.import text eol=lf
+
+# Shell scripts run on Linux and macOS (and in WSL), where a CR at a line end breaks them.
+*.sh text eol=lf

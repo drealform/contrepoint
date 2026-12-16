@@ -95,6 +95,20 @@ code. Expect a short ramp-up in four places.
 * **Cleanup.** Older downloads are removed, keeping one version back for a rollback. An app you set by path or built
   yourself is never replaced, and the app itself does not check for updates.
 
+### Neovim
+
+Neovim 0.10 and later works through the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin. The
+plugin is thin: the app reads your buffers, finds where a change goes, applies it as one undo step and checks it, as the
+VS Code extension does on its side, so everything in this manual holds for Neovim too.
+
+* **Setup.** Install the plugin with your plugin manager, run `:Contrepoint install` once to download the app (it shows
+  the version and size first and checks the SHA-256), then `:Contrepoint connect` to start it and connect.
+  `:Contrepoint focus` brings the app forward; `:cpoint` works in place of `:Contrepoint`.
+* **Keys.** The app's hints name Neovim's keys: Arm & Locate says "Paste to apply (p)." and saving is `:w`.
+* **WSL.** Neovim inside WSL works with the Windows app, which maps the paths both ways.
+* **Updates.** The plugin updates through your plugin manager; the app through `:Contrepoint install` again. When the
+  two speak different protocol versions, connecting says which one to update.
+
 ---
 
 ## 2. Modes and editable prompts
@@ -226,6 +240,8 @@ watch land.
 * The setting **Limit Direct Apply** (Settings → Pipeline, on by default) goes further: Direct Apply is off for Complex
   tasks, and pauses for Moderate tasks once you have applied five of them within 30 minutes. Arm & Locate always stays
   available.
+* Turn the setting off and every guard goes: Direct Apply is one click at every level, with no hold, and Inspection
+  Focus's *Apply & see* works on harder changes too.
 
 Direct Apply leaves you in the app: VS Code gets the change in the background, and Inspection Focus moves on to the
 next change. To see what landed, press `Shift+L` in Inspection Focus (`Ctrl+Shift+L` elsewhere, or **◎ Show last

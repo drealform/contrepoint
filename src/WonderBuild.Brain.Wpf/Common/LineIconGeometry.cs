@@ -9,8 +9,8 @@ namespace WonderBuild.Brain.Wpf.Common;
 /// </summary>
 public static class LineIconGeometry
 {
-    public static Geometry Armillary { get; } = Create(LineIcons.Armillary);
-    public static Geometry Polaris { get; } = Create(LineIcons.Polaris);
+    public static Geometry Gear { get; } = Create(LineIcons.Gear);
+    public static Geometry Pushpin { get; } = Create(LineIcons.Pushpin);
     public static Geometry WaxSeal { get; } = Create(LineIcons.WaxSeal);
     public static Geometry Lyre { get; } = Create(LineIcons.Lyre);
     public static Geometry Folios { get; } = Create(LineIcons.Folios);

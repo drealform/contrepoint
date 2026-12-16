@@ -17,6 +17,9 @@ namespace WonderBuild.Brain.Godot.Views;
 /// </summary>
 public partial class StagingGraphViewNode
 {
+    /// <summary>The widest a plan task's status chip text gets before it ends in "…" (WPF: MaxWidth 110).</summary>
+    private const float PlanStatusMaxWidth = 110f;
+
     // Colours: WpfColors.Plan* (purple plan, indigo tasks). A planned task sits on a ticket-shaped plate with a thick
     // left stripe, so it never reads as a second plan root.
 
@@ -149,7 +152,7 @@ public partial class StagingGraphViewNode
     {
         var task = vertex.Task as PlanTaskItemViewModel;
         var border = task?.IsStale == true ? brushes.AccentDanger
-            : task?.HoldsPlan == true ? brushes.AccentWarning
+            : task?.HoldsPlan == true || task?.RanWithoutChanges == true ? brushes.AccentWarning
             : task?.Status == Core.History.PlanTaskStatus.Applied ? brushes.AccentSuccess
             : task?.Status == Core.History.PlanTaskStatus.Failed ? brushes.AccentDanger
             : WpfColors.PlanTaskAccent;
@@ -160,7 +163,15 @@ public partial class StagingGraphViewNode
         row.AddThemeConstantOverride("separation", 8);
         row.AddChild(CreatePlanTaskNumber(vertex.Task.Number));
         row.AddChild(CreateExpandingTitle(vertex.Task.Title, brushes.TextBright, 12, GodotFonts.SemiBold));
-        if (task != null) row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel(task.StatusText, WpfColors.PlanTaskBackground, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 9));
+        if (task != null)
+        {
+            var status = StagingGraphStyleKit.CreateStatusChipLabel(task.StatusText, WpfColors.PlanTaskBackground, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 9);
+            // As WPF (MaxWidth 110, ellipsis): a long status ("Done: no changes. …") must not widen the card or squeeze
+            // the title; the whole text is in the tooltip.
+            if (status.GetChild(0) is Label statusLabel) GodotStyleFactory.FitLabelWidth(statusLabel, PlanStatusMaxWidth);
+            status.TooltipText = task.StatusText;
+            row.AddChild(status);
+        }
         vbox.AddChild(row);
         if (task == null) return card;
 

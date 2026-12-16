@@ -54,8 +54,8 @@ public partial class StagingGraphViewNode
     // ================= PLAN ROOT (SOL / CENTRAL LUMINARY) =================
     private Control BuildPlanRootCard(ChangeSetRootVertex root, CelestialThemeDescriptor palette, StagingGraphBrushSet brushes, float minWidth)
     {
-        var border = root.IsRead || root.IsDone ? brushes.AccentSuccess : brushes.TaskRootBorder;
-        float thickness = root.IsRead ? 3.5f : (root.IsDone ? 2.5f : 2.0f);
+        var border = root.IsRead || root.IsDoneApplied ? brushes.AccentSuccess : brushes.TaskRootBorder;
+        float thickness = root.IsRead ? 3.5f : (root.IsDoneApplied ? 2.5f : 2.0f);
         var card = CreatePlateCard(palette, brushes, minWidth, brushes.SurfaceBackground, border, thickness, 12, 12, root.IsRead);
         var vbox = CreateCardVBox(card);
 
@@ -73,11 +73,17 @@ public partial class StagingGraphViewNode
                 "⚠", brushes.WarningBadgeIcon, root.WarningBadgeText, brushes.WarningBadgeText, 11, false));
         }
 
-        if (root.IsDone)
+        if (root.IsDoneApplied)
         {
             vbox.AddChild(CreateBanner(
                 brushes, brushes.RecommendedBadgeBackground, brushes.AccentSuccess,
-                string.Empty, brushes.AccentSuccess, "✓ PLAN COMPLETED — ALL MUTATIONS APPLIED", brushes.AccentSuccess, 11, true));
+                string.Empty, brushes.AccentSuccess, root.DoneBannerText, brushes.AccentSuccess, 11, true));
+        }
+        else if (root.IsDoneNothingApplied)
+        {
+            vbox.AddChild(CreateBanner(
+                brushes, brushes.PanelBackground, brushes.BorderMuted,
+                string.Empty, brushes.TextSecondary, root.DoneBannerText, brushes.TextSecondary, 11, true));
         }
 
         var (cartouche, row) = CreateCartoucheRow(brushes);
@@ -110,9 +116,13 @@ public partial class StagingGraphViewNode
             row.AddChild(retryButton);
         }
 
-        if (root.IsDone)
+        if (root.IsDoneApplied)
         {
             row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel("✓ DONE", brushes.RecommendedBadgeBackground, brushes.AccentSuccess, 11));
+        }
+        else if (root.IsDoneNothingApplied)
+        {
+            row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel(ChangeSetRootVertex.ClosedChipText, brushes.PanelBackground, brushes.TextSecondary, 11));
         }
 
         row.AddChild(StagingGraphStyleKit.CreateMetaChipLabel(

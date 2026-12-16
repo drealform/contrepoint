@@ -38,7 +38,7 @@ public partial class FocusSpotlightModalViewNode : Control
         };
         _nextUpLabel.SetMeta("automation_id", "InspectionFocus.NextUp");
         _nextUpLabel.AddThemeFontOverride("font", GodotFonts.Mono);
-        _nextUpLabel.AddThemeFontSizeOverride("font_size", 11);
+        _nextUpLabel.SetAppFontSize(11);
         _nextUpLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         var footer = _peekBtn.GetParent();
         footer.AddChild(_nextUpLabel);

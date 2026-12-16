@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
+import { ChildProcess, spawn } from 'child_process';
 import { logger } from '../core/logger';
 
 /**
@@ -212,11 +212,64 @@ export async function raiseWithCommandLine(deadlineMs?: number): Promise<boolean
     return false;
   }
   const args = [...(userDataDir !== undefined ? [`--user-data-dir=${userDataDir}`] : []), '-r', target];
-  return await new Promise<boolean>((resolve) => {
-    execFile(cli, args, { timeout }, (error) => {
-      if (error) logger.warn('editorFocus', `Raising the window with '${path.basename(cli)} -r' failed: ${error.message}`);
-      else logger.info('editorFocus', `Raised the window with '${path.basename(cli)} -r' (VS Code runs through XWayland).`);
-      resolve(!error);
-    });
+  const failure = await runWithGroupTimeout(cli, args, timeout);
+  if (failure) logger.warn('editorFocus', `Raising the window with '${path.basename(cli)} -r' failed: ${failure}`);
+  else logger.info('editorFocus', `Raised the window with '${path.basename(cli)} -r' (VS Code runs through XWayland).`);
+  return failure === null;
+}
+
+/** What {@link runWithGroupTimeout} starts and ends a process with (replaced in tests). */
+export interface GroupProcessRunner {
+  spawn(file: string, args: readonly string[], detached: boolean): ChildProcess;
+  killGroup(pid: number): void;
+}
+
+const realRunner: GroupProcessRunner = {
+  spawn: (file, args, detached) => spawn(file, args, { detached, stdio: ['ignore', 'ignore', 'pipe'] }),
+  killGroup: (pid) => process.kill(-pid, 'SIGKILL')
+};
+
+/**
+ * Runs the command and waits at most `timeoutMs`; null when it exited 0, else why not. On Linux and macOS `code` is a
+ * shell script whose Electron CLI child does the raise, so the command runs in its own process group and the timeout
+ * ends the whole group: ending only the script would leave the child to raise the window after the app stepped aside.
+ */
+export function runWithGroupTimeout(
+  file: string,
+  args: readonly string[],
+  timeoutMs: number,
+  runner: GroupProcessRunner = realRunner,
+  platform: NodeJS.Platform = process.platform
+): Promise<string | null> {
+  const group = platform !== 'win32';
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const settle = (failure: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(failure);
+    };
+    let child: ChildProcess;
+    try {
+      child = runner.spawn(file, args, group);
+    } catch (err: unknown) {
+      resolve(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    let stderr = '';
+    child.stderr?.on('data', (chunk: Buffer | string) => { if (stderr.length < 2000) stderr += chunk.toString(); });
+    const timer = setTimeout(() => {
+      try {
+        // pid > 0: process.kill(-0) would end this process's own group.
+        if (group && child.pid !== undefined && child.pid > 0) runner.killGroup(child.pid);
+        else child.kill('SIGKILL');
+      } catch (err: unknown) {
+        logger.warn('editorFocus', `Ending the timed-out command failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      settle(`timed out after ${timeoutMs} ms`);
+    }, timeoutMs);
+    child.on('error', (err) => settle(err.message));
+    child.on('exit', (code, signal) => settle(code === 0 ? null : `exited with ${code !== null ? `code ${code}` : signal}${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
   });
 }

@@ -3,7 +3,6 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm.PromptCache;
@@ -82,8 +81,7 @@ public sealed class PromptContextCoordinator
 
         return new LedgerSnapshot(
             L0_SystemInstruction: baseSystemInstruction,
-            L1_WorkspaceKnowledge: workspaceKnowledge,
-            HashTracker: _promptLedger
+            L1_WorkspaceKnowledge: workspaceKnowledge
         );
     }
 

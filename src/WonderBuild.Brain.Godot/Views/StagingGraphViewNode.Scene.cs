@@ -102,9 +102,15 @@ public partial class StagingGraphViewNode
         ClearCardSubscriptions();
         _lastMounted = new HashSet<IStagingVertex>(_vertexCards.Keys);
         _lastMeasured = new Dictionary<IStagingVertex, Vector2>();
+        _lastMountedArch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _lastMeasuredArch = new Dictionary<string, Vector2>(StringComparer.OrdinalIgnoreCase);
         foreach (var (vertex, card) in _vertexCards)
         {
-            if (GodotObject.IsInstanceValid(card) && card.Size.X > 1f && card.Size.Y > 1f) _lastMeasured[vertex] = card.Size;
+            string? archKey = ArchKey(vertex);
+            if (archKey != null) _lastMountedArch.Add(archKey);
+            if (!GodotObject.IsInstanceValid(card) || card.Size.X <= 1f || card.Size.Y <= 1f) continue;
+            _lastMeasured[vertex] = card.Size;
+            if (archKey != null) _lastMeasuredArch[archKey] = card.Size;
         }
         _vertexCards.Clear();
         _materializing.Clear();
@@ -176,7 +182,7 @@ public partial class StagingGraphViewNode
             {
                 // A rebuild while its code-loaded flash ran: the new card carries it on.
             }
-            else if (!_lastMounted.Contains(vertex))
+            else if (!WasMounted(vertex))
             {
                 // Only a card that was not on screen before this rebuild pops in; the others stay put.
                 GodotVfxHelper.PlayPopIn(card, 0.20);
@@ -226,7 +232,16 @@ public partial class StagingGraphViewNode
 
     /// <summary>The size a card had before the last rebuild, or none (the layout estimates it).</summary>
     private (double Width, double Height) LastMeasuredSize(IStagingVertex vertex) =>
-        _lastMeasured.TryGetValue(vertex, out var size) ? (size.X, size.Y) : (0.0, 0.0);
+        _lastMeasured.TryGetValue(vertex, out var size) || (ArchKey(vertex) is { } key && _lastMeasuredArch.TryGetValue(key, out size))
+            ? (size.X, size.Y)
+            : (0.0, 0.0);
+
+    /// <summary>Whether <paramref name="vertex"/>'s card was on screen before this rebuild: the same vertex, or an Architecture card of the same kind and node.</summary>
+    private bool WasMounted(IStagingVertex vertex) =>
+        _lastMounted.Contains(vertex) || (ArchKey(vertex) is { } key && _lastMountedArch.Contains(key));
+
+    /// <summary>An Architecture card's identity across redraws (ArchCardKey); null for other vertices.</summary>
+    private static string? ArchKey(IStagingVertex vertex) => ArchCardKey.For(vertex);
 
     /// <summary>Drops arrivals and flashes that have finished: only running ones are carried through a rebuild.</summary>
     private void ForgetFinishedEffects()

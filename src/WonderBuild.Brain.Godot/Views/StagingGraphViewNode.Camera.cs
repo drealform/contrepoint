@@ -21,7 +21,7 @@ public partial class StagingGraphViewNode
         if (IsDiving) return;
         CancelCameraTweens();
         float oldZoom = _zoom;
-        float newZoom = Math.Clamp(_zoom + deltaZoom, MinZoom, MaxZoom);
+        float newZoom = Math.Clamp(_zoom + deltaZoom, LowestZoom, MaxZoom);
         if (Math.Abs(newZoom - oldZoom) < 0.001f) return;
 
         Vector2 worldBefore = (pivotScreenPos - _panOffset) / oldZoom;
@@ -35,7 +35,7 @@ public partial class StagingGraphViewNode
     {
         // Fit or Show during the dive: the view is being left, the next one fits itself.
         if (IsDiving) return;
-        _zoom = Math.Clamp(targetZoom, MinZoom, MaxZoom);
+        _zoom = Math.Clamp(targetZoom, LowestZoom, MaxZoom);
         _panOffset = targetPan;
 
         // One camera move at a time: a view transition or an earlier glide still playing gives way to this one (it glides
@@ -85,7 +85,7 @@ public partial class StagingGraphViewNode
     private void SnapCameraTo(Vector2 targetPan, float targetZoom)
     {
         if (IsDiving) return;
-        _zoom = Math.Clamp(targetZoom, MinZoom, MaxZoom);
+        _zoom = Math.Clamp(targetZoom, LowestZoom, MaxZoom);
         _panOffset = targetPan;
         _transitionTween?.Kill();
         _transitionTween = null;
@@ -311,7 +311,7 @@ public partial class StagingGraphViewNode
 
     private void PlayZoomTransition(Vector2 pan, float zoom, bool inward, IStagingVertex? focus, double duration, bool withWind)
     {
-        _zoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        _zoom = Math.Clamp(zoom, LowestZoom, MaxZoom);
         _panOffset = pan;
         var viewSize = ResolveViewSize();
         float startZoom;
@@ -368,16 +368,19 @@ public partial class StagingGraphViewNode
         }
 
         var bounds = ResolveContentBounds();
+        // The content goes above the zoom bar, which sits over the bottom of the canvas and covered cards there.
+        var fitArea = new Vector2(viewSize.X, viewSize.Y - ResolveHudReserve(viewSize));
         float fitZoom = (float)ViewportGeometryHelper.CalculateFitScale(
-            viewSize.X,
-            viewSize.Y,
+            fitArea.X,
+            fitArea.Y,
             bounds.Size.X,
             bounds.Size.Y,
             padding: ResolveFitMargin(ActiveGraph),
-            minZoom: MinZoom,
+            minZoom: MinFitZoom,
             maxZoom: 1.0);
+        _fitZoom = fitZoom;
 
-        var centeredPan = (viewSize / 2.0f) - (bounds.GetCenter() * fitZoom);
+        var centeredPan = (fitArea / 2.0f) - (bounds.GetCenter() * fitZoom);
         if (Time.GetTicksMsec() < _snapFitUntilMs && transition == null)
         {
             // The cards just replaced the loading orbit: put the camera on them at once and show them, rather than
@@ -559,6 +562,14 @@ public partial class StagingGraphViewNode
     {
         var viewSize = Size;
         return viewSize.X <= 10 || viewSize.Y <= 10 ? new Vector2(1024, 680) : viewSize;
+    }
+
+    /// <summary>The strip at the bottom of the canvas the zoom bar covers (with a gap), which Fit leaves free.</summary>
+    private float ResolveHudReserve(Vector2 viewSize)
+    {
+        if (!GodotObject.IsInstanceValid(_sextantHud) || !_sextantHud.Visible || _sextantHud.Size.Y <= 0) return 0f;
+        float strip = viewSize.Y - _sextantHud.Position.Y + HudFitGap;
+        return Math.Clamp(strip, 0f, viewSize.Y / 3f); // never more than a third: a short canvas keeps room to fit
     }
 
     private static double ResolveFitMargin(StagingGraph? graph) =>

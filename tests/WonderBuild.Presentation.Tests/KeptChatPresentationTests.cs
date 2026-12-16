@@ -96,8 +96,34 @@ public sealed class KeptChatPresentationTests
             SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry);
             Assert.Empty(run.LlmCalls);
 
+            // A prompt-cache warm-up is in Health only, never one of the task's calls.
+            SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry with { DispatchId = Guid.NewGuid(), PhaseName = "Phase 1: Warm-up", PhaseId = LlmDispatchPhases.WarmUp });
+            Assert.Empty(run.LlmCalls);
+
             SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry with { DispatchId = Guid.NewGuid(), PhaseName = "Phase 1 Planning" });
             Assert.Single(run.LlmCalls);
+        }
+        finally
+        {
+            h.Pipeline.EndExecution(run);
+            h.Pipeline.Dispose();
+        }
+    }
+
+    // A call is attributed by its phase id, not its display name; a call without one belongs to the run's prompt type.
+    [Fact]
+    public void A_call_is_attributed_to_its_phase_id_or_else_the_runs_prompt_type()
+    {
+        var h = new Harness();
+        var run = h.Pipeline.BeginExecution("A task", null, AttachmentPhases.Default, promptType: PromptType.Task);
+        var telemetry = new LlmDispatchTelemetry(Guid.NewGuid(), DateTime.UtcNow, "Phase 1: Design (Pass 2)",
+            "Default", "model-a", "https://api", false, 200, 500, 100, 50, 100, 1000.0, 100.0, true, null, PhaseId: LlmDispatchPhases.Design);
+        try
+        {
+            SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry);
+            SystemHealthTelemetryStore.Instance.RecordLlmDispatch(telemetry with { DispatchId = Guid.NewGuid(), PhaseName = "Consultation", PhaseId = null });
+
+            Assert.Equal(new[] { LlmDispatchPhases.Design, nameof(PromptType.Task) }, run.LlmCalls.Select(c => c.Phase));
         }
         finally
         {

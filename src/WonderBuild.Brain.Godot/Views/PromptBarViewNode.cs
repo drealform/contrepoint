@@ -295,6 +295,14 @@ public partial class PromptBarViewNode : PanelContainer
             return;
         }
 
+        // As in WPF, these keys belong to the prompt bar: they act with the focus in it (the prompt's own input handles
+        // them first) or with nothing focused, never from another view or behind a modal, where a stray Esc cancelled a run.
+        var focusOwner = GetViewport().GuiGetFocusOwner();
+        if (ShellInputGate.IsBlocked || (focusOwner != null && !IsAncestorOf(focusOwner)))
+        {
+            return;
+        }
+
         if (keyEvent.Keycode == Key.M && keyEvent.CtrlPressed)
         {
             GetViewport().SetInputAsHandled();

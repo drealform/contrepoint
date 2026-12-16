@@ -335,6 +335,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         UserSettingsManager settings,
         IArchTabCoordinator? architecture = null,
         HostAttachCoordinator? hostAttach = null,
+        InAppEditorHosts? editorHosts = null,
         WonderBuild.Presentation.Licensing.LicenseService? license = null,
         LicenseReminderViewModel? licenseReminder = null,
         FirstStartQuickAdd? firstStartQuickAdd = null)
@@ -348,6 +349,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         // Get a key on the reminder: the checkout opens in the browser and Settings › Licence here, ready for the key.
         if (licenseReminder != null) licenseReminder.LicenceTabRequested += () => _ = OpenSettingsOnAsync(SettingsTabNames.Licence);
         _hostAttach = hostAttach;
+        _editorHosts = editorHosts;
         ReadingPill = readingPill ?? throw new ArgumentNullException(nameof(readingPill));
         ProblemsPill = problemsPill ?? throw new ArgumentNullException(nameof(problemsPill));
         _planGraph = planGraph ?? throw new ArgumentNullException(nameof(planGraph));
@@ -416,6 +418,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     // Moves the Brain between editor windows (docs/hands-protocol.md, "Control pipe"); owned here so it lives with the window.
     private readonly HostAttachCoordinator? _hostAttach;
+    private readonly InAppEditorHosts? _editorHosts;
 
     // Quick Ask (docs/quick-ask.md): a question on the side, opened here and from the staging area's requests.
     private readonly QuickAskLauncher _quickAsk;
@@ -507,6 +510,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 // After the first connect attempt: from here an editor window can find this Brain and ask for it.
                 var launch = WonderBuild.Core.Configuration.BrainLaunchOptions.Current;
                 _hostAttach?.Start(WonderBuild.Core.Ipc.BrainControlProtocol.ControlPipeName(launch.ProfileRoot, launch.HandsPipeName));
+                // Thin editor plugins (Neovim) connect to the Hands host inside the app; their sessions go through the
+                // same attach rules. Each profile watches its own WSL discovery folder, as it serves its own pipe.
+                if (_hostAttach != null && _editorHosts != null)
+                {
+                    _editorHosts.Start(
+                        WonderBuild.Hands.Host.Remote.EditorProtocol.PipeName(launch.ProfileRoot, launch.HandsPipeName),
+                        _hostAttach.RequestAttach,
+                        wslFolder: WonderBuild.Hands.Host.Remote.WslEditorDiscovery.FolderFor(launch.ProfileRoot));
+                }
 
                 await _llmFactory.InitializeFromSettingsAsync();
                 StartupTimeline.Mark("LLM factory initialized");
@@ -892,6 +904,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         await History.DisposeAsync();
         Diagnostics.Dispose(); // after history: a run still being saved reads its log from here
+        if (_editorHosts != null) await _editorHosts.DisposeAsync();
         if (_hostAttach != null) await _hostAttach.DisposeAsync();
         await PeripheralSync.DisposeAsync();
 

@@ -318,7 +318,9 @@ public partial class App : Application
         {
             return new WpfHostDockingService(
                 () => Application.Current?.MainWindow,
-                suppressFocusRequests: BrainLaunchOptions.Current.IsAutomationEnabled);
+                suppressFocusRequests: BrainLaunchOptions.Current.IsAutomationEnabled,
+                // Lazily: the editor link depends on services that may depend on docking.
+                peripheral: () => sp.GetService<WonderBuild.Core.Ipc.IEditorPeripheral>());
         });
     }
 

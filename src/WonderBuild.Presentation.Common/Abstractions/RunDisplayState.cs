@@ -65,8 +65,9 @@ public sealed class RunDisplayState
         ArgumentNullException.ThrowIfNull(record);
         var list = new List<PromptCompositionRecord>(_compositions);
         int index = list.FindIndex(r => SamePhase(r.PhaseId, record.PhaseId));
-        if (index >= 0) list[index] = record;
-        else list.Add(record);
+        // The phase's next call (Phase 2 makes one per change or batch) keeps the calls counted so far.
+        if (index >= 0) list[index] = PromptCacheReport.CarryCalls(list[index], record);
+        else list.Add(PromptCacheReport.CarryCalls(null, record));
         _compositions = list;
     }
 

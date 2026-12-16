@@ -134,6 +134,12 @@ public class UserSettings
     /// </summary>
     public bool DisableCathodeRaySunshine { get; set; } = false;
 
+    /// <summary>
+    /// Linux (Wayland): when the desktop does not let the app bring the editor forward, the app minimizes itself so the
+    /// editor below it gets the focus. Off: the app stays where it is and the user switches to the editor.
+    /// </summary>
+    public bool MinimizeToShowEditor { get; set; } = true;
+
     /// <summary>The architecture map's legend is folded to its "Legend" button (kept as the user last left it).</summary>
     public bool IsArchLegendCollapsed { get; set; } = false;
     public bool IsTimelineCollapsed { get; set; } = false;

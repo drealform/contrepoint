@@ -449,6 +449,9 @@ public sealed partial class ArchTabViewModel
     /// <summary>A cache of the call data or of the step connections still holds <paramref name="map"/> or <paramref name="subsystemId"/>'s call data.</summary>
     internal bool CachesHold(WorkspaceSymbolMapPayload map, string subsystemId) => _exact.Holds(map, subsystemId) || _connections.Holds(map);
 
+    /// <summary>The room, estimate or step-connection caches still hold <paramref name="map"/> (test hook).</summary>
+    internal bool MapCachesHold(WorkspaceSymbolMapPayload map) => _llm.Holds(map) || _connections.Holds(map);
+
     /// <summary>Completes once every committed record has been written (skips the save debounce).</summary>
     internal Task FlushPendingSavesAsync() => _store.FlushPendingSavesAsync();
 

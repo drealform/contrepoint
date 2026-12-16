@@ -289,7 +289,7 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         _store = new ArchRecordStore(dispatcher, hostBridge, architectureRepo, () => !_disposed && IsArchitectureDagEnabled);
         _exact = new ArchExactCheckCoordinator(
             dispatcher, this, _store, evaluator, peripheral, token => _refresh!.ReevaluateOnFreshFilesAsync(token));
-        _refresh = new ArchRefreshCoordinator(services, dispatcher, this, _store, _exact, level0Builder, () => ForgetWorkspace());
+        _refresh = new ArchRefreshCoordinator(services, dispatcher, this, _store, _exact, level0Builder, () => ForgetWorkspace(), () => ForgetSymbolMap());
         _llm = new ArchLlmActions(dispatcher, this, _store, _refresh, _exact, hostBridge, extractionService, refineService);
         _edit = new ArchEditActions(dispatcher, this, _store, _refresh, hostBridge);
         _navigation = new ArchNavigation(this, _store, _exact, _edit, peripheral, hostDocking)
@@ -502,6 +502,13 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         _llm.ForgetWorkspace();
         _exact.ForgetWorkspace();
         _connections.ForgetWorkspace();
+    }
+
+    // A refresh replaced the symbol map: the caches built from the old one go, or a subsystem not shown again keeps it alive.
+    private void ForgetSymbolMap()
+    {
+        _llm.ForgetSymbolMap();
+        _connections.ForgetSymbolMap();
     }
 
     private void OnSettingsChanged(UserSettings settings)

@@ -8,7 +8,6 @@ using WonderBuild.Architecture.Level0;
 using WonderBuild.Architecture.Llm;
 using WonderBuild.Architecture.Tests.TestSupport;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;

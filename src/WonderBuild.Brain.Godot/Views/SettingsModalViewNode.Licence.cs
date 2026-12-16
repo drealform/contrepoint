@@ -21,6 +21,7 @@ public partial class SettingsModalViewNode : Control
     private Label? _licenceMessage;
     private LineEdit? _licenceKeyInput;
     private Control? _licenceRegisterRow;
+    private Button? _licenceRegisterButton;
     private Control? _licenceRemoveRow;
     private LicenseSettingsSectionViewModel? _licenceSection;
 
@@ -123,8 +124,11 @@ public partial class SettingsModalViewNode : Control
         {
             if (_licenceSection != null && _licenceSection.KeyInput != text) _licenceSection.KeyInput = text;
         };
+        // Enter in the key box registers, as the button does (the view model ignores a second press while busy).
+        _licenceKeyInput.TextSubmitted += _ => _licenceSection?.RegisterCommand.Execute(null);
         keyRow.AddChild(_licenceKeyInput);
-        keyRow.AddChild(CommandButton("Register", WpfButtonKind.Primary, () => _licenceSection?.RegisterCommand.Execute(null)));
+        _licenceRegisterButton = CommandButton("Register", WpfButtonKind.Primary, () => _licenceSection?.RegisterCommand.Execute(null));
+        keyRow.AddChild(_licenceRegisterButton);
         registerBox.AddChild(keyRow);
         var getKeyRow = new HBoxContainer();
         getKeyRow.AddChild(CommandButton("Get a key (pay what you want)", WpfButtonKind.Secondary, () => _licenceSection?.GetKeyCommand.Execute(null)));
@@ -166,6 +170,7 @@ public partial class SettingsModalViewNode : Control
             _licenceKeyInput.Text = _licenceSection.KeyInput;
         }
         if (_licenceRegisterRow != null && IsInstanceValid(_licenceRegisterRow)) _licenceRegisterRow.Visible = _licenceSection.IsNotLicensed;
+        if (_licenceRegisterButton != null && IsInstanceValid(_licenceRegisterButton)) _licenceRegisterButton.Disabled = _licenceSection.IsBusy;
         if (_licenceRemoveRow != null && IsInstanceValid(_licenceRemoveRow)) _licenceRemoveRow.Visible = _licenceSection.IsLicensed;
     }
 

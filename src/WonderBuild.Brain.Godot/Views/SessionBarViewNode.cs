@@ -294,6 +294,12 @@ public partial class SessionBarViewNode : PanelContainer
     /// Colours the bar for the active theme (<see cref="WpfColors.CurrentTheme"/>): its own title-bar tone, a step off the
     /// shell surface, and theme-aware buttons and labels. Safe to call again on every theme change.
     /// </summary>
+    /// <summary>Installs the window's frame (SessionWindowControlsNode.InstallWindowFrame).</summary>
+    public void InstallWindowFrame() => _windowControls.InstallWindowFrame();
+
+    /// <summary>The Windows native frame is on (SessionWindowControlsNode.HasNativeFrame).</summary>
+    public bool HasNativeFrame => _windowControls.HasNativeFrame;
+
     public void ApplyTheme()
     {
         var brushes = StagingGraphBrushSet.Get(WpfColors.CurrentTheme);
@@ -338,7 +344,7 @@ public partial class SessionBarViewNode : PanelContainer
             _toolsMenuPopup.MinSize = new Vector2I(225, 0);
         }
         GodotStyleFactory.ApplyWpfButton(_settingsButton, WpfButtonKind.Secondary, 0, 0, cornerRadius: 4);
-        LineIconTextures.SetButtonIcon(_settingsButton, LineIcons.Armillary, maxWidth: 16);
+        LineIconTextures.SetButtonIcon(_settingsButton, LineIcons.Gear, maxWidth: 16);
         _separator.AddThemeStyleboxOverride("separator", new StyleBoxLine
         {
             Color = WpfColors.BorderDark,

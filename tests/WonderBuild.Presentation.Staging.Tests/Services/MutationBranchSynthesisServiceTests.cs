@@ -234,6 +234,27 @@ public sealed class MutationBranchSynthesisServiceTests
         Assert.Empty(_target.StoredBaselines);
     }
 
+    [Fact]
+    public async Task A_change_in_conflict_is_regenerated_from_the_file_read_again_even_while_the_run_is_cached()
+    {
+        using var file = new TempFile("on disk");
+        var vertex = _target.Add(NewVertex("m1", filePath: file.Path));
+        _peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+            paths.Select(p => (p, "// EDITOR-TEXT edited since")).ToList());
+        _client.Respond = (id, _) => Task.FromResult(CodeJson(id, "int X() => 1;"));
+        var ledger = new PromptCacheLedger();
+        // The planning run of this change still holds the file as it was then.
+        ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty), new RunSegment($"[File: {file.Path}]\n// CACHED-RUN-MARKER"));
+
+        await CreateService(ledger).RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles, readFilesAgain: true);
+
+        string prompt = Assert.Single(_client.Prompts);
+        Assert.Contains("EDITOR-TEXT edited since", prompt);
+        Assert.DoesNotContain("CACHED-RUN-MARKER", prompt);
+        // The new code was made from the text read: that text is its baseline, so applying it checks against today's file.
+        Assert.Equal("// EDITOR-TEXT edited since", Assert.Single(_target.StoredBaselines).Text);
+    }
+
     private sealed class TempFile : IDisposable
     {
         public TempFile(string content)

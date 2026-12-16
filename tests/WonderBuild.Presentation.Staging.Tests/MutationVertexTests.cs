@@ -155,15 +155,55 @@ public class MutationVertexTests
     }
 
     [Theory]
-    [InlineData("trivial", false)]
-    [InlineData("low", false)]
-    [InlineData("moderate", true)]
-    [InlineData("high", true)]
-    public void RequiresHoldToApply_OnlyAboveLowComplexity(string challengeLevel, bool expected)
+    [InlineData("trivial", true, false)]
+    [InlineData("low", true, false)]
+    [InlineData("moderate", true, true)]
+    [InlineData("high", true, true)]
+    [InlineData("moderate", false, false)] // Limit Direct Apply off: no hold at any level
+    [InlineData("high", false, false)]
+    [InlineData("complex", false, false)]
+    public void RequiresHoldToApply_OnlyAboveLowComplexity_WhileTheLimitIsOn(string challengeLevel, bool limited, bool expected)
     {
-        var vertex = new MutationVertex { Id = "m1", ChallengeLevel = challengeLevel };
+        var vertex = new MutationVertex { Id = "m1", ChallengeLevel = challengeLevel, DirectApplyLimited = limited };
 
         Assert.Equal(expected, vertex.RequiresHoldToApply);
+    }
+
+    [Fact]
+    public void BeginDirectApply_ExecutesImmediatelyOnAHarderChange_WhenTheLimitIsOff()
+    {
+        bool executed = false;
+        var vertex = new MutationVertex
+        {
+            Id = "m1",
+            ChallengeLevel = "high",
+            ReplacementCode = "int x = 1;",
+            DirectApplyLimited = false,
+            DirectApplyCommand = new WonderBuild.Presentation.Common.RelayCommand(() => executed = true)
+        };
+
+        vertex.BeginDirectApply();
+
+        Assert.True(executed);
+        Assert.False(vertex.IsHoldingApply);
+        Assert.Equal("Apply", vertex.DirectApplyButtonText);
+    }
+
+    [Fact]
+    public void TurningTheLimitOff_UpdatesTheHoldTextAndTip()
+    {
+        var vertex = new MutationVertex { Id = "m1", ChallengeLevel = "moderate", ReplacementCode = "int x = 1;" };
+        var notified = new List<string?>();
+        vertex.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
+        Assert.Equal("Apply [Hold]", vertex.DirectApplyButtonText);
+
+        vertex.DirectApplyLimited = false;
+
+        Assert.Equal("Apply", vertex.DirectApplyButtonText);
+        Assert.DoesNotContain("Hold button", vertex.DirectApplyToolTip);
+        Assert.Contains(nameof(MutationVertex.RequiresHoldToApply), notified);
+        Assert.Contains(nameof(MutationVertex.DirectApplyButtonText), notified);
+        Assert.Contains(nameof(MutationVertex.DirectApplyToolTip), notified);
     }
 
     [Fact]

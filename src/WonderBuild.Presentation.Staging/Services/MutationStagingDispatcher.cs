@@ -15,6 +15,9 @@ namespace WonderBuild.Presentation.Staging.Services;
 
 public interface IMutationStagingDispatcher
 {
+    /// <summary>The attached editor's keys for the app's hints; null when it names none.</summary>
+    EditorKeys? EditorKeys => null;
+
     /// <param name="baselines">The task's change baselines: the item's copy goes with it to the editor.</param>
     /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since.</exception>
     /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain arms the next change while the user reads it).</param>
@@ -56,6 +59,8 @@ public interface IMutationStagingDispatcher
 public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
 {
     private readonly IEditorPeripheral _peripheral;
+
+    public EditorKeys? EditorKeys => _peripheral.HostInfo.Keys;
     private readonly IClipboardService _clipboardService;
     private readonly IHostDockingService? _dockingService;
     private readonly IDiagnosticsLogSink? _logSink;
@@ -363,49 +368,5 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
                   .Replace("\r\n", "\n")
                   .Replace('\r', '\n')
                   .Trim();
-    }
-
-    private static string AlignSnippetToTargetIndentation(string code, string targetIndent = "        ")
-    {
-        if (string.IsNullOrWhiteSpace(code)) return string.Empty;
-
-        var lines = code.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        int minIndent = int.MaxValue;
-        bool hasNonEmpty = false;
-
-        foreach (var line in lines)
-        {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            hasNonEmpty = true;
-            int count = line.TakeWhile(char.IsWhiteSpace).Count();
-            if (count < minIndent)
-            {
-                minIndent = count;
-            }
-        }
-
-        if (!hasNonEmpty) return code;
-        int baseIndent = minIndent == int.MaxValue ? 0 : minIndent;
-
-        var sb = new StringBuilder(code.Length + (lines.Length * targetIndent.Length));
-        for (int i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i];
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                sb.AppendLine();
-                continue;
-            }
-
-            int count = line.TakeWhile(char.IsWhiteSpace).Count();
-            int relativeShift = Math.Max(0, count - baseIndent);
-            string trimmedContent = line.TrimStart();
-
-            sb.Append(targetIndent)
-              .Append(' ', relativeShift)
-              .AppendLine(trimmedContent);
-        }
-
-        return sb.ToString().TrimEnd();
     }
 }

@@ -660,7 +660,7 @@
                                             </ToggleButton.Template>
                                         </ToggleButton>
 
-                                        <Popup IsOpen="{Binding IsChecked, ElementName=NodeMoreActionsToggle, Mode=TwoWay}"
+                                        <Popup IsOpen="{Binding IsChecked, ElementName=NodeMoreActionsToggle, Mode=TwoWay}" common:PopupToggleGuard.IsEnabled="True"
                                                PlacementTarget="{Binding ElementName=NodeMoreActionsToggle}"
                                                Placement="Top"
                                                StaysOpen="False"

@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "An AI workbench for building software in flow: the model carries the plumbing, the decisions stay with you. This extension connects VS Code to the Contrepoint app.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",

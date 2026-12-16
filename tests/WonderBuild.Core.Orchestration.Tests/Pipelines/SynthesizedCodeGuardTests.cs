@@ -124,9 +124,27 @@ public sealed class SynthesizedCodeGuardTests
         Assert.DoesNotContain("PINNED ARCHITECTURAL INVARIANTS", plain.Requests[0]);
     }
 
-    private static Task<MutationResultData> GenerateAsync(ILlmClient client, string? architecturalScope = null)
+    // The editor places every line by its offset from the first, so the code reaches it with the model's indentation
+    // (seen 2026-12-15: a stripped first-line indent flattened an expression-bodied member's body).
+    [Theory]
+    [InlineData(MutationAction.InsertBefore, "src/Options.cs", "    public bool IsNear(int d) =>\n        !Contains(d) &&\n         d > 1;")]
+    [InlineData(MutationAction.ReplaceSymbol, "src/Options.cs", "    public void Run()\n    {\n        Stop();\n    }")]
+    [InlineData(MutationAction.ReplaceBlock, "src/Options.cs", "        var evens = _items\n            .Where(x => x > 0)\n            .ToArray();")]
+    [InlineData(MutationAction.InsertBefore, "Views/Panel.xaml", "        <Border Padding=\"4\"\n                Margin=\"2\" />")]
+    public async Task GenerateAsync_KeepsTheModelsIndentation_ForEveryCodeAction(MutationAction action, string filePath, string code)
     {
-        var target = new TargetChangeItem("c2", "src/Options.cs", "Add X", "X", MutationAction.InsertBefore, "    public int Y { get; }");
+        var client = new ScriptedLlmClient(JsonSerializer.Serialize(new { target_id = "c2", code = "\n" + code + "\n", succeeded = true }));
+        var target = new TargetChangeItem("c2", filePath, "Change X", "X", action, "    public int Y { get; }");
+
+        var result = await GenerateAsync(client, target: target);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(code, result.CodeSnippet);
+    }
+
+    private static Task<MutationResultData> GenerateAsync(ILlmClient client, string? architecturalScope = null, TargetChangeItem? target = null)
+    {
+        target ??= new TargetChangeItem("c2", "src/Options.cs", "Add X", "X", MutationAction.InsertBefore, "    public int Y { get; }");
         var profile = new ModelProviderConfig { ProfileName = "Scripted", ProviderId = "scripted", ModelName = "scripted", SupportsForcedToolChoice = false };
         var generator = new SingleMutationGenerator(new JsonSerializerOptions(), TestPrompts.Catalog);
 

@@ -265,7 +265,7 @@ internal static class WindowsWindowFrame
         return (IntPtr)HtTop;
     }
 
-    private static (int X, int Y) GetFrameInsets(IntPtr hwnd)
+    internal static (int X, int Y) GetFrameInsets(IntPtr hwnd)
     {
         uint dpi = GetWindowDpi(hwnd);
         int padded = GetMetric(SmCxPaddedBorder, dpi);

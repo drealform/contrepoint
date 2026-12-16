@@ -12,7 +12,8 @@ namespace WonderBuild.Core.Orchestration.Tests.Pipelines;
 
 /// <summary>
 /// Phase 2 asked for files its own run creates (a new file, a type a change provides) and the run stopped with
-/// "[Pipeline Fail-Fast] ... missing file(s)". Those requests are skipped; a file nobody plans still stops the run.
+/// "[Pipeline Fail-Fast] ... missing file(s)". Those requests are skipped; a file nobody plans leaves a review warning
+/// on the changes that asked for it, and the run goes on.
 /// </summary>
 public sealed class SynthesisReboundTests
 {
@@ -34,16 +35,28 @@ public sealed class SynthesisReboundTests
         Assert.Contains(logs, l => l.Contains("Skipped 2 requested file(s) that this run creates"));
     }
 
+    // This once stopped the whole run ("[Pipeline Fail-Fast] ..."), which threw away the code of every other change.
     [Fact]
-    public async Task A_request_for_a_file_nobody_plans_still_stops_the_run()
+    public async Task A_request_for_a_file_nobody_plans_keeps_the_code_and_warns_on_the_changes_that_asked()
     {
-        var (stage, run, _) = Setup("""["Src/NewFilter.cs", "Src/Nowhere.cs"]""");
+        var (stage, run, client) = Setup("""["Src/NewFilter.cs", "Src/Nowhere.cs"]""");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var logs = new List<string>();
+        await foreach (var progress in stage.RunAsync(run, CancellationToken.None))
         {
-            await foreach (var _ in stage.RunAsync(run, CancellationToken.None)) { }
+            if (progress.LogMessage != null) logs.Add(progress.LogMessage);
+        }
+
+        Assert.Equal(2, client.Calls); // nothing to load, so nothing is generated again
+        var synthesis = run.Synthesis!;
+        Assert.Equal(new[] { "c1", "m1" }, synthesis.Code.Keys.OrderBy(k => k));
+        Assert.Equal(new[] { "c1", "m1" }, synthesis.MissingFileWarnings.Keys.OrderBy(k => k));
+        Assert.All(synthesis.MissingFileWarnings.Values, w =>
+        {
+            Assert.Contains("Src/Nowhere.cs", w);
+            Assert.DoesNotContain("Src/NewFilter.cs", w); // the run creates that one: no warning for it
         });
-        Assert.Contains("[Src/Nowhere.cs]", error.Message);
+        Assert.Contains(logs, l => l.Contains("[Src/Nowhere.cs]") && l.Contains("review warning"));
     }
 
     private static (SynthesisStage Stage, PipelineRun Run, ScriptedClient Client) Setup(string missingFilesJson)

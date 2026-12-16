@@ -33,6 +33,8 @@ public partial class SessionWindowControlsNode : HBoxContainer
     private WindowCaptionGlyph _closeGlyph = null!;
     private bool _dragPending;
     private Vector2 _dragStartPos;
+    private bool _chromeEnabled;
+    private bool _frameInstalled;
 
     public override void _Ready()
     {
@@ -62,7 +64,8 @@ public partial class SessionWindowControlsNode : HBoxContainer
 
     private void EnableChrome()
     {
-        if (!IsInsideTree()) return;
+        if (_chromeEnabled || !IsInsideTree()) return;
+        _chromeEnabled = true;
 
         var window = GetWindow();
         string backend = DisplayServer.GetName();
@@ -81,6 +84,25 @@ public partial class SessionWindowControlsNode : HBoxContainer
         _teardowns.Add(GodotVfxHelper.AttachButtonJuice(_minimize));
         _teardowns.Add(GodotVfxHelper.AttachButtonJuice(_maximizeRestore));
         _teardowns.Add(GodotVfxHelper.AttachButtonJuice(_close));
+
+        Show();
+        RefreshMode();
+    }
+
+    /// <summary>
+    /// Installs the window's frame: on Windows the native one (rounded corners, outline, shadow, snapping), elsewhere the
+    /// resize grips. The app calls it once its startup splash is about to fade (BrainGodotRoot), not at startup: Godot
+    /// shows its splash in a plain borderless window, and the frame changing that window's edge under the logo showed.
+    /// </summary>
+    /// <summary>The Windows native frame is on (its invisible borders are part of the window's bounds).</summary>
+    public bool HasNativeFrame => _nativeFrameHandle != IntPtr.Zero;
+
+    public void InstallWindowFrame()
+    {
+        EnableChrome(); // normally done already, deferred from _Ready
+        if (_frameInstalled || _window is not { } window) return;
+        _frameInstalled = true;
+        string backend = DisplayServer.GetName();
 
         var clientSize = window.Size;
         window.Borderless = true;

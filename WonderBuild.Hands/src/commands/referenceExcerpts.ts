@@ -3,6 +3,7 @@ import { ReferenceExcerpt, ReferenceExcerptsPayload, ReferenceExcerptsRequest } 
 import { extractBaseIdentifier } from '../core/locator/normalizedTextScanner';
 import { logger } from '../core/logger';
 import { incompleteLanguageIndex, recheckLanguageIndexSoon } from './languageIndex';
+import { findWorkspaceFiles } from './workspaceFiles';
 
 const MAX_DECLARATIONS_PER_SYMBOL = 3;
 
@@ -280,7 +281,7 @@ class FileCheck {
   private async findByName(stale: vscode.Uri): Promise<vscode.Uri[]> {
     const name = stale.fsPath.split(/[\\/]/).pop() ?? '';
     // A glob that matches the name; files whose name only looks alike (a wildcard stood for a [ or {) are dropped.
-    const found = name ? await vscode.workspace.findFiles(fileNameGlob(name), RELOCATE_EXCLUDE, RELOCATE_MAX_FILES) : [];
+    const found = name ? await findWorkspaceFiles(fileNameGlob(name), RELOCATE_EXCLUDE, RELOCATE_MAX_FILES) : [];
     const candidates = found.filter((uri) => uri.fsPath.split(/[\\/]/).pop() === name);
     if (candidates.length === 0) {
       this.notFound.add(stale.fsPath);

@@ -76,7 +76,9 @@ Contrepoint has two parts on your machine:
 - **The editor extension** (VS Code 1.128 and later, or VSCodium, Cursor or Windsurf built on it; Visual Studio 2022
   17.14 and later): reads
   the workspace through the editor's language server, finds where each change goes, places it in the file and checks
-  it afterwards.
+  it afterwards. Neovim 0.10 and later connects through the
+  [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin instead: there the app does this work and
+  the plugin only answers it.
 
 They talk JSON-RPC 2.0 over a local named pipe (a Unix socket on Linux and macOS). Nothing goes through a server of ours.
 
@@ -105,7 +107,7 @@ control for harder work). After a Direct Apply, the extension checks the file's 
 | | Windows 10/11 x64 | Linux x64 | macOS |
 |---|---|---|---|
 | App | WPF or Godot | Godot | Godot (experimental) |
-| Editors | VS Code 1.128+ and its forks (VSCodium, Cursor, Windsurf), Visual Studio 2022 17.14+ | VS Code 1.128+ and its forks | VS Code 1.128+ and its forks |
+| Editors | VS Code 1.128+ and its forks (VSCodium, Cursor, Windsurf), Visual Studio 2022 17.14+, Neovim 0.10+ (also from WSL) | VS Code 1.128+ and its forks, Neovim 0.10+ | VS Code 1.128+ and its forks, Neovim 0.10+ |
 | Also needed | — | a desktop session, and a Secret Service keyring with `secret-tool` (libsecret) to store API keys | — |
 
 A model you can reach: an API key for a hosted provider, or a local model through Ollama or any OpenAI-compatible
@@ -135,6 +137,10 @@ Mac yet; reports through the **Bug or crash** issue form are welcome.
    Prefer the cross-platform app on Windows too? It is a bigger download (86 MB) but has the visual effects: set
    `wb.appKind` to `godot` (Visual Studio: Tools › Options › Contrepoint › App).
 3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
+
+**Neovim:** install the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin with your plugin
+manager, run `:Contrepoint install` once to download the app, then `:Contrepoint connect` to start it. Its README has
+the details, WSL included.
 
 Have the app already, or built it yourself ([Building Contrepoint](docs/building.md))? Choose **Use an app I have** in
 that question, or set `wb.appExecutablePath` (Windows app) or `wb.godotAppExecutablePath` (cross-platform app).

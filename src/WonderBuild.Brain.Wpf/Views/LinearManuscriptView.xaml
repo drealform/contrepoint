@@ -18,11 +18,11 @@
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <common:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
 
-            <!-- Uniformly expands all cards to 1140px in the Linear View only -->
-            <sys:Double x:Key="StagingNodeMaxWidth">1140</sys:Double>
+            <!-- Cards fill the codex column in the Linear View only; the column caps the width (LinearCodexWidth, 1600 px) -->
+            <sys:Double x:Key="StagingNodeMaxWidth">1600</sys:Double>
             <!-- The plan's cards expanded: as wide as the other sections, the whole task prompt shown (PlanNodeTemplates.xaml). -->
             <sys:Double x:Key="PlanGoalCardMinWidth">0</sys:Double>
-            <sys:Double x:Key="PlanGoalCardMaxWidth">1140</sys:Double>
+            <sys:Double x:Key="PlanGoalCardMaxWidth">1600</sys:Double>
             <sys:Double x:Key="PlanTaskCardWidth">NaN</sys:Double>
             <sys:Double x:Key="PlanTaskPromptMaxHeight">Infinity</sys:Double>
             <!-- Show task dependencies inline in the Codex because no graph edges are drawn -->
@@ -274,7 +274,7 @@
                       PreviewMouseWheel="OnCodexPreviewMouseWheel"
                       PreviewMouseDoubleClick="OnCodexPreviewMouseDoubleClick"
                       PreviewKeyDown="OnCodexPreviewKeyDown">
-            <StackPanel x:Name="CodexContentRoot" Margin="32,20,32,48" MaxWidth="1140" HorizontalAlignment="Stretch">
+            <StackPanel x:Name="CodexContentRoot" Margin="32,20,32,48" MaxWidth="1600" HorizontalAlignment="Stretch">
                 <StackPanel.LayoutTransform>
                     <ScaleTransform x:Name="CodexScaleTransform" ScaleX="1.0" ScaleY="1.0"/>
                 </StackPanel.LayoutTransform>

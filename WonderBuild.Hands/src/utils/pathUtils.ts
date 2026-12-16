@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { findWorkspaceFiles } from '../commands/workspaceFiles';
+import { escapeGlob } from '../core/glob';
 
 export function normalizeFsPath(filePath: string): string {
   if (!filePath) return '';
@@ -49,7 +51,8 @@ async function resolveUnchecked(rawPath: string): Promise<vscode.Uri> {
   }
 
   const fileName = path.basename(rawPath);
-  const matches = await vscode.workspace.findFiles(`**/${fileName}`, '**/node_modules/**', 5);
+  // The name is matched literally: "[id].tsx" names a file, not a one-letter class.
+  const matches = await findWorkspaceFiles(`**/${escapeGlob(fileName)}`, '**/node_modules/**', 5);
   if (matches.length > 0) {
     return matches[0];
   }

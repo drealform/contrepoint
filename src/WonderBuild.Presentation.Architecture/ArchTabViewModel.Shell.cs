@@ -148,6 +148,10 @@ public sealed partial class ArchTabViewModel
 
     public ICommand CancelPickCommand => _cancelPickCommand ??= new RelayCommand(_edit.ClearPick, () => IsPickMode);
 
+    private ICommand? _stopModelCallCommand;
+    /// <summary>Stops the running paid model call (Map flow, Update, Refine, rooms): the header's Stop, shown while one runs.</summary>
+    public ICommand StopModelCallCommand => _stopModelCallCommand ??= new RelayCommand(_llm.StopPaidCall);
+
     // ------------------------------------------------------------------ Legend and empty state
 
     public IReadOnlyList<ArchLegendItem> Legend => _legend;

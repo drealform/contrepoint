@@ -31,8 +31,8 @@ public sealed class ToolChangeMarkerDecorator : IVertexDecorator
 }
 
 /// <summary>
-/// The "Limit Direct Apply" setting: turns direct Apply off on every node while the task is held back, and redecorates
-/// when a paused Moderate limit lifts.
+/// The "Limit Direct Apply" setting: turns direct Apply off on every node while the task is held back, makes harder
+/// changes take the two-second hold (off, Apply is one click), and redecorates when a paused Moderate limit lifts.
 /// </summary>
 public sealed class DirectApplyLimitDecorator : IVertexDecorator, IDisposable
 {
@@ -68,10 +68,13 @@ public sealed class DirectApplyLimitDecorator : IVertexDecorator, IDisposable
 
     public void Decorate(TaskStagingSession session)
     {
-        string? reason = BlockReason(session);
+        // One read of the setting for both: the block and the two-second hold on harder changes.
+        bool limited = _limitEnabled();
+        string? reason = _gate.BlockReason(session.ChangeSet?.ChallengeLevel, limited);
         foreach (var vertex in session.AllMutationVertices())
         {
             vertex.DirectApplyBlockedReason = reason;
+            vertex.DirectApplyLimited = limited;
         }
 
         DateTime? reopensUtc = reason == null ? null : _gate.ReopensUtc;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows.Input;
 using Godot;
+using WonderBuild.Brain.Godot.Common;
 using WonderBuild.Brain.Godot.Effects;
 using WonderBuild.Brain.Godot.Themes;
 using WonderBuild.Core.Configuration;
@@ -23,15 +24,14 @@ public partial class LinearManuscriptViewNode : VBoxContainer
     private const double MinZoom = 0.70;
     private const double MaxZoom = 1.80;
     private const double ZoomStep = 0.10;
-    private const float ContentMaxWidth = 1140.0f;
-    private const int ContentMinSideMargin = 32;
     private const int SectionChildSpacing = 10;
     private const float GridTileSize = 120.0f;
     private const float PillSymbolMaxWidth = 140.0f;
 
-    private const string AccentPrimaryHex = "#007ACC";
-    private const string AccentLightHex = "#A6D1F5";
-    private const string AccentDangerHex = "#F14C4C";
+    // From the active theme: the fixed dark-theme blues (#A6D1F5 titles) could not be read on the light theme.
+    private static string AccentPrimaryHex => "#" + WpfColors.AccentPrimary.ToHtml(false);
+    private static string AccentLightHex => "#" + WpfColors.AccentLight.ToHtml(false);
+    private static string AccentDangerHex => "#" + WpfColors.AccentDanger.ToHtml(false);
     private const string DefenseHubBorderHex = "#8C6D37";
     private const string DefenseHubHeaderHex = "#E5C07B";
     private const string AlternativesHubBorderHex = "#38BDF8";
@@ -195,7 +195,9 @@ public partial class LinearManuscriptViewNode : VBoxContainer
 
     public override void _Input(InputEvent @event)
     {
-        if (!IsVisibleInTree()) return;
+        // _Input, not _UnhandledInput: the scroll container would take Ctrl+wheel first. So the modal check is here:
+        // a key or wheel meant for a modal must not zoom the Codex behind it.
+        if (!IsVisibleInTree() || ShellInputGate.IsBlocked) return;
 
         switch (@event)
         {
@@ -287,8 +289,10 @@ public partial class LinearManuscriptViewNode : VBoxContainer
 
     private void OnScrollContainerResized()
     {
+        if (_scrollContainer == null || _contentMargin == null) return;
         float width = _scrollContainer.Size.X;
-        int side = (int)Math.Max(ContentMinSideMargin, (width - ContentMaxWidth) * 0.5f);
+        // The view less its side margins, up to LinearCodexWidth.MaxWidth (as in the WPF app), centred beyond that.
+        int side = (int)Math.Max(LinearCodexWidth.MinSideMargin, (width - LinearCodexWidth.Content(width)) * 0.5f);
         _contentMargin.AddThemeConstantOverride("margin_left", side);
         _contentMargin.AddThemeConstantOverride("margin_right", side);
     }

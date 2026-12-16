@@ -277,17 +277,41 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (DataContext is MainWindowViewModel vm)
+        if (!RoutesAfterFocusedField(e) && TryRouteShortcut(e))
         {
-            var shortcut = WpfInputMapper.ToShortcut(e.Key, Keyboard.Modifiers);
-            if (shortcut.HasValue && vm.Intents.TryExecuteShortcut(shortcut.Value, textFieldFocused: IsTextFieldFocused()))
-            {
-                e.Handled = true;
-                return;
-            }
+            e.Handled = true;
+            return;
         }
 
         base.OnPreviewKeyDown(e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        // A focused text field had the key first (Esc cancels a run, Ctrl+Enter adds a line); what it left reaches the shortcuts here.
+        if (!e.Handled && RoutesAfterFocusedField(e) && TryRouteShortcut(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        base.OnKeyDown(e);
+    }
+
+    /// <summary>
+    /// While a text field has focus, the window's shortcuts wait until the field leaves the key unhandled, as in Godot.
+    /// Inspection Focus and Ctrl+Space still go first: a text field would take Space, or Ctrl+Space as completion.
+    /// </summary>
+    private bool RoutesAfterFocusedField(KeyEventArgs e) =>
+        IsTextFieldFocused() &&
+        DataContext is MainWindowViewModel { IsFocusModeActive: false } &&
+        !(e.Key == Key.Space && (Keyboard.Modifiers & ModifierKeys.Control) != 0);
+
+    private bool TryRouteShortcut(KeyEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return false;
+        var shortcut = WpfInputMapper.ToShortcut(e.Key, Keyboard.Modifiers);
+        return shortcut.HasValue && vm.Intents.TryExecuteShortcut(shortcut.Value, textFieldFocused: IsTextFieldFocused());
     }
 
     private static bool IsTextFieldFocused() => Keyboard.FocusedElement switch

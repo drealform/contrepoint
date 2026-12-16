@@ -181,6 +181,19 @@ public sealed class SymbolMap
     private static IEnumerable<SourceFile> Enumerate(string root, IReadOnlyList<Func<string, bool>> excludes)
     {
         string rootFull = WorkspaceFiles.Normalize(root).TrimEnd('\\', '/');
+        // A git workspace: git's list (GitFileList), so what .gitignore ignores is never mapped.
+        if (GitFileList.For(rootFull) is { } listed)
+        {
+            var folderExcluded = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (string relative in listed)
+            {
+                if (!SourceExtensions.Contains(Path.GetExtension(relative))) continue;
+                if (InExcludedFolder(relative, excludes, folderExcluded) || excludes.Any(e => e(relative))) continue;
+                yield return new SourceFile(Path.Combine(rootFull, relative.Replace('/', Path.DirectorySeparatorChar)), relative);
+            }
+            yield break;
+        }
+
         var pending = new Stack<string>();
         pending.Push(rootFull);
         while (pending.Count > 0)
@@ -216,6 +229,25 @@ public sealed class SymbolMap
     }
 
     private static string Relative(string root, string path) => PathPatterns.Posix(path.Substring(root.Length).TrimStart('\\', '/'));
+
+    /// <summary>
+    /// Whether a folder of the listed file is excluded as a folder, asked as the disk walk asks it (the folder path with
+    /// a trailing '/'), each folder once.
+    /// </summary>
+    private static bool InExcludedFolder(string relative, IReadOnlyList<Func<string, bool>> excludes, Dictionary<string, bool> known)
+    {
+        for (int slash = relative.IndexOf('/'); slash > 0; slash = relative.IndexOf('/', slash + 1))
+        {
+            string probe = relative.Substring(0, slash + 1);
+            if (!known.TryGetValue(probe, out bool excluded))
+            {
+                excluded = excludes.Any(e => e(probe));
+                known[probe] = excluded;
+            }
+            if (excluded) return true;
+        }
+        return false;
+    }
 
     private static readonly JsonElement EmptyArray = JsonDocument.Parse("[]").RootElement.Clone();
 

@@ -215,11 +215,84 @@ public sealed class EditCommandsTests : IDisposable
         _editor.UserEdit(path, range, _editor.Clipboard!);
         _editor.UserSave(path);
 
-        var applied = Applied(await NotesAsync(), "a1");
+        var notes = await NotesAsync();
+        var applied = Applied(notes, "a1");
+        // A paste the user saved here sends them back to the Brain (a direct apply does not: BrainLauncherTests).
+        Assert.Contains(notes, n => n.Method == MutationTracker.FocusBrain);
         Assert.Equal("11111111-2222-3333-4444-555555555555", applied.GetProperty("armSessionToken").GetString());
         Assert.Contains("return sum * 2;", applied.GetProperty("nextBaselineText").GetString());
         Assert.Null(_hands.Tracker.Current);
         Assert.Null(_editor.Highlight);
+    }
+
+    [Fact]
+    public async Task A_whole_function_pasted_as_one_edit_then_saved_completes_the_change()
+    {
+        // As Neovim's plugin reports a visual `p` over the function: one edit, the whole pasted code over the highlight.
+        string path = _editor.Write("src/totals.ts", Totals);
+        const string Renamed = "export function total(items: number[]): number {\n  let runningTotal = 0;\n  for (const item of items) {\n    runningTotal += item;\n  }\n  return runningTotal;\n}";
+
+        Assert.True((await ResultAsync("editor/locateMutation", Change("f1", path, "ReplaceSymbol", "total", "export function total(items: number[]): number {", Renamed, Totals))).GetProperty("success").GetBoolean());
+        var range = _editor.Highlight!.Value.Range;
+        Assert.Equal((0, 6), (range.Start.Line, range.End.Line));
+
+        _editor.UserEdit(path, range, _editor.Clipboard!);
+        _editor.UserSave(path);
+
+        var notes = await NotesAsync();
+        Assert.DoesNotContain(notes, n => n.Method == MutationTracker.Disarmed);
+        Applied(notes, "f1");
+        Assert.Contains(notes, n => n.Method == MutationTracker.FocusBrain);
+    }
+
+    private const string Calculator = "export class Calculator {\n  add(a: number, b: number): number {\n    return a + b;\n  }\n\n  subtract(a: number, b: number): number {\n    return a - b;\n  }\n}\n";
+
+    [Fact]
+    public async Task A_paste_beside_the_highlight_that_breaks_the_file_is_a_conflict_and_a_good_paste_then_completes_it()
+    {
+        // As seen live in Neovim: the selection was gone, so `p` put the code after the highlighted brace instead of over it.
+        string path = _editor.Write("src/calculator.ts", Calculator);
+        Assert.True((await ResultAsync("editor/locateMutation", Change("c1", path, "InsertBefore", "Calculator", "  subtract(a: number, b: number): number {",
+            "  multiply(a: number, b: number): number {\n    return a * b;\n  }\n", Calculator, "11111111-2222-3333-4444-555555555555"))).GetProperty("success").GetBoolean());
+        var range = _editor.Highlight!.Value.Range;
+        string clipboard = _editor.Clipboard!;
+
+        _editor.UserEdit(path, TextRange.At(new TextPosition(range.Start.Line, 2)), clipboard); // inside the line, not over it
+        _editor.UserSave(path);
+
+        var notes = await NotesAsync();
+        var status = Assert.Single(notes, n => n.Method == MutationTracker.StatusChanged).Params;
+        Assert.Equal("Conflict", status.GetProperty("state").GetString());
+        Assert.Contains("broke the file's structure", status.GetProperty("reason").GetString());
+        Assert.Equal("11111111-2222-3333-4444-555555555555", status.GetProperty("armSessionToken").GetString());
+        Assert.DoesNotContain(notes, n => n.Method == MutationTracker.FocusBrain);
+        Assert.Equal("c1", _hands.Tracker.Current?.MutationId); // still armed: fixing the paste completes it
+
+        // The user undoes the paste and pastes over the highlighted code.
+        _editor.Open(path, Calculator);
+        _editor.UserEdit(path, range, clipboard);
+        _editor.UserSave(path);
+
+        notes = await NotesAsync();
+        Assert.Equal("Applied", notes.Last(n => n.Method == MutationTracker.StatusChanged).Params.GetProperty("state").GetString());
+        Assert.Null(_hands.Tracker.Current);
+    }
+
+    [Fact]
+    public async Task A_paste_beside_the_highlighted_code_that_leaves_it_in_place_is_a_conflict()
+    {
+        // Valid code either way, so the structure check passes: the caret was at the highlight's end, not over it.
+        string path = _editor.Write("src/totals.ts", Totals);
+        Assert.True((await ResultAsync("editor/locateMutation", Change("b1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals))).GetProperty("success").GetBoolean());
+        var range = _editor.Highlight!.Value.Range;
+
+        _editor.UserEdit(path, TextRange.At(range.End), "\n  " + _editor.Clipboard!.Trim());
+        _editor.UserSave(path);
+
+        var status = Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.StatusChanged).Params;
+        Assert.Equal("Conflict", status.GetProperty("state").GetString());
+        Assert.Contains("beside the highlighted code", status.GetProperty("reason").GetString());
+        Assert.Equal("b1", _hands.Tracker.Current?.MutationId);
     }
 
     [Fact]

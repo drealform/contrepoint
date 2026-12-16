@@ -79,8 +79,9 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
-      # A new draft gets .github/release-notes.md with the version filled in; a draft that already exists keeps the
-      # notes written into it.
+      # A new draft gets .github/release-notes.md with the version filled in and What's new taken from the version's
+      # section of WonderBuild.Hands/CHANGELOG.md (written once, before the tag; the extension ships it as its
+      # Changelog). A version without a section stops the release. A draft that already exists keeps its notes.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +89,11 @@ jobs:
         run: |
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
-            $notes = (Get-Content .github/release-notes.md -Raw).Replace('{{VERSION}}', $env:VERSION)
+            $changelog = Get-Content WonderBuild.Hands/CHANGELOG.md -Raw
+            $section = [regex]::Match($changelog, '(?ms)^## ' + [regex]::Escape($env:VERSION) + '[ \t]*\r?\n(.*?)(?=^## |\z)')
+            $whatsNew = $section.Groups[1].Value.Trim()
+            if (-not $section.Success -or -not $whatsNew) { throw "WonderBuild.Hands/CHANGELOG.md has no '## $env:VERSION' section with What's new." }
+            $notes = (Get-Content .github/release-notes.md -Raw).Replace('{{VERSION}}', $env:VERSION).Replace('{{WHATS_NEW}}', $whatsNew)
             $notes = [regex]::Replace($notes, '^<!--.*?-->\r?\n', '')
             Set-Content -Path release-notes.md -Value $notes -Encoding utf8NoBOM
             gh release create $env:TAG --draft --verify-tag --title "Contrepoint $env:VERSION" --notes-file release-notes.md
@@ -349,6 +354,7 @@ jobs:
     environment: marketplace
     permissions:
       contents: write # a draft release is visible only with write access
+      id-token: write # Trusted Publishing: the OIDC token Open VSX exchanges for a short-lived publish token
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -357,13 +363,21 @@ jobs:
         with:
           node-version: 24
 
+      # Trusted Publishing (registered on open-vsx.org for drealform/contrepoint, release.yml, environment marketplace):
+      # no stored token. Until a release has proven it, a refusal falls back to the OVSX_PAT secret, with a warning;
+      # once one has, the fallback and the secret go.
       - name: Publish the VS Code extension
         env:
           GH_TOKEN: ${{ github.token }}
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          FALLBACK_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --yes ovsx@1.4.0 publish "contrepoint-vscode-$env:VERSION.vsix" --trusted-publishing
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          if (-not $env:FALLBACK_PAT) { exit $LASTEXITCODE }
+          Write-Output "::warning::Open VSX trusted publishing failed; publishing with the OVSX_PAT secret instead."
+          $env:OVSX_PAT = $env:FALLBACK_PAT
           npx --yes ovsx@1.4.0 publish "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -411,7 +425,7 @@ jobs:
     environment: marketplace
     permissions:
       contents: write # a draft release is visible only with write access
-      id-token: write # Trusted Publishing: the GitHub token VsixPublisher exchanges for a Marketplace one
+      id-token: write # Trusted Publishing: the GitHub token exchanged below for a Marketplace one
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -439,7 +453,28 @@ jobs:
           Expand-Archive $package $sdk
           $publisher = Join-Path $sdk 'tools\vssdk\bin\VsixPublisher.exe'
           if (-not (Test-Path $publisher)) { throw "VsixPublisher.exe not found at $publisher." }
+          # Trusted Publishing, exchanged here as vsce does, not with VsixPublisher's own -oidc: at 1.0.1 its exchange
+          # worked but the publish was refused (VS30063), while vsce's publish with the same policy went through. vsce
+          # sends the exchanged credential as a personal access token, so this hands it to VsixPublisher as one.
+          $manifest = 'src/WonderBuild.Hands.VisualStudio/publishManifest.json'
+          $publisherName = (Get-Content $manifest -Raw | ConvertFrom-Json).publisher
+          if (-not $env:ACTIONS_ID_TOKEN_REQUEST_URL -or -not $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw 'GitHub Actions gave no OIDC token request URL; the job needs id-token: write.'
+          }
+          $tokenUrl = [UriBuilder]$env:ACTIONS_ID_TOKEN_REQUEST_URL
+          $tokenUrl.Query = $tokenUrl.Query.TrimStart('?') + '&audience=marketplace.visualstudio.com'
+          $idToken = (Invoke-RestMethod $tokenUrl.Uri -Headers @{
+              Accept = 'application/json'; Authorization = "Bearer $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN" }).value
+          if (-not $idToken) { throw 'GitHub Actions returned no OIDC token.' }
+          Write-Output "::add-mask::$idToken"
+          $session = Invoke-RestMethod -Method Post `
+            'https://marketplace.visualstudio.com/_apis/gallery/token?api-version=7.2-preview.1' `
+            -Headers @{ Accept = 'application/json'; Authorization = "FederatedToken $idToken" } `
+            -ContentType 'application/json' -Body (@{ publisherName = $publisherName } | ConvertTo-Json -Compress)
+          $credential = $session.credential
+          if (-not $credential) { throw 'The Marketplace token exchange returned no credential.' }
+          Write-Output "::add-mask::$credential"
           & $publisher publish -payload "contrepoint-visualstudio-$env:VERSION.vsix" `
-            -publishManifest src/WonderBuild.Hands.VisualStudio/publishManifest.json `
-            -oidc
+            -publishManifest $manifest `
+            -personalAccessToken $credential
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

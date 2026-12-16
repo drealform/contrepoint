@@ -88,6 +88,21 @@ public sealed class PlanRevisionTests
         Assert.Equal(new[] { store.Id }, revised.Tasks[1].DependsOn);
     }
 
+    // The planner sends no profile or reasoning level, so a re-plan once reset the ones set on every task it rewrote.
+    [Fact]
+    public void Apply_KeepsTheProfileAndReasoningSetOnATaskTheModelRewrote()
+    {
+        var use = Task(0, "Use") with { ProfileName = "Opus", ReasoningLevel = "high" };
+        var plan = Plan(use);
+        var run = PlanRevision.Prepare(plan, "Split Use into two", new Dictionary<Guid, string>());
+
+        var answer = Answer(run, Draft("t1", "Use part 1"), Draft("t2", "Use part 2", "t1"));
+        var revised = PlanRevision.Apply(PlanDraftMapper.ToDraft(answer, plan.SessionId, Now, plan.Id), plan, run);
+
+        Assert.Equal(("Use part 1", "Opus", "high"), (revised.Tasks[0].Title, revised.Tasks[0].ProfileName, revised.Tasks[0].ReasoningLevel));
+        Assert.Equal((null, null), (revised.Tasks[1].ProfileName, revised.Tasks[1].ReasoningLevel)); // a new task has none
+    }
+
     [Fact]
     public void Apply_KeepsTasksThatRanFirstWithTheirNeeds_WhateverTheModelDidWithThem()
     {

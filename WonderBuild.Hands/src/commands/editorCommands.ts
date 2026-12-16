@@ -13,6 +13,7 @@ import { logger } from '../core/logger';
 import { traitsOf } from '../core/mutationActions';
 import { EditTicket } from './editQueue';
 import { checkWholeFileTarget, timeLimitReason, getMutationDecoration, getDeleteDecoration, handleDisarmMutation } from './editorShared';
+import { deleteHint } from './keyHints';
 
 export { handleDisarmMutation } from './editorShared';
 export { findSymbolByPath, handleNavigateAndSelect } from './editorNavigation';
@@ -144,8 +145,7 @@ export async function locateAndPrepareMutation(payload: LocateMutationPayload, t
 
     if (traits.isDelete) {
       // Nothing to paste, so the user's clipboard is left alone; pasting would insert whatever it holds.
-      void vscode.window.showWarningMessage(
-        `Contrepoint: DELETE '${payload.targetSymbol ?? 'selection'}'. Press Delete to remove the highlighted code, then Ctrl+S. Do not paste.`);
+      void vscode.window.showWarningMessage(deleteHint(payload.targetSymbol));
     }
 
     // 5. Arm Tracker

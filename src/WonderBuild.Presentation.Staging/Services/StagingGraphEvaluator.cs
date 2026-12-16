@@ -61,6 +61,13 @@ public static class StagingGraphEvaluator
         {
             bool allQueueDone = queue.Count > 0 &&
                                 queue.All(m => m.IsApplied || m.IsRejected || m.State == MutationState.Skipped);
+            // The counts come from what made it done: the queue, else the first alternative whose changes all settled.
+            var settled = allQueueDone ? queue
+                : alternatives.FirstOrDefault(a => a.IsDone)?.MutationVertices as IReadOnlyCollection<MutationVertex> ?? Array.Empty<MutationVertex>();
+            root.UpdateSettledCounts(
+                settled.Count(m => m.IsApplied),
+                settled.Count(m => m.IsRejected),
+                settled.Count(m => !m.IsApplied && !m.IsRejected && m.State == MutationState.Skipped));
             root.IsDone = anyAltDone || allQueueDone;
             root.UpdateUnloadedMutationsState(queue.Count(m => !m.IsLoaded && !m.IsSynthesizing && m.State != MutationState.Error));
             root.FailedMutationsCount = queue.Count(WonderBuild.Presentation.Staging.Coordination.SynthesisResults.IsFailed);

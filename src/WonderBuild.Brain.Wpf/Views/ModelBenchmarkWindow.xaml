@@ -11,6 +11,7 @@
         Height="760" Width="1060"
         MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterOwner"
+        common:WorkAreaFit.IsEnabled="True"
         ShowInTaskbar="False"
         Background="{DynamicResource CanvasBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"

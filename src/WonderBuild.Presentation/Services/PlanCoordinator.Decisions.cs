@@ -176,7 +176,7 @@ public sealed partial class PlanCoordinator
         });
         if (taskId is not { } revised) return false;
 
-        await RunNextAsync(revised);
+        await RunNextAsync(revised); // cannot start while another run is going: the note waits with the task
         return true;
     }
 

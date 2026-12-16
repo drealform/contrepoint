@@ -95,7 +95,7 @@ public sealed partial class LlmDispatchTelemetryViewModel : ViewModelBase
         // The profile that made the call sets what is slow for it; a profile since removed reads as the defaults.
         var profile = settings.AgentProfiles.FirstOrDefault(p =>
             string.Equals(p.ProfileName, telemetry.ProfileName, StringComparison.OrdinalIgnoreCase)) ?? DefaultProfile;
-        var (warn, danger) = profile.GetLatencyThresholds(telemetry.PhaseName);
+        var (warn, danger) = profile.GetLatencyThresholds(telemetry.PhaseId);
         WarningThresholdSeconds = warn;
         DangerThresholdSeconds = danger;
 

@@ -302,7 +302,7 @@ public sealed class PromptCompositionViewModelTests
 
         Assert.True(vm.IsCacheHit);
         Assert.NotEqual("Awaiting Execution", vm.CacheVerdict);
-        Assert.Equal(1000.ToString("N0", CultureInfo.CurrentCulture), vm.ActualCachedTokens);
+        Assert.Equal($"{1000.ToString("N0", CultureInfo.CurrentCulture)} (25%)", vm.ActualCachedTokens);
         Assert.Equal(2, vm.VialSegments.Count);
         Assert.Equal(2, vm.Segments.Count);
         Assert.Equal("test_hash", vm.SessionPrefixHash);

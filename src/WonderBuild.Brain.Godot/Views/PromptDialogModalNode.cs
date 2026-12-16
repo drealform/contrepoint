@@ -412,10 +412,13 @@ public sealed partial class PromptDialogModalNode : Control
         _messageLabel.AddThemeColorOverride("font_color", WpfColors.TextSecondary);
     }
 
+    /// <summary>Builds the footer; returns the button that takes the focus when the dialog opens.</summary>
     private Button? BuildFooterButtons(ButtonDescriptor[] descriptors)
     {
         ClearFooterButtons();
         Button? defaultButton = null;
+        Button? safeButton = null;
+        bool defaultIsDanger = false;
 
         var focusStyle = GodotStyleFactory.CreateBox(Colors.Transparent, WpfColors.AccentLight, cornerRadius: 4, padX: 16, padY: 6, borderWidth: 1);
 
@@ -450,10 +453,19 @@ public sealed partial class PromptDialogModalNode : Control
             });
 
             _footerRow.AddChild(btn);
-            if (desc.IsDefault) defaultButton = btn;
+            if (desc.IsDefault)
+            {
+                defaultButton = btn;
+                defaultIsDanger = desc.Kind == WpfButtonKind.Danger;
+            }
+            else if (safeButton == null && desc.Kind != WpfButtonKind.Danger)
+            {
+                safeButton = btn;
+            }
         }
 
-        return defaultButton;
+        // A destructive confirm stays the default (bold) but does not take the focus: a stray Enter or Space keeps the data.
+        return defaultIsDanger && safeButton != null ? safeButton : defaultButton;
     }
 
     private void ClearFooterButtons()

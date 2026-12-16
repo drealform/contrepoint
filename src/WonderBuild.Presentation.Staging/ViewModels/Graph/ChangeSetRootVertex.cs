@@ -99,7 +99,63 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     [AlsoNotify(nameof(OffersRegenerateNow))]
     [AlsoNotify(nameof(OffersMoreMenu))]
     [AlsoNotify(nameof(HasActionRow))]
+    [AlsoNotify(nameof(IsDoneApplied))]
+    [AlsoNotify(nameof(IsDoneNothingApplied))]
     private bool _isDone;
+
+    // How the settled changes ended (set with IsDone): the banner says it, and a change set none of whose changes was
+    // applied is not shown as a success.
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(IsDoneApplied))]
+    [AlsoNotify(nameof(IsDoneNothingApplied))]
+    [AlsoNotify(nameof(DoneBannerText))]
+    private int _settledAppliedCount;
+
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(IsDoneApplied))]
+    [AlsoNotify(nameof(IsDoneNothingApplied))]
+    [AlsoNotify(nameof(DoneBannerText))]
+    private int _settledRejectedCount;
+
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(IsDoneApplied))]
+    [AlsoNotify(nameof(IsDoneNothingApplied))]
+    [AlsoNotify(nameof(DoneBannerText))]
+    private int _settledSkippedCount;
+
+    /// <summary>Done, and no change of it was applied (all rejected or skipped): shown closed, in neutral colours.</summary>
+    public bool IsDoneNothingApplied => IsDone && SettledAppliedCount == 0 && SettledRejectedCount + SettledSkippedCount > 0;
+
+    /// <summary>Done with at least one change applied: the green banner, border and DONE chip.</summary>
+    public bool IsDoneApplied => IsDone && !IsDoneNothingApplied;
+
+    public const string ClosedChipText = "CLOSED";
+
+    /// <summary>The done banner: how many changes were applied, rejected and skipped.</summary>
+    public string DoneBannerText
+    {
+        get
+        {
+            int applied = SettledAppliedCount, rejected = SettledRejectedCount, skipped = SettledSkippedCount;
+            if (applied + rejected + skipped == 0) return "✓ DESIGN COMPLETED";
+
+            var left = new List<string>(2);
+            if (rejected > 0) left.Add($"{rejected} REJECTED");
+            if (skipped > 0) left.Add($"{skipped} SKIPPED");
+            string leftText = string.Join(" · ", left);
+
+            if (applied == 0) return $"DESIGN CLOSED — NO CHANGE APPLIED ({leftText})";
+            if (left.Count == 0) return applied == 1 ? "✓ DESIGN COMPLETED — THE CHANGE APPLIED" : $"✓ DESIGN COMPLETED — ALL {applied} CHANGES APPLIED";
+            return $"✓ DESIGN COMPLETED — {applied} APPLIED · {leftText}";
+        }
+    }
+
+    public void UpdateSettledCounts(int applied, int rejected, int skipped)
+    {
+        SettledAppliedCount = applied;
+        SettledRejectedCount = rejected;
+        SettledSkippedCount = skipped;
+    }
 
     [GenProp]
     private bool _isDraft;

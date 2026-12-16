@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Configuration;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Llm.Schemas;
@@ -47,10 +46,11 @@ public sealed class WorkspaceDiscoveryPhase
 
     /// <summary>
     /// The discovery call. <paramref name="scopePromptId"/> is its role (a task's by default, a question's for an Ask);
-    /// <paramref name="dispatchPhaseName"/> names the call in telemetry, null for Phase 0's (derived from the schema);
+    /// <paramref name="dispatchPhaseName"/> names the call in telemetry, null for a run's Phase 0 (then the Phase 0 id and name);
     /// <paramref name="scopeExtraPromptIds"/> are prompts added after the role, in order (the errors-pill hint, a Bug
     /// run's), null for none. <paramref name="workspaceRoot"/> keys the outline cache (Cache A) with the profile, so
-    /// another workspace starts afresh.
+    /// another workspace starts afresh. <paramref name="onProgress"/> gets the call's log lines and running token counts
+    /// while it runs (called from the reading loop, in order); null for a caller that shows nothing of it.
     /// </summary>
     public async Task<DiscoveryResult> RequestFilesAsync(
         LedgerSnapshot ledger,
@@ -66,7 +66,8 @@ public sealed class WorkspaceDiscoveryPhase
         string? dispatchPhaseName = null,
         IReadOnlyList<string>? scopeExtraPromptIds = null,
         string? architecturalScope = null,
-        string? workspaceRoot = null)
+        string? workspaceRoot = null,
+        Action<PromptExecutionProgress>? onProgress = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -109,7 +110,6 @@ public sealed class WorkspaceDiscoveryPhase
             runSegment,
             tail,
             effectiveProfile.UsesForcedToolChoice(effectiveEffort),
-            actualCachedTokens: 0,
             phaseId: PipelinePhases.Discovery,
             phaseName: PipelinePhases.DiscoveryName,
             contextChunks: outlineChunks);
@@ -119,6 +119,13 @@ public sealed class WorkspaceDiscoveryPhase
             ? DiscoveryOutlineCacheTracker.Shared.Track(cacheKey, composed.Messages, DateTimeOffset.UtcNow,
                 toolTokens: composed.Composition.Segments.FirstOrDefault(s => s.Id == "T0")?.EstimatedTokens ?? 0)
             : null;
+        // What the composition shows: the expectation the outline tracker gives, and the cache note (its [P0 CACHE] line,
+        // or why Phase 0 cannot cache on this profile).
+        var composition = composed.Composition with { ExpectedCacheableTokens = cacheExpectation?.ExpectedCachedTokens ?? 0 };
+        string? noCacheReason = cacheOutline ? null
+            : effectiveProfile.KeepProxyChats
+                ? "A local proxy has no prompt cache, so Phase 0 is sent whole; only a kept chat reuses context (Phase 2)."
+                : "The outline cache is off for this profile (Cache discovery outline), so Phase 0 is sent whole.";
         string? outlineLayout = arranged == null ? null
             : arranged.Sorted ? "outline sorted"
             : arranged.MovedEntries == 0 ? $"outline as last sent ({arranged.KeptEntries} item(s))"
@@ -168,7 +175,8 @@ public sealed class WorkspaceDiscoveryPhase
                 output: outputSpec,
                 cachedContentName: effectiveCacheKey,
                 ct: ct,
-                phaseName: dispatchPhaseName);
+                phaseName: dispatchPhaseName ?? PipelinePhases.DiscoveryName,
+                phaseId: dispatchPhaseName == null ? PipelinePhases.Discovery : null);
 
             TokenUsageInfo? lastUsage = null;
             while (await result.ProgressReader.WaitToReadAsync(ct))
@@ -178,6 +186,15 @@ public sealed class WorkspaceDiscoveryPhase
                     if (chunk.Usage != null)
                     {
                         lastUsage = chunk.Usage;
+                    }
+
+                    // The call's log lines and running token counts, while it runs: never its text (a requisition is not
+                    // an answer to show) nor its final usage (the result carries the total of every attempt).
+                    var running = chunk.Usage is { IsFinal: false } ? chunk.Usage : null;
+                    if (onProgress != null && (chunk.LogMessage != null || running != null))
+                    {
+                        onProgress(new PromptExecutionProgress(string.Empty, IsFallback: chunk.IsFallback, ActiveProfile: chunk.ActiveProfile,
+                            Usage: running, LogMessage: chunk.LogMessage));
                     }
                 }
             }
@@ -205,7 +222,7 @@ public sealed class WorkspaceDiscoveryPhase
                     Array.Empty<string>(),
                     Array.Empty<string>(),
                     errLog,
-                    composed.Composition,
+                    Noted(composition, cacheLog ?? noCacheReason),
                     usage,
                     Succeeded: false,
                     FailureReason: errMessage,
@@ -225,7 +242,7 @@ public sealed class WorkspaceDiscoveryPhase
                     var files = parsed?.RequiredFiles ?? Array.Empty<string>();
                     var truncationNote = truncated ? " (accepted EOF-truncated requisition after retry)" : string.Empty;
                     var log = $"[{DateTime.Now:HH:mm:ss.fff}] [PHASE 0 HYDRATION] ({effectiveProfile.ProfileName}) Requisitioned {files.Count} files in {sw.Elapsed.TotalSeconds:0.00}s ({parsed?.Intent}){truncationNote}";
-                    return new DiscoveryResult(files, parsed?.UsageSymbols ?? Array.Empty<string>(), log, composed.Composition, usage, Succeeded: true, CacheLog: cacheLog);
+                    return new DiscoveryResult(files, parsed?.UsageSymbols ?? Array.Empty<string>(), log, Noted(composition, cacheLog ?? noCacheReason), usage, Succeeded: true, CacheLog: cacheLog);
                 }
 
                 Serilog.Log.Warning(
@@ -239,13 +256,17 @@ public sealed class WorkspaceDiscoveryPhase
                 Array.Empty<string>(),
                 Array.Empty<string>(),
                 $"[{DateTime.Now:HH:mm:ss.fff}] [PHASE 0 ERROR] Failed to parse workspace file requisition JSON from model response.",
-                composed.Composition,
+                Noted(composition, cacheLog ?? noCacheReason),
                 usage,
                 Succeeded: false,
                 FailureReason: "Failed to deserialize balanced FileRequisitionSchema from model output.",
                 CacheLog: cacheLog);
         }
     }
+
+    private static PromptCompositionRecord Noted(PromptCompositionRecord composition, string? note) =>
+        string.IsNullOrWhiteSpace(note) ? composition
+            : PromptCacheReport.Report(composition with { CacheNote = $"Phase 0 cache: {note.Trim()}" });
 
     /// <summary>The usage of two calls added up (the later call's IsFinal kept); either may be missing.</summary>
     internal static TokenUsageInfo? SumUsage(TokenUsageInfo? total, TokenUsageInfo? next) =>
@@ -256,7 +277,9 @@ public sealed class WorkspaceDiscoveryPhase
             total.OutputTokens + next.OutputTokens,
             total.TotalTokens + next.TotalTokens,
             total.CachedTokens + next.CachedTokens,
-            next.IsFinal);
+            next.IsFinal,
+            total.HeldByChatTokens + next.HeldByChatTokens,
+            next.CallId);
 
     /// <summary>
     /// An explicit empty list (e.g. a task that only creates files) is a valid answer and must outscore a stray fragment
@@ -284,7 +307,7 @@ public sealed class WorkspaceDiscoveryPhase
         if (!tracker.NeedsWarmUp(cacheKey, hash, DateTimeOffset.UtcNow)) return hash;
         try
         {
-            if (!await RunContextWarmUp.SendAsync(client, profile, request, ct, "PHASE 0 WARM-UP").WaitAsync(RunContextWarmUp.MaxWait, ct).ConfigureAwait(false))
+            if (!await RunContextWarmUp.SendAsync(client, profile, request, ct, "PHASE 0 WARM-UP", RunContextWarmUp.Phase0Name).WaitAsync(RunContextWarmUp.MaxWait, ct).ConfigureAwait(false))
             {
                 return null;
             }

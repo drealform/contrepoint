@@ -60,7 +60,8 @@ public sealed class LlmTransportDispatcherContentChunkTests
 
         Assert.False(attempt.Succeeded);
         Assert.IsType<InvalidOperationException>(attempt.LastError);
-        Assert.Contains(progress, p => p.Usage == usage);
+        // Forwarded with the call's id, so a final usage passed on again at completion is counted once.
+        Assert.Contains(progress, p => p.Usage is { CallId: { Length: > 0 } } forwarded && forwarded with { CallId = null } == usage);
     }
 
     [Fact]
@@ -219,6 +220,30 @@ public sealed class LlmTransportDispatcherContentChunkTests
         Assert.Same(progress[^1], closing);
         Assert.Equal("half an ans", closing.ContentSnapshot);
         Assert.Contains(progress, p => p.LogMessage == "[OUTPUT LIMIT] cut"); // the run's log line is still forwarded
+    }
+
+    [Fact]
+    public async Task StreamedSnapshots_AreRebuiltAtMostEvery50Ms_AndTheClosingOneHoldsTheWholeAnswer()
+    {
+        var clock = new ManualTimeProvider();
+        var client = new ChunkClient(
+            new LlmStreamChunk("a"),
+            new LlmStreamChunk("b"),
+            ChunkClient.Run(() => clock.Advance(TimeSpan.FromMilliseconds(50))),
+            new LlmStreamChunk("c"),
+            new LlmStreamChunk("d"),
+            new LlmStreamChunk(null, new TokenUsageInfo(10, 4, 14, 0)));
+
+        var (attempt, progress) = await RunAsync(client, Profile(TimeSpan.FromSeconds(30), clock));
+
+        Assert.True(attempt.Succeeded);
+        string SnapshotOf(string chunk) => progress.Single(p => p.Chunk == chunk).ContentSnapshot;
+        Assert.Equal("a", SnapshotOf("a")); // the first answer text goes out at once
+        Assert.Same(SnapshotOf("a"), SnapshotOf("b")); // within the interval the snapshot is reused, not copied
+        Assert.Equal("abc", SnapshotOf("c"));
+        Assert.Same(SnapshotOf("c"), SnapshotOf("d"));
+        Assert.Equal("abcd", progress[^1].ContentSnapshot);
+        Assert.Equal("abcd", attempt.Content);
     }
 
     [Fact]

@@ -30,9 +30,11 @@ public static class PlanColors
     /// <summary>
     /// A task's status text, coloured by what it means: applied green, failed or rejected red, waiting on the user amber,
     /// running in the task accent, pending and cancelled muted. The same values as the shells' AccentSuccess, AccentDanger,
-    /// AccentWarning and TextMuted. A stale task (decision 43) is loud: danger red.
+    /// AccentWarning and TextMuted. A stale task (decision 43) is loud: danger red. A task whose run changed no file is
+    /// amber, not green: it settled, but the user should check that nothing was the right answer.
     /// </summary>
-    public static string StatusText(PlanTaskStatus status, bool holdsPlan, bool isStale = false) => holdsPlan ? "#E5C07B" : isStale ? "#F14C4C" : status switch
+    public static string StatusText(PlanTaskStatus status, bool holdsPlan, bool isStale = false, bool ranWithoutChanges = false) =>
+        holdsPlan || ranWithoutChanges ? "#E5C07B" : isStale ? "#F14C4C" : status switch
     {
         PlanTaskStatus.Applied => "#4EC9B0",
         PlanTaskStatus.Failed or PlanTaskStatus.Rejected => "#F14C4C",
@@ -46,6 +48,6 @@ public static class PlanColors
     /// card's #EEF2FF) amber and green fall under 2:1. The same hue is darkened as a light status chip's text is
     /// (<see cref="StatusChipColors.ForLightTheme"/>), so it reads on the pale panels.
     /// </summary>
-    public static string StatusTextOnLight(PlanTaskStatus status, bool holdsPlan, bool isStale = false) =>
-        StatusChipColors.ForLightTheme(StatusText(status, holdsPlan, isStale)).Text;
+    public static string StatusTextOnLight(PlanTaskStatus status, bool holdsPlan, bool isStale = false, bool ranWithoutChanges = false) =>
+        StatusChipColors.ForLightTheme(StatusText(status, holdsPlan, isStale, ranWithoutChanges)).Text;
 }

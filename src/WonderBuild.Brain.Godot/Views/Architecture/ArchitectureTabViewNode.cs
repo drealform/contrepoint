@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading;
 using Godot;
+using WonderBuild.Brain.Godot.Common;
 using WonderBuild.Brain.Godot.Themes;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
@@ -641,7 +642,7 @@ public partial class ArchitectureTabViewNode : VBoxContainer
     public override void _UnhandledInput(InputEvent @event)
     {
         if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Xbutton1 } &&
-            IsVisibleInTree() && _viewModel is { CanGoUp: true } vm)
+            IsVisibleInTree() && !ShellInputGate.IsBlocked && _viewModel is { CanGoUp: true } vm)
         {
             vm.GoUp();
             GetViewport().SetInputAsHandled();
@@ -652,7 +653,8 @@ public partial class ArchitectureTabViewNode : VBoxContainer
     {
         var vm = _viewModel;
         if (vm == null || !IsVisibleInTree() || @event is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+        // A modal's focused button leaves Backspace, F2 and Alt+Left unhandled: they must not reach the map behind it.
+        if (ShellInputGate.IsBlocked || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
 
         bool handled = false;
         if (key.Keycode == Key.Escape && !key.AltPressed && !key.CtrlPressed && !key.ShiftPressed)

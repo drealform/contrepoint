@@ -69,6 +69,8 @@ public sealed class StageFailoverExecutor
     /// Asks the gateway to keep each attempt's proxy chat; only a profile with
     /// <see cref="ModelProviderConfig.KeepProxyChats"/> sends it. The package's result carries the handle.
     /// </param>
+    /// <param name="phaseName">Names each attempt's call in telemetry; null names it after the output schema.</param>
+    /// <param name="phaseId">Each attempt's <see cref="WonderBuild.Core.Telemetry.LlmDispatchTelemetry.PhaseId"/>.</param>
     public async IAsyncEnumerable<PromptExecutionProgress> ExecuteStageWithFailoverAsync(
         string stageName,
         IReadOnlyList<LlmChatMessage> messages,
@@ -76,7 +78,9 @@ public sealed class StageFailoverExecutor
         string? reasoningEffort,
         string? cachedContentName,
         [EnumeratorCancellation] CancellationToken ct,
-        bool keepChat = false)
+        bool keepChat = false,
+        string? phaseName = null,
+        string? phaseId = null)
     {
         var currentProfile = _initialProfile;
         var currentClient = _factory.CreateClientForProfile(currentProfile)
@@ -104,7 +108,9 @@ public sealed class StageFailoverExecutor
                 output: output,
                 cachedContentName: cachedContentName,
                 ct: ct,
-                keepChat: keepChat);
+                keepChat: keepChat,
+                phaseName: phaseName,
+                phaseId: phaseId);
 
             while (await stageResult.ProgressReader.WaitToReadAsync(ct))
             {
@@ -176,7 +182,9 @@ public sealed class StageFailoverExecutor
                     output: output,
                     cachedContentName: cachedContentName,
                     ct: ct,
-                    keepChat: keepChat);
+                    keepChat: keepChat,
+                    phaseName: phaseName,
+                    phaseId: phaseId);
 
                 while (await stageResult.ProgressReader.WaitToReadAsync(ct))
                 {

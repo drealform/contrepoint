@@ -164,16 +164,18 @@ public sealed class StagingGraphOrbitController
             ApplyCoordinates(subNode);
         }
 
+        LoadingNodeVertex? coreNode = null;
+        ChangeSetRootVertex? planRoot = null;
         foreach (var v in graph.Vertices)
         {
-            if (v is LoadingNodeVertex { IsCenterCore: true } coreNode)
-            {
-                ApplyCoordinates(coreNode);
-                break;
-            }
+            if (coreNode == null && v is LoadingNodeVertex { IsCenterCore: true } core) coreNode = core;
+            else if (planRoot == null && v is ChangeSetRootVertex root) planRoot = root;
+            if (coreNode != null && planRoot != null) break;
         }
 
-        if (graph.Vertices.OfType<ChangeSetRootVertex>().FirstOrDefault() is { } planRoot)
+        if (coreNode != null) ApplyCoordinates(coreNode);
+
+        if (planRoot != null)
         {
             ApplyPlanRootCoordinates(planRoot);
 
@@ -254,6 +256,12 @@ public sealed class StagingGraphOrbitController
         _simulator.UpdateDrag(mousePos.X, mousePos.Y);
         e.Handled = true;
         return true;
+    }
+
+    /// <summary>The layout lost the mouse without a mouse-up (Alt+Tab, a dialog): the drag ends there.</summary>
+    public void HandleLostMouseCapture(object? source)
+    {
+        if (_simulator.IsDragging && ReferenceEquals(source, _graphLayout)) _simulator.EndDrag();
     }
 
     public bool HandleMouseUp(MouseButtonEventArgs e)

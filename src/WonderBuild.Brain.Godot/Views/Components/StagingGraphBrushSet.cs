@@ -449,7 +449,7 @@ public sealed class StagingGraphBrushSet
 
     private static StagingGraphBrushSet CreateTabulaRasa() => new()
     {
-        // The success chips and the "plan completed" banner: a pale green, as WPF's Tabula Rasa (not the dark default).
+        // The success chips and the "design completed" banner: a pale green, as WPF's Tabula Rasa (not the dark default).
         RecommendedBadgeBackground = H("#DCFCE7"),
         CanvasBackground = H("#F2F4F7"), SurfaceBackground = H("#F8FAFC"), MutationReadyChipBackground = H("#FCE7F3"), FileNodeBorder = H("#475569"), FileNodeTitle = H("#334155"), WarningBadgeBackground = H("#FFEDD5"), WarningBadgeBorder = H("#EA580C"), WarningBadgeIcon = H("#C2410C"), WarningBadgeText = H("#9A3412"), TaskRootBorder = H("#A16207"), MutationReadyBorder = H("#BE185D"), MutationArmedBorder = H("#0284C7"), TaskStripAxis = H("#94A3B8"), TaskStripAccent = H("#0284C7"), TaskStripGlow = H("#0284C7"), TaskStripFailed = H("#DC2626"), TaskStripLabel = H("#64748B"), TaskStripLabelSeparator = H("#94A3B8"), TaskStripLabelSelected = H("#0F172A"), TaskStripLabelHover = H("#334155"), ScopeBadgeCreateBorder = H("#16A34A"), ScopeBadgeCreateText = H("#15803D"), ScopeBadgeDeleteBorder = H("#DC2626"), ScopeBadgeDeleteText = H("#B91C1C"), TitleBarBackground = H("#E5E7EB"), PanelBackground = H("#F1F5F9"), ControlDarkBackground = H("#E2E8F0"),
         BrassMuted = H("#8C6D37"), BrassBright = H("#A17A34"), GoldSolar = H("#B45309"), Starlight = H("#92400E"),

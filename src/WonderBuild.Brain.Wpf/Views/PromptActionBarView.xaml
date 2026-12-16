@@ -1,6 +1,7 @@
 <UserControl x:Class="WonderBuild.Brain.Wpf.Views.PromptActionBarView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
@@ -234,7 +235,7 @@
                 </ToggleButton>
 
                 <!-- Pinned card: stays until a click outside or Esc; Left, Right and End step through the prompts -->
-                <Popup IsOpen="{Binding IsChecked, ElementName=ContextWindowToggle, Mode=TwoWay}"
+                <Popup IsOpen="{Binding IsChecked, ElementName=ContextWindowToggle, Mode=TwoWay}" common:PopupToggleGuard.IsEnabled="True"
                        StaysOpen="False"
                        AllowsTransparency="True"
                        PlacementTarget="{Binding ElementName=ContextWindowToggle}"

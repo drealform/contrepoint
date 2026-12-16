@@ -26,6 +26,14 @@ namespace WonderBuild.Brain.Godot.Views;
 public partial class StagingGraphViewNode : Control
 {
     private const float MinZoom = (float)ViewportGeometryHelper.DefaultMinZoom;
+    // Fit zooms out below 25% so a large graph or map fits, but not below 10%: cards are unreadable further out, and
+    // content too wide even at that is for the user to rearrange. The wheel then zooms out to where Fit went (never
+    // further), and to 25% when the content fits at that.
+    private const float MinFitZoom = 0.10f;
+    private float _fitZoom = MinZoom;
+    private float LowestZoom => Math.Min(MinZoom, _fitZoom);
+    // Between the content Fit places and the zoom bar over the bottom of the canvas.
+    private const float HudFitGap = 8f;
     private const float MaxZoom = (float)ViewportGeometryHelper.DefaultMaxZoom;
     private const float ZoomStep = (float)ViewportGeometryHelper.DefaultZoomStep;
     private const int FooterButtonHeight = 30;
@@ -56,6 +64,10 @@ public partial class StagingGraphViewNode : Control
     // Their measured sizes: a rebuild lays them out at those, so they stay where they were instead of jumping from the
     // estimated place to the measured one a frame later.
     private Dictionary<IStagingVertex, Vector2> _lastMeasured = new();
+    // The same for Architecture cards, by kind and node id (ArchKey): each redraw of the map builds new vertices for the
+    // same cards, so by reference every card was new and the whole map popped in on a model, effort or scope change.
+    private HashSet<string> _lastMountedArch = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, Vector2> _lastMeasuredArch = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>When a change was last applied (engine ticks, ms): a task done right after it ends in Cathode Ray Sunshine.</summary>
     private ulong _lastAppliedMs;

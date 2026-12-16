@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageIndexStatusPayload } from '../ipc/types';
 import { logger } from '../core/logger';
+import { findWorkspaceFiles } from './workspaceFiles';
 
 /**
  * A per-file outline works even when the C# extension has loaded no project (it then outlines each file on its own), but
@@ -32,7 +33,7 @@ type ProbeResult = 'loaded' | 'notLoaded' | 'unknown';
  * projects a type could be probed in; a project without one is left out of both counts.
  */
 export async function checkCSharpProjectIndex(): Promise<LanguageIndexStatusPayload | null> {
-  const found = await vscode.workspace.findFiles('**/*.csproj', EXCLUDE, MAX_PROJECTS);
+  const found = await findWorkspaceFiles('**/*.csproj', EXCLUDE, MAX_PROJECTS);
   if (!found || found.length === 0) return null;
   // INVARIANT: only the opened solution's projects are probed: the C# extension never loads the others, and they would
   // be reported as not loaded for good (4 of the e2e worktree's 28 projects are outside its solution).
@@ -41,7 +42,7 @@ export async function checkCSharpProjectIndex(): Promise<LanguageIndexStatusPayl
   if (projects.length === 0) return null;
 
   const projectDirs = projects.map((p) => normalize(path.dirname(p.fsPath)));
-  const sources = groupByProject(await vscode.workspace.findFiles('**/*.cs', EXCLUDE, MAX_SOURCES) ?? [], projectDirs);
+  const sources = groupByProject(await findWorkspaceFiles('**/*.cs', EXCLUDE, MAX_SOURCES) ?? [], projectDirs);
 
   let probed = 0;
   const unloaded: string[] = [];
@@ -69,7 +70,7 @@ async function solutionProjects(): Promise<Set<string> | null> {
   if (configured && configured !== 'disable') {
     solutions = [path.isAbsolute(configured) ? vscode.Uri.file(configured) : vscode.Uri.file(path.join(root.fsPath, configured))];
   } else {
-    const found = await vscode.workspace.findFiles('**/*.{sln,slnx}', EXCLUDE, MAX_SOLUTIONS) ?? [];
+    const found = await findWorkspaceFiles('**/*.{sln,slnx}', EXCLUDE, MAX_SOLUTIONS) ?? [];
     const atRoot = found.filter((uri) => normalize(path.dirname(uri.fsPath)) === normalize(root.fsPath));
     solutions = atRoot.length > 0 ? atRoot : found;
   }

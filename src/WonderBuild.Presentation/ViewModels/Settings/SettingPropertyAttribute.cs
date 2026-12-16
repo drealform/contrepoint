@@ -24,6 +24,9 @@ public sealed class SettingPropertyAttribute : Attribute
     /// </summary>
     public string? NoteSource { get; set; }
 
+    /// <summary>Shown only on Linux: a setting that changes nothing on Windows or macOS is left out there.</summary>
+    public bool LinuxOnly { get; set; }
+
     public SettingPropertyAttribute(string? displayName = null)
     {
         DisplayName = displayName;

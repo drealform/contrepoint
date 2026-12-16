@@ -16,8 +16,9 @@ public class HostEditorProfilesTests
     [InlineData("vscodium", "vscodium")]
     [InlineData("visualstudio", "visualstudio")]
     [InlineData("rider", "rider")]
+    [InlineData("neovim", "neovim")]
     [InlineData(null, "vscode-family")]
-    [InlineData("neovim", "vscode-family")]
+    [InlineData("emacs", "vscode-family")]
     public void For_PicksTheEditorsProfile_AndTheVsCodeFamilyWhenUnknown(string? hostKind, string expected)
     {
         Assert.Equal(expected, HostEditorProfiles.For(hostKind).HostKind);
@@ -39,8 +40,29 @@ public class HostEditorProfilesTests
         [200] = (100, "Code"),
         [300] = (200, "Code"),
         [400] = (401, "Code"),
-        [401] = (400, "Code")
+        [401] = (400, "Code"),
+        // Windows Terminal (500) -> OpenConsole (510) -> pwsh (520) -> nvim (530, where the plugin runs).
+        [500] = (10, "WindowsTerminal"),
+        [510] = (500, "OpenConsole"),
+        [520] = (510, "pwsh"),
+        [530] = (520, "nvim"),
+        // Neovide (600) -> nvim (610).
+        [600] = (10, "neovide"),
+        [610] = (600, "nvim")
     };
+
+    [Fact]
+    public void ProcessFamily_ForNeovim_ClimbsPastTheShellsToTheTerminal_AndStopsAboveIt()
+    {
+        Assert.Equal(new[] { 500, 510, 530 }, FamilyOf(530, HostEditorProfiles.Neovim).Order());
+        Assert.Equal(new[] { 600, 610 }, FamilyOf(610, HostEditorProfiles.Neovim).Order());
+    }
+
+    [Fact]
+    public void ProcessFamily_ForOtherEditors_StillStopsAtTheShell()
+    {
+        Assert.Equal(new[] { 530 }, FamilyOf(530, HostEditorProfiles.VsCode).Order());
+    }
 
     private static IReadOnlySet<int> FamilyOf(int pid, HostEditorProfile profile) =>
         HostEditorProfiles.ProcessFamily(

@@ -263,7 +263,7 @@
 
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Temperature" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.14}" Margin="0,0,0,4"/>
-                            <TextBox AutomationProperties.AutomationId="Settings.Temperature" Text="{Binding Temperature, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox AutomationProperties.AutomationId="Settings.Temperature" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Temperature, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
                         </StackPanel>
                     </Grid>
 
@@ -339,20 +339,20 @@
                         <TextBlock Grid.Row="0" Grid.Column="4" Text="Danger"/>
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Hydration (Phase 0)"/>
-                        <TextBox Grid.Row="1" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase0Warning" Text="{Binding Phase0LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBox Grid.Row="1" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase0Danger" Text="{Binding Phase0LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="1" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase0Warning" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase0LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
+                        <TextBox Grid.Row="1" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase0Danger" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase0LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Design (Phase 1)"/>
-                        <TextBox Grid.Row="2" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase1Warning" Text="{Binding Phase1LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBox Grid.Row="2" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase1Danger" Text="{Binding Phase1LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="2" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase1Warning" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase1LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
+                        <TextBox Grid.Row="2" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase1Danger" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase1LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Coding (Phase 2)"/>
-                        <TextBox Grid.Row="3" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase2Warning" Text="{Binding Phase2LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBox Grid.Row="3" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase2Danger" Text="{Binding Phase2LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="3" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.Phase2Warning" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase2LatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
+                        <TextBox Grid.Row="3" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.Phase2Danger" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding Phase2LatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
 
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Asks and other calls"/>
-                        <TextBox Grid.Row="4" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.GeneralWarning" Text="{Binding GeneralLatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBox Grid.Row="4" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.GeneralDanger" Text="{Binding GeneralLatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBox Grid.Row="4" Grid.Column="2" AutomationProperties.AutomationId="Settings.Latency.GeneralWarning" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding GeneralLatencyWarningSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
+                        <TextBox Grid.Row="4" Grid.Column="4" AutomationProperties.AutomationId="Settings.Latency.GeneralDanger" helpers:DecimalTextBox.IsEnabled="True" Text="{Binding GeneralLatencyDangerSeconds, Mode=TwoWay, UpdateSourceTrigger=Explicit, Converter={x:Static helpers:DecimalInputConverter.Instance}}"/>
                     </Grid>
                     </StackPanel>
                     </Expander>

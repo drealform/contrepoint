@@ -1,4 +1,6 @@
 #nullable enable
+using WonderBuild.Core.Ipc;
+using WonderBuild.Presentation.Common.Interop;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
 using WonderBuild.Presentation.Staging.Services;
@@ -18,8 +20,10 @@ public sealed class StagingActions
     private readonly ICueSoundPlayer? _cueSounds;
     private readonly Action<MutationVertex>? _directlyApplied;
     private readonly IUserSettingsSource _settings;
+    private readonly Func<EditorKeys?>? _editorKeys;
 
     /// <param name="directlyApplied">Hears each change a direct apply wrote (what "Show last applied" shows).</param>
+    /// <param name="editorKeys">The attached editor's keys for the hints; null, or keys it does not name, mean the OS's usual keys.</param>
     public StagingActions(
         TaskStagingSession session,
         StagingStatus status,
@@ -27,8 +31,10 @@ public sealed class StagingActions
         IUiDispatcher dispatcher,
         IUserSettingsSource settings,
         ICueSoundPlayer? cueSounds,
-        Action<MutationVertex>? directlyApplied = null)
+        Action<MutationVertex>? directlyApplied = null,
+        Func<EditorKeys?>? editorKeys = null)
     {
+        _editorKeys = editorKeys;
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _session = session;
         _status = status;
@@ -46,15 +52,16 @@ public sealed class StagingActions
 
         if (!await _session.Engine.ArmAsync(id, bringEditorForward))
         {
-            // The editor refused because the code changed since: the engine holds its reason on the conflict.
-            if (_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason })
-            {
-                _status.Report($"[CONFLICT] '{node.TargetSymbol}': {reason}");
-            }
-            else if (_session.Engine.LocateFailureReason(id) is { } notFound)
+            // INVARIANT: this arm's own reason comes first; a Conflict state may be left from an earlier refusal.
+            if (_session.Engine.LocateFailureReason(id) is { } notFound)
             {
                 // The editor found nothing to arm (the anchor is gone): said where Peek says it, with the editor's reason.
                 _status.Report("WARN", $"Could not locate '{node.TargetSymbol}' in {Path.GetFileName(node.FilePath)}: {notFound}");
+            }
+            else if (_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason })
+            {
+                // The editor refused because the code changed since: the engine holds its reason on the conflict.
+                _status.Report($"[CONFLICT] '{node.TargetSymbol}': {reason}");
             }
             else
             {
@@ -252,15 +259,18 @@ public sealed class StagingActions
         return node;
     }
 
-    private static string WhatToDoNext(MutationVertex node) => node.Action switch
+    /// <summary>What the user does next in the editor: the action in words, the editor's keys for it in brackets.</summary>
+    private string WhatToDoNext(MutationVertex node) => WhatToDoNext(node.Action, node.ReplacementCode, EditorKeyHints.For(_editorKeys));
+
+    internal static string WhatToDoNext(MutationAction action, string? replacementCode, EditorKeyHints keys) => action switch
     {
         MutationAction.DeleteFile => "DELETE FILE: confirm 'Move to Trash' in the prompt.",
-        MutationAction.CreateFile when string.IsNullOrWhiteSpace(node.ReplacementCode) => "Empty file created; nothing to paste (clipboard unchanged).",
-        MutationAction.CreateFile => "New file initialized. Press Ctrl+V then Ctrl+S.",
-        MutationAction.ReplaceFile => "Full file selected & armed. Press Ctrl+V to replace the whole file.",
-        MutationAction.DeleteBlock or MutationAction.DeleteSymbol => "DELETE: press Delete to remove the highlighted code, then Ctrl+S. Do not paste (clipboard unchanged).",
-        MutationAction.InsertBefore => "Insertion line selected & armed. Press Ctrl+V to insert before anchor.",
-        _ => "Anchor focused & armed. Press Ctrl+V to apply."
+        MutationAction.CreateFile when string.IsNullOrWhiteSpace(replacementCode) => "Empty file created; nothing to paste (clipboard unchanged).",
+        MutationAction.CreateFile => $"New file initialized. Paste, then save ({keys.Paste}, then {keys.Save}).",
+        MutationAction.ReplaceFile => $"Full file selected & armed. Paste to replace the whole file ({keys.Paste}).",
+        MutationAction.DeleteBlock or MutationAction.DeleteSymbol => $"DELETE: delete the highlighted code, then save ({keys.Delete}, then {keys.Save}). Do not paste (clipboard unchanged).",
+        MutationAction.InsertBefore => $"Insertion line selected & armed. Paste to insert before anchor ({keys.Paste}).",
+        _ => $"Anchor focused & armed. Paste to apply ({keys.Paste})."
     };
 
     private static string FailureReason(MutationVertex node) =>

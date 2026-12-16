@@ -80,6 +80,27 @@ public sealed class MultiSessionStagingTests
     }
 
     [Fact]
+    public void The_limit_setting_decides_the_hold_and_follows_a_change_of_the_setting()
+    {
+        bool limitOn = true;
+        using var decorator = new DirectApplyLimitDecorator(new DirectApplyGate(() => DateTime.UtcNow), new ImmediateUiDispatcher(), () => limitOn);
+        var session = new TaskStagingSessionFactory(new FakeMutationStagingDispatcher()).Create();
+        var change = new MutationVertex { Id = "m1", ChallengeLevel = "high" };
+        session.ChangeSet = Moderate();
+        session.Queue.SetActiveQueue(new[] { change });
+
+        decorator.Decorate(session);
+        Assert.True(change.DirectApplyLimited);
+        Assert.True(change.RequiresHoldToApply);
+
+        limitOn = false; // the user turns Limit Direct Apply off: a settings change redecorates
+        decorator.Decorate(session);
+        Assert.False(change.DirectApplyLimited);
+        Assert.False(change.RequiresHoldToApply);
+        Assert.Null(change.DirectApplyBlockedReason);
+    }
+
+    [Fact]
     public void A_session_is_found_by_its_latest_run_and_the_newest_by_plan_task()
     {
         var sessions = Sessions();

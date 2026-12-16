@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using Serilog;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common.Interop;
@@ -185,6 +186,9 @@ public sealed class GodotHostDockingService : IHostDockingService
 
     public void FocusHost()
     {
+        HostEditorProfile revealProfile;
+        lock (_windowGate) revealProfile = _hostProfile;
+        EditorTabReveal.AfterFocus(_peripheral, revealProfile);
         if (OperatingSystem.IsWindows())
         {
             FocusHostWindows();
@@ -294,7 +298,13 @@ public sealed class GodotHostDockingService : IHostDockingService
         if (focused) return;
 
         // GNOME on Wayland lets no app raise another's window, and stock VS Code takes no activation token: the app
-        // steps aside instead, so the desktop gives the focus to the window below it, normally the editor.
+        // steps aside instead, so the desktop gives the focus to the window below it, normally the editor. Unless the
+        // user turned that off (Settings › General › Minimize to Show the Editor): then they switch to the editor.
+        if (!UserSettingsManager.Instance.Current.MinimizeToShowEditor)
+        {
+            Log.Information("[GodotHostDocking] The desktop does not let the app bring the editor forward; the app stays in front (Minimize to Show the Editor is off).");
+            return;
+        }
         Callable.From(() => StepAside(forPaste)).CallDeferred();
     }
 
@@ -320,7 +330,7 @@ public sealed class GodotHostDockingService : IHostDockingService
                 window.GetTree()?.CreateTimer(0.5).Connect(SceneTreeTimer.SignalName.Timeout, Callable.From(() => _notifyIfUnfocused(
                     forPaste ? "Paste the change in your editor" : "The code is open in your editor",
                     "This desktop does not let Contrepoint bring the editor forward, so the app stepped aside. If the editor is not in front, click it"
-                        + (forPaste ? ", then press Ctrl+V." : "."))));
+                        + (forPaste ? $", then paste ({EditorKeyHints.For(() => _peripheral.HostInfo.Keys).Paste})." : "."))));
             }
         }
         catch (Exception ex)

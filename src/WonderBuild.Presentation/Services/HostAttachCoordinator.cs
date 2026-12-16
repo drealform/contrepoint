@@ -107,6 +107,12 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
     private BrainControlStatus GetStatus() =>
         new(_target.IsConnected, _target.ConnectedPipeName, _target.WorkspaceName);
 
+    /// <summary>
+    /// An editor asks for this app as a window does through the control pipe: an editor session of the in-app host
+    /// (<see cref="InAppEditorHosts"/>).
+    /// </summary>
+    public void RequestAttach(BrainAttachRequest request) => OnAttachRequested(request);
+
     private void OnAttachRequested(BrainAttachRequest request)
     {
         var reason = request.Reason == BrainControlProtocol.ReasonCommand ? HostAttachReason.Command : HostAttachReason.Startup;

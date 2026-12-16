@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace WonderBuild.Presentation.Architecture;
 
@@ -33,4 +34,16 @@ internal sealed class ArchTokenEstimates
     }
 
     public void Clear() => _entries.Clear();
+
+    /// <summary>Drops the estimates built from a symbol map: a new map makes them stale, and they must not keep the old one alive.</summary>
+    public void ForgetMapped()
+    {
+        foreach (var key in _entries.Where(e => e.Value.Map != null).Select(e => e.Key).ToList())
+        {
+            _entries.Remove(key);
+        }
+    }
+
+    /// <summary>An estimate holds <paramref name="map"/> (test hook).</summary>
+    internal bool Holds(object map) => _entries.Values.Any(e => ReferenceEquals(e.Map, map));
 }

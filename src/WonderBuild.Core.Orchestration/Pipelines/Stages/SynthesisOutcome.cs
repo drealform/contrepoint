@@ -34,6 +34,8 @@ internal sealed class SynthesisOutcome
     public string? PlannedCallers { get; set; }
     /// <summary>TargetId → its review warning about callers outside the plan.</summary>
     public Dictionary<string, string> CallerWarnings { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>TargetId → its review warning about a file it asked for that the workspace does not have.</summary>
+    public Dictionary<string, string> MissingFileWarnings { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Phase 2's running time, from the start of the stage.</summary>
     public Stopwatch Duration { get; }
 

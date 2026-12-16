@@ -30,6 +30,7 @@ public sealed class ModelOutputRecordingTests
         Assert.Null(ModelOutputRecording.JsonRepair("s", "{\"a\":1}"));
         Assert.Equal(ToolAdjustmentKind.Format, ModelOutputRecording.QuotesHealed("s", "<A x=\"\"1\"\"/>", "<A x=\"1\"/>", "t")!.Kind);
         Assert.Null(ModelOutputRecording.QuotesHealed("s", "  same ", "same", "t"));
+        Assert.Null(ModelOutputRecording.QuotesHealed("s", "\n    void M() =>\n        X();\n", "    void M() =>\n        X();", "t"));
     }
 
     [Fact]

@@ -36,6 +36,7 @@ public static class HoldDirectApplyBehavior
             element.LostMouseCapture -= OnLostMouseCapture;
             element.PreviewKeyDown -= OnPreviewKeyDown;
             element.PreviewKeyUp -= OnPreviewKeyUp;
+            element.LostKeyboardFocus -= OnLostKeyboardFocus;
         }
 
         if (e.NewValue != null)
@@ -46,6 +47,7 @@ public static class HoldDirectApplyBehavior
             element.LostMouseCapture += OnLostMouseCapture;
             element.PreviewKeyDown += OnPreviewKeyDown;
             element.PreviewKeyUp += OnPreviewKeyUp;
+            element.LostKeyboardFocus += OnLostKeyboardFocus;
         }
     }
 
@@ -87,6 +89,13 @@ public static class HoldDirectApplyBehavior
         if (sender is not UIElement element) return;
         CancelForTarget(GetTarget(element));
         e.Handled = true;
+    }
+
+    // A Space/Enter hold whose key-up goes elsewhere (Alt+Tab, focus moved mid-hold) must not go on to apply the change.
+    private static void OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not UIElement element) return;
+        CancelForTarget(GetTarget(element));
     }
 
     private static void BeginForTarget(object? target)

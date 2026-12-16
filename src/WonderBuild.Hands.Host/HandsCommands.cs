@@ -24,10 +24,14 @@ public sealed class HandsCommands : IDisposable
     /// <summary>The protocol revision (HandsProtocol.Version in the Brain).</summary>
     public const int ProtocolVersion = 1;
 
+    /// <summary>Brings the editor's own tab or pane forward (editors that implement <see cref="IEditorReveal"/>).</summary>
+    public const string RevealMethod = "editor/reveal";
+
     private readonly IEditorHost _editor;
     private readonly CoreLocator _locator;
     private readonly WorkspaceFiles _files;
     private readonly HostCapabilities _capabilities;
+    private readonly EditorKeys? _keys;
     private readonly EditCommands _edits;
     private readonly SymbolMap _symbolMap;
     private readonly ReferenceExcerpts _references;
@@ -37,9 +41,10 @@ public sealed class HandsCommands : IDisposable
     private readonly DirtyFilesWatch _dirtyFiles;
     private readonly Action<string> _log;
 
-    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null, TimeSpan? dirtyFilesDebounce = null)
+    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null, TimeSpan? dirtyFilesDebounce = null, EditorKeys? keys = null)
     {
         _editor = editor;
+        _keys = keys;
         _locator = locator;
         _files = new WorkspaceFiles(editor);
         _capabilities = capabilities;
@@ -51,12 +56,8 @@ public sealed class HandsCommands : IDisposable
         _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
         _dirtyFiles = new DirtyFilesWatch(editor, (method, payload) => Notify(method, payload), dirtyFilesDebounce);
-        Tracker = new MutationTracker(editor, locator, (method, payload) =>
-        {
-            Notify(method, payload);
-            // As VS Code Hands does: once a change is applied, the Brain comes to the front for the next step.
-            if (method == MutationTracker.StatusChanged) Notify("window/focusBrain", new { });
-        }, write);
+        // The tracker asks for the Brain window itself, only after a saved paste (MutationTracker.Complete).
+        Tracker = new MutationTracker(editor, locator, (method, payload) => Notify(method, payload), write);
         _edits = new EditCommands(editor, locator, _files, Tracker, write, editQueue);
     }
 
@@ -103,6 +104,15 @@ public sealed class HandsCommands : IDisposable
     {
         var router = CreateWorkspaceRouter();
         _edits.Register(router);
+        if (_editor is IEditorReveal reveal)
+        {
+            // The app raised the window that holds the editor; the plugin brings its own tab or pane forward in it.
+            router.Register(RevealMethod, async (p, ct) =>
+            {
+                int deadline = p.Get("deadlineMs") is { ValueKind: JsonValueKind.Number } d && d.TryGetInt32(out int ms) && ms is > 0 and <= 60_000 ? ms : 2_000;
+                return await reveal.RevealAsync(deadline, ct).ConfigureAwait(false);
+            });
+        }
         if (ReloadWindow is { } reload)
         {
             router.Register("window/reload", async (p, ct) => await reload(p.OptionalBool("discardUnsaved"), ct).ConfigureAwait(false));
@@ -160,10 +170,14 @@ public sealed class HandsCommands : IDisposable
     /// </summary>
     public Func<bool, CancellationToken, Task<object>>? ReloadWindow { get; set; }
 
+    // The reference-rules notice is logged once per editor connection, not on every symbol map.
+    private int _referenceRulesNoted;
+
     private async Task<object?> GetSymbolMapAsync(RpcParams p, CancellationToken ct)
     {
         int maxFiles = p.Get("maxFiles") is { ValueKind: JsonValueKind.Number } m && m.TryGetInt32(out int n) && n > 0 ? n : SymbolMap.DefaultMaxFiles;
-        if (p.Get("activeReferenceRuleIds") is { ValueKind: JsonValueKind.Array } rules && rules.GetArrayLength() > 0)
+        if (p.Get("activeReferenceRuleIds") is { ValueKind: JsonValueKind.Array } rules && rules.GetArrayLength() > 0
+            && Interlocked.Exchange(ref _referenceRulesNoted, 1) == 0)
         {
             _log("Reference rules (.contrepoint/references.json) are not applied by this Hands yet; outlines carry no reference hints.");
         }
@@ -236,7 +250,7 @@ public sealed class HandsCommands : IDisposable
         var id = _editor.Identity;
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
         return new HostInfoPayload(id.HostKind, id.HostName, id.HostVersion, id.HandsVersion, ProtocolVersion, id.Pid,
-            workspace.Name, workspace.Roots, _capabilities);
+            workspace.Name, workspace.Roots, _capabilities, _keys);
     }
 
     /// <summary>The app's host/getInfo parameters (all optional); null when it sent none.</summary>

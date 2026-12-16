@@ -65,42 +65,22 @@ public class PromptLayoutComposerTests
     }
 
     [Fact]
-    public void Compose_ExpectedCacheableTokens_RunToTheLastMarkedContextChunk()
+    public void Compose_LeavesTheCacheFiguresToTheFinishedCalls()
     {
         var ledger = new LedgerSnapshot(L0_SystemInstruction: "System instruction.", L1_WorkspaceKnowledge: "Workspace knowledge.");
         var tail = new PhaseTail(UserPrompt: "Do the work", OutputDirective: "ROLE: Answer.");
-        const string first = "first chunk of the run context";
-        const string second = "second chunk of the run context, somewhat longer";
-        const string third = "third chunk, after the last marker";
+        var parts = new[] { "first chunk of the run context", "second chunk of the run context" };
 
-        int Expected(ContextChunks? chunks) => PromptLayoutComposer
-            .Compose(ledger, new RunSegment(R0_BaseContext: $"{first}\n{second}\n{third}"), tail, contextChunks: chunks)
-            .Composition.ExpectedCacheableTokens;
+        var composition = PromptLayoutComposer
+            .Compose(ledger, new RunSegment(R0_BaseContext: string.Join("\n", parts)), tail, contextChunks: new ContextChunks(parts))
+            .Composition;
 
-        int prefixOnly = Expected(null);
-        int firstTokens = TokenEstimator.EstimateTokens(first);
-        int secondTokens = TokenEstimator.EstimateTokens(second);
-        int thirdTokens = TokenEstimator.EstimateTokens(third);
-        var parts = new[] { first, second, third };
-
-        Assert.Equal(prefixOnly + firstTokens + secondTokens + thirdTokens, Expected(new ContextChunks(parts)));
-        // The second chunk's marker caches the unmarked first chunk before it; the third follows the last marker.
-        Assert.Equal(prefixOnly + firstTokens + secondTokens, Expected(new ContextChunks(parts, Marked: new[] { false, true, false })));
-        Assert.Equal(prefixOnly, Expected(new ContextChunks(parts, Marked: new[] { false, false, false })));
-    }
-
-    [Fact]
-    public void Compose_ExpectedCacheableTokens_CountARunSegmentKeptInCacheParts()
-    {
-        var ledger = new LedgerSnapshot(L0_SystemInstruction: "System instruction.", L1_WorkspaceKnowledge: "Workspace knowledge.");
-        var tail = new PhaseTail(UserPrompt: "Do the work", OutputDirective: "ROLE: Answer.");
-        const string context = "hydrated files and outline of the run";
-
-        int whole = PromptLayoutComposer.Compose(ledger, new RunSegment(R0_BaseContext: context), tail).Composition.ExpectedCacheableTokens;
-        int inParts = PromptLayoutComposer.Compose(ledger, new RunSegment(R0_BaseContext: context, CacheParts: new[] { context }), tail)
-            .Composition.ExpectedCacheableTokens;
-
-        Assert.Equal(whole + TokenEstimator.EstimateTokens(context), inParts);
+        // No provider's cache is predicted here: the figures come from the calls (PromptCacheReport).
+        Assert.Equal(0, composition.ExpectedCacheableTokens);
+        Assert.Equal(0, composition.Calls);
+        Assert.Equal("Awaiting the call", composition.CacheVerdict);
+        Assert.All(composition.Segments.Where(seg => seg.EstimatedTokens > 0),
+            seg => Assert.Equal(PromptCacheReport.AwaitingStatus, seg.CacheStatus));
     }
 
     [Fact]
@@ -158,38 +138,6 @@ public class PromptLayoutComposerTests
         double totalPercent = composed.Composition.Segments.Sum(s => s.PercentOfTotal);
         Assert.InRange(totalPercent, 99.5, 100.5);
         Assert.All(composed.Composition.Segments, s => Assert.InRange(s.PercentOfTotal, 0.0, 100.0));
-    }
-
-    [Fact]
-    public void EvaluateCacheVerdict_ReturnsCorrectVerdicts()
-    {
-        var tracker = new WonderBuild.Core.Llm.PromptCache.PromptCacheLedger();
-
-        // 1. Below 1024 tokens without actual cache hit
-        var (verdictLow, _, isHitLow) = PromptLayoutComposer.EvaluateCacheVerdict("hash123", expectedCacheTokens: 500, actualCachedTokens: 0, isResponseReceived: true, tracker: tracker);
-        Assert.False(isHitLow);
-        Assert.Contains("BELOW PROVIDER CACHE THRESHOLD", verdictLow);
-
-        // 2. Active Cache Hit
-        var (verdictHit, _, isHit) = PromptLayoutComposer.EvaluateCacheVerdict("hash123", expectedCacheTokens: 2000, actualCachedTokens: 1800, isResponseReceived: true, tracker: tracker);
-        Assert.True(isHit);
-        Assert.Contains("ACTIVE CACHE HIT", verdictHit);
-
-        // 3. First time seeing hash >= 1024 -> Warming
-        var (verdictWarming, _, isHitWarming) = PromptLayoutComposer.EvaluateCacheVerdict("new_hash_456", expectedCacheTokens: 2500, actualCachedTokens: 0, isResponseReceived: true, tracker: tracker);
-        Assert.False(isHitWarming);
-        Assert.Contains("CACHE WARMING", verdictWarming);
-
-        // 4. Commit hash, then compose next prompt (isResponseReceived = false) -> Awaiting Response
-        tracker.CommitSessionPrefixHash("new_hash_456");
-        var (verdictAwaiting, _, isHitAwaiting) = PromptLayoutComposer.EvaluateCacheVerdict("new_hash_456", expectedCacheTokens: 2500, actualCachedTokens: 0, isResponseReceived: false, tracker: tracker);
-        Assert.False(isHitAwaiting);
-        Assert.Contains("Awaiting Response", verdictAwaiting);
-
-        // 5. Subsequent request with committed hash finishes with 0 tokens -> Miss / Evicted
-        var (verdictEvicted, _, isHitEvicted) = PromptLayoutComposer.EvaluateCacheVerdict("new_hash_456", expectedCacheTokens: 2500, actualCachedTokens: 0, isResponseReceived: true, tracker: tracker);
-        Assert.False(isHitEvicted);
-        Assert.Contains("CACHE MISS / EVICTED", verdictEvicted);
     }
 
     [Fact]
@@ -299,7 +247,6 @@ public class PromptLayoutComposerTests
             new RunSegment(R0_BaseContext: string.Empty),
             new PhaseTail(UserPrompt: "Generate code", OutputSpec: OrchestrationToolSpecs.SubmitChangeSet(TestPrompts.Catalog)),
             supportsForcedTools: false,
-            actualCachedTokens: 0,
             phaseId: "Phase 1",
             phaseName: "Architectural Planning",
             sendJsonSchemaInPrompt: sendJsonSchemaInPrompt);
@@ -316,12 +263,9 @@ public class PromptLayoutComposerTests
     [Fact]
     public void TaskAndAsk_ShareIdentical_SessionPrefixHashAndBreakpoint()
     {
-        var ledgerTracker = new PromptCacheLedger();
-
         var ledger = new LedgerSnapshot(
             L0_SystemInstruction: SampleSystem,
-            L1_WorkspaceKnowledge: SampleKnowledge,
-            HashTracker: ledgerTracker
+            L1_WorkspaceKnowledge: SampleKnowledge
         );
 
         var runSegment = new RunSegment(
@@ -340,7 +284,6 @@ public class PromptLayoutComposerTests
             runSegment,
             taskTail,
             supportsForcedTools: true,
-            actualCachedTokens: 0,
             phaseId: "Phase 1",
             phaseName: "Task Planning"
         );
@@ -357,7 +300,6 @@ public class PromptLayoutComposerTests
             runSegment,
             askTail,
             supportsForcedTools: true,
-            actualCachedTokens: 0,
             phaseId: "Ask",
             phaseName: "Ask: Consultation"
         );
@@ -365,7 +307,6 @@ public class PromptLayoutComposerTests
         // Assert: Session Prefix Hash and Bytes are byte-for-byte identical
         Assert.Equal(taskComposed.Proof.SessionPrefixHash, askComposed.Proof.SessionPrefixHash);
         Assert.Equal(taskComposed.Proof.SessionPrefixBytes, askComposed.Proof.SessionPrefixBytes);
-        Assert.Equal(taskComposed.Composition.ExpectedCacheableTokens, askComposed.Composition.ExpectedCacheableTokens);
 
         // Assert: Message array lengths and cache breakpoints match exactly
         Assert.Equal(taskComposed.Messages.Count, askComposed.Messages.Count);
@@ -373,37 +314,5 @@ public class PromptLayoutComposerTests
         Assert.True(askComposed.Messages[1].IsCacheBreakpoint);
         Assert.Equal(taskComposed.Messages[0].Content, askComposed.Messages[0].Content);
         Assert.Equal(taskComposed.Messages[1].Content, askComposed.Messages[1].Content);
-    }
-
-    [Fact]
-    public void EvaluateCacheVerdict_RecognizesHit_AndCommitsHash()
-    {
-        var ledgerTracker = new PromptCacheLedger();
-        string testHash = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855";
-
-        // Pre-response evaluation (cache warming)
-        var preResult = PromptLayoutComposer.EvaluateCacheVerdict(
-            testHash,
-            expectedCacheTokens: 2048,
-            actualCachedTokens: 0,
-            isResponseReceived: false,
-            tracker: ledgerTracker
-        );
-        Assert.False(preResult.IsHit);
-        Assert.Contains("CACHE WARMING", preResult.Verdict);
-
-        // Post-response evaluation with positive cached tokens (cache hit)
-        var postResult = PromptLayoutComposer.EvaluateCacheVerdict(
-            testHash,
-            expectedCacheTokens: 2048,
-            actualCachedTokens: 2048,
-            isResponseReceived: true,
-            tracker: ledgerTracker
-        );
-        Assert.True(postResult.IsHit);
-        Assert.Contains("ACTIVE CACHE HIT", postResult.Verdict);
-
-        // Verify hash was committed to ledger
-        Assert.True(ledgerTracker.HasCommitted(testHash));
     }
 }

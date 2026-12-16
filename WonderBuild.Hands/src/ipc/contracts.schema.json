@@ -98,9 +98,20 @@
         "pid": {"type":"integer"},
         "workspaceName": {"anyOf":[{"type":"string"},{"type":"null"}]},
         "workspaceRoots": {"type":"array","items":{"type":"string"}},
-        "capabilities": {"$ref":"#/$defs/HostCapabilities"}
+        "capabilities": {"$ref":"#/$defs/HostCapabilities"},
+        "keys": {"anyOf":[{"$ref":"#/$defs/EditorKeys"},{"type":"null"}]}
       },
       "required": ["hostKind", "hostName", "hostVersion", "handsVersion", "protocolVersion", "pid", "workspaceRoots", "capabilities"],
+      "additionalProperties": true
+    },
+    "EditorKeys": {
+      "type": "object",
+      "properties": {
+        "paste": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "save": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "delete": {"anyOf":[{"type":"string"},{"type":"null"}]}
+      },
+      "required": [],
       "additionalProperties": true
     },
     "HostInfoRequest": {

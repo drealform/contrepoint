@@ -124,10 +124,9 @@ public sealed class HandsPipeServer : IDisposable
         }
     }
 
-    // No PipeOptions.CurrentUserOnly: this host is netstandard2.0 (it runs in Visual Studio on .NET Framework), which
-    // lacks it. The default pipe security already keeps other users from writing to the pipe.
-    private NamedPipeServerStream CreateInstance() =>
-        new(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+    // Only this user may open it (CurrentUserPipe): with the default security any user could read, and a reader that
+    // connects becomes the active connection.
+    private NamedPipeServerStream CreateInstance() => CurrentUserPipe.Create(_pipeName);
 
     private async Task AcceptLoopAsync()
     {

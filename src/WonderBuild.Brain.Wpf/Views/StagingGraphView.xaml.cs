@@ -21,6 +21,12 @@ namespace WonderBuild.Brain.Wpf.Views;
 public partial class StagingGraphView : UserControl
 {
     private const double MinZoom = 0.25;
+    // Fit zooms out below 25% so a large plan fits, but not below 10% (as the Architecture map and Godot): cards are
+    // unreadable further out. The wheel then zooms out to where Fit went (never further), and to 25% when the graph
+    // fits at that; a new graph starts again from 25%.
+    private const double MinFitZoom = 0.10;
+    private double _fitZoom = MinZoom;
+    private double LowestZoom => Math.Min(MinZoom, _fitZoom);
     private const double MaxZoom = 3.00;
     private const double ZoomStep = 0.10;
     private const double GraphFitMargin = 48.0;
@@ -61,6 +67,7 @@ public partial class StagingGraphView : UserControl
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         DataContextChanged += OnDataContextChanged;
+        GraphLayoutControl.VertexControlCreated += OnVertexControlCreated;
     }
 
     private void ConfigureGraphLayout()
@@ -106,6 +113,7 @@ public partial class StagingGraphView : UserControl
         _viewportResizeTimer.Tick -= OnViewportResizeTick;
         _settledFitTimer.Stop();
         _settledFitTimer.Tick -= OnSettledFitTick;
+        StopHoldingCardTop();
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -162,6 +170,7 @@ public partial class StagingGraphView : UserControl
             UpdateOrbitControllerState();
             if (sender is PromptExecutionViewModel { IsGenerating: false })
             {
+                _generationEndedAt = DateTime.UtcNow;
                 ScheduleArrangeAfterCodeLoaded();
             }
         }
@@ -296,6 +305,7 @@ public partial class StagingGraphView : UserControl
                 .ToList();
             if (controls.Count == 0) { Retry(); return; }
 
+            StopHoldingCardTop();
             _watchedGraph?.TakePendingLocate();
             _needsAutoFit = false;
             SetUserAdjustedView(true);
@@ -366,19 +376,36 @@ public partial class StagingGraphView : UserControl
 
     private void OnMutationPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MutationVertex.ShowsDetail))
+        if (sender is not MutationVertex mutation)
+        {
+            return;
+        }
+
+        Action? handle = e.PropertyName switch
+        {
+            nameof(MutationVertex.ShowsDetail) => () => OnDetailChanged(mutation),
+            nameof(MutationVertex.ReplacementCode) => () => FlashLoadedCode(mutation),
+            _ => null,
+        };
+        if (handle == null)
         {
             return;
         }
 
         if (Dispatcher.CheckAccess())
         {
-            RestartDetailRelayoutTimer();
+            handle();
         }
         else
         {
-            Dispatcher.BeginInvoke(new Action(RestartDetailRelayoutTimer));
+            Dispatcher.BeginInvoke(handle);
         }
+    }
+
+    private void OnDetailChanged(MutationVertex mutation)
+    {
+        NoteDetailChange(mutation);
+        RestartDetailRelayoutTimer();
     }
 
     private void RestartDetailRelayoutTimer()
@@ -393,13 +420,25 @@ public partial class StagingGraphView : UserControl
         if (!IsLoaded || _orbitController.IsRunning || _watchedGraph == null ||
             _watchedGraph.Vertices.OfType<LoadingNodeVertex>().Any())
         {
+            _lastDetailChange = null;
             return;
         }
 
         var factory = GraphLayoutControl.StagingLayoutFactory;
         var orientationBefore = factory.Orientation;
+        CaptureHeldCardTop();
         SyncFitViewport();
         GraphLayoutControl.Relayout();
+
+        // The changed card keeps its top edge on screen, unless the orientation switched (everything moves then).
+        if (factory.Orientation == orientationBefore)
+        {
+            StartHoldingCardTop();
+        }
+        else
+        {
+            StopHoldingCardTop();
+        }
 
         // Zoom and pan stay as the user left them; only a switched orientation (allowed while the view is untouched) refits.
         if (!_userAdjustedView && factory.Orientation != orientationBefore)
@@ -414,6 +453,9 @@ public partial class StagingGraphView : UserControl
     /// </summary>
     private void ResetViewForNewGraph()
     {
+        StopHoldingCardTop();
+        _fitZoom = MinZoom;
+        _lastDetailChange = null;
         _needsAutoFit = true;
         _settledFitTimer.Stop();
         _viewportResizeTimer.Stop();
@@ -453,6 +495,7 @@ public partial class StagingGraphView : UserControl
     /// </summary>
     private void RelayoutAndFit()
     {
+        StopHoldingCardTop();
         SyncFitViewport();
         GraphLayoutControl.Relayout();
         ScheduleSettledFit();
@@ -517,6 +560,7 @@ public partial class StagingGraphView : UserControl
         // Only the graph viewer's own scroll bars; a code box inside a card raises the same event.
         if (e.OriginalSource is ScrollBar scrollBar && ReferenceEquals(scrollBar.TemplatedParent, GraphScrollViewer))
         {
+            StopHoldingCardTop();
             SetUserAdjustedView(true);
         }
     }
@@ -567,6 +611,9 @@ public partial class StagingGraphView : UserControl
             return;
         }
 
+        // A fit places the whole graph: a card's held top no longer applies.
+        StopHoldingCardTop();
+
         bool isAsk = GraphLayoutControl.Graph?.Vertices.OfType<AskResponseVertex>().Any() == true;
         bool isSolar = !isAsk && GraphLayoutControl.Graph?.Vertices.OfType<LoadingNodeVertex>().Any() == true;
 
@@ -576,9 +623,10 @@ public partial class StagingGraphView : UserControl
             GraphLayoutControl.ActualWidth,
             GraphLayoutControl.ActualHeight,
             padding: isAsk ? AskFitMargin : isSolar ? OrbitFitMargin : GraphFitMargin,
-            minZoom: MinZoom,
+            minZoom: MinFitZoom,
             maxZoom: isSolar ? 0.85 : 1.0);
 
+        _fitZoom = targetScale;
         ApplyZoom(targetScale);
 
         GraphScrollViewer.UpdateLayout();
@@ -628,6 +676,7 @@ public partial class StagingGraphView : UserControl
         
         if (e.MiddleButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)
         {
+            StopHoldingCardTop();
             _isPanning = true;
             _panOrigin = e.GetPosition(GraphScrollViewer);
             _initialHorizontalOffset = GraphScrollViewer.HorizontalOffset;
@@ -677,6 +726,18 @@ public partial class StagingGraphView : UserControl
         }
     }
 
+    // Capture can go without a mouse-up (Alt+Tab, a dialog, another window): the pan and the orbit drag end then too,
+    // or the view went on panning with no button held. Only the element that took the capture counts: a scrollbar
+    // thumb releasing its own capture is not the end of a pan.
+    private void OnGraphLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _orbitController.HandleLostMouseCapture(e.OriginalSource);
+        if (!_isPanning || !ReferenceEquals(e.OriginalSource, GraphScrollViewer)) return;
+
+        _isPanning = false;
+        GraphScrollViewer.Cursor = Cursors.Arrow;
+    }
+
     private void OnGraphPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
@@ -690,10 +751,11 @@ public partial class StagingGraphView : UserControl
         var mousePos = e.GetPosition(GraphLayoutControl);
         double delta = e.Delta > 0 ? ZoomStep : -ZoomStep;
         double oldScale = GraphScaleTransform.ScaleX;
-        double newScale = Math.Clamp(oldScale + delta, MinZoom, MaxZoom);
+        double newScale = Math.Clamp(oldScale + delta, LowestZoom, MaxZoom);
 
         if (Math.Abs(newScale - oldScale) < 0.001) return;
 
+        StopHoldingCardTop();
         ApplyZoom(newScale);
         SetUserAdjustedView(true);
 
@@ -860,7 +922,7 @@ public partial class StagingGraphView : UserControl
 
     private void ApplyZoom(double newScale)
     {
-        double clamped = Math.Clamp(newScale, MinZoom, MaxZoom);
+        double clamped = Math.Clamp(newScale, LowestZoom, MaxZoom);
         GraphScaleTransform.ScaleX = clamped;
         GraphScaleTransform.ScaleY = clamped;
         ZoomPercentLabel.Text = $"{Math.Round(clamped * 100)}%";

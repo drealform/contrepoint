@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;

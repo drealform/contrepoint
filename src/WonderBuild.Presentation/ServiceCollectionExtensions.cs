@@ -174,6 +174,7 @@ public static class ServiceCollectionExtensions
                 sp.GetService<IHostDockingService>(),
                 sp.GetService<IDiagnosticsLogSink>());
         });
+        services.AddSingleton<InAppEditorHosts>();
         services.AddSingleton<WorkspaceSymbolContextSource>(sp =>
         {
             var peripheral = sp.GetRequiredService<IEditorPeripheral>();

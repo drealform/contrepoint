@@ -155,7 +155,7 @@ public sealed class RunChat
             CacheParts = null,   // parts would leave the continue note and new files out of the follow-up
         };
         var composed = PromptLayoutComposer.Compose(ledger, followSegment, tail, supportsForcedTools,
-            actualCachedTokens: 0, phaseId: phaseId, phaseName: phaseName);
+            phaseId: phaseId, phaseName: phaseName);
         var followUp = composed.Messages[^1];
         return (Conversation == null ? new[] { followUp } : Conversation.Append(followUp).ToList(), newBlocks.Select(b => b.Path).ToList());
     }

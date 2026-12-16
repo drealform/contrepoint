@@ -94,7 +94,7 @@ public partial class FocusSpotlightModalViewNode : Control
         column.AddThemeConstantOverride("separation", 4);
         var title = new Label { Text = header };
         title.AddThemeFontOverride("font", GodotFonts.Bold);
-        title.AddThemeFontSizeOverride("font_size", 10);
+        title.SetAppFontSize(10);
         title.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         column.AddChild(title);
 
@@ -128,7 +128,7 @@ public partial class FocusSpotlightModalViewNode : Control
         label.AddThemeFontOverride("bold_italics_font", GodotFonts.MonoBoldItalic);
         foreach (var size in new[] { "normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size" })
         {
-            label.AddThemeFontSizeOverride(size, 13);
+            label.SetAppFontSize(size, 13);
         }
         label.AddThemeColorOverride("default_color", WpfColors.TextPrimary);
     }

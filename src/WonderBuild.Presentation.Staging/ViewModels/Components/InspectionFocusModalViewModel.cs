@@ -698,6 +698,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         if (e.PropertyName is nameof(InspectionFocusViewModel.State)
             or nameof(InspectionFocusViewModel.CanArm)
             or nameof(InspectionFocusViewModel.CanDirectApply)
+            or nameof(InspectionFocusViewModel.RequiresHoldToApply)
             or nameof(InspectionFocusViewModel.CanRetry)
             or nameof(InspectionFocusViewModel.IsLockedByPrerequisite)
             or nameof(InspectionFocusViewModel.CodePayload))

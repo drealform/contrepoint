@@ -1,4 +1,5 @@
 import { regexLiteralEndOnLine, rustRawStringTerminator, startsRustCharLiteral } from './locator/braceScanner';
+import { logger } from './logger';
 
 export function alignIndentation(code: string, targetIndent: string, isNew: boolean, languageId?: string): string {
   if (!code) return isNew ? '\n' : '';
@@ -51,13 +52,12 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
     : first.leadingSpaces;
 
   let effectiveFirstIndent = first.leadingSpaces;
-  const targetWidth = [...targetIndent].reduce((sum, ch) => sum + (ch === '\t' ? 4 : 1), 0);
 
-  // A first line copied from its first token lost its indent while its continuation lines (an open tag's attributes, an
-  // unclosed argument list) kept their file indentation: lines deeper than the target column keep their offset from it.
-  if (first.leadingSpaces === 0 && targetWidth > 0 && minRest > targetWidth && continuesOnNextLine(first.content)) {
-    effectiveFirstIndent = targetWidth;
-  } else if (first.leadingSpaces < minRest) {
+  // INVARIANT: a first line that continues onto the next is never re-indented: the lines after it are its continuation,
+  // and their offset from it is the code's own. Only a complete first line can have lost its indent (models write
+  // "/// doc" or "[Attr]" at column 0 and the rest at file indentation; seen in answer logs, 2026-12-15).
+  const continued = alignableRest.length > 0 && isContinuedBy(first.content, alignableRest[0].content);
+  if (first.leadingSpaces < minRest && !continued) {
     const trimmedFirst = first.content.trim();
     const trimmedSecond = alignableRest[0].content.trim();
     const isPythonBlockOpener = trimmedFirst.endsWith(':');
@@ -89,6 +89,21 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
     const isLargeGap = (first.leadingSpaces - minRest) >= 4;
     if (isStatementTerminator || isLargeGap) {
       effectiveFirstIndent = minRest;
+    }
+  }
+
+  if (effectiveFirstIndent !== first.leadingSpaces) {
+    // The one guess the aligner makes; the log shows how often model output needs it.
+    logger.info('indentationAligner', `Re-indented the first line from ${first.leadingSpaces} to ${effectiveFirstIndent} columns ` +
+      `(the lines after it start at ${minRest}): ${JSON.stringify(first.content.slice(0, 80))}`);
+  } else if (continued && first.leadingSpaces === 0) {
+    // Not re-indented (the INVARIANT above), but it may have lost its indent: the lines after it were then written at file
+    // indentation, deeper than the target column, and land too deep. Lines no deeper than the target are a snippet
+    // written at column 0 (the usual case), so only the deeper ones are logged.
+    const targetWidth = [...targetIndent].reduce((sum, ch) => sum + (ch === '\t' ? 4 : 1), 0);
+    if (targetWidth > 0 && minRest > targetWidth) {
+      logger.info('indentationAligner', `Kept a continued first line at column 0 (the lines after it start at ${minRest}, ` +
+        `deeper than the target's ${targetWidth}): ${JSON.stringify(first.content.slice(0, 80))}`);
     }
   }
 
@@ -140,13 +155,32 @@ export function alignIndentation(code: string, targetIndent: string, isNew: bool
   return result;
 }
 
-/** True when the line is unfinished: a markup tag left open, or more '(' / '[' opened than closed. */
-function continuesOnNextLine(line: string): boolean {
-  const lastTag = line.slice(line.lastIndexOf('<'));
+/**
+ * True when the first line is an unfinished statement or expression that the next line continues: a markup tag left
+ * open, more '(' / '[' opened than closed, a line ending in an operator ('=>', '=', '&&', '||', '??', '?', '+', '|', a
+ * '\' line continuation), or a next line that starts with one ('.', '?.', '&&', '||', '??', '?', ':', '+', '|>').
+ * Endings that also close or start complete lines are left out: '>' and '/' (tags), '*' (doc comments), ',' (members),
+ * ':' (Python blocks, case labels), '{' (block openers have their own rule).
+ * A comment line is never continued: "/// Is it ready?" ends in an operator character but is complete.
+ */
+function isContinuedBy(first: string, next: string): boolean {
+  if (isCommentLine(first)) return false;
+
+  const lastTag = first.slice(first.lastIndexOf('<'));
   if (/^<[A-Za-z_]/.test(lastTag) && !lastTag.includes('>')) return true;
 
-  const count = (ch: string) => line.split(ch).length - 1;
-  return count('(') > count(')') || count('[') > count(']');
+  const count = (ch: string) => first.split(ch).length - 1;
+  if (count('(') > count(')') || count('[') > count(']')) return true;
+
+  return /(=>|=|&&|\|\||\?\?|\?|\+|\||\\)\s*$/.test(first) || /^(\?\.|\.[A-Za-z_$]|&&|\|\||\?\?|\?|:|\+|\|>)/.test(next.trim());
+}
+
+/**
+ * A line comment or a block comment's line ("//", "///", "/*", "* text", "*\/", "# text", "-- text"). A "#" directly
+ * followed by a word is a preprocessor directive ("#define X \" continues), and "--i" is code.
+ */
+function isCommentLine(line: string): boolean {
+  return /^(\/\/|\/\*|\*(\s|\/|$)|#(\s|#|!|$)|--(\s|$))/.test(line.trim());
 }
 
 /** Languages whose backtick opens a string that may span lines (template literals, Go raw strings). */

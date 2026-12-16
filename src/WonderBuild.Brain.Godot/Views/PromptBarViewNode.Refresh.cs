@@ -33,10 +33,13 @@ public partial class PromptBarViewNode
     {
         if (_viewModel == null || _agentConfig == null || !IsInsideTree()) return;
 
-        if (!_suppressTextCallback && _promptTextEdit.Text != (_viewModel.UserPrompt ?? string.Empty))
+        // As the box keeps it: a TextEdit drops every '\r'. A prompt set with "\r\n" (a plan task's prompt) otherwise
+        // never compares equal, and every refresh reset the box (caret to the start) until the first keystroke.
+        string prompt = (_viewModel.UserPrompt ?? string.Empty).Replace("\r", string.Empty);
+        if (!_suppressTextCallback && _promptTextEdit.Text != prompt)
         {
             _suppressTextCallback = true;
-            _promptTextEdit.Text = _viewModel.UserPrompt ?? string.Empty;
+            _promptTextEdit.Text = prompt;
             _suppressTextCallback = false;
             UpdatePromptHeight();
         }

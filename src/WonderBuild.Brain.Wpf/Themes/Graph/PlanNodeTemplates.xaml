@@ -194,6 +194,10 @@
                         <DataTrigger Binding="{Binding Task.HoldsPlan}" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentWarningBrush}"/>
                         </DataTrigger>
+                        <!-- Applied, but its run changed no file: amber, to be checked -->
+                        <DataTrigger Binding="{Binding Task.RanWithoutChanges}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentWarningBrush}"/>
+                        </DataTrigger>
                         <!-- Stale (decision 43): loud, over every other state -->
                         <DataTrigger Binding="{Binding Task.IsStale}" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentDangerBrush}"/>
@@ -345,7 +349,7 @@
                                       ToolTip="More actions for this task">
                             <TextBlock Text="⋯" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
                         </ToggleButton>
-                        <Popup IsOpen="{Binding IsChecked, ElementName=MoreRunActionsToggle, Mode=TwoWay}"
+                        <Popup IsOpen="{Binding IsChecked, ElementName=MoreRunActionsToggle, Mode=TwoWay}" helpers:PopupToggleGuard.IsEnabled="True"
                                PlacementTarget="{Binding ElementName=MoreRunActionsToggle}"
                                Placement="Bottom" VerticalOffset="4"
                                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">

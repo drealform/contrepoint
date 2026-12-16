@@ -51,6 +51,9 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     // Drops every cache of the workspace shown before (UI thread): set by the tab, which owns the caches.
     private readonly Action _onWorkspaceReplaced;
 
+    // Drops the caches built from the symbol map a refresh replaced (UI thread): set by the tab, which owns the caches.
+    private readonly Action _onSymbolMapReplaced;
+
     public ArchRefreshCoordinator(
         ArchRefreshServices services,
         IUiDispatcher dispatcher,
@@ -58,9 +61,11 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         ArchRecordStore store,
         ArchExactCheckCoordinator exact,
         DeterministicLevel0Builder level0Builder,
-        Action onWorkspaceReplaced)
+        Action onWorkspaceReplaced,
+        Action onSymbolMapReplaced)
     {
         _onWorkspaceReplaced = onWorkspaceReplaced ?? throw new ArgumentNullException(nameof(onWorkspaceReplaced));
+        _onSymbolMapReplaced = onSymbolMapReplaced ?? throw new ArgumentNullException(nameof(onSymbolMapReplaced));
         _services = services;
         _dispatcher = dispatcher;
         _view = view;
@@ -444,7 +449,12 @@ internal sealed class ArchRefreshCoordinator : IDisposable
             await _dispatcher.InvokeAsync(() =>
             {
                 if (token.IsCancellationRequested) return;
-                if (symbolMap != null) _store.SetSymbolMap(symbolMap, headSha, readAtUtc);
+                if (symbolMap != null)
+                {
+                    bool mapReplaced = _store.SymbolMap != null && !ReferenceEquals(symbolMap, _store.SymbolMap);
+                    _store.SetSymbolMap(symbolMap, headSha, readAtUtc);
+                    if (mapReplaced) _onSymbolMapReplaced();
+                }
 
                 WorkspaceArchitectureRecord? basisUsed = null;
                 bool sameWorkspace = false;

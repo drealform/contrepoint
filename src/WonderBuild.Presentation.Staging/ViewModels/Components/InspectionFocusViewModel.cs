@@ -263,6 +263,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             nameof(MutationVertex.CanRetry) => nameof(CanRetry),
             nameof(MutationVertex.RetryButtonText) => nameof(RetryButtonText),
             nameof(MutationVertex.IsHoldingApply) => nameof(IsHoldingApply),
+            nameof(MutationVertex.RequiresHoldToApply) => nameof(RequiresHoldToApply),
             nameof(MutationVertex.HoldApplyProgress) => nameof(HoldApplyProgress),
             nameof(MutationVertex.DirectApplyButtonText) => nameof(DirectApplyButtonText),
             nameof(MutationVertex.ShowsApplySeal) => nameof(ShowsApplySeal),

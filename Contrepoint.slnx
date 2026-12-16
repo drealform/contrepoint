@@ -8,6 +8,7 @@
     <Project Path="src/WonderBuild.Architecture/WonderBuild.Architecture.csproj" />
     <Project Path="src/WonderBuild.Architecture.Llm/WonderBuild.Architecture.Llm.csproj" />
     <Project Path="src/WonderBuild.Benchmarking/WonderBuild.Benchmarking.csproj" />
+    <Project Path="src/WonderBuild.Hands.Host/WonderBuild.Hands.Host.csproj" />
     <Project Path="src/WonderBuild.Presentation.Common/WonderBuild.Presentation.Common.csproj" />
     <Project Path="src/WonderBuild.Presentation.Staging/WonderBuild.Presentation.Staging.csproj" />
     <Project Path="src/WonderBuild.Presentation.Architecture/WonderBuild.Presentation.Architecture.csproj" />
@@ -26,6 +27,8 @@
     <Project Path="tests/WonderBuild.Benchmarking.Tests/WonderBuild.Benchmarking.Tests.csproj" />
     <Project Path="tests/WonderBuild.Presentation.Staging.Tests/WonderBuild.Presentation.Staging.Tests.csproj" />
     <Project Path="tests/WonderBuild.Presentation.Tests/WonderBuild.Presentation.Tests.csproj" />
+    <Project Path="tests/WonderBuild.Hands.Host.Tests/WonderBuild.Hands.Host.Tests.csproj" />
     <Project Path="tests/WonderBuild.Hands.Conformance/WonderBuild.Hands.Conformance.csproj" />
+    <Project Path="tests/WonderBuild.Hands.EditorHost/WonderBuild.Hands.EditorHost.csproj" />
   </Folder>
 </Solution>

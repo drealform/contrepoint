@@ -1,10 +1,10 @@
-<!-- Written into a new draft by the release workflow ({{VERSION}} becomes the version). Fill in What's new before publishing. -->
+<!-- Written into a new draft by the release workflow: {{VERSION}} becomes the version, {{WHATS_NEW}} the version's section of WonderBuild.Hands/CHANGELOG.md. -->
 Contrepoint is an AI workbench for building software in flow: a desktop app plans and checks each code change, and its
-VS Code and Visual Studio extensions apply it in your editor. You review every change before it lands.
+VS Code and Visual Studio extensions, or its Neovim plugin, apply it in your editor. You review every change before it lands.
 
 ## What's new
 
-- 
+{{WHATS_NEW}}
 
 ## Which file you need
 
@@ -15,6 +15,7 @@ VS Code and Visual Studio extensions apply it in your editor. You review every c
 |---|---|
 | VS Code 1.128+, or VSCodium, Cursor, Windsurf built on it | `contrepoint-vscode-{{VERSION}}.vsix` (Extensions › … › Install from VSIX) |
 | Visual Studio 2022 17.14+ | `contrepoint-visualstudio-{{VERSION}}.vsix` |
+| Neovim 0.10+ | nothing from here: install [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim), then `:Contrepoint install` |
 
 The apps, if you would rather download one yourself:
 

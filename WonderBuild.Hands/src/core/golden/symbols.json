@@ -954,6 +954,57 @@
     }
   },
   {
+    "name": "no-symbols-insert-before-type-closing-brace-arm",
+    "from": "anchorMatcher.ts: without a language server, InsertBefore \"}\" in a brace-matched class takes the class's own brace, not the first member's",
+    "mode": "arm",
+    "document": {
+      "path": "/calculator.ts",
+      "language": "typescript",
+      "lines": [
+        "export class Calculator {",
+        "  add(a: number, b: number): number {",
+        "    return a + b;",
+        "  }",
+        "",
+        "  subtract(a: number, b: number): number {",
+        "    return a - b;",
+        "  }",
+        "}"
+      ]
+    },
+    "payload": {
+      "action": "InsertBefore",
+      "targetSymbol": "Calculator",
+      "anchor": "}",
+      "expectedReplacement": "  multiply(a: number, b: number): number {\n    return a * b;\n  }"
+    },
+    "expected": {
+      "ok": true,
+      "source": "BRACE_HEURISTIC",
+      "degraded": false,
+      "warnings": [],
+      "locatedRange": [8, 0, 8, 1],
+      "editRange": [8, 0, 8, 1],
+      "text": "  multiply(a: number, b: number): number {\n    return a * b;\n  }\n\n}",
+      "nextBaselineText": null,
+      "resultLines": [
+        "export class Calculator {",
+        "  add(a: number, b: number): number {",
+        "    return a + b;",
+        "  }",
+        "",
+        "  subtract(a: number, b: number): number {",
+        "    return a - b;",
+        "  }",
+        "  multiply(a: number, b: number): number {",
+        "    return a * b;",
+        "  }",
+        "",
+        "}"
+      ]
+    }
+  },
+  {
     "name": "no-symbols-direct-refused",
     "from": "anchorMatcher.ts: direct apply needs a language-server, markup or unique-anchor range",
     "mode": "direct",

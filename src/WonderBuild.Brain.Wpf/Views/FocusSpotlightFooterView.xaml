@@ -249,7 +249,7 @@
                     </ToggleButton.Template>
                 </ToggleButton>
 
-                <Popup IsOpen="{Binding IsChecked, ElementName=FooterMoreActionsToggle, Mode=TwoWay}"
+                <Popup IsOpen="{Binding IsChecked, ElementName=FooterMoreActionsToggle, Mode=TwoWay}" common:PopupToggleGuard.IsEnabled="True"
                        PlacementTarget="{Binding ElementName=FooterMoreActionsToggle}"
                        Placement="Top"
                        StaysOpen="False"

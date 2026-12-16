@@ -97,7 +97,8 @@ public sealed class InstanceConflictDialog : Window
             Foreground = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x7F, 0x1D, 0x1D)),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 10, 0)
+            Margin = new Thickness(0, 0, 10, 0),
+            IsCancel = true // Esc exits (the dialog has no title bar to close it)
         };
         AppFontSizes.Set(exitBtn, 12);
         exitBtn.Click += (_, _) =>

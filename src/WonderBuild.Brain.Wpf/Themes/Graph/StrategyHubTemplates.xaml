@@ -187,7 +187,7 @@
                     <Setter Property="BorderBrush" Value="{DynamicResource TaskRootBorderBrush}"/>
                     <Setter Property="BorderThickness" Value="2"/>
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsDone}" Value="True">
+                        <DataTrigger Binding="{Binding IsDoneApplied}" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
                             <Setter Property="BorderThickness" Value="2.5"/>
                         </DataTrigger>
@@ -231,22 +231,45 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Plan Completion DONE Banner (hidden while the correction pass shows new errors) -->
+                <!-- Design Completion Banner: the counts; green when a change was applied, neutral when none was
+                     (hidden while the correction pass shows new errors) -->
                 <StackPanel>
                     <Grid Visibility="{Binding IsDone, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Border Visibility="{Binding HasNewErrors, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
-                            Background="{DynamicResource RecommendedBadgeBackgroundBrush}"
-                            BorderBrush="{DynamicResource AccentSuccessBrush}"
                             BorderThickness="1.5"
                             CornerRadius="{DynamicResource NodeInnerCornerRadius}"
                             Padding="10,4"
                             Margin="0,0,0,8">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="✓ PLAN COMPLETED — ALL MUTATIONS APPLIED"
-                                       Foreground="{DynamicResource AccentSuccessBrush}"
-                                       FontSize="{DynamicResource AppFontSize.11}"
-                                       FontWeight="Bold"/>
-                        </StackPanel>
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource RecommendedBadgeBackgroundBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentSuccessBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDoneNothingApplied}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource PanelBackgroundBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock AutomationProperties.AutomationId="Graph.ChangeSet.DoneBanner"
+                                   Text="{Binding DoneBannerText}"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   FontSize="{DynamicResource AppFontSize.11}"
+                                   FontWeight="Bold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource AccentSuccessBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDoneNothingApplied}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Border>
                     </Grid>
 
@@ -334,12 +357,18 @@
                                     Cursor="Hand"
                                     ToolTip="{x:Static graph:ChangeSetRootVertex.RetryFailedToolTip}"/>
 
-                            <!-- Plan Completed Header DONE Pill -->
-                            <Border Visibility="{Binding IsDone, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            <!-- Plan Completed Header DONE Pill (CLOSED, neutral, when no change was applied) -->
+                            <Border Visibility="{Binding IsDoneApplied, Converter={StaticResource BooleanToVisibilityConverter}}"
                                     Style="{StaticResource NodeStatusChipBorderStyle}"
                                     Background="{DynamicResource RecommendedBadgeBackgroundBrush}"
                                     Margin="0,0,6,0">
                                 <TextBlock Text="✓ DONE" Foreground="{DynamicResource AccentSuccessBrush}" FontSize="{DynamicResource AppFontSize.11}" FontWeight="Bold"/>
+                            </Border>
+                            <Border Visibility="{Binding IsDoneNothingApplied, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Style="{StaticResource NodeStatusChipBorderStyle}"
+                                    Background="{DynamicResource PanelBackgroundBrush}"
+                                    Margin="0,0,6,0">
+                                <TextBlock Text="{x:Static graph:ChangeSetRootVertex.ClosedChipText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource AppFontSize.11}" FontWeight="Bold"/>
                             </Border>
                             <!-- Global Challenge Level Badge -->
                             <Border Style="{StaticResource NodeMetaChipBorderStyle}"
@@ -433,7 +462,7 @@
                                       ToolTip="More for this change set">
                             <TextBlock Text="⋯" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
                         </ToggleButton>
-                        <Popup IsOpen="{Binding IsChecked, ElementName=RunMenuToggle, Mode=TwoWay}"
+                        <Popup IsOpen="{Binding IsChecked, ElementName=RunMenuToggle, Mode=TwoWay}" helpers:PopupToggleGuard.IsEnabled="True"
                                PlacementTarget="{Binding ElementName=RunMenuToggle}"
                                Placement="Bottom" VerticalOffset="4"
                                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">

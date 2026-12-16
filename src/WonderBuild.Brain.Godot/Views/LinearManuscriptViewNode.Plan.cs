@@ -415,7 +415,7 @@ public partial class LinearManuscriptViewNode
 
     private static Color ResolvePlanTaskBorderColor(PlanTaskItemViewModel? item) => item == null ? WpfColors.PlanTaskAccent
         : item.IsStale ? WpfColors.AccentDanger
-        : item.HoldsPlan ? WpfColors.AccentWarning
+        : item.HoldsPlan || item.RanWithoutChanges ? WpfColors.AccentWarning
         : item.Status == PlanTaskStatus.Applied ? WpfColors.AccentSuccess
         : item.Status == PlanTaskStatus.Failed ? WpfColors.AccentDanger
         : WpfColors.PlanTaskAccent;

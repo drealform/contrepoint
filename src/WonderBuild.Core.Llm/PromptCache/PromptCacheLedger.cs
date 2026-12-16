@@ -6,8 +6,7 @@ namespace WonderBuild.Core.Llm.PromptCache;
 
 public sealed record LedgerSnapshot(
     string L0_SystemInstruction,
-    string L1_WorkspaceKnowledge,
-    IPrefixHashTracker? HashTracker = null
+    string L1_WorkspaceKnowledge
 )
 {
     public string SessionPrefixText { get; } =
@@ -47,49 +46,16 @@ public sealed record RunSegment(
     IReadOnlyList<string>? CacheParts = null
 );
 
-public sealed class PromptCacheLedger : IPrefixHashTracker
+public sealed class PromptCacheLedger
 {
     private readonly object _lock = new();
     private LedgerSnapshot? _activeSnapshot;
     private RunSegment? _activeRunSegment;
     // The run that stored the active context (StoreActiveRunContext with a run id); null when none was named.
     private Guid? _activeRunId;
-    private string? _committedSessionPrefixHash;
-
-    public string? CommittedHash
-    {
-        get { lock (_lock) return _committedSessionPrefixHash; }
-    }
-
     public bool HasActiveContext
     {
         get { lock (_lock) return _activeSnapshot != null && _activeRunSegment != null; }
-    }
-
-    public bool HasCommitted(string sessionHash)
-    {
-        if (string.IsNullOrEmpty(sessionHash)) return false;
-        lock (_lock)
-        {
-            return string.Equals(_committedSessionPrefixHash, sessionHash, StringComparison.Ordinal);
-        }
-    }
-
-    public void CommitSessionPrefixHash(string sessionHash)
-    {
-        if (string.IsNullOrEmpty(sessionHash)) return;
-        lock (_lock)
-        {
-            _committedSessionPrefixHash = sessionHash;
-        }
-    }
-
-    public void ResetSessionHash()
-    {
-        lock (_lock)
-        {
-            _committedSessionPrefixHash = null;
-        }
     }
 
     /// <summary>Updates the active run context within the run that stored it (its run id is kept).</summary>

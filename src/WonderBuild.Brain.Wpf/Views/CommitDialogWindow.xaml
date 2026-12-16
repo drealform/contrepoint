@@ -14,6 +14,11 @@
         Foreground="{DynamicResource TextPrimaryBrush}"
         d:DataContext="{d:DesignInstance vm:CommitDialogViewModel}">
 
+    <!-- Ctrl+Enter commits from the message box, as in Godot and Quick Ask -->
+    <Window.InputBindings>
+        <KeyBinding Key="Return" Modifiers="Control" Command="{Binding CommitCommand}"/>
+    </Window.InputBindings>
+
     <!-- Main Window Root Layout Grid -->
     <Grid Margin="18">
         <Grid.RowDefinitions>

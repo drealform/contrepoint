@@ -86,7 +86,8 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
         IStagingSynthesisTarget coordinator,
         IAgentProfileProvider agentConfig,
         CancellationToken ct = default,
-        IReadOnlyList<string>? contextFiles = null)
+        IReadOnlyList<string>? contextFiles = null,
+        bool readFilesAgain = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId.MutationId);
         ArgumentNullException.ThrowIfNull(coordinator);
@@ -102,6 +103,9 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
                 _logSink?.AppendLog($"[RETRY ERROR] Mutation '{targetId}' not found in store.");
                 return;
             }
+
+            // A retry from another entry point (card, focus modal, manuscript) while this one runs: one call per change.
+            if (vertex.IsSynthesizing) return;
 
             // A symbol or file delete has no code to generate: it is made ready without a model call
             if (vertex.Action.NeedsNoCode())
@@ -161,7 +165,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             RunSegment runSegment;
             FileBaseline? generatedFrom = null;
 
-            if (await ResolveContextAsync(contextFiles, new[] { vertex.FilePath }, ct) is { } resolved)
+            if (await ResolveContextAsync(contextFiles, new[] { vertex.FilePath }, ct, useCachedRun: !readFilesAgain) is { } resolved)
             {
                 ledger = resolved.Ledger;
                 runSegment = resolved.Run;
@@ -577,9 +581,11 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
     /// <paramref name="contextFiles"/> (its hydrated files): the cached run context while it holds every one of them (the
     /// run that planned the change set, still in memory), else those files read again from disk. The cache holds only
     /// the latest run, so after a restart or once another task ran it is another task's or empty, and is not used.
-    /// Null when no file is known or none can be read.
+    /// Without <paramref name="useCachedRun"/> the files are always read again. Null when no file is known or none can
+    /// be read.
     /// </summary>
-    private async Task<SynthesisContext?> ResolveContextAsync(IReadOnlyList<string>? contextFiles, IEnumerable<string> targetFiles, CancellationToken ct)
+    private async Task<SynthesisContext?> ResolveContextAsync(IReadOnlyList<string>? contextFiles, IEnumerable<string> targetFiles,
+        CancellationToken ct, bool useCachedRun = true)
     {
         var wanted = (contextFiles ?? Array.Empty<string>()).Concat(targetFiles)
             .Where(f => !string.IsNullOrWhiteSpace(f))
@@ -587,7 +593,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             .ToList();
         if (wanted.Count == 0) return null;
 
-        if (_promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) &&
+        if (useCachedRun && _promptLedger != null && _promptLedger.TryGetActiveRunContext(out var cachedLedger, out var cachedRun) &&
             cachedLedger != null && cachedRun != null && HoldsAll(cachedRun, wanted))
         {
             return new SynthesisContext(cachedLedger, cachedRun, new Dictionary<string, FileBaseline>());

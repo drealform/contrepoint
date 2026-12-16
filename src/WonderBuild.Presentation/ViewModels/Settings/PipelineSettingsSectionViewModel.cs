@@ -44,7 +44,7 @@ public sealed partial class PipelineSettingsSectionViewModel : AutoSettingsSecti
     [GenProp]
     private bool _startPlanTasksBeforeApply = true;
 
-    [SettingProperty("Limit Direct Apply", Description = "Turn off direct Apply for Complex tasks, and for Moderate tasks once 5 were applied in the last 30 minutes. Arm & Locate stays available to review each change in the editor", Order = 7)]
+    [SettingProperty("Limit Direct Apply", Description = "Turn off direct Apply for Complex tasks, and for Moderate tasks once 5 were applied in the last 30 minutes; above Low, Apply needs a 2-second hold. Off, Apply is one click for every task. Arm & Locate stays available to review each change in the editor", Order = 7)]
     [GenProp]
     private bool _limitDirectApply = true;
 

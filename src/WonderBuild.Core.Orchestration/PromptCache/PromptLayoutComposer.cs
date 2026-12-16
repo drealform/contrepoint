@@ -43,10 +43,8 @@ public static class PromptLayoutComposer
         RunSegment run,
         PhaseTail tail,
         bool supportsForcedTools = true,
-        int actualCachedTokens = 0,
         string phaseId = PipelinePhases.Design,
         string phaseName = PipelinePhases.DesignName,
-        IPrefixHashTracker? hashTracker = null,
         bool sendJsonSchemaInPrompt = true,
         ContextChunks? contextChunks = null)
     {
@@ -258,41 +256,13 @@ public static class PromptLayoutComposer
             ));
         }
 
-        // A marker caches everything before it, so the cacheable prefix runs to the last marked chunk: unmarked chunks
-        // before it count, chunks after it do not.
-        int markedContextTokens = 0;
-        if (chunked)
-        {
-            int lastMarked = chunks!.FindLastIndex(c => c.Marked);
-            for (int i = 0; i <= lastMarked; i++)
-            {
-                markedContextTokens += TokenEstimator.EstimateTokens(Normalize(chunks[i].Text));
-            }
-        }
-
-        int expectedCacheTokens = (supportsForcedTools ? TokenEstimator.EstimateTokens(t0Content) : 0)
-                    + TokenEstimator.EstimateTokens(l0Content)
-                    + TokenEstimator.EstimateTokens(l1Content)
-                    + markedContextTokens;
-
-        var effectiveTracker = hashTracker ?? ledger.HashTracker;
-        var (verdict, detail, isHit) = EvaluateCacheVerdict(
-            currentSessionHash,
-            expectedCacheTokens,
-            actualCachedTokens,
-            tracker: effectiveTracker);
-
-        var composition = new PromptCompositionRecord(
+        // The cache figures come from the finished calls (PromptCacheReport): nothing here predicts a provider's cache.
+        var composition = PromptCacheReport.Report(new PromptCompositionRecord(
             Proof: proof,
             Segments: segmentItems,
-            ExpectedCacheableTokens: expectedCacheTokens,
-            ActualCachedTokens: actualCachedTokens,
-            CacheVerdict: verdict,
-            CacheVerdictDetail: detail,
-            IsCacheHit: isHit,
             PhaseId: phaseId,
             PhaseName: phaseName
-        );
+        ));
 
         return new ComposedPrompt(
             SystemInstruction: l0Content,
@@ -301,64 +271,6 @@ public static class PromptLayoutComposer
             OutputSpec: tail.OutputSpec,
             Proof: proof,
             Composition: composition
-        );
-    }
-
-    public static (string Verdict, string Detail, bool IsHit) EvaluateCacheVerdict(
-        string currentSessionHash,
-        int expectedCacheTokens,
-        int actualCachedTokens,
-        bool isResponseReceived = false,
-        IPrefixHashTracker? tracker = null)
-    {
-        if (actualCachedTokens > 0)
-        {
-            tracker?.CommitSessionPrefixHash(currentSessionHash);
-
-            double hitRate = expectedCacheTokens > 0
-                ? Math.Min(100.0, Math.Round((actualCachedTokens / (double)expectedCacheTokens) * 100.0, 1))
-                : 100.0;
-
-            return (
-                "✓ ACTIVE CACHE HIT",
-                $"{actualCachedTokens:N0} tokens matched by provider cache ({hitRate}% match rate).",
-                true
-            );
-        }
-
-        if (expectedCacheTokens < 1024)
-        {
-            return (
-                "⚠ BELOW PROVIDER CACHE THRESHOLD",
-                $"Prefix size is ~{expectedCacheTokens:N0} tokens (Providers require minimum 1,024 tokens to cache).",
-                false
-            );
-        }
-
-        bool isFirstTimeSeeingHash = tracker == null || !tracker.HasCommitted(currentSessionHash);
-
-        if (isFirstTimeSeeingHash)
-        {
-            return (
-                "ℹ CACHE WARMING (Initial Prefill)",
-                "Prefix hash sent for the first time. Provider cache is prefilled for subsequent requests.",
-                false
-            );
-        }
-
-        if (!isResponseReceived)
-        {
-            return (
-                "ℹ PREFIX WARMED (Awaiting Response)",
-                "Prefix hash matches previous completed request. Awaiting provider cached token verification.",
-                false
-            );
-        }
-
-        return (
-            "⚠ CACHE MISS / EVICTED",
-            "Provider cache TTL expired, server evicted the prefix, or model server warming up.",
-            false
         );
     }
 

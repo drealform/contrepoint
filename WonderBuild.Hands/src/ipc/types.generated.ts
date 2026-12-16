@@ -66,6 +66,13 @@ export interface HostInfoPayload {
   workspaceName?: string | null;
   workspaceRoots: string[];
   capabilities: HostCapabilities;
+  keys?: EditorKeys | null;
+}
+
+export interface EditorKeys {
+  paste?: string | null;
+  save?: string | null;
+  delete?: string | null;
 }
 
 export interface HostInfoRequest {

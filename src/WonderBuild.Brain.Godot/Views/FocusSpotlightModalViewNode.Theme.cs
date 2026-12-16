@@ -38,7 +38,7 @@ public partial class FocusSpotlightModalViewNode : Control
             VerticalAlignment = VerticalAlignment.Center
         };
         _kindBadgeLabel.AddThemeFontOverride("font", GodotFonts.Bold);
-        _kindBadgeLabel.AddThemeFontSizeOverride("font_size", 10);
+        _kindBadgeLabel.SetAppFontSize(10);
         _kindBadgePanel.AddChild(_kindBadgeLabel);
         identityFlow.AddChild(_kindBadgePanel);
     }
@@ -60,7 +60,7 @@ public partial class FocusSpotlightModalViewNode : Control
         _positionPanel.SetMeta("automation_id", "InspectionFocus.Position");
         _positionLabel = new Label { Name = "PositionLabel", VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Pass };
         _positionLabel.AddThemeFontOverride("font", GodotFonts.MonoSemiBold);
-        _positionLabel.AddThemeFontSizeOverride("font_size", 12);
+        _positionLabel.SetAppFontSize(12);
         _positionLabel.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         _positionPanel.AddChild(_positionLabel);
         _positionPanel.AddChild(new ColorRect

@@ -12,6 +12,7 @@ import { queryDocumentSymbols } from '../locator/lspSymbolProvider';
 import { resolveWorkspaceUri, resolveStrictWorkspacePath } from '../utils/pathUtils';
 import { logger } from '../core/logger';
 import { traitsOf } from '../core/mutationActions';
+import { DirectApplyReasons } from '../core/applyReasons';
 import { EditTicket } from './editQueue';
 import { handleDisarmMutation, checkWholeFileTarget, tryReadDiskText, unsavedChangesFailure, timeLimitReason, selectionOf } from './editorShared';
 
@@ -237,7 +238,7 @@ export async function applyMutationDirectly(payload: LocateMutationPayload, tick
 
     const nextBaselineText = plan.nextBaselineText ?? normalizeBaselineText(document.getText());
     mutationTracker.armFromPayload(payload, document.uri, finalPayload, nextBaselineText);
-    mutationTracker.complete('Applied directly');
+    mutationTracker.complete(DirectApplyReasons.applied);
     logger.info('editorCommands', `Direct apply WORKED, verified & saved for [${payload.mutationId}]`);
 
     return {
@@ -475,7 +476,7 @@ async function handleDirectCreateFileMutation(payload: LocateMutationPayload): P
 
   const nextBaselineText = normalizeBaselineText(finalPayload);
   mutationTracker.armFromPayload(payload, uri, finalPayload, nextBaselineText);
-  mutationTracker.complete('File created and saved directly');
+  mutationTracker.complete(DirectApplyReasons.fileCreated);
   logger.info('editorCommands', `Direct CreateFile completed for [${payload.mutationId}] in '${uri.fsPath}'.`);
   return { success: true, wasReverted: false, reason: 'File created and saved directly.', nextBaselineText };
 }
@@ -491,6 +492,6 @@ async function handleDirectDeleteFileMutation(payload: LocateMutationPayload): P
   }
 
   mutationTracker.armFromPayload(payload, uri, '');
-  mutationTracker.complete('File deleted directly');
+  mutationTracker.complete(DirectApplyReasons.fileDeleted);
   return { success: true, wasReverted: false, reason: 'File deleted directly.' };
 }

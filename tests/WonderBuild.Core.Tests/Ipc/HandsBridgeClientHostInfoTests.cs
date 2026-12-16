@@ -34,6 +34,36 @@ public sealed class HandsBridgeClientHostInfoTests
         Assert.Equal("Linked to Cursor (no active editor).", status);
     }
 
+    [Theory]
+    [InlineData("\"p\"")]
+    [InlineData("[1,2]")]
+    [InlineData("{\"paste\":{\"nested\":true},\"save\":5}")]
+    public async Task Connect_KeysOfTheWrongKind_AreDroppedAndTheRestOfTheHostInfoKept(string keysJson)
+    {
+        string pipe = NewPipeName();
+        string info = CursorHostInfo.TrimEnd()[..^1] + ",\"keys\":" + keysJson + "}";
+        _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(info) : MethodNotFound(method));
+        await using var client = new HandsBridgeClient(pipe);
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.Equal("cursor", client.HostInfo.HostKind);
+        Assert.Null(client.HostInfo.Keys);
+    }
+
+    [Fact]
+    public async Task Connect_ReadsTheEditorsKeys()
+    {
+        string pipe = NewPipeName();
+        string info = CursorHostInfo.TrimEnd()[..^1] + ",\"keys\":{\"paste\":\"p\",\"save\":\":w\",\"delete\":\"d\"}}";
+        _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(info) : MethodNotFound(method));
+        await using var client = new HandsBridgeClient(pipe);
+
+        await client.StartAsync(timeoutMs: 5000);
+
+        Assert.Equal(new EditorKeys("p", ":w", "d"), client.HostInfo.Keys);
+    }
+
     [Fact]
     public async Task Connect_TellsTheEditorTheAppsVersionProtocolAndProcess()
     {

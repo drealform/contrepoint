@@ -81,9 +81,10 @@ public partial class StagingGraphViewNode
         _zoomResetButton.AddThemeColorOverride("font_pressed_color", brushes.Starlight);
         _zoomResetButton.MouseDefaultCursorShape = CursorShape.PointingHand;
 
-        // Set here rather than once at creation so a theme switch re-tints the Fit icon.
+        // Set here rather than once at creation so a theme switch restyles the menu and re-tints the Fit icon.
         if (_contextMenu != null && GodotObject.IsInstanceValid(_contextMenu))
         {
+            GodotStyleFactory.ApplyPopupMenuStyle(_contextMenu);
             _contextMenu.SetItemIconModulate(_contextMenu.GetItemIndex(ContextMenuFitId), WpfColors.TextPrimary);
         }
 

@@ -11,6 +11,7 @@ import { buildOutline, buildTestOutline, containsPrivateField, isTestSource } fr
 import { extractTscnSkeleton, extractXamlSkeleton } from './skeletonExtractors';
 import { getCompiledReferenceRules, extractFileReferenceHints, filterRulesByIds, CompiledReferenceRule } from './referenceExtractor';
 import { BuildResult, FileStamp, OutlineCache, mapWithConcurrency } from './symbolCache';
+import { findWorkspaceFiles } from './workspaceFiles';
 
 export function handleGetActiveFile(): any {
     const editor = vscode.window.activeTextEditor;
@@ -74,7 +75,7 @@ export async function handleGrepSearch(query?: string): Promise<any> {
     const MAX_MATCHES = 200;
 
     // Search source/text files while strictly ignoring binaries, build artifacts, and vendor caches
-    const files = await vscode.workspace.findFiles(
+    const files = await findWorkspaceFiles(
         '**/*',
         '{**/node_modules/**,**/bin/**,**/obj/**,**/.git/**,**/.vs/**,**/dist/**,**/out/**,**/.vscode/**}'
     );
@@ -446,7 +447,7 @@ export function whenLanguageServersReady(): Promise<void> {
 async function probeUntilReady(pattern: string, langName: string, startedAt: number): Promise<void> {
     const excludeGlob = buildExcludeGlob(new Set<string>(DEFAULT_AST_EXCLUDES));
     // A few files, since any one of them may legitimately have no symbols.
-    const probeFiles = await vscode.workspace.findFiles(pattern, excludeGlob, 3);
+    const probeFiles = await findWorkspaceFiles(pattern, excludeGlob, 3);
     if (!probeFiles || probeFiles.length === 0) return;
 
     for (let attempt = 1; ; attempt++) {
@@ -557,7 +558,7 @@ export async function handleGetWorkspaceSymbolMap(
     await whenLanguageServersReady();
 
     const excludeGlob = buildExcludeGlob(patternSet);
-    const rawMatches = await vscode.workspace.findFiles(
+    const rawMatches = await findWorkspaceFiles(
         '**/*.{cs,ts,js,py,rs,go,java,cpp,c,h,xaml,tscn}',
         excludeGlob,
         MAX_FOUND_FILES

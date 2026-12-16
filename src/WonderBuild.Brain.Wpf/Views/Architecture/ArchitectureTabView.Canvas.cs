@@ -20,6 +20,12 @@ public partial class ArchitectureTabView
 {
     private const double MinZoom = 0.25;
     private const double MaxZoom = 2.50;
+    // Fit zooms out below 25% so a large map fits, but not below 10%: cards are unreadable further out, and a map too
+    // wide even at that is for the user to rearrange. The wheel then zooms out to where Fit went (never further), and
+    // to 25% when the map fits at that.
+    private const double MinFitZoom = 0.10;
+    private double _fitZoom = MinZoom;
+    private double LowestZoom => Math.Min(MinZoom, _fitZoom);
     private const double ZoomStep = 0.10;
     private const double FitMargin = 48.0;
 
@@ -253,7 +259,7 @@ public partial class ArchitectureTabView
         var mousePos = e.GetPosition(ArchGraphLayoutControl);
         double oldScale = ArchScaleTransform.ScaleX;
         double delta = e.Delta > 0 ? ZoomStep : -ZoomStep;
-        double newScale = Math.Clamp(oldScale + delta, MinZoom, MaxZoom);
+        double newScale = Math.Clamp(oldScale + delta, LowestZoom, MaxZoom);
         if (Math.Abs(newScale - oldScale) < 0.001) return;
 
         ApplyZoom(newScale);
@@ -321,8 +327,9 @@ public partial class ArchitectureTabView
             ArchGraphLayoutControl.ActualWidth,
             ArchGraphLayoutControl.ActualHeight,
             padding: FitMargin,
-            minZoom: MinZoom,
+            minZoom: MinFitZoom,
             maxZoom: 1.0);
+        _fitZoom = scale;
         ApplyZoom(scale);
     }
 
@@ -446,7 +453,7 @@ public partial class ArchitectureTabView
 
     private void ApplyZoom(double scale)
     {
-        double clamped = Math.Clamp(scale, MinZoom, MaxZoom);
+        double clamped = Math.Clamp(scale, LowestZoom, MaxZoom);
         ArchScaleTransform.ScaleX = clamped;
         ArchScaleTransform.ScaleY = clamped;
         ArchZoomPercentLabel.Text = $"{Math.Round(clamped * 100)}%";

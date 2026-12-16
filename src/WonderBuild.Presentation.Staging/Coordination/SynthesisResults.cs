@@ -1,5 +1,4 @@
 #nullable enable
-using WonderBuild.Core.Context;
 using WonderBuild.Core.Orchestration.Schemas;
 
 namespace WonderBuild.Presentation.Staging.Coordination;
@@ -43,11 +42,12 @@ public sealed class SynthesisResults
                 return;
             }
 
-            vertex.ReplacementCode = string.IsNullOrWhiteSpace(code) ? string.Empty : SourceCodeFormatter.NormalizeMethodHeaderIndentation(code);
+            vertex.ReplacementCode = string.IsNullOrWhiteSpace(code) ? string.Empty : code;
             vertex.IsSynthesizing = false;
             vertex.ErrorMessage = null;
             vertex.ValidationWarning = result.Warning;
-            if (vertex.State == MutationState.Error) vertex.State = MutationState.Pending;
+            // New code made from the current file (a retry after an error, a regenerate after a conflict) is pending again.
+            if (vertex.State is MutationState.Error or MutationState.Conflict) vertex.State = MutationState.Pending;
             if (!string.IsNullOrWhiteSpace(result.SearchAnchor)) vertex.SearchAnchor = result.SearchAnchor.Trim();
 
             var branch = _session.Alternatives().FirstOrDefault(a => a.MutationVertices.Contains(vertex));

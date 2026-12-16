@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -160,12 +160,17 @@ public sealed partial class PromptPipelineCoordinator
         if (shown) _tokenBudget.UpdateDisplays(usage, display.ContextLimit, display.ProfileName);
         else _tokenBudget.TrackRunUsage(usage);
 
-        if (usage.IsFinal && context.ActiveCompositionPhaseId is { } phaseId)
+        // A call's final usage can be passed on more than once (by the transport, then by its phase): counted once by call id.
+        if (usage.IsFinal && context.ActiveCompositionPhaseId is { } phaseId && context.CountCall(usage.CallId))
         {
             display.UpdateComposition(phaseId, record => PromptCompositionViewModel.WithCallUsage(record, usage, display.ContextLimit));
             if (shown) _diagnostics.UpdateCallUsage(phaseId, usage, display.ContextLimit);
         }
     }
+
+    /// <summary>Under the error of a run that failed after its change set loaded: what is left and how to finish it.</summary>
+    internal const string ChangeSetKeptNotice =
+        "The change set and the code generated so far are kept. Changes without code can be generated from the change set's root.";
 
     internal void EndExecution(ExecutionRunContext context)
     {
@@ -195,14 +200,20 @@ public sealed partial class PromptPipelineCoordinator
         }
         else if (context.Status == TaskRunStatus.Failed)
         {
-            staging.Clear();
+            // INVARIANT: a failure after the change set loaded keeps it: the design and the code generated so far are the
+            // user's to use, and "Load All Unloaded" / "Retry Failed" on its root generate the rest. Before that there is
+            // only a loading or draft graph, which goes.
+            bool keepChangeSet = PromptTypes.IsTaskLike(context.PromptType) && context.HasLoadedChangeSet && staging.CurrentChangeSet != null;
+            if (!keepChangeSet) staging.Clear();
             if (!PromptTypes.IsTaskLike(context.PromptType))
             {
                 SetResponse(context, PromptStatusTextSanitizer.FormatAskErrorMessage(context.ErrorMessage));
             }
             else
             {
-                SetResponse(context, $"Execution Error: {context.ErrorMessage}");
+                SetResponse(context, keepChangeSet
+                    ? $"Execution Error: {context.ErrorMessage}\n\n{ChangeSetKeptNotice}"
+                    : $"Execution Error: {context.ErrorMessage}");
             }
             StatusUpdated?.Invoke($"Error: {context.ErrorMessage}");
             _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] [ERROR] Execution failed after {elapsedMs} ms: {context.ErrorMessage}");
@@ -283,8 +294,6 @@ public sealed partial class PromptPipelineCoordinator
         }
 
         _dispatcher.Invoke(_tokenBudget.CommitRunUsage);
-        if (IsShown(context)) _diagnostics.CommitRun();
-        else _diagnostics.CommitRun(context.Display.Compositions.LastOrDefault());
         IsGenerating = false;
         context.Display.PhaseLabel = string.Empty;
 

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Orchestration.PromptCache;
+using WonderBuild.Core.Telemetry;
 
 namespace WonderBuild.Core.Orchestration.Pipelines.Phases;
 
@@ -94,9 +95,11 @@ public static class RunContextWarmUp
 
     /// <summary>
     /// Sends <paramref name="request"/> and logs what the provider read and cached; true when it answered. Never throws:
-    /// a warm-up that fails only leaves the requests after it uncached, as without it.
+    /// a warm-up that fails only leaves the requests after it uncached, as without it. An answered or failed warm-up is
+    /// in Health as <paramref name="phaseName"/> (id <see cref="LlmDispatchPhases.WarmUp"/>); a cancelled one is not.
     /// </summary>
-    public static async Task<bool> SendAsync(ILlmClient client, ModelProviderConfig profile, LlmRequest request, CancellationToken ct, string label = "PHASE 1 WARM-UP")
+    public static async Task<bool> SendAsync(ILlmClient client, ModelProviderConfig profile, LlmRequest request, CancellationToken ct,
+        string label = "PHASE 1 WARM-UP", string phaseName = Phase1Name)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(profile);
@@ -121,6 +124,7 @@ public static class RunContextWarmUp
             Serilog.Log.Information(
                 "[{Label}] {Profile}: sent the shared start ({Messages} messages) in {Elapsed:0.00}s: In={In}, Cached={Cached}, Out={Out}.",
                 label, profile.ProfileName, request.Messages.Count, sw.Elapsed.TotalSeconds, input, cached, output);
+            Record(client, profile, request, phaseName, sw.ElapsedMilliseconds, input ?? 0, output ?? 0, cached ?? 0, error: null);
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -131,7 +135,31 @@ public static class RunContextWarmUp
         {
             Serilog.Log.Warning("[{Label}] {Profile}: the warm-up failed after {Elapsed:0.00}s, so the requests after it run uncached: {Error}",
                 label, profile.ProfileName, sw.Elapsed.TotalSeconds, ex.Message);
+            Record(client, profile, request, phaseName, sw.ElapsedMilliseconds, 0, 0, 0, ex.Message);
             return false;
+        }
+    }
+
+    public const string Phase0Name = "Phase 0: Warm-up";
+    public const string Phase1Name = "Phase 1: Warm-up";
+
+    /// <summary>The warm-up's Health entry; never throws, as the warm-up itself.</summary>
+    private static void Record(ILlmClient client, ModelProviderConfig profile, LlmRequest request, string phaseName,
+        long elapsedMs, int input, int output, int cached, string? error)
+    {
+        try
+        {
+            SystemHealthTelemetryStore.Instance.RecordLlmDispatch(new LlmDispatchTelemetry(
+                Guid.NewGuid(), DateTime.UtcNow, phaseName, profile.ProfileName, profile.ModelName,
+                LlmServiceFactory.ResolveEndpoint(profile), IsFallback: false, TtfsMs: 0, TotalElapsedMs: elapsedMs,
+                InputTokens: input, OutputTokens: output, CachedTokens: cached,
+                IngestionTokensPerSec: 0, GenerationTokensPerSec: 0, WasSuccessful: error == null, ErrorMessage: error,
+                ReasoningEffort: request.ReasoningEffort, OutputMode: request.Output == null ? LlmOutputModes.Text : LlmOutputModes.Json,
+                UsageLimits: client.LatestUsageLimits, PhaseId: LlmDispatchPhases.WarmUp));
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[WARM-UP] Recording the warm-up in Health failed");
         }
     }
 }

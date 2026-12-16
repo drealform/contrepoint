@@ -134,6 +134,15 @@ public sealed record PromptCompositionRecord(
     public int InputTokens { get; init; }
     public int OutputTokens { get; init; }
 
+    /// <summary>The phase's finished calls counted in these figures (a phase can make several, e.g. Phase 2 per change).</summary>
+    public int Calls { get; init; }
+
+    /// <summary>The part of <see cref="ActualCachedTokens"/> a kept proxy chat already held: Brain's estimate, not the provider's.</summary>
+    public int HeldByChatTokens { get; init; }
+
+    /// <summary>The pipeline's own note on this phase's cache (its [P0 CACHE] / [P2 CACHE] line, or why nothing caches); empty when none.</summary>
+    public string CacheNote { get; init; } = "";
+
     /// <summary>The context window of the profile the run used; 0 when not recorded.</summary>
     public int ContextWindow { get; init; }
 

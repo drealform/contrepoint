@@ -58,7 +58,8 @@ public static class ModelOutputRecording
 
     /// <summary>Doubled quotes the tool healed in code or an anchor: a change of form only.</summary>
     public static ToolAdjustment? QuotesHealed(string stage, string? before, string after, string targetId) =>
-        before == null || string.Equals(before.Trim(), after, StringComparison.Ordinal)
+        // Both sides trimmed: healed code keeps its first-line indent, which is not a change.
+        before == null || string.Equals(before.Trim(), after.Trim(), StringComparison.Ordinal)
             ? null
             : new ToolAdjustment(stage, ToolAdjustmentKind.Format, "Doubled quotes in markup attributes healed.", targetId);
 

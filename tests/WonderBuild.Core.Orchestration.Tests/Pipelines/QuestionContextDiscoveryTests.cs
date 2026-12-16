@@ -71,7 +71,9 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     {
         await Discovery(Peripheral()).DiscoverAsync(Request() with { DispatchPhaseName = LlmDispatchPhases.QuickAsk }, CancellationToken.None);
 
-        Assert.Equal(LlmDispatchPhases.QuickAsk, Assert.Single(_dispatches).PhaseName);
+        var dispatch = Assert.Single(_dispatches);
+        Assert.Equal(LlmDispatchPhases.QuickAsk, dispatch.PhaseName);
+        Assert.Null(dispatch.PhaseId);
     }
 
     [Fact]
@@ -79,7 +81,9 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     {
         await Discovery(Peripheral()).DiscoverAsync(Request(), CancellationToken.None);
 
-        Assert.Equal(PipelinePhases.Discovery, PipelinePhases.ForSchema(Assert.Single(_dispatches).PhaseName));
+        var dispatch = Assert.Single(_dispatches);
+        Assert.Equal(PipelinePhases.Discovery, dispatch.PhaseId);
+        Assert.Equal(PipelinePhases.DiscoveryName, dispatch.PhaseName);
     }
 
     [Fact]
@@ -236,7 +240,9 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
         Assert.Contains("editor context", run.RunSegment.R0_BaseContext);
         Assert.True(ledger.TryGetActiveRunContext(out _, out var stored));
         Assert.Same(run.RunSegment, stored);
-        Assert.Equal(PipelinePhases.Discovery, PipelinePhases.ForSchema(Assert.Single(_dispatches).PhaseName));
+        var dispatch = Assert.Single(_dispatches);
+        Assert.Equal(PipelinePhases.Discovery, dispatch.PhaseId);
+        Assert.Equal(PipelinePhases.DiscoveryName, dispatch.PhaseName);
     }
 
     [Theory]
@@ -391,7 +397,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
 
     private QuestionContextRequest Request() => new(
         "What does BetaRepository store?",
-        new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty, HashTracker: null),
+        new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
         new RunSegment(R0_BaseContext: "editor context", H0_ConversationJournal: "journal"),
         _profile,
         ReasoningEffort: null,

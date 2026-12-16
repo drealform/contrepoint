@@ -55,9 +55,13 @@ public partial class CardLightOverlay : Control
     public static CardLightOverlay AddTo(Control card, CardLightKind kind = CardLightKind.Flash)
     {
         var overlay = new CardLightOverlay(kind) { Modulate = new Color(1f, 1f, 1f, 0f) };
+        // Detached now, not only queued: a sibling still named like the new light would make Godot rename the new one,
+        // and the next AddTo would no longer find it to replace (lights would stack).
         foreach (Node child in card.GetChildren())
         {
-            if (child.Name == overlay.Name) child.QueueFree();
+            if (child.Name != overlay.Name) continue;
+            card.RemoveChild(child);
+            child.QueueFree();
         }
         card.AddChild(overlay);
         return overlay;

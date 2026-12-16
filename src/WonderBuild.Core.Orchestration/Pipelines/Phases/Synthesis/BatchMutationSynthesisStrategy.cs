@@ -273,7 +273,9 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
             ct: ct,
             keepChat: _keepChats && continueChat == null,
             continueChat: continueChat,
-            reusedChatTokens: reusedChatTokens);
+            reusedChatTokens: reusedChatTokens,
+            phaseName: PipelinePhases.SynthesisName,
+            phaseId: PipelinePhases.Synthesis);
 
         while (await result.ProgressReader.WaitToReadAsync(ct))
         {
@@ -384,7 +386,6 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
             runSegment,
             tail,
             forcedTools,
-            actualCachedTokens: 0,
             phaseId: PipelinePhases.Synthesis,
             phaseName: PipelinePhases.SynthesisName);
         yield return new PromptExecutionProgress(string.Empty, StructuredPayload: composed.Composition);
@@ -511,7 +512,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
                 var isDelete = fallbackTarget.Action.IsDeletion();
                 var finalCode = isDelete
                     ? string.Empty
-                    : TaskOutlineNormalizer.HealDoubledQuotes(mut.ReplacementCode ?? string.Empty, fallbackTarget.FilePath);
+                    : TaskOutlineNormalizer.HealDoubledQuotesInCode(mut.ReplacementCode ?? string.Empty, fallbackTarget.FilePath);
 
                 if (!isDelete && string.IsNullOrWhiteSpace(finalCode))
                 {
