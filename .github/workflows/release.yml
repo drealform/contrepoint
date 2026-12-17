@@ -482,6 +482,39 @@ jobs:
           # Found by name, as madskristensen/publish-marketplace does: its folder inside the package is not documented.
           $publisher = Get-ChildItem $sdk -Filter 'VsixPublisher.exe' -Recurse | Select-Object -First 1 -ExpandProperty FullName
           if (-not $publisher) { throw "VsixPublisher.exe not found in Microsoft.VSSDK.BuildTools $sdkVersion." }
+          # The package ships a newer Microsoft.Identity.Client than VsixPublisher references (18.12.1606: VsixPub0031,
+          # "Could not load ... Version=4.85.2.0"): redirect every version to the one shipped, as
+          # madskristensen/publish-marketplace does. The rest of VsixPublisher.exe.config is kept.
+          $publisherDir = Split-Path $publisher -Parent
+          $msal = @((Join-Path $publisherDir 'lib\Microsoft.Identity.Client.dll'), (Join-Path $publisherDir 'Microsoft.Identity.Client.dll')) |
+            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if ($msal) {
+            $msalVersion = [System.Reflection.AssemblyName]::GetAssemblyName($msal).Version.ToString()
+            $configPath = "$publisher.config"
+            $ns = 'urn:schemas-microsoft-com:asm.v1'
+            $config = New-Object System.Xml.XmlDocument
+            if (Test-Path -LiteralPath $configPath) { $config.Load($configPath) } else { $config.LoadXml('<configuration/>') }
+            $runtime = $config.DocumentElement.SelectSingleNode('runtime')
+            if (-not $runtime) { $runtime = $config.DocumentElement.AppendChild($config.CreateElement('runtime')) }
+            $nsm = New-Object System.Xml.XmlNamespaceManager $config.NameTable
+            $nsm.AddNamespace('b', $ns)
+            $binding = $runtime.SelectSingleNode('b:assemblyBinding', $nsm)
+            if (-not $binding) { $binding = $runtime.AppendChild($config.CreateElement('assemblyBinding', $ns)) }
+            $dependency = $binding.SelectSingleNode("b:dependentAssembly[b:assemblyIdentity/@name='Microsoft.Identity.Client']", $nsm)
+            if (-not $dependency) {
+              $dependency = $binding.AppendChild($config.CreateElement('dependentAssembly', $ns))
+              $identity = $dependency.AppendChild($config.CreateElement('assemblyIdentity', $ns))
+              $identity.SetAttribute('name', 'Microsoft.Identity.Client')
+              $identity.SetAttribute('publicKeyToken', '0a613f4dd989e8ae')
+              $identity.SetAttribute('culture', 'neutral')
+            }
+            $redirect = $dependency.SelectSingleNode('b:bindingRedirect', $nsm)
+            if (-not $redirect) { $redirect = $dependency.AppendChild($config.CreateElement('bindingRedirect', $ns)) }
+            $redirect.SetAttribute('oldVersion', "0.0.0.0-$msalVersion")
+            $redirect.SetAttribute('newVersion', $msalVersion)
+            $config.Save($configPath)
+            Write-Host "Microsoft.Identity.Client redirected to $msalVersion ($msal)."
+          }
           # Trusted Publishing, exchanged here as vsce does, not with VsixPublisher's own -oidc: at 1.0.1 its exchange
           # worked but the publish was refused (VS30063), while vsce's publish with the same policy went through. vsce
           # sends the exchanged credential as a personal access token, so this hands it to VsixPublisher as one.
