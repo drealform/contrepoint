@@ -28,6 +28,13 @@ on:
         description: Branch, tag or commit to export and self-test (nothing is uploaded)
         type: string
         default: main
+      macos_runner:
+        description: >-
+          The macOS runner: macos-latest (Apple Silicon) or macos-15-intel (Intel, a separate pool when Apple Silicon
+          runners are short). The export is universal either way.
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: read
@@ -72,11 +79,12 @@ jobs:
             export: Contrepoint.Godot.x86_64
             asset: godot-linux-x64
           - name: macOS
-            os: macos-latest
+            # A release (workflow_call) always uses macos-latest; a manual run may pick the Intel pool.
+            os: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-latest' }}
             preset: macOS
             # Godot 4.8 ships the macOS editor per architecture (no universal zip); macos-latest is Apple Silicon.
             # The export itself stays universal: the templates' macos.zip covers both.
-            editor: macos.arm64.zip
+            editor: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos.x86_64.zip' || 'macos.arm64.zip' }}
             export: Contrepoint.Godot.zip
             asset: godot-macos
     env:
@@ -127,7 +135,8 @@ jobs:
         id: cache
         with:
           path: ${{ runner.temp }}/godot
-          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}
+          # macOS also by chip: the Apple Silicon and Intel editors differ (the other keys stay as they were).
+          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}${{ runner.os == 'macOS' && format('-{0}', runner.arch) || '' }}
 
       - name: Download the Godot editor and export templates
         if: steps.cache.outputs.cache-hit != 'true'
