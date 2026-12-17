@@ -52,13 +52,8 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Build
-        run: dotnet build Contrepoint.slnx -c Debug
-
-      - name: Test
-        run: dotnet test Contrepoint.slnx -c Debug --no-build --logger trx --results-directory TestResults
-
-      # Hands.Host embeds the locator script, built with the extension's TypeScript.
+      # Hands.Host embeds the locator script, built with the extension's TypeScript; the apps reference Hands.Host
+      # (the in-app editor host), so the solution build needs it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -68,6 +63,12 @@ jobs:
       - name: Install (extension)
         working-directory: WonderBuild.Hands
         run: npm ci
+
+      - name: Build
+        run: dotnet build Contrepoint.slnx -c Debug
+
+      - name: Test
+        run: dotnet test Contrepoint.slnx -c Debug --no-build --logger trx --results-directory TestResults
 
       # The Visual Studio extension's host library and its tests are not in the solution.
       # THIRD-PARTY-NOTICES.md is generated from both apps' restore output (the build above restored them); a package

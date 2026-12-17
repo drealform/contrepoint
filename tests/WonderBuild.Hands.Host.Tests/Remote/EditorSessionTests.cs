@@ -241,6 +241,8 @@ public sealed class EditorSessionTests : IAsyncDisposable
     [Fact]
     public async Task A_WSL_session_maps_paths_both_ways_and_hides_the_Linux_pid()
     {
+        // The app runs on Windows when the plugin is in WSL; elsewhere the temp folder is already a Linux path.
+        if (!OperatingSystem.IsWindows()) return;
         var mapper = EditorPathMapper.Wsl("Ubuntu");
         string winPath = _editor.Write("a.cs", "class A {}");
         _editor.Open(winPath, "class A {}", version: 2, dirty: false);
