@@ -23,6 +23,13 @@ on:
       tag:
         description: Existing version tag to build and attach to (e.g. v0.9.0)
         required: true
+      only:
+        description: >-
+          everything, or visual-studio-marketplace: publish the tag's existing .vsix to the Visual Studio Marketplace
+          and build nothing (for a release whose Marketplace upload failed)
+        type: choice
+        options: [everything, visual-studio-marketplace]
+        default: everything
 
 permissions:
   contents: read
@@ -103,6 +110,7 @@ jobs:
   visualstudio-vsix:
     name: Visual Studio extension (.vsix)
     needs: prepare
+    if: github.event.inputs.only != 'visual-studio-marketplace'
     # A VSIX builds with Visual Studio's MSBuild (scripts/build-hands-vs.ps1); the Windows image carries Visual Studio.
     runs-on: windows-latest
     timeout-minutes: 30
@@ -155,6 +163,7 @@ jobs:
   vscode-vsix:
     name: VS Code extension (.vsix)
     needs: prepare
+    if: github.event.inputs.only != 'visual-studio-marketplace'
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -190,6 +199,7 @@ jobs:
   wpf:
     name: WPF Brain (Windows x64)
     needs: prepare
+    if: github.event.inputs.only != 'visual-studio-marketplace'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -247,7 +257,7 @@ jobs:
   godot:
     name: Godot Brain
     needs: prepare
-    if: github.repository == 'drealform/contrepoint'
+    if: github.repository == 'drealform/contrepoint' && github.event.inputs.only != 'visual-studio-marketplace'
     permissions:
       contents: write # upload to the release
     uses: ./.github/workflows/godot.yml
@@ -430,8 +440,11 @@ jobs:
     name: Publish to the Visual Studio Marketplace
     needs: [prepare, checksums]
     # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
-    # release go ahead without it), which would skip publishing.
-    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
+    # release go ahead without it), which would skip publishing. A manual run with only: visual-studio-marketplace
+    # builds nothing (checksums is skipped) and publishes the .vsix the release already holds.
+    if: >-
+      ${{ !cancelled() && github.repository == 'drealform/contrepoint' && (needs.checksums.result == 'success'
+      || (github.event.inputs.only == 'visual-studio-marketplace' && needs.prepare.result == 'success')) }}
     runs-on: windows-latest
     timeout-minutes: 15
     environment: marketplace
@@ -454,17 +467,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # VsixPublisher from a pinned Microsoft.VSSDK.BuildTools, not the runner's Visual Studio: the one there
           # (1.0.0's run) sent its OIDC token exchange without an api-version and failed with VsixPub0047.
-          # 18.13.1091 calls _apis/gallery/token?api-version=7.2-preview.1.
-          $sdkVersion = '18.13.1091'
-          $sdkSha256 = 'F6C274341770A5B1AE8AB12122157C37B6DF5D6E03CC44E28E9EFDB7AA737207'
+          # 18.12.1606, not 18.13.1091: 18.13.1091's upload was refused with VS30063 at 1.0.1 and 1.0.2, as
+          # madskristensen/publish-marketplace (which pins 18.12.1606 and exchanges the token as below) reports.
+          $sdkVersion = '18.12.1606'
+          # NuGet's own hash of the package (its catalog's packageHash: SHA-512, base64).
+          $sdkSha512 = 'USqvVK+43nKAtT9xx5FCH00xUPudLreGa4GMc886MnUwj98avOvhWgdQPSxZrxaFK75Ubj5q8J69Wa3sYAG2DA=='
           $package = Join-Path $env:RUNNER_TEMP 'vssdk-buildtools.zip'
           Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.vssdk.buildtools/$sdkVersion/microsoft.vssdk.buildtools.$sdkVersion.nupkg" -OutFile $package
-          $hash = (Get-FileHash $package -Algorithm SHA256).Hash
-          if ($hash -ne $sdkSha256) { throw "Microsoft.VSSDK.BuildTools $sdkVersion has SHA-256 $hash, expected $sdkSha256." }
+          $sha512 = [System.Security.Cryptography.SHA512]::Create()
+          try { $hash = [Convert]::ToBase64String($sha512.ComputeHash([IO.File]::ReadAllBytes($package))) } finally { $sha512.Dispose() }
+          if ($hash -cne $sdkSha512) { throw "Microsoft.VSSDK.BuildTools $sdkVersion has SHA-512 $hash, expected $sdkSha512." }
           $sdk = Join-Path $env:RUNNER_TEMP 'vssdk-buildtools'
           Expand-Archive $package $sdk
-          $publisher = Join-Path $sdk 'tools\vssdk\bin\VsixPublisher.exe'
-          if (-not (Test-Path $publisher)) { throw "VsixPublisher.exe not found at $publisher." }
+          # Found by name, as madskristensen/publish-marketplace does: its folder inside the package is not documented.
+          $publisher = Get-ChildItem $sdk -Filter 'VsixPublisher.exe' -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $publisher) { throw "VsixPublisher.exe not found in Microsoft.VSSDK.BuildTools $sdkVersion." }
           # Trusted Publishing, exchanged here as vsce does, not with VsixPublisher's own -oidc: at 1.0.1 its exchange
           # worked but the publish was refused (VS30063), while vsce's publish with the same policy went through. vsce
           # sends the exchanged credential as a personal access token, so this hands it to VsixPublisher as one.
