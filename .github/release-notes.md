@@ -15,7 +15,7 @@ VS Code and Visual Studio extensions, or its Neovim plugin, apply it in your edi
 |---|---|
 | VS Code 1.128+, or VSCodium, Cursor, Windsurf built on it | `contrepoint-vscode-{{VERSION}}.vsix` (Extensions › … › Install from VSIX) |
 | Visual Studio 2022 17.14+ | `contrepoint-visualstudio-{{VERSION}}.vsix` |
-| Neovim 0.10+ | nothing from here: install [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim), then `:Contrepoint install` |
+| Neovim 0.10+ (beta) | nothing from here: install [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim), then `:Contrepoint install` |
 
 The apps, if you would rather download one yourself:
 

@@ -107,7 +107,7 @@ control for harder work). After a Direct Apply, the extension checks the file's 
 | | Windows 10/11 x64 | Linux x64 | macOS |
 |---|---|---|---|
 | App | WPF or Godot | Godot | Godot (experimental) |
-| Editors | VS Code 1.128+ and its forks (VSCodium, Cursor, Windsurf), Visual Studio 2022 17.14+, Neovim 0.10+ (also from WSL) | VS Code 1.128+ and its forks, Neovim 0.10+ | VS Code 1.128+ and its forks, Neovim 0.10+ |
+| Editors | VS Code 1.128+ and its forks (VSCodium, Cursor, Windsurf), Visual Studio 2022 17.14+, Neovim 0.10+ (beta; also from WSL) | VS Code 1.128+ and its forks, Neovim 0.10+ (beta) | VS Code 1.128+ and its forks, Neovim 0.10+ (beta) |
 | Also needed | — | a desktop session, and a Secret Service keyring with `secret-tool` (libsecret) to store API keys | — |
 
 A model you can reach: an API key for a hosted provider, or a local model through Ollama or any OpenAI-compatible
@@ -116,7 +116,8 @@ symbols and references; the language's usual extension does.
 
 **Status:** Contrepoint is used daily on Windows. The release workflow also builds the Linux and macOS apps and checks
 that each one starts and can keep an API key. **macOS is experimental:** the app is checked by CI only, not on a real
-Mac yet; reports through the **Bug or crash** issue form are welcome.
+Mac yet; reports through the **Bug or crash** issue form are welcome. **Neovim support is in beta:** used daily on
+Windows and from WSL, checked by CI only on Linux and macOS.
 
 ## Install
 

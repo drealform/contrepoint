@@ -97,7 +97,8 @@ code. Expect a short ramp-up in four places.
 
 ### Neovim
 
-Neovim 0.10 and later works through the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin. The
+Neovim 0.10 and later works through the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin, in
+beta: used daily on Windows and from WSL, checked by CI only on Linux and macOS. The
 plugin is thin: the app reads your buffers, finds where a change goes, applies it as one undo step and checks it, as the
 VS Code extension does on its side, so everything in this manual holds for Neovim too.
 

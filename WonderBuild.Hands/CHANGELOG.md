@@ -3,6 +3,11 @@
 What changed in each version of Contrepoint, newest first. The same text is the What's new of the version's
 [GitHub release](https://github.com/drealform/contrepoint/releases).
 
+## 1.0.3
+
+- **Neovim support is in beta.** contrepoint.nvim is used daily on Windows and from WSL, and checked by CI only on
+  Linux and macOS; the README, the manual and the plugin say so.
+
 ## 1.0.2
 
 - **Neovim.** The new [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin connects Neovim to the
