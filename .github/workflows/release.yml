@@ -25,10 +25,12 @@ on:
         required: true
       only:
         description: >-
-          everything, or visual-studio-marketplace: publish the tag's existing .vsix to the Visual Studio Marketplace
-          and build nothing (for a release whose Marketplace upload failed)
+          everything; visual-studio-marketplace: publish the tag's existing .vsix to the Visual Studio Marketplace and
+          build nothing (for a release whose Marketplace upload failed); macos: build only the Godot macOS app, attach
+          it and redo the manifest, checksums and attestations (for a release that went out without macOS). Neither
+          touches the release's other files.
         type: choice
-        options: [everything, visual-studio-marketplace]
+        options: [everything, visual-studio-marketplace, macos]
         default: everything
 
 permissions:
@@ -110,7 +112,7 @@ jobs:
   visualstudio-vsix:
     name: Visual Studio extension (.vsix)
     needs: prepare
-    if: github.event.inputs.only != 'visual-studio-marketplace'
+    if: (github.event.inputs.only || 'everything') == 'everything'
     # A VSIX builds with Visual Studio's MSBuild (scripts/build-hands-vs.ps1); the Windows image carries Visual Studio.
     runs-on: windows-latest
     timeout-minutes: 30
@@ -163,7 +165,7 @@ jobs:
   vscode-vsix:
     name: VS Code extension (.vsix)
     needs: prepare
-    if: github.event.inputs.only != 'visual-studio-marketplace'
+    if: (github.event.inputs.only || 'everything') == 'everything'
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -199,7 +201,7 @@ jobs:
   wpf:
     name: WPF Brain (Windows x64)
     needs: prepare
-    if: github.event.inputs.only != 'visual-studio-marketplace'
+    if: (github.event.inputs.only || 'everything') == 'everything'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -257,7 +259,9 @@ jobs:
   godot:
     name: Godot Brain
     needs: prepare
-    if: github.repository == 'drealform/contrepoint' && github.event.inputs.only != 'visual-studio-marketplace'
+    if: >-
+      ${{ github.repository == 'drealform/contrepoint'
+      && ((github.event.inputs.only || 'everything') == 'everything' || github.event.inputs.only == 'macos') }}
     permissions:
       contents: write # upload to the release
     uses: ./.github/workflows/godot.yml
@@ -266,6 +270,7 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       tag: ${{ github.event.inputs.tag || github.ref_name }}
       attach: true
+      platform: ${{ github.event.inputs.only == 'macos' && 'macOS' || 'all' }}
 
   # contrepoint-manifest.json (what each file is, for the editor extensions), then one checksum list for every file of
   # the release, versioned and fixed names alike, the manifest included, and a build provenance attestation for each:
@@ -275,13 +280,16 @@ jobs:
   # that fails or finds no runner does not hold back Windows and Linux. The manifest still requires every other file
   # (a failed Windows or Linux Godot build fails here), and the notes lose their macOS row while its file is missing.
   # A later `gh run rerun --failed` that builds macOS reruns this job too: it re-lists every file and puts the macOS
-  # row back (taken from .github/release-notes.md, after the Linux row).
+  # row back (taken from .github/release-notes.md, after the Linux row). So does a manual run with only: macos, which
+  # builds nothing else: this job works from the files the release holds.
   checksums:
     name: Manifest, checksums and attestation
     needs: [prepare, visualstudio-vsix, vscode-vsix, wpf, godot]
     if: >-
-      ${{ !cancelled() && needs.prepare.result == 'success' && needs.visualstudio-vsix.result == 'success'
-      && needs.vscode-vsix.result == 'success' && needs.wpf.result == 'success' && needs.godot.result != 'skipped' }}
+      ${{ !cancelled() && needs.prepare.result == 'success' && (
+      ((github.event.inputs.only || 'everything') == 'everything' && needs.visualstudio-vsix.result == 'success'
+      && needs.vscode-vsix.result == 'success' && needs.wpf.result == 'success' && needs.godot.result != 'skipped')
+      || (github.event.inputs.only == 'macos' && needs.godot.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -370,7 +378,9 @@ jobs:
     needs: [prepare, checksums]
     # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
     # release go ahead without it), which would skip publishing.
-    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
+    if: >-
+      ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint'
+      && (github.event.inputs.only || 'everything') == 'everything' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
@@ -408,7 +418,9 @@ jobs:
     needs: [prepare, checksums]
     # Not the implied success(): it also counts a failed Godot build behind checksums (a missing macOS build lets the
     # release go ahead without it), which would skip publishing.
-    if: ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint' }}
+    if: >-
+      ${{ !cancelled() && needs.checksums.result == 'success' && github.repository == 'drealform/contrepoint'
+      && (github.event.inputs.only || 'everything') == 'everything' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: marketplace
@@ -443,7 +455,8 @@ jobs:
     # release go ahead without it), which would skip publishing. A manual run with only: visual-studio-marketplace
     # builds nothing (checksums is skipped) and publishes the .vsix the release already holds.
     if: >-
-      ${{ !cancelled() && github.repository == 'drealform/contrepoint' && (needs.checksums.result == 'success'
+      ${{ !cancelled() && github.repository == 'drealform/contrepoint' && (
+      ((github.event.inputs.only || 'everything') == 'everything' && needs.checksums.result == 'success')
       || (github.event.inputs.only == 'visual-studio-marketplace' && needs.prepare.result == 'success')) }}
     runs-on: windows-latest
     timeout-minutes: 15

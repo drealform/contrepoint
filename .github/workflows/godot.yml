@@ -22,19 +22,28 @@ on:
       attach:
         type: boolean
         required: true
+      platform:
+        description: all, or one platform's name (Windows x64, Linux x64, macOS)
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       ref:
         description: Branch, tag or commit to export and self-test (nothing is uploaded)
         type: string
         default: main
+      platform:
+        description: all, or one platform
+        type: choice
+        options: [all, Windows x64, Linux x64, macOS]
+        default: all
       macos_runner:
         description: >-
-          The macOS runner: macos-latest (Apple Silicon) or macos-15-intel (Intel, a separate pool when Apple Silicon
-          runners are short). The export is universal either way.
+          The macOS runner: macos-15-intel (Intel, what releases use) or macos-latest (Apple Silicon). The export is
+          universal either way.
         type: choice
-        options: [macos-latest, macos-15-intel]
-        default: macos-latest
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 
 permissions:
   contents: read
@@ -56,37 +65,46 @@ defaults:
 jobs:
   # Each platform exports on its own runner (the Windows export sets the exe's icon and version, the macOS one signs
   # ad hoc with Xcode's codesign, which only a Mac has). A Godot .NET export always carries its own .NET runtime.
+  # The platforms to build, as the matrix below: every one, or the one asked for (a release adding a macOS build later).
+  # macOS builds on the Intel pool: Apple Silicon runners found no machine from 2026-12-15 to 2026-12-17, while
+  # macos-15-intel did. The export is universal (the templates' macos.zip covers both chips); Godot 4.8 ships the
+  # macOS editor per chip, so the editor follows the runner. GitHub drops Intel macOS runners in fall 2027.
+  platforms:
+    name: Platforms
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - name: List the platforms
+        id: list
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+          MACOS_RUNNER: ${{ inputs.macos_runner || 'macos-15-intel' }}
+        run: |
+          $mac = $env:MACOS_RUNNER
+          if ($mac -notin 'macos-15-intel', 'macos-latest') { throw "Unknown macOS runner '$mac'." }
+          $all = @(
+            [ordered]@{ name = 'Windows x64'; os = 'windows-latest'; preset = 'Windows Desktop'; editor = 'win64.zip'; export = 'Contrepoint.Godot.exe'; asset = 'godot-win-x64' }
+            [ordered]@{ name = 'Linux x64'; os = 'ubuntu-latest'; preset = 'Linux'; editor = 'linux_x86_64.zip'; export = 'Contrepoint.Godot.x86_64'; asset = 'godot-linux-x64' }
+            [ordered]@{ name = 'macOS'; os = $mac; preset = 'macOS'; editor = $(if ($mac -eq 'macos-latest') { 'macos.arm64.zip' } else { 'macos.x86_64.zip' }); export = 'Contrepoint.Godot.zip'; asset = 'godot-macos' }
+          )
+          $chosen = @(if ($env:PLATFORM -eq 'all') { $all } else { $all | Where-Object { $_.name -eq $env:PLATFORM } })
+          if ($chosen.Count -eq 0) { throw "Unknown platform '$env:PLATFORM'." }
+          $json = ConvertTo-Json @{ include = $chosen } -Compress -Depth 3
+          Write-Host $json
+          "matrix=$json" >> $env:GITHUB_OUTPUT
+
   godot:
     name: Godot Brain (${{ matrix.name }})
+    needs: platforms
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
       contents: write # upload to the release (attach only)
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Windows x64
-            os: windows-latest
-            preset: Windows Desktop
-            editor: win64.zip
-            export: Contrepoint.Godot.exe
-            asset: godot-win-x64
-          - name: Linux x64
-            os: ubuntu-latest
-            preset: Linux
-            editor: linux_x86_64.zip
-            export: Contrepoint.Godot.x86_64
-            asset: godot-linux-x64
-          - name: macOS
-            # A release (workflow_call) always uses macos-latest; a manual run may pick the Intel pool.
-            os: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-latest' }}
-            preset: macOS
-            # Godot 4.8 ships the macOS editor per architecture (no universal zip); macos-latest is Apple Silicon.
-            # The export itself stays universal: the templates' macos.zip covers both.
-            editor: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos.x86_64.zip' || 'macos.arm64.zip' }}
-            export: Contrepoint.Godot.zip
-            asset: godot-macos
+      matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}
     env:
       VERSION: ${{ inputs.version || 'check' }}
       TAG: ${{ inputs.tag }}
