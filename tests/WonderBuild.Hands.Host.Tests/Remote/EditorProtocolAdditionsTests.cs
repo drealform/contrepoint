@@ -36,7 +36,7 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
         plugin.Settings = settings;
         _cleanup.Add(plugin.DisposeAsync);
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"));
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
         _cleanup.Add(async () => await session.CloseAsync());
         return (plugin, session);
     }
@@ -306,7 +306,7 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
         plugin.ExtraCapabilities = new JsonObject { ["openFolder"] = true };
         _cleanup.Add(plugin.DisposeAsync);
         var session = await EditorSession.StartAsync(appSide, mapper, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"));
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
         _cleanup.Add(async () => await session.CloseAsync());
 
         Assert.True(await session.Editor.OpenFolderAsync(_editor.Root, default));

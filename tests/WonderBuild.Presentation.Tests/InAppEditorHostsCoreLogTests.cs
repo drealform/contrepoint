@@ -25,7 +25,7 @@ public sealed class InAppEditorHostsCoreLogTests
         try
         {
             await using var hosts = new InAppEditorHosts();
-            hosts.Start("ContrepointEditor-test-" + Guid.NewGuid().ToString("N"), _ => { }, wslFolder: null);
+            hosts.Start("ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8], _ => { }, wslFolder: null);
 
             WonderBuild.Hands.Host.Core.Logger.Warn("anchorMatcher", marker);
         }

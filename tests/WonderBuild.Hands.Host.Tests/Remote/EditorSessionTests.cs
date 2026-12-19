@@ -47,7 +47,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor, token, reason: reason);
         _cleanup.Add(plugin);
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, token, App, Locator, line => { lock (Log) Log.Add(line); }, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"));
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         return (plugin, session);
     }
@@ -366,7 +366,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         plugin.AfterHello.Add((EditorProtocol.Leaving, new System.Text.Json.Nodes.JsonObject { ["reason"] = EditorProtocol.LeavingFolderClosed }));
         plugin.DisconnectAfterHello = disconnect;
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"), begin: false);
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], begin: false);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         await Task.Delay(200); // the notifications (and the disconnect) arrive before anything is subscribed
 
@@ -395,7 +395,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         _cleanup.Add(plugin);
         string pipeToken = new('c', 64);
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"), pipeToken: pipeToken);
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: pipeToken);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         Assert.Equal(pipeToken, plugin.HelloParams![EditorPipeToken.HelloParam]!.GetValue<string>());
         Assert.Equal("1.0.2", plugin.HelloParams["appVersion"]!.GetValue<string>());
@@ -421,7 +421,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor, toPlugin: mapper.ToEditor, fromPlugin: mapper.ToApp);
         _cleanup.Add(plugin);
         var session = await EditorSession.StartAsync(appSide, mapper, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"));
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
 
         Assert.Equal(0, session.Hello.Identity.Pid);
