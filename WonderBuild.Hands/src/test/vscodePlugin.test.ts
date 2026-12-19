@@ -386,10 +386,11 @@ describe('editor events', () => {
   it('sends a watched file\'s changes in full and others quietly, without edits or text', async () => {
     const sent: [string, any][] = [];
     const events = new EditorEvents((m, p) => sent.push([m, p]));
+    // The same case: off Windows and macOS a name in another case is another file ('path case' tests).
     events.watch(['/w/Watched.cs']);
-    (events as any).onChanged(change('/w/watched.cs', 7));
+    (events as any).onChanged(change('/w/Watched.cs', 7));
     assert.deepEqual(sent[0], ['editor/documentChanged', {
-      filePath: vscode.Uri.file('/w/watched.cs').fsPath, version: 7,
+      filePath: vscode.Uri.file('/w/Watched.cs').fsPath, version: 7,
       edits: [{ range: { start: { line: 0, character: 1 }, end: { line: 0, character: 2 } }, text: 'X' }],
       text: 'after'
     }]);
