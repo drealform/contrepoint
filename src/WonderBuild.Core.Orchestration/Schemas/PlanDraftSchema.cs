@@ -47,6 +47,10 @@ public sealed record PlanDraftTask(
     IReadOnlyList<string>? Needs,
     [property: JsonPropertyName("level"), SchemaPrompt(PromptIds.SchemaPlanTaskLevel)]
     PlanLevel ChallengeLevel,
+    // What to try once the task is applied. No default, so the tool schema requires it; an answer without it (an older
+    // or terse one) still reads, as null: the reader does not enforce constructor parameters.
+    [property: JsonPropertyName("check"), SchemaPrompt(PromptIds.SchemaPlanTaskCheck)]
+    string? Check,
     [property: JsonPropertyName("creates"), SchemaPrompt(PromptIds.SchemaPlanTaskCreates)]
     IReadOnlyList<string>? Creates = null
 );

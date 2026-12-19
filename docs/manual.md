@@ -63,9 +63,9 @@ prompt. Put them in the workspace knowledge files once (section 5).
 Contrepoint is not a chat box: it has a few levers, and the first days are about learning which ones matter for your
 code. Expect a short ramp-up in four places.
 
-* **Model profiles.** Set them up once, and well. A fast model for everyday Task, Bug and Ask; for plans, a stronger
-  model whose *Discovery Profile* and *Synthesis Profile* point at the fast one; the **Request Preset** that matches
-  the endpoint. A profile that is slow or returns badly shaped answers makes the whole tool feel wrong (section 3).
+* **Model profiles.** Start with one from Quick add: it sets the endpoint and the **Request Preset**. If plans or
+  harder tasks come out weak, give design a stronger model and point its *Discovery* and *Synthesis Profile* at the
+  fast one. A profile that is slow or returns badly shaped answers makes the whole tool feel wrong (section 3).
 * **A feel for task size.** Start small: one behaviour per Task, read in one sitting. After a dozen runs you will know
   what your models handle in one turn, when to reach for **Plan**, and when a change is quicker by hand. A turn that
   drags on or a change that touches many files is the sign to split it. The table above is the starting point; your
@@ -91,16 +91,16 @@ code. Expect a short ramp-up in four places.
   `extensions.autoUpdate` is off; Visual Studio on its next restart. The app follows the extension. Each extension
   version uses the app of its own version, offered as a download you confirm the next time you run *Show or Open App*.
 * **A running app is not interrupted.** An app that is still open keeps its version until you close it. The extension
-  warns when it is older than the extension and offers to close and reopen it.
-* **Cleanup.** Older downloads are removed, keeping one version back for a rollback. An app you set by path or built
-  yourself is never replaced, and the app itself does not check for updates.
+  says when the app is older and asks you to restart it; on Windows it does not connect to an older app until then.
+* **Cleanup.** Every editor shares one app folder; after an install, versions no editor started for 30 days go. An app
+  you set by path or built yourself is never replaced, and the app itself does not check for updates.
 
 ### Neovim
 
 Neovim 0.10 and later works through the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin, in
 beta: used daily on Windows and from WSL, checked by CI only on Linux and macOS. The
-plugin is thin: the app reads your buffers, finds where a change goes, applies it as one undo step and checks it, as the
-VS Code extension does on its side, so everything in this manual holds for Neovim too.
+plugin is thin, as the VS Code and Visual Studio extensions are: the app reads your buffers, finds where a change goes,
+applies it as one undo step and checks it, so everything in this manual holds for Neovim too.
 
 * **Setup.** Install the plugin with your plugin manager, run `:Contrepoint install` once to download the app (it shows
   the version and size first and checks the SHA-256), then `:Contrepoint connect` to start it and connect.
@@ -132,11 +132,11 @@ Edit them to match your style or stack, then press *Reload prompts*. *Reset prom
 
 ## 3. Which models to use
 
-Contrepoint is built around **quick models**. High-end reasoning is not required: the tool already does much of what a
-slow reasoning model would otherwise have to work out. It narrows the context, splits the work into small passes and
-fixes the shape of every answer. A fast model is also what keeps a turn short enough to stay in flow.
+Contrepoint is built so that **quick models** can do most of the work: it narrows the context, splits the work into
+small passes and fixes the shape of every answer, and a fast model keeps a turn short enough to stay in flow. Whether
+one is enough depends on the model, how you cut the work and the task: start fast, add a stronger model where it falls short.
 
-* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Hydrogen, Muse Ember 1.1, GPT-6 Luna/Terra, or
+* **Everyday Task, Bug and Ask:** a quick model. Recommended: Gemini Helium, Muse Ember 1.1, GPT-6 Luna/Terra, or
   Qwen 4 on a fast GPU (as of December 2026).
 * **Plans and harder tasks:** a stronger model can pay off. Slicing a feature and designing a tricky change are where
   extra reasoning helps most.
@@ -144,23 +144,14 @@ fixes the shape of every answer. A fast model is also what keeps a turn short en
   discovery (hydration) and code synthesis. Make the strong model the profile's own, then point its *Discovery Profile* and
   *Synthesis Profile* at the fast one (Settings → Agent Profiles). *Plan Thinking* sets the reasoning level for Plan
   mode's drafting alone.
-* **Prompt bar versus profile:** the prompt bar picks the active profile and a thinking level. The profile's own
-  per-phase settings win over that choice: its *Discovery Profile* and *Synthesis Profile* decide the model for those
-  passes, and the thinking levels set there for discovery and synthesis replace the one in the prompt bar. Design always
-  uses the prompt bar's level. Leave a per-phase setting empty and the prompt bar's choice applies to that pass.
-* **Thinking levels:** None, Minimal, Low, Medium and High. *Minimal* is for models that cannot turn thinking off: it
-  sends OpenAI's `minimal`, which some OpenAI models and Meta's Muse models accept (Meta's API rejects None). A
-  provider with no such level gets its lowest thinking level instead. A model that does not know the level you pick
-  answers with an error naming the ones it supports.
-* **Thinking None on Claude:** Claude 5 models think unless told not to. None turns thinking off on Haiku 5.5,
-  Sonnet 5 and Opus 5 (and *between tools only* on Sonnet 5.5); Opus 5.5 and Fable cannot turn it off, so there None
-  is the lowest effort, like Low.
+* **Prompt bar versus profile:** the prompt bar picks the active profile and a thinking level; a profile's per-phase
+  settings, where set, replace them for that pass. Design always uses the prompt bar's level.
+* **Thinking levels:** None, Minimal (for models that cannot turn thinking off), Low, Medium and High. A model that
+  does not know the level you pick answers with an error naming the ones it supports.
 
-**Quick add** sets a model up from two fields: pick Gemini, ChatGPT, Claude, Muse or Qwen and enter its API key. The
-profile gets the provider's endpoint, its quick model (Gemini Hydrogen, GPT-6 Luna, Claude Haiku, Muse Ember 1.1, or
-Qwen 4 on a local server at `http://127.0.0.1:8080/v1`, which needs no key; as of December 2026) and the matching request preset. The dialog
-opens at start while you have no profile, and from *Quick add…* in Settings → Agent Profiles; every value it sets
-stays editable there.
+**Quick add** sets a model up from a provider (Gemini, ChatGPT, Claude, Muse or Qwen) and its API key: the profile
+gets the provider's quick model, endpoint and request preset (Qwen 4 on a local server at `http://127.0.0.1:8080/v1`,
+no key). It opens at start while you have no profile, and from *Quick add…* in Settings → Agent Profiles.
 
 Each profile needs its model's API key: type it in Settings → Agent Profiles, or set the environment variable named
 under the key box (the [reference](reference.md) has the details).
@@ -180,8 +171,8 @@ proxy* for a local proxy that keeps chats, *Claude API (prompt cache)* for Claud
 
 ## 4. The working loop
 
-Contrepoint has two parts: the app, where you plan and review changes, and the editor extension, which reads your
-workspace and applies them. They talk over a local named pipe.
+Contrepoint has two parts: the app, where you plan and review changes, and the editor extension, through which the
+app reads your workspace and applies them. They talk over a local named pipe.
 
 The split is the point. The app is where you think about the change; the editor is where the code lands, in front of
 you, in the file you already know.
@@ -216,16 +207,11 @@ you, in the file you already know.
 **NEXT** chip and, while its card is collapsed, a small **☞ Arm** button (cards stay as you left them).
 `Ctrl+Shift+Space` (or **☞ Arm next** on the task's root card) arms it straight away.
 
-**Arming chains.** Once you save the armed change (or mark it done or reject it), the app comes forward as always, and
-the next change is already armed: its code is on the clipboard and VS Code has its target selected in the background.
-Its card is open on the graph and brought into view, marked **◉ ARMED** with a border and glow in the theme's armed colour (kept apart
-from the selected card's), and Inspection Focus shows it when you work there, so you read the intent and the code
-first. `Space` then takes you to it in VS Code, on the graph as in Inspection Focus (`Ctrl+Shift+Space` while you
-type in a text field); `D` disarms it, `M` marks it done and `X` rejects it. An armed card returns to
-the state you left it in once it is applied or disarmed. The chain stops when you disarm or nothing is left; closing
-Inspection Focus does not stop it. When the next change cannot be armed yet (its code is still loading, or VS Code
-refused it), the HUD offers **Arm next** instead (`Esc` hides it). "Next" is the first open change after the one you
-armed or applied last, wrapping around.
+**Arming chains.** Once you save the armed change (or mark it done or reject it), the app comes forward with the next
+change on its card; your clipboard and the editor's selection stay as they are until you press `Space` (**Arm next**),
+which arms it: its code on the clipboard, its target selected, its card marked **◉ ARMED**. Then `D` disarms it, `M`
+marks it done, `X` rejects it ([keys](reference.md#1-controls-in-the-working-loop)). *Arm the Next Change at Once*
+(Settings → General) arms it straight away instead. The chain stops when you disarm or nothing is left.
 
 Why by hand? One paste costs a second, and for that second you see exactly which code leaves and which arrives, in its
 real surroundings. That is what keeps the map of the system in your head rather than in a diff you skim afterwards. It
@@ -290,7 +276,9 @@ What the model sees decides most of what it gets right, and how long and costly 
   rules`), and discovery loads it, whole, when a request fits that description. Nothing is cut: a big doc costs its
   full size on every turn that loads it, so keep big ones out or describe them precisely.
 
-Exclusions and scopes are set in Settings → Workspace ([reference](reference.md#3-app-settings)).
+Exclusions and scopes are set in Settings → Workspace ([reference](reference.md#3-app-settings)). So is *Fold folders
+over N path-only files* (default 500): a folder with more data, document or image files shows as one line; raise it
+when one of them must be named, at about 10–20 tokens per path.
 
 ### Scopes: what the model needs, and no more
 
@@ -314,13 +302,9 @@ reaches:
 When in doubt, choose two scopes, or none. Exclusions do a different job: they leave out what no task ever needs
 (generated code, vendored libraries, build output), while scopes change from task to task.
 
-**Why there is a file limit.** The editor's language servers build the outline. Once a file's outline is built, it is
-kept until the file changes, so a turn's outline usually comes back in well under a second. The extension outlines files
-in the background when VS Code opens and when the app connects, the scopes you used last first, so the first task
-does not wait either. A workspace that is not warmed yet takes time in proportion to its size, so one outline holds
-at most 3,000 files. The extension still looks at every file and put the chosen scopes' files in first, so on a workspace
-of 10,000 files a scope of up to 3,000 is always complete. If the app warns that the outline was cut, choose a
-scope or a narrower one, or add exclusions. The numbers are in the [reference](reference.md#scopes).
+**Why there is a file limit.** An outline of a workspace the editor has not warmed up yet takes time in proportion to
+its size, so one outline holds at most 3,000 files, the chosen scopes' files first: a scope of up to 3,000 is always
+complete. If the app warns that the outline was cut, choose a narrower scope or add exclusions ([reference](reference.md#scopes)).
 
 **Why the app keeps no copy of your code.** Between two turns you apply changes, edit by hand and switch branches. A
 copy of the outline or the files kept from an earlier turn would be out of date exactly when it matters, and a change
@@ -393,21 +377,9 @@ URL). With both settings on, the next task's discovery and each run's code gener
 Leave them off for proxies, local servers and other providers. With both off, requests are sent as before the
 settings existed, except that Claude always caches the workspace knowledge.
 
-**Limits:**
-
-* The cache lasts minutes to an hour, depending on the provider: a task started later sends the outline in full again.
-* A different scope, or a large change to the workspace, starts the outline afresh. Small changes are added to the end of
-  the outline until it is sorted again.
-* Phase 2 reuses Phase 1's cache only on the same profile; while it does, it uses Phase 1's thinking level, whatever the
-  profile sets for Phase 2.
-* On Gemini, Phase 2 reuses Phase 1 only with the native `gemini` provider in tool mode; the `gemini-openai` route
-  reuses the outline across tasks only.
-
-A yellow note under the settings tells you when the profile's setup keeps the cache from working.
-
-**Local proxy:** a proxy chat has no prompt cache, but with the *Local proxy* preset Phase 2 continues the
-Phase 1 chat and sends only its new part; the context the chat already holds shows as cached tokens (the app's estimate).
-Set *Max Concurrent Requests* to 1 so that every Phase 2 call continues it; a yellow ⓘ warns when it is higher. Details: [reference](reference.md#prompt-cache).
+**Limits:** the cache lasts minutes to an hour, so a task started later sends the outline in full again; a yellow note
+under the settings tells you when the profile's setup keeps the cache from working. The rest, local proxies included,
+is in the [reference](reference.md#prompt-cache).
 
 ### Context folding: see the logic, not the boilerplate
 
@@ -489,8 +461,8 @@ graph you can act on instead of a wall of text to parse.
 ## 7. Sharp edges and escape hatches
 
 * **The selection is slightly off.** Fix it in VS Code and paste where it belongs. The next turn reads the file fresh.
-* **The file changed since the change was generated.** The extension refuses to apply over lines you have edited and report
-  a conflict. Merge the change in by hand and press **Mark done**, or **Revise** the task so it is generated again from
+* **The file changed since the change was generated.** Contrepoint refuses to apply over lines you have edited and
+  reports a conflict. Merge the change in by hand and press **Mark done**, or **Revise** the task so it is generated again from
   the current code. Mark done does not check the file, so later tasks assume the change is really there.
 * **New compile errors after applying.** The app compares editor errors before and after and offers one follow-up to
   fix them. A running plan waits until the errors are gone or you choose to continue.
@@ -501,13 +473,15 @@ graph you can act on instead of a wall of text to parse.
   keeps it on the old one until you press `Ctrl+Alt+D` (Linux: `Ctrl+Alt+Shift+D`, macOS: `Cmd+Alt+D`) in the new
   window.
 * **You open a subfolder of a repository.** It is a workspace of its own: its own sessions, map and scopes, and only
-  its own files are read. When the app connects, VS Code warns once. **Use repository knowledge files** also sends the
+  its own files are read. When the app connects, the editor asks once. **Use repository knowledge files** also sends the
   `CONTREPOINT.md`, `agents.md` and `project.md` at the repository root (nothing else there, and nothing in between);
-  **Open repository root** opens the whole repository instead. *Contrepoint: Reset Repository Knowledge Choice* undoes
-  the answer. A folder outside any git repository counts as the whole project and gets no warning.
-* **The editor goes away** (you close the folder or the window, or VS Code reloads). The app says *Connection lost*,
-  the session bar reads *Not connected*, and Task, Bug and Plan runs wait; Ask still works. When a window with a
-  folder is there again, the app asks before it reconnects, even to the same folder.
+  **Open repository root** opens the whole repository instead. The app's Settings reset the answer
+  (*Reset Repository Choice*). A folder outside any git repository counts as the whole project and gets no warning.
+* **You close the folder or the window** (or VS Code reloads, or Neovim exits or runs `:Contrepoint disconnect`). The
+  editor tells the app it is leaving: the session bar reads *Not connected* and Task, Bug and Plan runs wait; Ask still
+  works. The same folder, opened again, connects without a question; another folder asks first.
+* **The editor goes away without a word** (it crashed or was killed). The app says *Connection lost*, with the same
+  waiting runs, and asks before it reconnects, even to the same folder.
 
 ### Reporting a crash
 

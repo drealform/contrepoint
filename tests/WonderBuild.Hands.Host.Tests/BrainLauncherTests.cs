@@ -22,6 +22,18 @@ public sealed class BrainLauncherTests : IDisposable
         Assert.Equal(new[] { "--hands-pipe", "E2E", "--profile-root", @"C:\p" }, new BrainScope(PipeScope.Isolated, "E2E", @"C:\p").Arguments);
     }
 
+    [Theory]
+    [InlineData("plain", "plain")]
+    [InlineData(@"C:\plain\path", @"C:\plain\path")]
+    [InlineData("", "\"\"")]
+    [InlineData(@"C:\temp\my profile\", "\"C:\\temp\\my profile\\\\\"")]
+    [InlineData("say \"hi\"", "\"say \\\"hi\\\"\"")]
+    [InlineData("a\\\"b c", "\"a\\\\\\\"b c\"")]
+    public void An_argument_is_quoted_the_way_the_command_line_parser_reads_it(string argument, string expected)
+    {
+        Assert.Equal(expected, BrainLauncher.Quote(argument));
+    }
+
     private static Task AnswerAsync(HandsCommands hands, bool closing) =>
         hands.CreateRouter().AnswerAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "a", method = "window/closeAnswer", @params = new { closing } }), CancellationToken.None);
 

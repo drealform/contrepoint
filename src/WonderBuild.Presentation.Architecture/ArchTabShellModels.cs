@@ -276,7 +276,7 @@ public sealed class ArchInspectorModel
     }
 
     /// <summary>
-    /// The heading of a Map section with a paid action: "Map with PROXY-Gemini-Hydrogen" names the model every paid call
+    /// The heading of a Map section with a paid action: "Map with PROXY-Gemini-Helium" names the model every paid call
     /// uses (once, instead of in each label). Set by the inspector builder; a Map section of free actions says "Map".
     /// </summary>
     public string MapSectionTitle { get; internal set; } = "Map";

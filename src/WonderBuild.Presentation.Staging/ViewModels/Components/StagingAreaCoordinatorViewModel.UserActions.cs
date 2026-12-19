@@ -257,6 +257,15 @@ public sealed partial class StagingAreaCoordinatorViewModel
         ArgumentNullException.ThrowIfNull(mutation);
         if (string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
 
+        // INVARIANT: an applied change is peeked where its code now is. Its anchor is gone from the file (the change
+        // replaced it), and looking for it selected an unrelated near match (2026-12-19: an applied ActivityIndicator
+        // change peeked a Button's VerticalOptions line).
+        // An applied delete has nothing to show: "show applied" refuses it, where a peek could open a file of the same name.
+        if (mutation.State == MutationState.Applied)
+        {
+            return await ShowAppliedInEditorAsync(mutation, ct);
+        }
+
         if (_stagingDispatcher == null)
         {
             Services.Status.Report("WARN", "Cannot peek in editor: editor dispatcher is unavailable.");

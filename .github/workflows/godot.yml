@@ -119,18 +119,8 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      # The app references Hands.Host (the in-app editor host), whose build embeds the locator script, built with the
-      # extension's TypeScript (npm run build). Without it the export ships no .NET assemblies.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: WonderBuild.Hands/package-lock.json
-
-      - name: Install the extension's TypeScript
-        working-directory: WonderBuild.Hands
-        run: npm ci
-
+      # No Node step: the app references Hands.Host (the in-app editor host), which runs no JavaScript and builds with
+      # .NET alone.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |

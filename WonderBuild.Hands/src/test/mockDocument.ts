@@ -1,6 +1,16 @@
 import { TextSnapshot } from '../core/text';
-import { snapshotOf } from '../adapters/vscodeAdapter';
 import * as vscode from 'vscode';
+
+/** The document as the core reads it. */
+export function snapshotOf(document: vscode.TextDocument): TextSnapshot {
+  return new TextSnapshot({
+    text: document.getText(),
+    fileName: document.fileName,
+    languageId: document.languageId,
+    version: document.version,
+    eol: document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'
+  });
+}
 
 export class MockTextLine {
   constructor(public readonly lineNumber: number, public readonly text: string) {}

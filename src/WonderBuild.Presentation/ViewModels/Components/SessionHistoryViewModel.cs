@@ -80,8 +80,13 @@ public sealed partial class SessionHistoryViewModel : ViewModelBase, IDisposable
     partial void OnFilterByWorkspaceChanged(bool value) => _ = RefreshSessionListAsync();
 
     public bool IsViewingHistoricalTask => _historyBridge.IsViewingHistoricalTask;
-    /// <summary>The session bar's workspace: "Not connected" after a lost editor; "Standalone Workspace" only before any.</summary>
-    public string? WorkspaceName => _peripheralSync.IsConnectionLost ? NotConnectedLabel : _peripheralSync.WorkspaceName ?? "Standalone Workspace";
+    /// <summary>
+    /// The session bar's workspace: "Not connected" after a lost editor or one that left; "Standalone Workspace" only
+    /// before any.
+    /// </summary>
+    public string? WorkspaceName => _peripheralSync.IsConnectionLost || _peripheralSync.HasEditorLeft
+        ? NotConnectedLabel
+        : _peripheralSync.WorkspaceName ?? "Standalone Workspace";
 
     public const string NotConnectedLabel = "Not connected";
     public bool HasWorkspace => !string.IsNullOrEmpty(_peripheralSync.WorkspaceRootPath);

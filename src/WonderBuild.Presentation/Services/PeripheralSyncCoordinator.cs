@@ -46,6 +46,26 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
 
     // SwitchHostAsync is leaving the old editor: that disconnect is not a lost connection.
     private volatile bool _switching;
+
+    // The linked editor said it is leaving (window/hostDetaching): the drop of this link that follows is no lost
+    // connection. Per link: taken by that drop, cleared by the next link. Set and read on the bridge's thread, which
+    // raises the notification before the drop.
+    private volatile bool _editorLeaving;
+
+    // Connected statuses the bridge reported (its thread): a switch whose handshake linked, even if that editor left
+    // again before the switch returned, is no failed switch.
+    private long _linkedStatuses;
+
+    /// <summary>The status and log line after the editor left on purpose.</summary>
+    internal const string EditorLeftStatus = "The editor closed its folder or window; Contrepoint waits for an editor to connect.";
+
+    // The app asked the editor on this pipe to open a folder (ExpectReopen): its drop before Until is not a lost
+    // connection. Used once.
+    private volatile ExpectedReopen? _expectedReopen;
+    private sealed record ExpectedReopen(string PipeName, DateTime Until);
+
+    // Connected statuses applied; read and written on the main thread only.
+    private long _links;
     private readonly IMutationWorkflowEngine _workflowEngine;
     private readonly IHostDockingService? _dockingService;
     private readonly IDiagnosticsLogSink? _logSink;
@@ -67,6 +87,12 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
     // refused and no editor is linked without the user's yes.
     [GenProp]
     private bool _isConnectionLost;
+
+    // INVARIANT: true from a deliberate leave of the linked editor (window/hostDetaching, then the drop) until the next
+    // link; meanwhile Task, Bug and Plan runs are refused, as after a lost connection, but the attach rules are those of
+    // a disconnected app (the same folder connects at once, another one is asked about).
+    [GenProp]
+    private bool _hasEditorLeft;
 
     [GenProp]
     private string _connectionStatus = "Disconnected";
@@ -195,10 +221,17 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         return false;
     }
 
+    public void ExpectReopen(string pipeName, TimeSpan window)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
+        _expectedReopen = new ExpectedReopen(pipeName, DateTime.UtcNow + window);
+    }
+
     private void OnHostDetaching()
     {
         _parked = true;
-        _dispatcher.Invoke(() => _logSink?.AppendLog("[Peripheral] The editor window is closing or switching folders; Contrepoint stays open and waits for an editor to connect."));
+        _editorLeaving = true;
+        Log.Information("[PeripheralSyncCoordinator] The editor says it is leaving (closing its folder or window); its disconnect is not a lost connection.");
     }
 
     public async Task SwitchHostAsync(HostCandidate confirmed, CancellationToken ct = default)
@@ -222,12 +255,13 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         _parked = false;
         _confirmed = confirmed;
         _hasConnected = true;
+        long linkedBefore = Interlocked.Read(ref _linkedStatuses);
         await StartAsync(timeoutMs: 2500, ct).ConfigureAwait(false);
         // Not reached (the window closed meanwhile): the next window asks again; the reconnect loop keeps trying this one.
         _confirmed = null;
         // The old editor is gone and the new one did not link: treated as lost, so tasks are refused and the old folder
-        // is not shown as connected.
-        if (!client.IsConnected && !_disposed)
+        // is not shown as connected. One that linked and dropped since is judged by its drop (lost, or it left).
+        if (!client.IsConnected && !_disposed && Interlocked.Read(ref _linkedStatuses) == linkedBefore)
         {
             _dispatcher.Invoke(() => IsConnectionLost = true);
         }
@@ -255,6 +289,8 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
             {
                 // Already linked (a reconnect attempt raced a switch): a second handshake would report it twice.
                 if (client.IsConnected && IsConnected) return;
+                // A new link: a leave announced on an earlier one (whose drop never came) is not this one's.
+                _editorLeaving = false;
                 await client.StartAsync(timeoutMs, linkedCts.Token);
                 if (client.IsConnected)
                 {
@@ -369,19 +405,29 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         if (isConnected)
         {
             _hasConnected = true;
+            Interlocked.Increment(ref _linkedStatuses);
         }
 
         // Read when the status arrives: a switch or a close may have ended by the time the dispatcher runs this.
         bool expectedDrop = _switching || _disposed || Volatile.Read(ref _closeRequested) == 1;
+        // The drop of a link whose editor said it is leaving; taken by that drop, and cleared by the next link.
+        bool editorLeft = false;
+        if (!isConnected)
+        {
+            editorLeft = _editorLeaving;
+            _editorLeaving = false;
+        }
+        string? pipe = _peripheral is HandsBridgeClient client ? client.PipeName : null;
         long sequence = Interlocked.Increment(ref _statusSequence);
 
         // Posted, never waited for: the bridge reports its status from its own thread, and a busy main thread must not
         // fail the handshake (a blocking call timed out and ended it). A post can run after a later status already
         // applied on the main thread, so only the newest status applies.
-        _ = _dispatcher.InvokeAsync(() => { _ = ApplyConnectionStatusAsync(statusMessage, isConnected, expectedDrop, sequence); });
+        _ = _dispatcher.InvokeAsync(() => { _ = ApplyConnectionStatusAsync(statusMessage, isConnected, expectedDrop, sequence, pipe, editorLeft); });
     }
 
-    private async Task ApplyConnectionStatusAsync(string statusMessage, bool isConnected, bool expectedDrop, long sequence)
+    private async Task ApplyConnectionStatusAsync(string statusMessage, bool isConnected, bool expectedDrop, long sequence, string? pipe = null,
+        bool editorLeft = false)
     {
         if (sequence <= _appliedStatusSequence) return;
         _appliedStatusSequence = sequence;
@@ -389,6 +435,9 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         try
         {
             bool wasConnected = IsConnected;
+            // A deliberate leave says so instead of the bridge's plain disconnect.
+            bool leaving = !isConnected && editorLeft && wasConnected && !expectedDrop && _hasConnected && !IsConnectionLost;
+            if (leaving) statusMessage = EditorLeftStatus;
             // IsConnected first: listeners of ConnectionStatus (command states, the title) read it.
             IsConnected = isConnected;
             ConnectionStatus = statusMessage;
@@ -397,6 +446,21 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
             if (isConnected)
             {
                 IsConnectionLost = false;
+                HasEditorLeft = false;
+                _links++;
+            }
+            else if (wasConnected && !expectedDrop && _hasConnected && !IsConnectionLost && TakeExpectedReopen(pipe) is { } until)
+            {
+                // The editor left to open the folder the app asked for: it comes back on it (FolderOpened), else lost.
+                Log.Information("[PeripheralSyncCoordinator] The editor left to open a folder; it is expected back until {Until:O}.", until);
+                _ = MarkLostUnlessBackAsync(until, _links);
+            }
+            else if (leaving)
+            {
+                // INVARIANT: an editor that said it is leaving is not lost: no dialog, and the next window is decided by
+                // the rules of a disconnected app (HostAttachPolicy). Runs still wait for an editor (HasEditorLeft).
+                HasEditorLeft = true;
+                Log.Information("[PeripheralSyncCoordinator] The editor left on purpose; not a lost connection. Waiting for an editor to connect.");
             }
             else if (wasConnected && !expectedDrop && _hasConnected && !IsConnectionLost)
             {
@@ -432,6 +496,35 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         {
             Log.Warning(ex, "[PeripheralSyncCoordinator] Applying the connection status failed.");
         }
+    }
+
+    private DateTime? TakeExpectedReopen(string? pipe)
+    {
+        if (_expectedReopen is not { } reopen || !string.Equals(reopen.PipeName, pipe, StringComparison.Ordinal)) return null;
+        _expectedReopen = null;
+        return DateTime.UtcNow < reopen.Until ? reopen.Until : null;
+    }
+
+    /// <summary>The editor expected back (ExpectReopen) has not linked by <paramref name="until"/>: the connection is lost after all.</summary>
+    private async Task MarkLostUnlessBackAsync(DateTime until, long links)
+    {
+        try
+        {
+            var wait = until - DateTime.UtcNow;
+            await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, _disposeCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
+        }
+        await _dispatcher.InvokeAsync(() =>
+        {
+            // Linked since (or switching, which reports its own outcome), or already lost: nothing to do.
+            if (_disposed || _switching || IsConnected || IsConnectionLost || _links != links) return;
+            IsConnectionLost = true;
+            Log.Information("[PeripheralSyncCoordinator] The editor did not come back on the folder it was asked to open; the connection is lost.");
+            ConnectionLost?.Invoke();
+        }).ConfigureAwait(false);
     }
 
     private void ScheduleReconnect()

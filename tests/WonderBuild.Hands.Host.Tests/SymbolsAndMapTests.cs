@@ -49,7 +49,9 @@ public sealed class SymbolsAndMapTests : IDisposable
 
     public SymbolsAndMapTests()
     {
-        _hands = new HandsCommands(_editor, Locator, new HostCapabilities(true, false, true, false, false, false, true));
+        // Long after the editor connected: an unknown symbol is reported at once (ReferenceExcerptsTests covers the wait).
+        _hands = new HandsCommands(_editor, Locator, new HostCapabilities(true, false, true, false, false, false, true),
+            referenceTiming: ReferenceExcerptTiming.Default with { SettlingWindow = TimeSpan.Zero });
         _router = _hands.CreateRouter();
     }
 
@@ -124,6 +126,108 @@ public sealed class SymbolsAndMapTests : IDisposable
         Assert.Equal(0, outlines[ts].GetProperty("symbols").GetArrayLength());
         Assert.True(outlines[generated].GetProperty("isGenerated").GetBoolean());
         Assert.True(outlines[xaml].GetProperty("symbols").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task The_symbol_map_outlines_markup_by_extension_or_content_lists_other_text_and_collapses_large_folders()
+    {
+        string axaml = _editor.Write("Views/Main.axaml", "<Window xmlns=\"https://github.com/avaloniaui\" x:Class=\"App.Main\">\n  <Button x:Name=\"Ok\" />\n</Window>\n");
+        string sniffed = _editor.Write("Views/Dialog.xml", "<?xml version=\"1.0\"?>\n<UserControl xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" />\n");
+        string settings = _editor.Write("appsettings.json", "{ \"a\": 1 }\n");
+        string project = _editor.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        string binary = _editor.Write("logo.bin", "PNG\0data");
+        _editor.Write("big.txt", new string('x', 210 * 1024));
+        string unknownBinary = _editor.Write("data.blob", "a\0b");
+        string utf16 = _editor.PathOf("notes.txt");
+        File.WriteAllBytes(utf16, new byte[] { 0xFF, 0xFE, (byte)'h', 0, (byte)'i', 0 });
+        // Images never count toward the limit: 300 of them next to 300 documents collapse nothing.
+        for (int i = 0; i < 300; i++) _editor.Write($"img/i{i}.png", "not read");
+        var docs = Enumerable.Range(0, 300).Select(i => _editor.Write($"docs/d{i:000}.md", "# doc")).ToList();
+        for (int i = 0; i < 501; i++) _editor.Write($"Assets/Data/r{i}.json", "{}");
+        _editor.Write("Assets/Data/icon.png", "not read");
+
+        var map = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 1 });
+
+        var outlines = map.GetProperty("outlines").EnumerateArray().ToDictionary(o => o.GetProperty("filePath").GetString()!);
+        Assert.Single(outlines); // two markup files, cut at one: listed files never take an outline's place
+        Assert.Equal(2, map.GetProperty("matchedFileCount").GetInt32());
+        Assert.Equal(new[] { project, settings, utf16 }.Concat(docs).OrderBy(p => p, StringComparer.OrdinalIgnoreCase),
+            map.GetProperty("listedFiles").EnumerateArray().Select(f => f.GetString()));
+
+        var everything = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50 });
+        var all = everything.GetProperty("outlines").EnumerateArray().ToDictionary(o => o.GetProperty("filePath").GetString()!);
+        Assert.Equal(new[] { axaml, sniffed }.OrderBy(p => p), all.Keys.OrderBy(p => p));
+        Assert.Equal("Window : App.Main", all[axaml].GetProperty("symbols")[0].GetProperty("name").GetString());
+        Assert.Equal("UserControl", all[sniffed].GetProperty("symbols")[0].GetProperty("name").GetString());
+        var listed = everything.GetProperty("listedFiles").EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain(binary, listed);
+        Assert.DoesNotContain(unknownBinary, listed);
+
+        var folder = Assert.Single(everything.GetProperty("collapsedFolders").EnumerateArray());
+        Assert.Equal(WorkspaceFiles.Normalize(_editor.PathOf("Assets/Data")), folder.GetProperty("folderPath").GetString());
+        Assert.Equal(502, folder.GetProperty("fileCount").GetInt32());
+        Assert.Equal(new[] { ".json:501", ".png:1" },
+            folder.GetProperty("extensions").EnumerateArray().Select(e => $"{e.GetProperty("extension").GetString()}:{e.GetProperty("count").GetInt32()}"));
+    }
+
+    [Fact]
+    public async Task A_folder_folds_at_the_requests_limit_and_at_the_tables_500_without_one()
+    {
+        var data = Enumerable.Range(0, 600).Select(i => _editor.Write($"Data/r{i:000}.json", "{}")).ToList();
+        string code = _editor.Write("Data/Loader.cs", "class Loader { }");
+
+        static (int Collapsed, int Listed) Shape(JsonElement map) =>
+            (map.GetProperty("collapsedFolders").GetArrayLength(), map.GetProperty("listedFiles").GetArrayLength());
+
+        // An older app sends no limit: the file-kind table's 500.
+        var byTable = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50 });
+        Assert.Equal((1, 0), Shape(byTable));
+        var folder = byTable.GetProperty("collapsedFolders")[0];
+        Assert.Equal(600, folder.GetProperty("fileCount").GetInt32());
+        Assert.Contains(code, byTable.GetProperty("outlines").EnumerateArray().Select(o => o.GetProperty("filePath").GetString()));
+
+        Assert.Equal((1, 0), Shape(await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50, maxListedFilesPerFolder = 500 })));
+
+        // Raised to 1,000: every path is listed.
+        var raised = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50, maxListedFilesPerFolder = 1000 });
+        Assert.Equal((0, 600), Shape(raised));
+        Assert.Equal(data.OrderBy(p => p, StringComparer.OrdinalIgnoreCase), raised.GetProperty("listedFiles").EnumerateArray().Select(f => f.GetString()));
+
+        // Not a positive number: the table's limit again.
+        Assert.Equal((1, 0), Shape(await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50, maxListedFilesPerFolder = 0 })));
+    }
+
+    [Fact]
+    public async Task A_file_with_unsaved_edits_is_sniffed_for_markup_from_its_buffer()
+    {
+        const string Markup = "<?xml version=\"1.0\"?>\n<UserControl xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" />\n";
+        string becomes = _editor.Write("Views/Becomes.xml", "notes\n");
+        string stops = _editor.Write("Views/Stops.xml", Markup);
+
+        async Task<(List<string?> Outlined, List<string?> Listed)> MapAsync()
+        {
+            var map = await ResultAsync("workspace/getSymbolMap", new { maxFiles = 50 });
+            return (map.GetProperty("outlines").EnumerateArray().Select(o => o.GetProperty("filePath").GetString()).ToList(),
+                map.GetProperty("listedFiles").EnumerateArray().Select(f => f.GetString()).ToList());
+        }
+
+        var saved = await MapAsync();
+        Assert.Equal(new[] { stops }, saved.Outlined);
+        Assert.Contains(becomes, saved.Listed);
+
+        // The disk is unchanged, so its cached kinds would say the opposite.
+        _editor.Open(becomes, Markup, dirty: true);
+        _editor.Open(stops, "notes\n", dirty: true);
+        var edited = await MapAsync();
+        Assert.Equal(new[] { becomes }, edited.Outlined);
+        Assert.Contains(stops, edited.Listed);
+
+        // The edits undone: the disk again.
+        _editor.Open(becomes, "notes\n", dirty: false);
+        _editor.Open(stops, Markup, dirty: false);
+        var reopened = await MapAsync();
+        Assert.Equal(new[] { stops }, reopened.Outlined);
+        Assert.Contains(becomes, reopened.Listed);
     }
 
     [Fact]

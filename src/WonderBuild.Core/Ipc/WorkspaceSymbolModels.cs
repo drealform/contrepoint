@@ -40,19 +40,38 @@ public static class WorkspaceSymbolFormatter
         return FormatOutlines(outlines, header, workspaceRoot, workspaceRoots, _ => level);
     }
 
+    /// <summary>
+    /// The outlines, then the files known by path alone (<paramref name="listedFiles"/>) grouped by folder, and the
+    /// <paramref name="collapsedFolders"/> as one line each (<see cref="AppendListedFiles"/>).
+    /// </summary>
     public static string FormatOutlines(
         IEnumerable<FileSymbolOutline> outlines,
         string header,
         string? workspaceRoot,
         IReadOnlyList<string>? workspaceRoots,
-        Func<FileSymbolOutline, AstDetailLevel> levelSelector)
+        AstDetailLevel level,
+        IReadOnlyCollection<string>? listedFiles,
+        IReadOnlyList<CollapsedFolderSummary>? collapsedFolders)
+    {
+        return FormatOutlines(outlines, header, workspaceRoot, workspaceRoots, _ => level, listedFiles, collapsedFolders);
+    }
+
+    public static string FormatOutlines(
+        IEnumerable<FileSymbolOutline> outlines,
+        string header,
+        string? workspaceRoot,
+        IReadOnlyList<string>? workspaceRoots,
+        Func<FileSymbolOutline, AstDetailLevel> levelSelector,
+        IReadOnlyCollection<string>? listedFiles = null,
+        IReadOnlyList<CollapsedFolderSummary>? collapsedFolders = null)
     {
         ArgumentNullException.ThrowIfNull(outlines);
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(levelSelector);
 
         var sorted = outlines.OrderBy(o => o.FilePath, StringComparer.OrdinalIgnoreCase).ToList();
-        if (sorted.Count == 0) return string.Empty;
+        bool hasListing = listedFiles is { Count: > 0 } || collapsedFolders is { Count: > 0 };
+        if (sorted.Count == 0 && !hasListing) return string.Empty;
 
         // An empty header renders the file entries alone, without the header, legend and closing rule: what one
         // file adds to an outline, which is how the hard-limit pruning measures each file.
@@ -79,12 +98,87 @@ public static class WorkspaceSymbolFormatter
             RenderSymbols(file.Symbols, sb, indent: 2, levelSelector(file));
         }
 
+        if (hasListing) AppendListedFiles(sb, listedFiles, collapsedFolders, normalizedRoots);
+
         if (framed)
         {
             sb.Append(new string('=', header.Length));
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>Opens the part of an outline that names files by path alone.</summary>
+    public const string ListedFilesHeading = "Other files, path only (folder: names; a folder with too many is one line):";
+
+    /// <summary>
+    /// Files known by path alone, grouped by folder as "folder: a.json, b.md" ("." for the workspace folder), and each
+    /// collapsed folder as "Assets/Images/ · 1,240 files (.png 1,180, .svg 60), not listed", all in folder order.
+    /// </summary>
+    public static void AppendListedFiles(
+        StringBuilder sb,
+        IReadOnlyCollection<string>? listedFiles,
+        IReadOnlyList<CollapsedFolderSummary>? collapsedFolders,
+        IReadOnlyList<string>? normalizedRoots)
+    {
+        var lines = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var byFolder = new SortedDictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in listedFiles ?? Array.Empty<string>())
+        {
+            string display = ToDisplayPath(file, normalizedRoots);
+            int slash = display.LastIndexOf('/');
+            string folder = slash > 0 ? display[..slash] : ".";
+            if (!byFolder.TryGetValue(folder, out var names)) byFolder[folder] = names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            names.Add(display[(slash + 1)..]);
+        }
+        foreach (var (folder, names) in byFolder) lines[folder] = $"{folder}: {string.Join(", ", names)}";
+
+        // Folders of the same relative path in two workspace folders show as one line with their counts added, as their
+        // listed files share one folder line above.
+        var collapsedByFolder = new Dictionary<string, CollapsedFolderSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var collapsed in collapsedFolders ?? Array.Empty<CollapsedFolderSummary>())
+        {
+            // With its trailing '/', the workspace folder itself is relative too ("").
+            string folder = ToDisplayPath(collapsed.FolderPath.TrimEnd('/', '\\') + "/", normalizedRoots).TrimEnd('/');
+            string key = folder.Length == 0 ? "." : folder;
+            collapsedByFolder[key] = collapsedByFolder.TryGetValue(key, out var earlier) ? Merge(earlier, collapsed) : collapsed;
+        }
+        foreach (var (key, collapsed) in collapsedByFolder)
+        {
+            // After the folder's own listed line, when it has one: "src" then "src/" sort apart in that order.
+            lines[key + "/"] = $"{key}/ · {CollapsedCounts(collapsed)}, not listed";
+        }
+
+        if (lines.Count == 0) return;
+        sb.AppendLine(ListedFilesHeading);
+        foreach (string line in lines.Values) sb.AppendLine(line);
+    }
+
+    /// <summary>Both folders' files as one: counts added, per extension too, most files first.</summary>
+    private static CollapsedFolderSummary Merge(CollapsedFolderSummary a, CollapsedFolderSummary b)
+    {
+        var extensions = (a.Extensions ?? Array.Empty<FileExtensionCount>())
+            .Concat(b.Extensions ?? Array.Empty<FileExtensionCount>())
+            .GroupBy(e => e.Extension, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new FileExtensionCount(g.First().Extension, g.Sum(e => e.Count)))
+            .OrderByDescending(e => e.Count)
+            .ThenBy(e => e.Extension, StringComparer.Ordinal)
+            .ToList();
+        return new CollapsedFolderSummary(a.FolderPath, a.FileCount + b.FileCount, extensions);
+    }
+
+    /// <summary>"1,240 files (.png 1,180, .svg 60)": the four largest extensions, then how many files the rest hold.</summary>
+    private static string CollapsedCounts(CollapsedFolderSummary folder)
+    {
+        static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var extensions = (folder.Extensions ?? Array.Empty<FileExtensionCount>()).Where(e => e.Count > 0).ToList();
+        string text = $"{N(folder.FileCount)} files";
+        if (extensions.Count == 0) return text;
+
+        var parts = extensions.Take(4).Select(e => $"{(e.Extension.Length == 0 ? "no extension" : e.Extension)} {N(e.Count)}").ToList();
+        int rest = extensions.Skip(4).Sum(e => e.Count);
+        if (rest > 0) parts.Add($"other {N(rest)}");
+        return $"{text} ({string.Join(", ", parts)})";
     }
 
     /// <summary>Top-level declarations, looking through namespace/module containers.</summary>

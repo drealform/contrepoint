@@ -25,11 +25,13 @@ public static class PromptPhaseLabels
     /// The label for a run of <paramref name="promptType"/> whose latest composed phase is <paramref name="phaseId"/>
     /// (null before any phase composed). Null for a phase id this does not know, so the caller keeps its current label.
     /// An Ask in <see cref="AskContextMode.OwnHydration"/> hydrates until its answer's call composes.
+    /// A Plan hydrates while its discovery call (the few files it reads) composes, then plans.
     /// </summary>
     public static string? For(PromptType promptType, string? phaseId, AskContextMode? askContextMode = null) => promptType switch
     {
         PromptType.Ask when askContextMode == AskContextMode.OwnHydration && phaseId is (null or PipelinePhases.Discovery) => Hydration,
         PromptType.Ask => Answering,
+        PromptType.Plan when phaseId == PipelinePhases.Discovery => Hydration, // the plan reads a few key files first
         PromptType.Plan => Planning,
         _ => phaseId switch
         {

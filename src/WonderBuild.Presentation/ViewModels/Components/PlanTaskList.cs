@@ -48,16 +48,24 @@ internal sealed class PlanTaskList
     }
 
     /// <summary>A row cannot move past a row it needs, or past one that needs it.</summary>
-    public bool CanMove(PlanTaskItemViewModel row, int offset)
+    public bool CanMove(PlanTaskItemViewModel row, int offset) => Items.Contains(row) && WhyCannotMove(row, offset) == null;
+
+    /// <summary>
+    /// Why <paramref name="row"/> cannot move by <paramref name="offset"/> ("Task 2 needs this task", "It is the first
+    /// task"), for the move buttons' tooltips; null when it can.
+    /// </summary>
+    public string? WhyCannotMove(PlanTaskItemViewModel row, int offset)
     {
         int index = Items.IndexOf(row);
+        if (index < 0) return null;
         int target = index + offset;
-        if (index < 0 || target < 0 || target >= Items.Count) return false;
+        if (target < 0) return "It is the first task";
+        if (target >= Items.Count) return "It is the last task";
 
         var neighbour = Items[target];
-        return offset < 0
-            ? !row.SelectedNeeds.Contains(neighbour.Id)
-            : !neighbour.SelectedNeeds.Contains(row.Id);
+        if (offset < 0 && row.SelectedNeeds.Contains(neighbour.Id)) return $"It needs task {neighbour.Number}";
+        if (offset > 0 && neighbour.SelectedNeeds.Contains(row.Id)) return $"Task {neighbour.Number} needs this task";
+        return null;
     }
 
     public bool Move(PlanTaskItemViewModel row, int offset)
@@ -94,7 +102,7 @@ internal sealed class PlanTaskList
             for (int j = 0; j < i; j++)
             {
                 var earlier = Items[j];
-                row.Needs.Add(new PlanNeedOptionViewModel(earlier.Id, earlier.Number, Label(earlier), selected.Contains(earlier.Id), () => _onNeedsChanged(row)));
+                row.Needs.Add(new PlanNeedOptionViewModel(earlier.Id, earlier.Number, Label(earlier), selected.Contains(earlier.Id), () => OnNeedToggled(row)));
             }
         }
 
@@ -103,6 +111,13 @@ internal sealed class PlanTaskList
             row.NotifyNeedsChanged();
             row.RefreshCommands();
         }
+    }
+
+    /// <summary>A need was ticked or cleared: which rows can move (and why not) changes with it.</summary>
+    private void OnNeedToggled(PlanTaskItemViewModel row)
+    {
+        _onNeedsChanged(row);
+        foreach (var item in Items) item.RefreshCommands();
     }
 
     private static string Label(PlanTaskItemViewModel row) => $"{row.Number}. {row.Title}";

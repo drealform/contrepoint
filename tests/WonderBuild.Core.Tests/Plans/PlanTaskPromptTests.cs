@@ -23,4 +23,40 @@ public sealed class PlanTaskPromptTests
         Assert.DoesNotContain(PlanTaskPrompt.ScopeLine, PlanTaskPrompt.Compose("Add TextSlug tests.", Challenges));
         Assert.Equal("Add TextSlug tests.", PlanTaskPrompt.Compose("Add TextSlug tests.", null));
     }
+
+    private const string Goal = "Add slugs.\n```cs\nSlugify(\"a b\", 3) == \"a-b\"\n```\nKeep it pure.";
+
+    [Fact]
+    public void Every_task_gets_the_goal_word_for_word_after_its_scope_line_and_before_the_challenges()
+    {
+        string prompt = PlanTaskPrompt.Compose("Add the TextSlug helper.", Challenges, hasLaterTasks: true, goal: Goal).ReplaceLineEndings("\n");
+
+        int scope = prompt.IndexOf(PlanTaskPrompt.ScopeLine, StringComparison.Ordinal);
+        int goal = prompt.IndexOf(PlanTaskPrompt.GoalStart, StringComparison.Ordinal);
+        int challenges = prompt.IndexOf("PLAN CHALLENGES", StringComparison.Ordinal);
+        Assert.True(scope >= 0 && goal > scope && challenges > goal, prompt);
+        Assert.Contains("````\n" + Goal + "\n````", prompt); // fenced longer than the goal's own fence
+    }
+
+    [Fact]
+    public void A_task_without_challenges_or_later_tasks_still_gets_the_goal()
+    {
+        string prompt = PlanTaskPrompt.Compose("Add TextSlug tests.", null, goal: Goal);
+
+        Assert.StartsWith("Add TextSlug tests.", prompt);
+        Assert.Contains(PlanTaskPrompt.GoalStart, prompt);
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void The_journal_cut_removes_only_the_goal_and_keeps_line_endings(string newline)
+    {
+        string composed = PlanTaskPrompt.Compose("Add the TextSlug helper.", Challenges, hasLaterTasks: true, goal: Goal);
+        string prompt = composed.ReplaceLineEndings(newline);
+        string expected = PlanTaskPrompt.Compose("Add the TextSlug helper.", Challenges, hasLaterTasks: true).ReplaceLineEndings(newline);
+
+        Assert.Equal(expected, PlanTaskPrompt.WithoutGoal(prompt));
+        Assert.Equal(expected, PlanTaskPrompt.WithoutGoal(expected)); // nothing to cut: unchanged
+    }
 }

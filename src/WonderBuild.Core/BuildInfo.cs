@@ -56,7 +56,8 @@ public static class BuildInfo
             .FirstOrDefault(a => string.Equals(a.Key, "BuildTimestamp", StringComparison.OrdinalIgnoreCase));
         if (metadataAttr != null && !string.IsNullOrWhiteSpace(metadataAttr.Value))
         {
-            return metadataAttr.Value;
+            // Stamped in UTC (Directory.Build.props).
+            return metadataAttr.Value.Trim() + UtcSuffix;
         }
 
         // 2. Fallback to physical assembly binary or process executable last write time
@@ -75,8 +76,7 @@ public static class BuildInfo
             string? targetPath = !string.IsNullOrEmpty(location) ? location : Environment.ProcessPath;
             if (!string.IsNullOrEmpty(targetPath) && File.Exists(targetPath))
             {
-                var localTime = File.GetLastWriteTime(targetPath);
-                return localTime.ToString("yyyy-MM-dd HH:mm:ss");
+                return File.GetLastWriteTimeUtc(targetPath).ToString("yyyy-MM-dd HH:mm:ss") + UtcSuffix;
             }
         }
         catch
@@ -84,8 +84,11 @@ public static class BuildInfo
             // Ignore access errors on sandboxed paths
         }
 
-        return DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        return DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss") + UtcSuffix;
     }
+
+    /// <summary>Every build time is UTC and says so: a release built on GitHub and one built here read alike.</summary>
+    public const string UtcSuffix = " UTC";
 
     public static string GetDisplayString(string appName, Assembly? assembly = null)
     {

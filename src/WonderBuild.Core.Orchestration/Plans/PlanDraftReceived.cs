@@ -1,4 +1,5 @@
 using System;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
 
 namespace WonderBuild.Core.Orchestration.Plans;
@@ -18,4 +19,7 @@ public sealed record PlanDraftReceived(
     bool LargeOutlineConfirmed = false,
 
     // Set when the call re-planned an existing plan: the answer becomes its revision.
-    PlanRevisionRun? Revision = null);
+    PlanRevisionRun? Revision = null,
+
+    // How the planner wrote the task prompts; kept on the plan so a re-plan writes them the same way.
+    PlanTaskPromptStyle TaskPromptStyle = PlanTaskPromptStyle.Direction);

@@ -570,7 +570,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
 
     private const int SymbolMapTimeoutMs = 120_000;
 
-    public async Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default)
+    public async Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, int? maxListedFilesPerFolder = null, CancellationToken ct = default)
     {
         if (!_bridge.IsConnected) return null;
 
@@ -578,10 +578,11 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         {
             // A cold language server (a window just opened or reloaded) can take well over 30s to outline a large
             // workspace; a disconnect still fails the request at once, and the caller can cancel.
-            // A Hands without scope ordering ignores scopePatterns and keeps plain path order.
-            var res = await _bridge.SendCommandAsync<object, WorkspaceSymbolMapPayload>(
+            // A Hands without scope ordering ignores scopePatterns and keeps plain path order; one without the fold
+            // setting ignores maxListedFilesPerFolder and folds at 500.
+            var res = await _bridge.SendCommandAsync<WorkspaceSymbolMapRequest, WorkspaceSymbolMapPayload>(
                 "workspace/getSymbolMap",
-                new { maxFiles, customExcludes, activeReferenceRuleIds, scopePatterns = scopePatterns is { Count: > 0 } ? scopePatterns : null },
+                BuildSymbolMapRequest(maxFiles, customExcludes, activeReferenceRuleIds, scopePatterns, maxListedFilesPerFolder),
                 SymbolMapTimeoutMs,
                 ct).ConfigureAwait(false);
 
@@ -599,6 +600,17 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
             throw;
         }
     }
+
+    /// <summary>
+    /// The <c>workspace/getSymbolMap</c> request: no scopes and no fold limit (or one that is not positive) are sent
+    /// as absent, so the editor keeps plain path order and its own limit.
+    /// </summary>
+    private static WorkspaceSymbolMapRequest BuildSymbolMapRequest(
+        int maxFiles, IReadOnlyList<string>? customExcludes, IReadOnlyList<string>? activeReferenceRuleIds,
+        IReadOnlyList<string>? scopePatterns, int? maxListedFilesPerFolder) =>
+        new(maxFiles, customExcludes, activeReferenceRuleIds,
+            scopePatterns is { Count: > 0 } ? scopePatterns : null,
+            maxListedFilesPerFolder is > 0 ? maxListedFilesPerFolder : null);
 
     public async Task<IReadOnlyList<(string FilePath, string Content)>> ReadFilesBatchAsync(
         IEnumerable<string> filePaths,
@@ -683,7 +695,8 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
                 payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(),
                 payload.UnresolvedSymbols ?? Array.Empty<string>(),
                 payload.SkippedFiles ?? Array.Empty<string>(),
-                payload.LanguageIndex);
+                payload.LanguageIndex,
+                payload.NotCheckedSymbols);
         }
 
         // An editor without the request (an older Hands) looks nothing up: not a failure the user could retry.

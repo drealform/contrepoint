@@ -72,6 +72,49 @@ public sealed class WorkspaceExclusionRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task The_fold_limit_round_trips_and_a_new_record_starts_at_500()
+    {
+        Assert.Equal(500, (await _repo.GetExclusionsAsync("WS_NEW", "C:/Dev/New")).MaxListedFilesPerFolder);
+
+        var stored = await _repo.GetExclusionsAsync("WS_FOLD", "C:/Dev/Fold");
+        await _repo.SaveExclusionsAsync(stored with { MaxListedFilesPerFolder = 1_200 });
+
+        Assert.Equal(1_200, (await _repo.GetExclusionsAsync("WS_FOLD")).MaxListedFilesPerFolder);
+    }
+
+    [Fact]
+    public async Task A_record_saved_before_the_fold_limit_existed_reads_the_default()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"WB_FoldMigration_{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var repo = LiteDbSessionRepository.OpenOrCreate(path))
+            {
+                await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "old", Exclusions = new List<string> { "keep/**" } });
+            }
+            using (var db = new LiteDB.LiteDatabase(path))
+            {
+                // As an older Contrepoint stored it: no such field.
+                var collection = db.GetCollection("workspace_exclusions");
+                var doc = collection.FindById("old");
+                Assert.True(doc.Remove(nameof(WorkspaceExclusionRecord.MaxListedFilesPerFolder)));
+                collection.Update(doc);
+            }
+
+            using (var repo = LiteDbSessionRepository.OpenOrCreate(path))
+            {
+                var record = await repo.GetExclusionsAsync("old");
+                Assert.Equal(new[] { "keep/**" }, record.Exclusions);
+                Assert.Equal(WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder, record.MaxListedFilesPerFolder);
+            }
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task ListWorkspaceExclusionsAsync_ReturnsAllStoredRecords()
     {
         await _repo.GetExclusionsAsync("WS_A", "C:/Dev/A");

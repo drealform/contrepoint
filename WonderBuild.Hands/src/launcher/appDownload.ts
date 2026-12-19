@@ -7,7 +7,9 @@ import {
     installedFolders, manifestUrl, fileUrl, offerDetail, offerLogLines, offerTitle, parseManifest, releaseBaseUrl,
     releasePageUrl, selectFile, verifiedLogLines, verifiedMessage
 } from './appRelease';
-import { fetchText, installRelease, previousInstalledVersion, removeOldVersions } from './appInstall';
+import {
+    fetchText, findInstalledProgram, installRelease, markProgramUsed, markUsed, previousInstalledVersion, removeOldVersions, sharedRoot
+} from './appInstall';
 
 /**
  * The extension downloads the app when none is found. Nothing downloads without asking:
@@ -17,6 +19,10 @@ import { fetchText, installRelease, previousInstalledVersion, removeOldVersions 
  * Download and verify, Use an app I have, How to build it, or Cancel. The choice is kept per version (Cancel is not):
  * Hands asks again only for a new version. The app version is the extension's own, so both always speak the same
  * protocol. Right after a verified download a notification says so while the app starts.
+ *
+ * The app goes into the folder every editor shares (sharedRoot: %LOCALAPPDATA%\Contrepoint\app\<version> on
+ * Windows), so an app another editor downloaded is used as it is. A copy in the extension's own storage (where 1.0.2
+ * and before put it) is still found, and moved into the shared folder.
  */
 
 const CHOICE_KEY_PREFIX = 'contrepoint.appDownload.';
@@ -42,30 +48,41 @@ function extensionVersion(context: vscode.ExtensionContext): string {
     return context.extension?.packageJSON?.version ?? '0.0.0';
 }
 
+/** The extension's own storage: its app folder of 1.0.2 and before is only read (and emptied into the shared one). */
 function storageRoot(context: vscode.ExtensionContext): string {
     return context.globalStorageUri.fsPath;
 }
 
+/** The app folders' roots: the shared one first, then the extension's own of 1.0.2 and before. */
+function appRoots(context: vscode.ExtensionContext, shared: string = sharedRoot()): string[] {
+    return [shared, storageRoot(context)];
+}
+
 /**
- * The program of a build downloaded earlier for this extension version, or null. Never asks or downloads. The small WPF
- * build counts only while the .NET Desktop Runtime is installed; without it the download offer gets the standalone one.
+ * The program of a build downloaded earlier (by any editor) for this extension version, or null. Never asks or
+ * downloads; a copy in the extension's own storage is moved into the shared folder, and the version folder it starts
+ * from is marked as used. The small WPF build counts only while the .NET Desktop Runtime is installed; without it the
+ * download offer gets the standalone one.
  */
 export function downloadedProgram(
     context: vscode.ExtensionContext,
     host: AppHost,
     platform: AppPlatform | null = currentPlatform(),
-    desktopRuntime: () => boolean = hasDesktopRuntime
+    desktopRuntime: () => boolean = hasDesktopRuntime,
+    shared: string = sharedRoot()
 ): string | null {
     if (!platform) return null;
-    const versionFolder = path.join(storageRoot(context), 'app', extensionVersion(context));
-    if (!fs.existsSync(versionFolder)) return null;
     const runtime = host === 'wpf' && platform === 'win-x64' && desktopRuntime();
-    for (const name of installedFolders(host, platform, runtime)) {
-        const folder = path.join(versionFolder, name);
-        const program = fs.existsSync(folder) ? findProgram(folder, host, platform) : null;
-        if (program) return program;
-    }
-    return null;
+    return findInstalledProgram(appRoots(context, shared), extensionVersion(context), installedFolders(host, platform, runtime),
+        (folder) => findProgram(folder, host, platform));
+}
+
+/**
+ * Right before the app starts, however it was found (a path in the settings too): when it is a downloaded one, its
+ * version is marked as used, so no editor's clean-up removes it.
+ */
+export function markStartedProgramUsed(context: vscode.ExtensionContext, program: string, shared: string = sharedRoot()): boolean {
+    return markProgramUsed(program, appRoots(context, shared));
 }
 
 /**
@@ -126,9 +143,9 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
 
     const offered: DownloadOffer = {
         version, manifest, file,
-        folder: installFolder(storageRoot(context), version, file),
+        folder: installFolder(sharedRoot(), version, file),
         releasePage: releasePageUrl(releaseBaseUrl(), version),
-        previousVersion: previousInstalledVersion(storageRoot(context), version)
+        previousVersion: previousInstalledVersion(appRoots(context), version)
     };
     if (kept !== 'download') {
         for (const line of offerLogLines(offered)) log(line);
@@ -156,7 +173,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
                 let reported = 0;
                 progress.report({ message: 'downloading…' });
                 const installed = await installRelease({
-                    storageRoot: storageRoot(context), version, file, host, platform, token,
+                    storageRoot: sharedRoot(), version, file, host, platform, token,
                     onVerified: () => { verified = true; },
                     onProgress: (received, total) => {
                         const percent = Math.floor((received / total) * 100);
@@ -171,7 +188,8 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
             }
         );
         await context.globalState.update(choiceKey, 'download');
-        const removed = removeOldVersions(storageRoot(context), version);
+        markUsed(path.join(sharedRoot(), 'app', version));
+        const removed = removeOldVersions(appRoots(context), version);
         if (removed.length > 0) log(`Removed downloaded app versions: ${removed.join(', ')}`);
         if (verified) {
             for (const line of verifiedLogLines(offered)) log(line);

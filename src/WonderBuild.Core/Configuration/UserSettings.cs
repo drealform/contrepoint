@@ -61,6 +61,9 @@ public class UserSettings
     // What an Ask is given (AskContextMode: Outline, SelectedTaskContext or OwnHydration); docs/ask-context-modes.md, AC-5.
     public string LastAskContextMode { get; set; } = "Outline";
 
+    // How Plan mode writes task prompts (PlanTaskPromptStyle: Direction or Exact), chosen in the prompt bar in Plan mode.
+    public string LastPlanTaskPromptStyle { get; set; } = nameof(PlanTaskPromptStyle.Direction);
+
     // The prompt typed and not sent, shown again at start; null when there is none (SettingsPromptDraftStore).
     public string? PromptDraft { get; set; }
 
@@ -139,6 +142,13 @@ public class UserSettings
     /// editor below it gets the focus. Off: the app stays where it is and the user switches to the editor.
     /// </summary>
     public bool MinimizeToShowEditor { get; set; } = true;
+
+    /// <summary>
+    /// After a change is applied (or rejected), the task's next change is armed at once: copied and selected in the
+    /// editor, which stays behind the app (the Arm Chain, 2026-12-07). Off (the default since 2026-12-19): the next change
+    /// is only shown; Space (Arm next) arms it, so the editor's selection and the clipboard change only when you ask.
+    /// </summary>
+    public bool ArmNextChangeAtOnce { get; set; } = false;
 
     /// <summary>The architecture map's legend is folded to its "Legend" button (kept as the user last left it).</summary>
     public bool IsArchLegendCollapsed { get; set; } = false;

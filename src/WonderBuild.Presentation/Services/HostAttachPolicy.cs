@@ -15,7 +15,13 @@ public enum HostAttachReason
     Command,
 
     /// <summary>The Brain's own reconnect found an editor with another workspace on its pipe.</summary>
-    Reconnect
+    Reconnect,
+
+    /// <summary>
+    /// The editor the app asked to open a folder (Open repository root) came back on that folder, within a short while
+    /// (<see cref="InAppEditorHosts"/>): the user chose it there already, so it connects without a second question.
+    /// </summary>
+    FolderOpened
 }
 
 /// <summary>An editor window the Brain could connect to.</summary>
@@ -66,6 +72,13 @@ public interface IHostSwitchTarget
     event Action? ConnectionLost;
 
     /// <summary>
+    /// The app asked the editor on <paramref name="pipeName"/> to open a folder: its drop within <paramref name="window"/>
+    /// is no lost connection (it comes back on that folder, <see cref="HostAttachReason.FolderOpened"/>). Not back by
+    /// then: lost as usual.
+    /// </summary>
+    void ExpectReopen(string pipeName, TimeSpan window) { }
+
+    /// <summary>
     /// Leaves the current editor (if any) and connects to the window the user confirmed. Its handshake is admitted only
     /// when that window still has the confirmed folder; another window on the pipe is refused and asked about again.
     /// </summary>
@@ -79,10 +92,19 @@ public static class HostAttachPolicy
     public const string NotNowChoice = "Not now";
     public const string OkChoice = "OK";
 
+    /// <summary>
+    /// The <see cref="BrainAttachRequest.Reason"/> of <see cref="HostAttachReason.FolderOpened"/>: from the in-app editor
+    /// hosts only (the control pipe accepts startup and command).
+    /// </summary>
+    public const string FolderOpenedReason = "folderOpened";
+
     public const string ConnectionLostTitle = "Connection lost";
 
     /// <summary>Why Task, Bug and Plan runs are refused while the connection is lost.</summary>
     public const string NotConnectedReason = "Not connected to an editor: tasks run again once you reconnect one.";
+
+    /// <summary>Why Task, Bug and Plan runs are refused after the editor left on purpose (closed its folder or window).</summary>
+    public const string EditorLeftReason = "Not connected to an editor: the editor closed its folder or window. Tasks run again once an editor connects.";
 
     public static string ConnectionLostMessage(string? workspaceName) =>
         $"The connection to the editor{(string.IsNullOrWhiteSpace(workspaceName) ? "" : $" ('{workspaceName}')")} was lost.\n\n" +
@@ -103,6 +125,10 @@ public static class HostAttachPolicy
 
         // A window that only opened never takes the Brain from a connected one; a command there does (after asking).
         if (isConnected && candidate.Reason != HostAttachReason.Command) return HostAttachDecision.Ignore;
+
+        // The folder the user chose in that editor when the app asked (Open repository root): asked once is enough, also
+        // after the connection it dropped to open it.
+        if (candidate.Reason == HostAttachReason.FolderOpened) return HostAttachDecision.Connect;
 
         // INVARIANT: after a lost connection nothing reconnects without the user's yes, not even the same folder. A window
         // without a folder (a closed folder, before the next one opens) is not asked about unless a command there asks.

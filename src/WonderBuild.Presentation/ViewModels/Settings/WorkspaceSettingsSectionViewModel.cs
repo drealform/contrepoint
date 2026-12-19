@@ -183,12 +183,95 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
         set => SetProperty(ref _largeAstTokenThreshold, Math.Max(1_000, value));
     }
 
+    private int _maxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
+
+    /// <summary>
+    /// "Fold folders over N path-only files": kept within <see cref="WorkspaceExclusionRecord.MinMaxListedFilesPerFolder"/>
+    /// and <see cref="WorkspaceExclusionRecord.MaxMaxListedFilesPerFolder"/>; 0 or less is the default.
+    /// </summary>
+    public int MaxListedFilesPerFolder
+    {
+        get => _maxListedFilesPerFolder;
+        set
+        {
+            int kept = WorkspaceExclusionRecord.ClampMaxListedFilesPerFolder(value);
+            // Clamped to the number it already was: still raised, so a box that shows the typed number shows the kept one.
+            if (!SetProperty(ref _maxListedFilesPerFolder, kept) && kept != value) OnPropertyChanged();
+        }
+    }
+
     private string _newExclusionText = string.Empty;
     public string NewExclusionText
     {
         get => _newExclusionText;
         set => SetProperty(ref _newExclusionText, value);
     }
+
+    private string? _repositoryChoiceText;
+
+    /// <summary>
+    /// What the user chose in an editor about the workspace folder being part of a larger repository (Neovim, Visual
+    /// Studio: the Hands host in the app asks); null when they chose nothing. VS Code keeps its own choice
+    /// (Contrepoint: Reset Repository Choice there).
+    /// </summary>
+    public string? RepositoryChoiceText
+    {
+        get => _repositoryChoiceText;
+        private set
+        {
+            if (SetProperty(ref _repositoryChoiceText, value)) OnPropertyChanged(nameof(HasRepositoryChoice));
+        }
+    }
+
+    public bool HasRepositoryChoice => RepositoryChoiceText != null;
+
+    /// <summary>A reset is being saved: a second click meanwhile does nothing.</summary>
+    private bool _resettingRepositoryChoice;
+
+    private string? _usageGapChoiceText;
+
+    /// <summary>"Don't ask again" on Usages Unavailable, for the selected workspace; null when it asks.</summary>
+    public string? UsageGapChoiceText
+    {
+        get => _usageGapChoiceText;
+        private set
+        {
+            if (SetProperty(ref _usageGapChoiceText, value)) OnPropertyChanged(nameof(HasUsageGapChoice));
+        }
+    }
+
+    public bool HasUsageGapChoice => UsageGapChoiceText != null;
+
+    internal static string? DescribeUsageGapChoice(WorkspaceExclusionRecord record) =>
+        record.UsageGapSkippedProjects is { Count: > 0 } projects
+            ? "Usages Unavailable is not asked while only these projects are not loaded (tasks run without their usages): "
+              + string.Join(", ", projects.Select(p => System.IO.Path.GetFileNameWithoutExtension(p))) + "."
+            : null;
+
+    /// <summary>Asks Usages Unavailable again for the selected workspace, at once (not on Save).</summary>
+    [GenCommand(Name = "ResetUsageGapChoiceCommand")]
+    public async Task ResetUsageGapChoiceAsync()
+    {
+        if (_exclusionRepo == null || string.IsNullOrWhiteSpace(CurrentWorkspaceKey) || _resettingUsageGapChoice) return;
+        string key = CurrentWorkspaceKey;
+        _resettingUsageGapChoice = true;
+        try
+        {
+            await _exclusionRepo.UpdateExclusionsAsync(key, CurrentWorkspacePath,
+                record => record with { UsageGapSkippedProjects = null, UpdatedAtUtc = DateTime.UtcNow });
+            if (string.Equals(CurrentWorkspaceKey, key, StringComparison.OrdinalIgnoreCase)) UsageGapChoiceText = null;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[WorkspaceSettings] Failed to reset the usages choice for '{Key}'.", key);
+        }
+        finally
+        {
+            _resettingUsageGapChoice = false;
+        }
+    }
+
+    private bool _resettingUsageGapChoice;
 
     public WorkspaceSettingsSectionViewModel(
         IWorkspaceExclusionRepository? exclusionRepo = null,
@@ -293,6 +376,9 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             Scopes = new ObservableCollection<ScopeItemViewModel>();
             _selectedScopeNames = new List<string>();
             LargeAstTokenThreshold = WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+            MaxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
+            RepositoryChoiceText = null;
+            UsageGapChoiceText = null;
             return;
         }
 
@@ -303,7 +389,10 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
 
             Exclusions = new ObservableCollection<string>(record.Exclusions);
             LargeAstTokenThreshold = record.LargeAstTokenThreshold > 0 ? record.LargeAstTokenThreshold : WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+            MaxListedFilesPerFolder = record.MaxListedFilesPerFolder;
             _selectedScopeNames = record.SelectedScopeNames != null ? new List<string>(record.SelectedScopeNames) : new List<string>();
+            RepositoryChoiceText = DescribeRepositoryChoice(record);
+            UsageGapChoiceText = DescribeUsageGapChoice(record);
 
             Scopes.Clear();
             if (record.Scopes != null)
@@ -329,6 +418,9 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             Scopes = new ObservableCollection<ScopeItemViewModel>();
             _selectedScopeNames = new List<string>();
             LargeAstTokenThreshold = WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+            MaxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
+            RepositoryChoiceText = null;
+            UsageGapChoiceText = null;
         }
     }
 
@@ -367,21 +459,30 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
                 .ToList();
             _selectedScopeNames = retainedSelections;
 
-            var record = new WorkspaceExclusionRecord
+            // Only what this section edits changes. The rest (the answers given in an editor, the reference rules, the
+            // outline's hard limit) stays as stored, read now so an answer given while the window was open is not lost;
+            // one writer of the record at a time, so an answer saved meanwhile is not overwritten either.
+            string key = CurrentWorkspaceKey;
+            string? root = CurrentWorkspacePath;
+            var exclusions = Exclusions.ToList();
+            int threshold = LargeAstTokenThreshold > 0 ? LargeAstTokenThreshold : WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+            int maxListed = MaxListedFilesPerFolder;
+            var record = (await _exclusionRepo.UpdateExclusionsAsync(key, root, stored => stored with
             {
-                Id = CurrentWorkspaceKey,
-                WorkspaceRoot = CurrentWorkspacePath,
-                Exclusions = Exclusions.ToList(),
+                Id = key,
+                WorkspaceRoot = root,
+                Exclusions = exclusions,
                 Scopes = scopeDefs,
                 SelectedScopeNames = retainedSelections,
-                LargeAstTokenThreshold = LargeAstTokenThreshold > 0 ? LargeAstTokenThreshold : WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold,
+                LargeAstTokenThreshold = threshold,
+                MaxListedFilesPerFolder = maxListed,
                 UpdatedAtUtc = DateTime.UtcNow
-            };
-
-            await _exclusionRepo.SaveExclusionsAsync(record);
+            }))!;
             if (_astSource != null)
             {
                 _astSource.LargeAstTokenThreshold = record.LargeAstTokenThreshold;
+                // A map folded at the old number is out of date: the scope picker's estimate fetches anew.
+                _astSource.MaxListedFilesPerFolder = record.MaxListedFilesPerFolder;
             }
             _astSource?.Invalidate();
             ScopesChanged?.Invoke();
@@ -396,6 +497,41 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
     {
         Exclusions = new ObservableCollection<string>(WorkspaceExclusionDefaults.DefaultPatterns);
         LargeAstTokenThreshold = WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+        MaxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
+    }
+
+    internal static string? DescribeRepositoryChoice(WorkspaceExclusionRecord record) =>
+        record.UseRepositoryKnowledge
+            ? "This folder is part of a larger repository: its root's knowledge files are sent too."
+            : record.RepositoryWarningOff
+                ? "This folder is part of a larger repository: you chose not to be told again."
+                : null;
+
+    /// <summary>
+    /// Forgets the repository choice of the selected workspace at once (not on Save), as VS Code's Reset Repository
+    /// Choice: the root's knowledge files are no longer sent, and the editor asks again at its next connection.
+    /// </summary>
+    [GenCommand(Name = "ResetRepositoryChoiceCommand")]
+    public async Task ResetRepositoryChoiceAsync()
+    {
+        if (_exclusionRepo == null || string.IsNullOrWhiteSpace(CurrentWorkspaceKey) || _resettingRepositoryChoice) return;
+        // The workspace this reset is for: another one selected meanwhile keeps its own text.
+        string key = CurrentWorkspaceKey;
+        _resettingRepositoryChoice = true;
+        try
+        {
+            await _exclusionRepo.UpdateExclusionsAsync(key, CurrentWorkspacePath,
+                record => record with { UseRepositoryKnowledge = false, RepositoryWarningOff = false, UpdatedAtUtc = DateTime.UtcNow });
+            if (string.Equals(CurrentWorkspaceKey, key, StringComparison.OrdinalIgnoreCase)) RepositoryChoiceText = null;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[WorkspaceSettings] Failed to reset the repository choice for '{Key}'.", key);
+        }
+        finally
+        {
+            _resettingRepositoryChoice = false;
+        }
     }
 
     [GenCommand(Name = "AddExclusionCommand")]

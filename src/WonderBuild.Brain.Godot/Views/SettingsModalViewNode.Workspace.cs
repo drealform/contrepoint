@@ -170,6 +170,156 @@ public partial class SettingsModalViewNode : Control
         _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(_saveBtn)) _saveBtn.Pressed -= OnSave; });
     }
 
+    // The repository choice made in an editor (Neovim, Visual Studio), under the workspace path; built in code once.
+    private HBoxContainer? _repositoryChoiceRow;
+    private Label? _repositoryChoiceLabel;
+    private Button? _resetRepositoryChoiceBtn;
+
+    private void PopulateRepositoryChoice(WorkspaceSettingsSectionViewModel wsSec)
+    {
+        if (_repositoryChoiceRow == null || !GodotObject.IsInstanceValid(_repositoryChoiceRow))
+        {
+            if (_workspacePathLabel.GetParent() is not { } parent) return;
+            var row = new HBoxContainer { Name = "RepositoryChoiceRow" };
+            row.AddThemeConstantOverride("separation", 12);
+            var label = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Center };
+            label.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+            label.SetAppFontSize(11);
+            var button = new Button { Text = "Reset Repository Choice", TooltipText = "The root's knowledge files are no longer sent; the editor asks again at its next connection." };
+            bool light = WpfColors.IsLightTheme;
+            StyleStaticButton(button, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1");
+            async void OnResetRepositoryChoice()
+            {
+                try
+                {
+                    if (_viewModel == null) return;
+                    await _viewModel.WorkspaceSection.ResetRepositoryChoiceAsync();
+                    if (IsInsideTree()) PopulateWorkspaceTab();
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"[SettingsModalViewNode] ResetRepositoryChoiceAsync failed: {ex.Message}");
+                }
+            }
+            button.Pressed += OnResetRepositoryChoice;
+            _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(button)) button.Pressed -= OnResetRepositoryChoice; });
+            row.AddChild(label);
+            row.AddChild(button);
+            parent.AddChild(row);
+            parent.MoveChild(row, _workspacePathLabel.GetIndex() + 1);
+            _repositoryChoiceRow = row;
+            _repositoryChoiceLabel = label;
+            _resetRepositoryChoiceBtn = button;
+        }
+
+        _repositoryChoiceRow.Visible = wsSec.HasRepositoryChoice;
+        _repositoryChoiceLabel!.Text = wsSec.RepositoryChoiceText ?? string.Empty;
+        PopulateUsageGapChoice(wsSec);
+    }
+
+    // "Don't ask again" on Usages Unavailable, under the repository choice; built in code once.
+    private HBoxContainer? _usageGapChoiceRow;
+    private Label? _usageGapChoiceLabel;
+    private Button? _resetUsageGapChoiceBtn;
+
+    private void PopulateUsageGapChoice(WorkspaceSettingsSectionViewModel wsSec)
+    {
+        if (_usageGapChoiceRow == null || !GodotObject.IsInstanceValid(_usageGapChoiceRow))
+        {
+            if (_repositoryChoiceRow?.GetParent() is not { } parent) return;
+            var row = new HBoxContainer { Name = "UsageGapChoiceRow" };
+            row.AddThemeConstantOverride("separation", 12);
+            var label = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Center };
+            label.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+            label.SetAppFontSize(11);
+            var button = new Button { Text = "Ask Again", TooltipText = "Usages Unavailable is asked again when a task's usages cannot be looked up." }
+                .WithAutomationId("Settings.ResetUsageGapChoice");
+            bool light = WpfColors.IsLightTheme;
+            StyleStaticButton(button, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1");
+            async void OnResetUsageGapChoice()
+            {
+                try
+                {
+                    if (_viewModel == null) return;
+                    await _viewModel.WorkspaceSection.ResetUsageGapChoiceAsync();
+                    if (IsInsideTree()) PopulateUsageGapChoice(_viewModel.WorkspaceSection);
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"[SettingsModalViewNode] ResetUsageGapChoiceAsync failed: {ex.Message}");
+                }
+            }
+            button.Pressed += OnResetUsageGapChoice;
+            _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(button)) button.Pressed -= OnResetUsageGapChoice; });
+            row.AddChild(label);
+            row.AddChild(button);
+            parent.AddChild(row);
+            parent.MoveChild(row, _repositoryChoiceRow!.GetIndex() + 1);
+            _usageGapChoiceRow = row;
+            _usageGapChoiceLabel = label;
+            _resetUsageGapChoiceBtn = button;
+        }
+
+        _usageGapChoiceRow.Visible = wsSec.HasUsageGapChoice;
+        _usageGapChoiceLabel!.Text = wsSec.UsageGapChoiceText ?? string.Empty;
+    }
+
+    // "Fold folders over N path-only files" (1.0.3 item 17), under the warning threshold; built in code once.
+    private SpinBox? _foldFoldersSpin;
+    private Label? _foldFoldersLabel;
+    private Label? _foldFoldersHint;
+
+    private SpinBox? EnsureFoldFoldersRow()
+    {
+        if (_foldFoldersSpin != null && GodotObject.IsInstanceValid(_foldFoldersSpin)) return _foldFoldersSpin;
+        if (_largeAstThresholdSpin.GetParent() is not Control thresholdRow || thresholdRow.GetParent() is not Control box) return null;
+
+        const string Hint = "A folder with more files that are neither code nor markup (data, documents, images) shows as one line in the outline. 50 to 100,000; each listed path costs about 10-20 tokens.";
+        var row = new HBoxContainer { Name = "FoldFoldersRow" };
+        var label = new Label { Text = "Fold Folders Over N Path-Only Files:", CustomMinimumSize = new Vector2(240, 0), VerticalAlignment = VerticalAlignment.Center };
+        var thresholdLabel = thresholdRow.GetNodeOrNull<Label>("Label");
+        label.AddThemeColorOverride("font_color", thresholdLabel?.GetThemeColor("font_color") ?? WpfColors.TextMuted);
+        label.SetAppFontSize(12);
+        var spin = new SpinBox
+        {
+            Name = "FoldFoldersSpin",
+            CustomMinimumSize = new Vector2(140, 28),
+            MinValue = WonderBuild.Core.Models.WorkspaceExclusionRecord.MinMaxListedFilesPerFolder,
+            MaxValue = WonderBuild.Core.Models.WorkspaceExclusionRecord.MaxMaxListedFilesPerFolder,
+            Step = 1,
+            CustomArrowStep = 50,
+            Value = WonderBuild.Core.Models.WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder,
+            Alignment = HorizontalAlignment.Right,
+            TooltipText = Hint,
+            AccessibilityName = "Fold folders over N path-only files",
+        };
+        spin.SetMeta("automation_id", "Settings.FoldFoldersOver");
+        var hint = new Label { Text = Hint, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        hint.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        hint.SetAppFontSize(11);
+
+        void OnFoldChanged(double val)
+        {
+            if (_suppressCallbacks || _viewModel == null) return;
+            _viewModel.WorkspaceSection.MaxListedFilesPerFolder = (int)val;
+        }
+        spin.ValueChanged += OnFoldChanged;
+        _uiTeardowns.Add(() => { if (GodotObject.IsInstanceValid(spin)) spin.ValueChanged -= OnFoldChanged; });
+
+        row.AddChild(label);
+        row.AddChild(spin);
+        // After the threshold's hint line when the scene has one, else right after the threshold row.
+        var anchor = box.GetNodeOrNull<Control>("ThresholdHintLabel") ?? thresholdRow;
+        box.AddChild(row);
+        box.MoveChild(row, anchor.GetIndex() + 1);
+        box.AddChild(hint);
+        box.MoveChild(hint, row.GetIndex() + 1);
+        _foldFoldersSpin = spin;
+        _foldFoldersLabel = label;
+        _foldFoldersHint = hint;
+        return spin;
+    }
+
     private const string SaveErrorPath ="OuterMargin/ModalCard/RootVBox/FooterRow/SaveErrorLabel";
 
     private void PopulateWorkspaceTab()
@@ -199,8 +349,10 @@ public partial class SettingsModalViewNode : Control
             }
 
             _workspacePathLabel.Text = $"Path: {wsSec.CurrentWorkspacePath ?? "Unknown"}";
+            PopulateRepositoryChoice(wsSec);
             _astTokenEstimateLabel.Text = wsSec.AstTokenEstimateText;
             _largeAstThresholdSpin.Value = wsSec.LargeAstTokenThreshold;
+            if (EnsureFoldFoldersRow() is { } foldSpin) foldSpin.Value = wsSec.MaxListedFilesPerFolder;
         }
         finally
         {

@@ -46,7 +46,10 @@ public sealed record PromptExecutionOptions(
     UsageGapPolicy? ResolveUsageGap = null,
 
     // The run (its task id): the context it stores is named after it, so its history snapshot is never another run's.
-    Guid? RunId = null
+    Guid? RunId = null,
+
+    // A Plan run: how the planner writes each task's prompt (plan.rules.direction or plan.rules.exact).
+    PlanTaskPromptStyle PlanTaskPromptStyle = PlanTaskPromptStyle.Direction
 )
 {
     public static PromptExecutionOptions Create(

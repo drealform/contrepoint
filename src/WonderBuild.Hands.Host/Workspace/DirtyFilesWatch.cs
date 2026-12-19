@@ -27,6 +27,8 @@ public sealed class DirtyFilesWatch : IDisposable
     private readonly object _gate = new();
     private readonly Timer _timer;
     private string? _last;
+    /// <summary>Counts the fetches of the set; only the latest started may record or push its result.</summary>
+    private long _fetches;
     private bool _disposed;
 
     public DirtyFilesWatch(IEditorHost editor, Action<string, object?> notify, TimeSpan? debounce = null)
@@ -57,10 +59,12 @@ public sealed class DirtyFilesWatch : IDisposable
     /// <summary>Takes the current set as known: a Brain just connected and reads the unsaved files itself.</summary>
     public async Task ResetAsync(CancellationToken ct)
     {
+        long fetch = NextFetch();
         string key = Key(await _editor.GetDirtyFilesAsync(ct).ConfigureAwait(false));
         lock (_gate)
         {
-            if (_disposed) return;
+            // A fetch started after this one read a newer set, and records or pushes it itself.
+            if (_disposed || fetch != _fetches) return;
             _last = key;
             // A check scheduled before the reset compares with the old set: the Brain has just read the current one.
             _timer.Change(Timeout.Infinite, Timeout.Infinite);
@@ -83,6 +87,7 @@ public sealed class DirtyFilesWatch : IDisposable
 
     private async Task PushIfChangedAsync()
     {
+        long fetch = NextFetch();
         try
         {
             var files = (await _editor.GetDirtyFilesAsync(CancellationToken.None).ConfigureAwait(false))
@@ -91,7 +96,8 @@ public sealed class DirtyFilesWatch : IDisposable
             string key = Key(files);
             lock (_gate)
             {
-                if (_disposed) return;
+                // INVARIANT: a slow fetch that finishes late never overwrites a newer result (nor pushes an old set).
+                if (_disposed || fetch != _fetches) return;
                 // Before the first reset (or push) the set is unknown: an empty set then counts as known, as the Brain
                 // starts from none.
                 if (key == (_last ?? "")) return;
@@ -103,6 +109,11 @@ public sealed class DirtyFilesWatch : IDisposable
         {
             // The next document event checks again.
         }
+    }
+
+    private long NextFetch()
+    {
+        lock (_gate) return ++_fetches;
     }
 
     private static string Key(IEnumerable<string> files) =>

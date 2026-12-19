@@ -3,8 +3,8 @@
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
   <!--
-    WonderBuild Hands for Visual Studio: an in-process VSSDK package (.NET Framework, as Visual Studio itself) that
-    serves the Hands pipe through WonderBuild.Hands.Host. Not part of Contrepoint.slnx: a VSIX builds with Visual
+    WonderBuild Hands for Visual Studio: an in-process VSSDK package (.NET Framework, as Visual Studio itself), a plugin
+    on the app's editor pipe through WonderBuild.Hands.Plugin (docs/editor-protocol.md). Not part of Contrepoint.slnx: a VSIX builds with Visual
     Studio's MSBuild (scripts/build-hands-vs.ps1), not with `dotnet build`.
   -->
   <PropertyGroup>
@@ -37,7 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\WonderBuild.Hands.Host\WonderBuild.Hands.Host.csproj" />
+    <ProjectReference Include="..\WonderBuild.Hands.Plugin\WonderBuild.Hands.Plugin.csproj" />
   </ItemGroup>
 
   <!-- The editor's views are WPF. -->

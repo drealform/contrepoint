@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Orchestration.Schemas;
@@ -34,7 +35,12 @@ public sealed record PlanDraftRequest(
     string? ArchitecturalScope = null,
 
     // Craft radar: when true, appends plan.craft so the planner flags self-contained algorithmic slices with [Craft].
-    bool EnableCraftMode = false);
+    bool EnableCraftMode = false,
+
+    // How the planner writes each task's prompt: plan.rules.direction or plan.rules.exact after the rules.
+    PlanTaskPromptStyle TaskPromptStyle = PlanTaskPromptStyle.Direction,
+    // Whether a planned workspace-relative path exists on disk, so a file the outline does not show is not flagged.
+    Func<string, bool>? FileExists = null);
 
 /// <summary>What a re-plan sends: the current plan (ids by position), the pinned ids and the notes.</summary>
 public sealed record PlanRevisionRequest(PlanDraftSchema Current, IReadOnlyList<string> PinnedIds, IReadOnlyList<string> Notes);
@@ -60,22 +66,34 @@ public static class PlanDraftingPhase
     /// <summary>The plan tool with the catalog's current description.</summary>
     public static StructuredOutputSpec CreateOutputSpec(IPromptCatalog prompts) => OrchestrationToolSpecs.SubmitTaskPlan(prompts);
 
-    /// <summary>The planner rules with the validator's limits filled in.</summary>
-    public static string PlannerRules(IPromptCatalog prompts)
+    /// <summary>
+    /// The planner rules with the validator's limits filled in, then the rule on how task prompts are written
+    /// (<paramref name="taskPromptStyle"/>: plan.rules.direction or plan.rules.exact).
+    /// </summary>
+    public static string PlannerRules(IPromptCatalog prompts, PlanTaskPromptStyle taskPromptStyle = PlanTaskPromptStyle.Direction)
     {
         ArgumentNullException.ThrowIfNull(prompts);
-        return prompts.Format(PromptIds.PlanRules,
+        string rules = prompts.Format(PromptIds.PlanRules,
             ("max_files_per_task", PlanDraftValidator.MaxFilesPerTaskText),
             ("max_tasks", PlanDraftValidator.MaxTasksText));
+        return $"{rules}\n{prompts.Get(TaskPromptRuleId(taskPromptStyle))}";
     }
 
-    public static string BuildDirective(IPromptCatalog prompts, bool isQuickMode, bool enableCraftMode = false)
+    /// <summary>The prompt id of the rule on how task prompts are written.</summary>
+    public static string TaskPromptRuleId(PlanTaskPromptStyle style) => style switch
+    {
+        PlanTaskPromptStyle.Direction => PromptIds.PlanRulesDirection,
+        PlanTaskPromptStyle.Exact => PromptIds.PlanRulesExact,
+        _ => throw new ArgumentOutOfRangeException(nameof(style), style, "Unknown task prompt style.")
+    };
+
+    public static string BuildDirective(IPromptCatalog prompts, bool isQuickMode, bool enableCraftMode = false, PlanTaskPromptStyle taskPromptStyle = PlanTaskPromptStyle.Direction)
     {
         ArgumentNullException.ThrowIfNull(prompts);
         string role = prompts.Get(PromptIds.PlanRole);
         string rules = enableCraftMode
-            ? $"{PlannerRules(prompts)}\n\n{prompts.Get(PromptIds.PlanCraft)}"
-            : PlannerRules(prompts);
+            ? $"{PlannerRules(prompts, taskPromptStyle)}\n\n{prompts.Get(PromptIds.PlanCraft)}"
+            : PlannerRules(prompts, taskPromptStyle);
         return isQuickMode
             ? $"{role}\n{prompts.Get(PromptIds.PlanQuick)}\n\n{rules}"
             : $"{role}\n{rules}";
@@ -120,12 +138,13 @@ public static class PlanDraftingPhase
         string? retryError = null,
         PlanRevisionRequest? revision = null,
         string? architecturalScope = null,
-        bool enableCraftMode = false) =>
+        bool enableCraftMode = false,
+        PlanTaskPromptStyle taskPromptStyle = PlanTaskPromptStyle.Direction) =>
         new(
             UserPrompt: (revision == null ? goal : $"{goal}\n\n{BuildRevisionSection(prompts, revision)}") + (retryError == null ? string.Empty : RetryNote(prompts, retryError)),
             TargetScope: null,
             OutputSpec: CreateOutputSpec(prompts),
-            OutputDirective: BuildDirective(prompts, isQuickMode, enableCraftMode),
+            OutputDirective: BuildDirective(prompts, isQuickMode, enableCraftMode, taskPromptStyle),
             Attachments: attachments,
             ArchitecturalScope: architecturalScope);
 
@@ -155,7 +174,7 @@ public static class PlanDraftingPhase
 
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            var composed = compose(BuildTail(prompts, request.Goal, request.Attachments, request.IsQuickMode, retryError, request.Revision, request.ArchitecturalScope, request.EnableCraftMode));
+            var composed = compose(BuildTail(prompts, request.Goal, request.Attachments, request.IsQuickMode, retryError, request.Revision, request.ArchitecturalScope, request.EnableCraftMode, request.TaskPromptStyle));
             yield return new PromptExecutionProgress(string.Empty, StructuredPayload: composed.Composition);
 
             string? answer = null;
@@ -172,7 +191,7 @@ public static class PlanDraftingPhase
                 yield break;
             }
 
-            var outcome = Parse(answer, request.KnownFiles, cutAtOutputLimit);
+            var outcome = Parse(answer, request.KnownFiles, cutAtOutputLimit, request.FileExists);
             if (outcome.Succeeded || attempt == MaxAttempts)
             {
                 yield return Result(outcome);
@@ -207,7 +226,8 @@ public static class PlanDraftingPhase
     /// The call's progress said the model stopped at its output limit (<see cref="PromptExecutionProgress.CutAtOutputLimit"/>):
     /// the answer is truncated whatever its JSON looks like.
     /// </param>
-    public static PlanDraftOutcome Parse(string? content, IReadOnlyCollection<string>? knownFiles, bool cutAtOutputLimit = false)
+    /// <param name="fileExists">Whether a planned path exists on disk (<see cref="PlanDraftValidator.Validate"/>).</param>
+    public static PlanDraftOutcome Parse(string? content, IReadOnlyCollection<string>? knownFiles, bool cutAtOutputLimit = false, Func<string, bool>? fileExists = null)
     {
         if (cutAtOutputLimit || JsonStabilizer.AppearsTruncated(content))
         {
@@ -224,7 +244,7 @@ public static class PlanDraftingPhase
             return new PlanDraftOutcome(null, [], $"The plan could not be read: {parseError ?? "no plan JSON in the answer"}.");
         }
 
-        var issues = PlanDraftValidator.Validate(draft, knownFiles);
+        var issues = PlanDraftValidator.Validate(draft, knownFiles, fileExists);
         string? errors = issues.ErrorSummary();
         return errors == null
             ? new PlanDraftOutcome(draft, issues, null)

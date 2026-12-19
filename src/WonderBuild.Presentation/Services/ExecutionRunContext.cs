@@ -75,6 +75,9 @@ internal sealed class ExecutionRunContext
     /// <summary>Set when this Plan run revises a plan with the user's notes.</summary>
     public PlanRevisionRun? PlanRevision { get; init; }
 
+    /// <summary>A Plan run: how the planner writes each task's prompt (the plan's own on a re-plan, else the prompt bar's).</summary>
+    public WonderBuild.Core.Configuration.PlanTaskPromptStyle PlanTaskPromptStyle { get; init; }
+
     /// <summary>The user said yes to the large-outline question during this run (a Plan run hands it to its plan).</summary>
     public bool LargeOutlineConfirmed { get; set; }
 

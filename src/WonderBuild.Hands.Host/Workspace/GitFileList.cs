@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace WonderBuild.Hands.Host.Workspace;
 
@@ -29,18 +30,46 @@ public static class GitFileList
     private const int GitTimeoutMs = 30_000;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    private static readonly ConcurrentDictionary<string, (DateTime At, IReadOnlyList<string>? Files)> Lists = new(StringComparer.OrdinalIgnoreCase);
-
+    /// <summary>
+    /// One listing per folder at a time: callers asking while it runs wait for it (the symbol map and grep of one
+    /// request ask together) instead of each starting git.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, Lazy<(DateTime At, IReadOnlyList<string>? Files)>> Lists = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The folder's files, relative with '/' separators, in path order; null when git cannot list them.</summary>
-    public static IReadOnlyList<string>? For(string root)
+    public static IReadOnlyList<string>? For(string root) => For(root, RunGit);
+
+    internal static IReadOnlyList<string>? For(string root, GitRunner run)
     {
         string key = WorkspaceFiles.Normalize(root).TrimEnd('\\', '/');
-        var now = DateTime.UtcNow;
-        if (Lists.TryGetValue(key, out var cached) && now - cached.At < Reuse) return cached.Files;
-        var files = Directory.Exists(key) ? List(key, RunGit) : null;
-        Lists[key] = (now, files);
-        return files;
+        var listing = Lists.GetOrAdd(key, k => Listing(k, run));
+        var listed = ValueOf(key, listing);
+        if (DateTime.UtcNow - listed.At < Reuse) return listed.Files;
+        // Expired: one caller swaps in a new listing; the others (and a caller that lost the swap) wait for that one.
+        Lists.TryUpdate(key, Listing(key, run), listing);
+        return ValueOf(key, Lists.GetOrAdd(key, k => Listing(k, run))).Files;
+    }
+
+    // INVARIANT: the time is taken once git has answered: a slow listing is reused its full time, not stored expired.
+    private static Lazy<(DateTime At, IReadOnlyList<string>? Files)> Listing(string key, GitRunner run) =>
+        new(() =>
+        {
+            var files = Directory.Exists(key) ? List(key, run) : null;
+            return (DateTime.UtcNow, files);
+        }, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static (DateTime At, IReadOnlyList<string>? Files) ValueOf(string key, Lazy<(DateTime At, IReadOnlyList<string>? Files)> listing)
+    {
+        try
+        {
+            return listing.Value;
+        }
+        catch
+        {
+            // A Lazy keeps its exception: dropped, the next caller lists again instead of failing for good.
+            Lists.TryRemove(new KeyValuePair<string, Lazy<(DateTime At, IReadOnlyList<string>? Files)>>(key, listing));
+            throw;
+        }
     }
 
     /// <summary>The files git lists in <paramref name="root"/> (see the class), sorted; null as <see cref="For"/>.</summary>
@@ -90,7 +119,7 @@ public static class GitFileList
 
     private static IEnumerable<string> Entries(string output) => output.Split('\0').Where(e => e.Length > 0);
 
-    private static string? RunGit(string arguments, string workingDirectory)
+    internal static string? RunGit(string arguments, string workingDirectory)
     {
         try
         {
@@ -114,13 +143,14 @@ public static class GitFileList
                 {
                     try
                     {
-                        git.Kill(); // netstandard2.0 has no tree kill; ls-files starts no programs of its own
+                        git.Kill(); // ls-files starts no programs of its own, so no tree kill is needed
                         git.WaitForExit(GitTimeoutMs); // the pipes close, so the reads end before the process is disposed
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
                     return null;
                 }
-                git.WaitForExit(); // the redirected output is complete
+                // Exited: the output is complete once its pipe closes. Waited for with a limit, as a process git left
+                // behind holding the pipe open must not hold the caller's thread for good.
                 return git.ExitCode == 0 && output.Wait(GitTimeoutMs) ? output.Result : null;
             }
             finally

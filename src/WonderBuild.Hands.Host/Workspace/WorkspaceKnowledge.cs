@@ -42,6 +42,11 @@ public static class WorkspaceKnowledge
                 log($"[Knowledge] Traversal attempt blocked: '{relative}'");
                 continue;
             }
+            if (!WorkspaceFiles.IsInsideResolved(resolved, new[] { rootFull }))
+            {
+                log($"[Knowledge] '{relative}' is a link to a file outside the workspace; not read.");
+                continue;
+            }
             if (!File.Exists(resolved))
             {
                 if (isConfigured) log(Directory.Exists(resolved) ? $"[Knowledge] Configured path is a directory, not a file: '{relative}'" : $"[Knowledge] Configured file not found: '{relative}' in '{rootFull}'");
@@ -59,6 +64,13 @@ public static class WorkspaceKnowledge
 
         if (files.Count == 0 && Harness(rootNames) is { } harness)
         {
+            // The workspace boundary (WorkspaceFiles.IsInsideResolved), as for the files above: a link to a file outside
+            // the workspace is not read into the prompt.
+            if (!WorkspaceFiles.IsInsideResolved(Path.Combine(rootFull, harness), new[] { rootFull }))
+            {
+                log($"[Knowledge] '{harness}' is a link to a file outside the workspace; not read.");
+                return files;
+            }
             try
             {
                 files.Add(ReadFile(Path.Combine(rootFull, harness), harness, log));
@@ -115,7 +127,7 @@ public static class WorkspaceKnowledge
     private static string? Harness(string[] names) =>
         HarnessFiles.Select(wanted => names.FirstOrDefault(n => n.Equals(wanted, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(n => n != null);
 
-    private static KnowledgeFile ReadFile(string path, string relative, Action<string> log)
+    internal static KnowledgeFile ReadFile(string path, string relative, Action<string> log)
     {
         byte[] bytes = File.ReadAllBytes(path);
         int length = Math.Min(bytes.Length, MaxFileBytes);

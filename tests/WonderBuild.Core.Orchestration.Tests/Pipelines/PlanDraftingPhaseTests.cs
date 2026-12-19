@@ -83,6 +83,34 @@ public sealed class PlanDraftingPhaseTests
     }
 
     [Fact]
+    public void Validate_RejectsNullTasksAndNullOrBlankRisks_ButAllowsNullRisks()
+    {
+        var withNullTask = Draft(Task("t1"), null!);
+        Assert.Contains(PlanDraftValidator.Validate(withNullTask, null), i => i.IsError && i.Message.Contains("task is null"));
+
+        var badRisks = Draft(Task("t1")) with
+        {
+            Challenges = new PlanChallengeItem[] { null!, new(PlanChallengeCategory.EdgeCase, null!), new(PlanChallengeCategory.EdgeCase, " ") }
+        };
+        var errors = PlanDraftValidator.Validate(badRisks, null).Where(i => i.IsError).ToList();
+        Assert.Equal(3, errors.Count);
+
+        Assert.DoesNotContain(PlanDraftValidator.Validate(Draft(Task("t1")), null), i => i.IsError);
+    }
+
+    [Fact]
+    public void Validate_DoesNotFlagAFileAnEarlierTaskCreates_ButStillFlagsAnUnknownOne()
+    {
+        var first = Task("t1") with { Creates = new[] { "src/New.cs" } };
+        var second = Task("t2") with { Files = new[] { "src/New.cs", "src/Wrong.cs" }, Needs = new[] { "t1" } };
+
+        var issues = PlanDraftValidator.Validate(Draft(first, second), new[] { "C:/Repo/src/A.cs" });
+
+        Assert.DoesNotContain(issues, i => i.Message.Contains("src/New.cs"));
+        Assert.Single(issues, i => i.TaskId == "t2" && i.Message.Contains("src/Wrong.cs"));
+    }
+
+    [Fact]
     public void Validate_FlagsLongFileListsAndUnknownPathsWithoutRejecting()
     {
         var task = Task("t1") with { Files = new[] { "a.cs", "b.cs", "c.cs", "d.cs", "e.cs", "f.cs", "src/New.cs" } };
@@ -139,6 +167,17 @@ public sealed class PlanDraftingPhaseTests
     }
 
     [Fact]
+    public void Validate_AFileOnDiskThatTheOutlineDoesNotShowIsNoWrongPath()
+    {
+        var task = Task("t1") with { Files = new[] { "src/App/Existing.cs", "Views/Main.axaml", "./docs/notes.md", "src/App/Typo.cs" } };
+        var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Views/Main.axaml", "docs/notes.md" };
+
+        var issues = PlanDraftValidator.Validate(Draft(task), new[] { "C:/Repo/src/App/Existing.cs" }, onDisk.Contains);
+
+        Assert.Equal("'src/App/Typo.cs' is not in the workspace outline and is not listed as a new file (a wrong path?).", Assert.Single(issues).Message);
+    }
+
+    [Fact]
     public void Validate_AFileListedAsNewThatExistsIsFlagged()
     {
         var task = Task("t1") with { Files = new[] { "src/App/Existing.cs" }, Creates = new[] { "src/App/Existing.cs" } };
@@ -169,6 +208,19 @@ public sealed class PlanDraftingPhaseTests
     }
 
     [Fact]
+    public void Parse_ReadsCheckAndTheSchemaRequiresIt()
+    {
+        Assert.Null(PlanDraftingPhase.Parse(TwoTasks, null).Draft!.Tasks![0].Check); // an older answer without 'check' still reads
+
+        string json = TwoTasks.Replace("\"level\": \"Low\" }", "\"level\": \"Low\", \"check\": \"Run the app: outlines load once.\" }", StringComparison.Ordinal);
+        Assert.Equal("Run the app: outlines load once.", PlanDraftingPhase.Parse(json, null).Draft!.Tasks![0].Check);
+        var schema = System.Text.Json.Nodes.JsonNode.Parse(WonderBuild.Core.Llm.Schemas.ModelSchemaFactory.Create(typeof(PlanDraftSchema), TestPrompts.Catalog).GetRawText())!;
+        var task = schema["properties"]!["tasks"]!["items"]!;
+        Assert.Contains("once this task is applied", (string?)task["properties"]!["check"]!["description"]);
+        Assert.Contains("check", task["required"]!.AsArray().Select(v => (string?)v));
+    }
+
+    [Fact]
     public void ToolSchema_KeepsTypesAndEnums()
     {
         var schema = System.Text.Json.Nodes.JsonNode.Parse(WonderBuild.Core.Llm.Schemas.ModelSchemaFactory.Create(typeof(PlanDraftSchema), TestPrompts.Catalog).GetRawText())!;
@@ -189,6 +241,23 @@ public sealed class PlanDraftingPhaseTests
     {
         Assert.DoesNotContain("MODE: QUICK", PlanDraftingPhase.BuildDirective(TestPrompts.Catalog, isQuickMode: false));
         Assert.Contains("MODE: QUICK", PlanDraftingPhase.BuildDirective(TestPrompts.Catalog, isQuickMode: true));
+    }
+
+    [Fact]
+    public void BuildDirective_WritesTaskPromptsAsDirection_UnlessExactIsChosen()
+    {
+        string direction = PlanDraftingPhase.BuildDirective(TestPrompts.Catalog, isQuickMode: false);
+        string exact = PlanDraftingPhase.BuildDirective(TestPrompts.Catalog, isQuickMode: false, taskPromptStyle: WonderBuild.Core.Configuration.PlanTaskPromptStyle.Exact);
+
+        Assert.Contains("4. ROOT:", direction);
+        Assert.Contains("5. DESIGN, NOT IMPLEMENTATION:", direction);
+        Assert.DoesNotContain("SELF-CONTAINED PROMPTS", direction);
+        Assert.Contains("5. SELF-CONTAINED PROMPTS:", exact);
+        Assert.DoesNotContain("DESIGN, NOT IMPLEMENTATION", exact);
+        // The rule follows the numbered rules, before the Craft radar.
+        string crafted = PlanDraftingPhase.BuildDirective(TestPrompts.Catalog, isQuickMode: false, enableCraftMode: true);
+        int rule5 = crafted.IndexOf("5. DESIGN", StringComparison.Ordinal);
+        Assert.True(rule5 >= 0 && rule5 < crafted.IndexOf("CRAFT RADAR", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -263,7 +332,7 @@ public sealed class PlanDraftingPhaseTests
     }
 
     private static PlanDraftTask Task(string id) =>
-        new(id, $"Task {id}", $"Do {id}.", Files: null, Needs: null, PlanLevel.Low);
+        new(id, $"Task {id}", $"Do {id}.", Files: null, Needs: null, PlanLevel.Low, Check: null);
 
     private static PlanDraftSchema Draft(params PlanDraftTask[] tasks) =>
         new(PlanLevel.Moderate, "Approach.", Challenges: null, tasks);

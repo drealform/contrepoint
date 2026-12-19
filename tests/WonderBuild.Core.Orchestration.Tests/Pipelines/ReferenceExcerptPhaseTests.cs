@@ -85,6 +85,40 @@ public sealed class ReferenceExcerptPhaseTests
     }
 
     [Fact]
+    public async Task FetchAsync_WhenTheEditorRanOutOfTime_TellsTheModelAndTheLog_WithoutAGapQuestion()
+    {
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), Array.Empty<string>(), Array.Empty<string>(), NotCheckedSymbols: new[] { "Bridge.GetExcerpts" }))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { "Bridge.GetExcerpts" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.StartsWith("=== USAGE EXCERPTS", result.Context);
+        Assert.Contains("Note: the editor ran out of time looking up the usages of Bridge.GetExcerpts", result.Context);
+        Assert.Contains("Do not conclude that they have no other callers or tests.", result.Context);
+        Assert.Contains("not looked up in time: Bridge.GetExcerpts", result.LogMessage);
+        Assert.Null(result.Gap); // the deadline exists so the task does not wait: no question stops it
+    }
+
+    [Fact]
+    public async Task FetchAsync_ASymbolNotLookedUpInTime_DoesNotCountAsLookedUp_SoTheCheckAfterThePlanAsksAgain()
+    {
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), Array.Empty<string>(), Array.Empty<string>(), NotCheckedSymbols: new[] { "Board.Load" }))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { "Board.Save", "Board.Load" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.Equal(new[] { "Board.Save" }, result.Lookup!.Symbols);
+    }
+
+    [Fact]
     public async Task FetchAsync_WithACompleteIndexAndNoExcerpts_AddsNothingToThePrompt()
     {
         var peripheral = new FakeEditorPeripheral

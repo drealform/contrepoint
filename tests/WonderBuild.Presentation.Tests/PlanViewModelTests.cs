@@ -49,9 +49,9 @@ public sealed class PlanViewModelTests : IDisposable
         },
         new[]
         {
-            new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { "src/Core/OutlineCache.cs" }, null, PlanLevel.Low),
-            new PlanDraftTask("t2", "Use it", "Read outlines through OutlineCache.", new[] { "src/App/Coordinator.cs" }, new[] { "t1" }, PlanLevel.Complex),
-            new PlanDraftTask("t3", "Tests", "Test OutlineCache.", null, new[] { "t1" }, PlanLevel.Low)
+            new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { "src/Core/OutlineCache.cs" }, null, PlanLevel.Low, null),
+            new PlanDraftTask("t2", "Use it", "Read outlines through OutlineCache.", new[] { "src/App/Coordinator.cs" }, new[] { "t1" }, PlanLevel.Complex, null),
+            new PlanDraftTask("t3", "Tests", "Test OutlineCache.", null, new[] { "t1" }, PlanLevel.Low, null)
         });
 
     private async Task<PlanDraftReceived> ReceiveAsync(PlanDraftSchema draft)
@@ -136,7 +136,7 @@ public sealed class PlanViewModelTests : IDisposable
 
         _vm.AddTask(); // "Task 1 of 3" becomes "Task 1 of 4"
         Assert.Contains(nameof(PlanTaskEditorViewModel.PositionText), announced);
-        Assert.Equal("Task 1 of 4", _vm.Editor.PositionText);
+        Assert.Equal("Task 1 of 4 · t1", _vm.Editor.PositionText);
     }
 
     [Fact]
@@ -203,6 +203,57 @@ public sealed class PlanViewModelTests : IDisposable
         Assert.Equal("Pro", stored.Tasks[2].ProfileName);
         Assert.Equal("Edited approach.", stored.Approach);
         Assert.Equal(PlanState.Draft, stored.State);
+    }
+
+    [Fact]
+    public async Task The_move_buttons_say_what_they_do_and_why_they_cannot_run()
+    {
+        await ReceiveAsync(ThreeTasks()); // 2 and 3 need 1
+        var (store, useIt, tests) = (_vm.Tasks[0], _vm.Tasks[1], _vm.Tasks[2]);
+
+        Assert.Equal(new[] { "▲ Run earlier", "▼ Run later", "✕ Remove task" }, store.DraftActions.Select(a => a.Label));
+        Assert.Equal("Runs this task earlier in the plan.\nNot now: it is the first task.", store.MoveUpHint);
+        Assert.Equal("Runs this task later in the plan.\nNot now: task 2 needs this task.", store.MoveDownHint);
+        Assert.Equal("Runs this task earlier in the plan.\nNot now: it needs task 1.", useIt.MoveUpHint);
+        Assert.Equal("Runs this task later in the plan.", useIt.MoveDownHint);
+        Assert.Equal("Runs this task later in the plan.\nNot now: it is the last task.", tests.MoveDownHint);
+        Assert.Equal(new[] { store.MoveUpHint, store.MoveDownHint }, store.DraftActions.Take(2).Select(a => a.Hint));
+
+        var before = store.DraftActions;
+        Assert.Same(before, store.DraftActions); // nothing changed: the views keep their buttons
+        var raised = new List<string?>();
+        store.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        useIt.Needs.Single().IsSelected = false; // task 2 no longer needs task 1: task 1 may run later
+
+        Assert.True(store.CanMoveDown);
+        Assert.Equal("Runs this task later in the plan.", store.MoveDownHint);
+        Assert.Contains(nameof(PlanTaskItemViewModel.DraftActions), raised);
+        Assert.Equal("Runs this task later in the plan.", store.DraftActions[1].Hint);
+        Assert.True(useIt.CanMoveUp);
+    }
+
+    [Fact]
+    public async Task A_tasks_check_is_shown_edited_and_saved()
+    {
+        var draft = ThreeTasks();
+        draft = draft with { Tasks = draft.Tasks!.Select((t, i) => i == 0 ? t with { Check = " Run the app: outlines load once. " } : t).ToList() };
+        var received = await ReceiveAsync(draft);
+        var store = _vm.Tasks[0];
+
+        Assert.True(store.HasCheck);
+        Assert.Equal("Check: Run the app: outlines load once.", store.CheckText);
+        Assert.Equal("Run the app: outlines load once.", ((WonderBuild.Presentation.Abstractions.IPlanTaskNode)store).Check);
+        Assert.False(_vm.Tasks[1].HasCheck);
+        Assert.Null(((WonderBuild.Presentation.Abstractions.IPlanTaskNode)_vm.Tasks[1]).Check);
+
+        store.Check = "Open a file twice: the second open is instant.";
+        _vm.Tasks[1].Check = "   ";
+        await _vm.FlushAsync();
+
+        var stored = (await _store.GetPlanAsync(received.PlanId))!;
+        Assert.Equal("Open a file twice: the second open is instant.", stored.Tasks[0].Check);
+        Assert.Null(stored.Tasks[1].Check);
     }
 
     [Fact]
@@ -410,8 +461,8 @@ public sealed class PlanViewModelTests : IDisposable
 
         _drafts.NextAnswer = run => new PlanDraftSchema(PlanLevel.Moderate, "Merged.", null, new[]
         {
-            new PlanDraftTask("t1", "Model rewrote this", "Model's prompt.", null, null, PlanLevel.Low),
-            new PlanDraftTask("t2", "Use and test", "Use the cache and test eviction.", null, new[] { "t1" }, PlanLevel.Moderate)
+            new PlanDraftTask("t1", "Model rewrote this", "Model's prompt.", null, null, PlanLevel.Low, null),
+            new PlanDraftTask("t2", "Use and test", "Use the cache and test eviction.", null, new[] { "t1" }, PlanLevel.Moderate, null)
         });
         await _vm.Revision.ReviseAsync(); // returns once the revision is shown
         Assert.Equal("Add an outline cache", _vm.Goal);
@@ -439,7 +490,7 @@ public sealed class PlanViewModelTests : IDisposable
         await ReceiveAsync(ThreeTasks());
         _drafts.NextAnswer = run => new PlanDraftSchema(PlanLevel.Low, "MemoryCache.", null, new[]
         {
-            new PlanDraftTask("t1", "Use MemoryCache", "Use MemoryCache.", null, null, PlanLevel.Low)
+            new PlanDraftTask("t1", "Use MemoryCache", "Use MemoryCache.", null, null, PlanLevel.Low, null)
         });
 
         await _vm.Revision.UseAlternativeAsync(_vm.Challenges.Single(c => c.IsAlternative)); // returns once the revision is shown
@@ -456,7 +507,7 @@ public sealed class PlanViewModelTests : IDisposable
         _drafts.Answering = answer.Task;
         _drafts.NextAnswer = run => new PlanDraftSchema(PlanLevel.Low, "One task.", null, new[]
         {
-            new PlanDraftTask("t1", "All of it", "Do all of it.", null, null, PlanLevel.Low)
+            new PlanDraftTask("t1", "All of it", "Do all of it.", null, null, PlanLevel.Low, null)
         });
         _vm.Revision.Note = "Merge everything.";
 
@@ -532,6 +583,38 @@ public sealed class PlanViewModelTests : IDisposable
 
         Assert.False(_vm.Tasks[0].HoldsPlan);
         Assert.Empty(_executor.Ran);
+    }
+
+    [Fact]
+    public async Task A_plan_held_by_an_armed_change_says_why_and_goes_on_once_the_change_ends()
+    {
+        _executor.Armed = true;
+        await ReceiveAsync(ThreeTasks());
+
+        await _vm.ApproveAsync();
+        await SettledAsync();
+
+        Assert.Empty(_executor.Ran);
+        Assert.Equal(PlanCoordinator.ArmedChangeHoldReason, _vm.StateText);
+
+        _executor.EndArmed();
+        await _plans.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await SettledAsync();
+
+        Assert.Equal(3, _executor.Runs.Count);
+        Assert.Null(_vm.StartHeldReason);
+        Assert.NotEqual(PlanCoordinator.ArmedChangeHoldReason, _vm.StateText);
+    }
+
+    [Fact]
+    public async Task No_task_is_added_once_the_plan_is_approved()
+    {
+        await ReceiveAsync(ThreeTasks());
+        await _vm.ApproveAsync();
+
+        _vm.AddTask();
+
+        Assert.Equal(3, _vm.Tasks.Count);
     }
 
     [Fact]
@@ -620,6 +703,17 @@ public sealed class PlanViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_task_the_user_added_has_no_planner_id_in_the_editor_header()
+    {
+        await ReceiveAsync(ThreeTasks());
+        _vm.AddTask();
+
+        _vm.Editor.Open(_vm.Tasks[^1]);
+
+        Assert.Equal("Task 4 of 4", _vm.Editor.PositionText);
+    }
+
+    [Fact]
     public async Task The_editor_walks_the_tasks_and_closes_when_its_task_is_removed()
     {
         await ReceiveAsync(ThreeTasks());
@@ -627,7 +721,7 @@ public sealed class PlanViewModelTests : IDisposable
 
         editor.Open(_vm.Tasks[0]);
         Assert.True(editor.IsOpen);
-        Assert.Equal("Task 1 of 3", editor.PositionText);
+        Assert.Equal("Task 1 of 3 · t1", editor.PositionText);
         Assert.False(editor.PreviousCommand.CanExecute(null));
 
         editor.Next();
@@ -638,7 +732,7 @@ public sealed class PlanViewModelTests : IDisposable
         Assert.Same(_vm.Tasks[1], editor.Task);
 
         _vm.Tasks[2].Remove();
-        Assert.Equal("Task 2 of 2", editor.PositionText);
+        Assert.Equal("Task 2 of 2 · t2", editor.PositionText);
         _vm.Tasks[1].Remove();
         Assert.False(editor.IsOpen);
     }
@@ -787,7 +881,7 @@ public sealed class PlanViewModelTests : IDisposable
         await ReceiveAsync(ThreeTasks());
         var task = _vm.Tasks[0];
         Assert.Empty(task.RunActions); // pending: nothing to do with its run yet
-        Assert.Equal(new[] { "▲ Move up", "▼ Move down", "✕ Remove task" }, task.DraftActions.Select(a => a.Label));
+        Assert.Equal(new[] { "▲ Run earlier", "▼ Run later", "✕ Remove task" }, task.DraftActions.Select(a => a.Label));
         var announced = new List<string?>();
         task.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
 
@@ -857,7 +951,7 @@ public sealed class PlanViewModelTests : IDisposable
             Tasks = new[]
             {
                 new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { "src/Core/OutlineCache.cs", "src/Core/Existing.cs" }, null,
-                    PlanLevel.Low, Creates: new[] { "src/Core/OutlineCache.cs" })
+                    PlanLevel.Low, null, Creates: new[] { "src/Core/OutlineCache.cs" })
             }
         };
         var received = await ReceiveAsync(draft);
@@ -1034,7 +1128,7 @@ public sealed class PlanViewModelTests : IDisposable
         _drafts.Answering = answer.Task;
         _drafts.NextAnswer = _ => new PlanDraftSchema(PlanLevel.Low, "Merged.", null, new[]
         {
-            new PlanDraftTask("t1", "All", "Do it.", null, null, PlanLevel.Low)
+            new PlanDraftTask("t1", "All", "Do it.", null, null, PlanLevel.Low, null)
         });
         _vm.Revision.Note = "Merge everything.";
         var announced = new List<string?>();
@@ -1153,10 +1247,25 @@ public sealed class PlanViewModelTests : IDisposable
     /// <summary>Every task completes with no changes, so each is applied at once and the next one starts.</summary>
     private sealed class FakeExecutor : IPlanTaskExecutor, IStagedRunSource
     {
+        /// <summary>A change is armed in the selected session: a task that would take it over waits.</summary>
+        public bool Armed { get; set; }
+
+        public Task<string?> HeldReasonAsync(bool inOwnSession) =>
+            Task.FromResult(!inOwnSession && Armed ? PlanCoordinator.ArmedChangeHoldReason : null);
+
+        public event Action? HoldReleased;
+
+        /// <summary>The armed change was applied or discarded.</summary>
+        public void EndArmed()
+        {
+            Armed = false;
+            HoldReleased?.Invoke();
+        }
+
         public Guid? StagedRunId => null;
         public event Action? StagedRunChanged { add { } remove { } }
         public List<PlanTaskRun> Runs { get; } = new();
-        public IEnumerable<string> Ran => Runs.Select(r => r.Prompt);
+        public IEnumerable<string> Ran => Runs.Select(r => PlanTaskPrompt.WithoutGoal(r.Prompt));
 
         /// <summary>Another task (a typed prompt) is running: nothing starts.</summary>
         public bool Busy { get; set; }

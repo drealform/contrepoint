@@ -228,20 +228,16 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * The downloaded versions to delete: the older ones, but the highest older one that holds an app (`hasApp`; a folder
- * left empty by a failed download is not kept in place of a real app). Newer versions are kept: a rollback to an older
- * extension keeps the newer build for when the user upgrades again.
+ * Whether the name is a version, as AppRelease.IsVersion reads one in C#: major.minor.patch, then an optional non-empty
+ * pre-release (-rc.1) and optional build metadata (+commit). "1.0.3.bak" or "1.0.3-" is not one.
  */
-export function versionsToRemove(installed: string[], current: string, hasApp: (version: string) => boolean = () => true): string[] {
-    const older = installed.filter((v) => v !== current && compareVersions(v, current) < 0).sort(compareVersions);
-    const withApp = older.filter(hasApp);
-    const keepPrevious = withApp.length > 0 ? withApp[withApp.length - 1] : undefined;
-    return older.filter((v) => v !== keepPrevious);
+export function isVersion(name: string): boolean {
+    return /^\d+\.\d+\.\d+(?:-[^+]+)?(?:\+.*)?$/.test(name);
 }
 
 /** The highest downloaded version below `current`, or null: an older app means the download is an update. */
 export function highestOlderVersion(installed: string[], current: string): string | null {
-    const older = installed.filter((v) => /^\d+\.\d+\.\d+/.test(v) && compareVersions(v, current) < 0).sort(compareVersions);
+    const older = installed.filter((v) => isVersion(v) && compareVersions(v, current) < 0).sort(compareVersions);
     return older.length > 0 ? older[older.length - 1] : null;
 }
 

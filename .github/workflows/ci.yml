@@ -52,17 +52,10 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      # Hands.Host embeds the locator script, built with the extension's TypeScript; the apps reference Hands.Host
-      # (the in-app editor host), so the solution build needs it.
+      # Node only for the third-party notices check below (a plain script, no npm packages); the .NET build needs none.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: WonderBuild.Hands/package-lock.json
-
-      - name: Install (extension)
-        working-directory: WonderBuild.Hands
-        run: npm ci
 
       - name: Build
         run: dotnet build Contrepoint.slnx -c Debug
@@ -92,7 +85,7 @@ jobs:
           retention-days: 7
 
   node:
-    name: Extension and locator tests
+    name: Extension tests
     if: github.repository == 'drealform/contrepoint'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -111,11 +104,6 @@ jobs:
 
       - name: Test (extension)
         working-directory: WonderBuild.Hands
-        run: npm test
-
-      # The locator builds with the extension's TypeScript and has no dependencies of its own.
-      - name: Test (locator)
-        working-directory: WonderBuild.Locator
         run: npm test
 
   # The Godot Brain's platforms (decision 1): the cross-platform libraries and their tests, the Godot project's build,
@@ -146,7 +134,7 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      # Hands.Host embeds the locator script, built with the extension's TypeScript.
+      # Node for the extension's tests (the last test step); the .NET build needs none.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -167,10 +155,6 @@ jobs:
 
       - name: Test (extension)
         working-directory: WonderBuild.Hands
-        run: npm test
-
-      - name: Test (locator)
-        working-directory: WonderBuild.Locator
         run: npm test
 
       - name: Keep test results

@@ -40,5 +40,8 @@ public enum UserIntentAction
     DiscardArmed,
 
     /// <summary>Inspection Focus's Before/After: the anchor beside the new code, as a diff (B).</summary>
-    ToggleBeforeFocus
+    ToggleBeforeFocus,
+
+    /// <summary>Inspection Focus's Copy code: the change's new code to the clipboard, armed or not (C).</summary>
+    CopyCodeFocus
 }

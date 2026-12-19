@@ -1,11 +1,10 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import * as net from 'net';
 import { ChildProcess, spawn } from 'child_process';
 import { BrainScope, brainScopeArgs, resolveBrainScope } from '../ipc/brainScope';
-import { getSettingWithLegacy, InspectableConfiguration } from '../utils/legacySettings';
-import { downloadedProgram, offerAppDownload } from './appDownload';
+import { InspectableConfiguration, readSetting } from '../utils/settings';
+import { downloadedProgram, markStartedProgramUsed, offerAppDownload } from './appDownload';
 import { currentPlatform, findProgram } from './appRelease';
 
 let brainProcess: ChildProcess | null = null;
@@ -106,7 +105,7 @@ export interface BrainLaunchSource {
 
 function workspaceLaunchSource(): BrainLaunchSource {
     const config = vscode.workspace.getConfiguration('wb');
-    return { get: key => getSettingWithLegacy<string>(config, key), env: process.env };
+    return { get: key => readSetting<string>(config, key), env: process.env };
 }
 
 /** The Godot app: when `wb.appKind` says so, and always off Windows, where the WPF app does not exist. */
@@ -219,7 +218,7 @@ export function resolveAutomationEnv(config: InspectableConfiguration, log: (msg
     if (!pipe && !agent) {
         return {};
     }
-    if (getSettingWithLegacy<boolean>(config, 'allowAutomationAgent') !== true) {
+    if (readSetting<boolean>(config, 'allowAutomationAgent') !== true) {
         log('wb.automationPipe / wb.automationAgentPath are ignored: wb.allowAutomationAgent is not on in your user settings.');
         return {};
     }
@@ -230,7 +229,7 @@ export function resolveAutomationEnv(config: InspectableConfiguration, log: (msg
 }
 
 export function resolveBrainPath(context: vscode.ExtensionContext, log: (msg: string) => void): string | null {
-    const configPath = getSettingWithLegacy<string>(vscode.workspace.getConfiguration('wb'), 'appExecutablePath');
+    const configPath = readSetting<string>(vscode.workspace.getConfiguration('wb'), 'appExecutablePath');
     if (configPath && configPath.trim().length > 0) {
         const resolvedConfig = path.resolve(configPath.trim());
         if (fs.existsSync(resolvedConfig)) {
@@ -280,11 +279,11 @@ export async function launchBrainApp(
     context: vscode.ExtensionContext,
     log: (msg: string) => void,
     scope: BrainScope = resolveBrainScope()
-): Promise<void> {
+): Promise<boolean> {
     if (brainProcess) {
         if (isProcessAlive(brainProcess.pid)) {
             log(`Brain process is already running (PID: ${brainProcess.pid}).`);
-            return;
+            return true;
         }
         log(`Brain process (PID: ${brainProcess.pid}) is no longer alive. Re-spawning...`);
         brainProcess = null;
@@ -299,10 +298,10 @@ export async function launchBrainApp(
         const offered = downloaded ? { program: downloaded, told: false } : await offerAppDownload(context, host, log);
         launch = offered.program ? appLaunch(host, offered.program) : null;
         const started = brainProcess as ChildProcess | null; // set meanwhile by a second launch
-        if (launch && started && isProcessAlive(started.pid)) return;
+        if (launch && started && isProcessAlive(started.pid)) return true;
         if (!launch && offered.told) {
             log('No app to start: the user cancelled or was already told why.');
-            return;
+            return false;
         }
     }
     if (!launch || !fs.existsSync(launch.exe)) {
@@ -311,10 +310,11 @@ export async function launchBrainApp(
             : 'The Windows app (WPF) was not found. Build the WPF project or set wb.appExecutablePath.';
         log(`ERROR: ${errorMsg}`);
         vscode.window.showWarningMessage(errorMsg);
-        return;
+        return false;
     }
 
     log(`Spawning ${launch.host} Brain from: ${launch.exe} ${launch.args.join(' ')}`);
+    markStartedProgramUsed(context, launch.exe);
     try {
         const child = spawn(launch.exe, [...launch.args, ...brainScopeArgs(scope)], {
             detached: true,
@@ -330,12 +330,14 @@ export async function launchBrainApp(
 
         child.on('error', (err) => {
             log(`Brain spawn error: ${err.message}`);
+            if (brainProcess !== child) return; // a late event of an app that is gone must not wipe a newer one
             brainProcess = null;
             brainEverConnected = false;
         });
 
         child.on('exit', (code) => {
             log(`Brain process exited with code: ${code}`);
+            if (brainProcess !== child) return;
             brainProcess = null;
             brainEverConnected = false;
         });
@@ -344,29 +346,15 @@ export async function launchBrainApp(
         brainProcess = child;
         brainEverConnected = false;
         log(`Brain spawned successfully (PID: ${child.pid})`);
+        return true;
     } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : String(err);
         log(`Failed to spawn Brain: ${errMsg}`);
         brainProcess = null;
+        return false;
     }
 }
 
 function appLaunch(host: BrainHost, program: string): BrainLaunch {
     return { host, exe: program, args: host === 'godot' ? ['--', GODOT_BRAIN_ARG] : [], cwd: path.dirname(program) };
-}
-
-export function focusOrSpawnBrain(
-    context: vscode.ExtensionContext,
-    activeSocket: net.Socket | null,
-    log: (msg: string) => void,
-    scope: BrainScope = resolveBrainScope()
-): void {
-    if (activeSocket && !activeSocket.destroyed) {
-        log('Sending FOCUS_BRAIN notification to existing Brain connection...');
-        activeSocket.write(JSON.stringify({ jsonrpc: '2.0', method: 'FOCUS_BRAIN' }) + '\n');
-        return;
-    }
-
-    log('Brain is not currently connected. Attempting to spawn instance...');
-    void launchBrainApp(context, log, scope);
 }

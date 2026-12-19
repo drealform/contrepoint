@@ -29,7 +29,11 @@ public sealed partial class PlanCoordinator
                 if (ActivePlan is not { } plan || _running != null) return null; // a run of a stopped task is still ending: its loop goes on
                 if (IsCheckingForErrors(plan.Id)) return null; // new errors may hold the plan (decision 34): the check's end runs the next task
                 var policy = _startPolicy.Current;
-                if (!policy.MayStart(plan)) return null;
+                if (!policy.MayStart(plan))
+                {
+                    ClearHold();
+                    return null;
+                }
 
                 plan = PauseTasksAfterRejection(plan);
                 // A revision asked for while another run was going is still owed: it goes first once it may start.
@@ -37,6 +41,7 @@ public sealed partial class PlanCoordinator
                     .FirstOrDefault(t => t.Status == PlanTaskStatus.Pending && t.StartRequest != null)?.Id;
                 if (policy.Next(plan, preferred) is not { } start)
                 {
+                    ClearHold();
                     await SaveAsync(plan);
                     return null;
                 }
@@ -44,9 +49,21 @@ public sealed partial class PlanCoordinator
                 var asked = start.Task.StartRequest;
                 // A revised change set that is shown takes its own session over, so the user sees the new run.
                 bool inOwnSession = start.InOwnSession && !(asked?.RevisedRunId is { } shown && _stagedRun.StagedRunId == shown);
+
+                // Decision 36: a task that takes the selected session over waits while a change is armed there; the plan
+                // shows why and goes on by itself once the change is applied, discarded or disarmed (OnHoldReleased).
+                if (_startHold != null && await _startHold.HeldReasonAsync(inOwnSession) is { } held)
+                {
+                    _held = new Hold(plan.Id, held);
+                    await SaveAsync(plan); // announced: the plan's view shows the reason
+                    return null;
+                }
+
+                ClearHold();
                 // INVARIANT: the request stays on the task until the write that ends its run, so a run cut off by a restart
-                // (Continue puts it back to Pending) starts again with it.
-                var generating = start.Task with { Status = PlanTaskStatus.Generating, StaleReason = null };
+                // (Continue puts it back to Pending) starts again with it. What an earlier run received goes: until this
+                // run records its own, a needed task that completes is not compared with the wrong changes (step 2.7).
+                var generating = start.Task with { Status = PlanTaskStatus.Generating, StaleReason = null, ReceivedPredecessors = null };
                 await SaveAsync(Replace(plan, generating));
                 var running = new RunningTask(plan.Id, generating.Id);
                 _running = running; // the gate announces Generating after this
@@ -58,12 +75,13 @@ public sealed partial class PlanCoordinator
             TaskOutcome? outcome = null;
             Exception? broke = null;
             var ct = current.Running.Token;
+            int releasesBefore = Volatile.Read(ref _holdReleases);
             try
             {
                 ct.ThrowIfCancellationRequested();
                 if (current.PreviousRun is { } previous) _sessions.Remove(previous); // a retried or revised task's old run
                 string prompt = PlanTaskPrompt.Compose(current.Task.Prompt, current.Plan.Challenges,
-                    hasLaterTasks: current.Plan.Tasks.Any(t => t.Order > current.Task.Order));
+                    hasLaterTasks: current.Plan.Tasks.Any(t => t.Order > current.Task.Order), goal: current.Plan.Goal);
                 if (current.Asked?.RevisionNote is { } revisionNote) prompt = ChangeSetRevisionPrompt.Compose(prompt, revisionNote);
                 // INVARIANT: the predecessor section comes last; the journal cuts a prompt from its heading on.
                 // Regenerate without earlier changes: this one run is written against the files as they are.
@@ -71,7 +89,7 @@ public sealed partial class PlanCoordinator
                     ? PredecessorDeltaResult.None
                     : await _predecessorDelta.ComposeAsync(current.Plan, current.Task, ct);
                 if (delta.Section is { } section) prompt = $"{prompt.TrimEnd()}\n\n{section}";
-                await RecordReceivedAsync(current.Running, delta.Received, ct);
+                await RecordReceivedAsync(current, delta.Received, ct);
                 first = null; // only the first run is preferred
 
                 ct.ThrowIfCancellationRequested();
@@ -100,6 +118,7 @@ public sealed partial class PlanCoordinator
             }
 
             bool restarted = false;
+            bool heldThenReleased = false;
             var recorded = await WithGateAsync<(PlanRecord Plan, PlannedTask Task)?>(async () =>
             {
                 // The plan may have been cancelled while the task ran, or the task stopped because a task it used was
@@ -121,11 +140,23 @@ public sealed partial class PlanCoordinator
                 // Not run after all (another task was running): what was asked of it waits for its next start. Otherwise
                 // the run took it.
                 ended = ended with { StartRequest = ended.Status == PlanTaskStatus.Pending ? ended.StartRequest ?? current.Asked : null };
+                // Refused because a change was armed after the start was decided (decision 36): the plan holds as if it
+                // had seen the change then, and goes on when the change ends.
+                if (ended.Status == PlanTaskStatus.Pending && _startHold != null)
+                {
+                    if (await _startHold.HeldReasonAsync(current.InOwnSession) is { } held) _held = new Hold(plan.Id, held);
+                    // INVARIANT: a change armed and ended while this start was refused released no waiting plan (none
+                    // was held yet); the refused start is tried again, or the plan would wait for a release that came.
+                    else heldThenReleased = Volatile.Read(ref _holdReleases) != releasesBefore;
+                }
+
                 var updated = Replace(plan, ended);
                 if (ended.Status == PlanTaskStatus.Applied) updated = await WithDriftAsync(updated, ended);
                 await SaveAsync(updated);
                 return (ActivePlan!, ended);
             });
+
+            if (heldThenReleased) continue;
 
             if (restarted)
             {
@@ -161,16 +192,43 @@ public sealed partial class PlanCoordinator
 
     private sealed record NextRun(PlanRecord Plan, PlannedTask Task, bool InOwnSession, Guid? PreviousRun, RunningTask Running, PlanTaskStartRequest? Asked);
 
-    /// <summary>Saves what the starting task received of the tasks it needs (decision 41), for the drift check (step 2.7).</summary>
-    private Task RecordReceivedAsync(RunningTask running, PredecessorFingerprint? received, CancellationToken ct) =>
+    /// <summary>
+    /// Saves what the starting task received of the tasks it needs (decision 41), for the drift check (step 2.7). The
+    /// changes were read outside the gate: a needed task that settled, completed or was run again meanwhile was not
+    /// compared with this task (it had received nothing yet), so the run starts again on what that task holds now, as
+    /// the drift check restarts a generating task (decision 39). Nothing was sent to the model yet.
+    /// </summary>
+    private Task RecordReceivedAsync(NextRun current, PredecessorFingerprint? received, CancellationToken ct) =>
         WithGateAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
+            var running = current.Running;
             if (ActivePlan is not { } plan || plan.Id != running.PlanId
                 || Find(plan, running.TaskId) is not { Status: PlanTaskStatus.Generating } task) throw new OperationCanceledException();
+            if (current.Asked?.WithoutEarlierChanges != true && NeedsChangedSince(current.Plan, plan, task) is { } changed)
+            {
+                Serilog.Log.Information("[Plan] Task {Needed}, needed by {Task}, changed while its prompt was written; the run starts again.", changed, task.Id);
+                _restartRequested = task.Id; // its run's loop records it Pending and starts it again
+                CancelRunningTask(plan.Id, task.Id);
+                throw new OperationCanceledException();
+            }
+
             if (task.ReceivedPredecessors == null && received == null) return;
             await SaveAsync(Replace(plan, task with { ReceivedPredecessors = received }));
         });
+
+    /// <summary>A task <paramref name="task"/> needs whose status or run differs from when its changes were read; null when none does.</summary>
+    private static Guid? NeedsChangedSince(PlanRecord read, PlanRecord now, PlannedTask task)
+    {
+        foreach (var need in task.DependsOn ?? Array.Empty<Guid>())
+        {
+            var then = Find(read, need);
+            var current = Find(now, need);
+            if (then?.Status != current?.Status || then?.TaskRecordId != current?.TaskRecordId) return need;
+        }
+
+        return null;
+    }
 
     /// <summary>How a run ended, as the planned task's new state.</summary>
     private PlannedTask Ended(PlannedTask task, TaskOutcome? outcome)
@@ -195,8 +253,33 @@ public sealed partial class PlanCoordinator
 
     private void OnRunChanged(Guid run) => _ = Guard(() => CheckSettledAsync());
 
-    // A run brought back with every change already final raises no item event: settle it here.
-    private void OnStagedRunChanged() => _ = Guard(() => CheckSettledAsync());
+    // A run brought back with every change already final raises no item event: settle it here. Its apply block is set
+    // first: a session history restores starts without one (decision 37).
+    private void OnStagedRunChanged() => _ = Guard(async () =>
+    {
+        await BlockRestoredRunAsync();
+        await CheckSettledAsync();
+    });
+
+    /// <summary>
+    /// The run history put back in the staging area gets its apply block from its plan as stored, when that plan is
+    /// not the active one: after a restart nothing is active until Continue or a task action, yet the restored
+    /// session's changes can be applied, and a dependent's must wait for the tasks it needs (decision 37). The active
+    /// plan's runs are refreshed by <see cref="SettleReadyAsync"/>.
+    /// </summary>
+    private async Task BlockRestoredRunAsync()
+    {
+        if (_stagedRun.StagedRunId is not { } run) return;
+        if (ActivePlan is { } active && active.Tasks.Any(t => t.TaskRecordId == run)) return;
+        // The app's plan store is its history store, where a plan's run names its plan; a store without runs has none to restore.
+        if (_plans is not ISessionRepository history || await history.GetTaskAsync(run) is not { PlanId: { } planId }) return;
+
+        await WithGateAsync(async () =>
+        {
+            if (ActivePlan?.Id == planId) return; // activated meanwhile: settling refreshes it
+            if (await _plans.GetPlanAsync(planId) is { State: PlanState.Approved } stored) RefreshApplyBlocks(stored);
+        });
+    }
 
     /// <summary>Settles every staged task whose changes are all final, then runs what may run next.</summary>
     private async Task CheckSettledAsync(bool runNextAnyway = false)

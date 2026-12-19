@@ -169,7 +169,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         var item = new PlanChallengeItemViewModel(challenge.Category, challenge.Description, challenge.Severity);
         if (item.IsAlternative)
         {
-            _ = GuardAsync(() => Revision.UseAlternativeAsync(item), "The re-plan failed");
+            Track(GuardAsync(() => Revision.UseAlternativeAsync(item), "The re-plan failed"));
             return;
         }
 
@@ -209,6 +209,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     [AlsoNotify(nameof(IsEditable))]
     [AlsoNotify(nameof(StateText))]
     [AlsoNotify(nameof(IsEmpty))]
+    [AlsoNotify(nameof(CanCancelPlan))]
     private bool _hasPlan;
 
     [GenProp(isPrivateSet: true)]
@@ -230,12 +231,21 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     [AlsoNotify(nameof(IsReadOnly))]
     [AlsoNotify(nameof(IsEditable))]
     [AlsoNotify(nameof(StateText))]
+    [AlsoNotify(nameof(CanCancelPlan))]
     private PlanState _state;
 
     /// <summary>The running plan waits for the error check of a task it just applied: Continue is hidden meanwhile.</summary>
     [GenProp(isPrivateSet: true)]
     [AlsoNotify(nameof(StateText))]
     private bool _isCheckingForErrors;
+
+    /// <summary>
+    /// Why the running plan does not start its next task now (a change is armed in the session it would take over,
+    /// decision 36); null when nothing holds it. The plan goes on by itself once the change ends.
+    /// </summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(StateText))]
+    private string? _startHeldReason;
 
     /// <summary>The planner returned no tasks: the goal is too big for one plan (see its Clarification challenge).</summary>
     [GenProp(isPrivateSet: true)]
@@ -263,6 +273,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     {
         PlanState.Draft => "Draft: edit the tasks, then approve",
         PlanState.Approved when IsCheckingForErrors => "Checking for new errors…",
+        PlanState.Approved when StartHeldReason is { } held => held,
         PlanState.Approved => "Approved: tasks run one after another",
         PlanState.Corrected => "Corrected: replaced by a revision (read-only)",
         PlanState.Discarded => "Discarded: kept in history (read-only)",
@@ -313,6 +324,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
             IsRefused = plan.Tasks.Count == 0;
             ErrorMessage = null;
             IsCheckingForErrors = _plans.IsCheckingForErrors(plan.Id);
+            StartHeldReason = _plans.StartHeldReason(plan.Id);
             CanResume = CanContinue(plan);
             Revision.Clear();
 
@@ -378,6 +390,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
             State = PlanState.Draft;
             IsRefused = false;
             ErrorMessage = null;
+            StartHeldReason = null;
             CanResume = false;
             Revision.Clear();
             Challenges.Clear();
@@ -422,6 +435,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     [GenCommand(nameof(IsEditable), Name = "AddTaskCommand")]
     public void AddTask()
     {
+        if (!IsEditable) return; // a command bound before the plan was approved may still fire
         var task = new PlannedTask(Guid.NewGuid(), Tasks.Count, string.Empty, null, null, null, false, null, null, PlanTaskStatus.Pending, null,
             Title: "New task");
         _taskList.Add(new PlanTaskItemViewModel(this, task, isEditable: true));
@@ -439,6 +453,8 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     }
 
     bool IPlanTaskItemHost.CanMove(PlanTaskItemViewModel item, int offset) => _taskList.CanMove(item, offset);
+
+    string? IPlanTaskItemHost.WhyCannotMove(PlanTaskItemViewModel item, int offset) => _taskList.WhyCannotMove(item, offset);
 
     void IPlanTaskItemHost.Move(PlanTaskItemViewModel item, int offset)
     {
@@ -498,9 +514,11 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
     {
         if (!CanApprove) return;
         var plan = BuildRecord();
+        // Locked first, as DiscardDraftAsync does: an edit made while the pending save is dropped would schedule a
+        // draft save of its own, and be missing from the plan approved below.
+        SetEditable(plan with { State = PlanState.Approved }, editable: false);
         await _saver.DiscardPendingAsync(); // the approved plan below carries every edit
 
-        SetEditable(plan with { State = PlanState.Approved }, editable: false);
         try
         {
             await _plans.StartAsync(plan);
@@ -654,6 +672,7 @@ public sealed partial class PlanViewModel : ViewModelBase, IPlanTaskItemHost, IP
         }
         State = plan.State;
         IsCheckingForErrors = _plans.IsCheckingForErrors(plan.Id);
+        StartHeldReason = _plans.StartHeldReason(plan.Id);
         foreach (var task in mergedTasks)
         {
             Tasks.FirstOrDefault(t => t.Id == task.Id)?.ApplyRun(task);

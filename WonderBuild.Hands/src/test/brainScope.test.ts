@@ -4,7 +4,8 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { brainScopeArgs, DEFAULT_PIPE_NAME, fallbackBrainScope, pipePathFor, resolveBrainScope } from '../ipc/brainScope';
+import { brainScopeArgs, DEFAULT_PIPE_NAME, resolveBrainScope } from '../ipc/brainScope';
+import { DEFAULT_EDITOR_PIPE, editorPipeName, editorPipePath } from '../plugin/editorPipe';
 import { stub } from './stubs';
 
 describe('brainScope', () => {
@@ -12,13 +13,14 @@ describe('brainScope', () => {
     stub(vscode.workspace, 'getConfiguration', () => ({ get: (key: string) => values[key] }));
   };
 
-  it('defaults to the shared bridge with no extra Brain arguments', () => {
+  it('defaults to the default profile\'s editor pipe with no extra app arguments', () => {
     useSettings({});
 
     const scope = resolveBrainScope();
 
     assert.equal(scope.pipeName, DEFAULT_PIPE_NAME);
-    assert.equal(scope.pipePath, pipePathFor(DEFAULT_PIPE_NAME));
+    assert.equal(scope.editorPipeName, DEFAULT_EDITOR_PIPE);
+    assert.equal(scope.editorPipePath, editorPipePath(DEFAULT_EDITOR_PIPE));
     assert.equal(scope.isIsolated, false);
     assert.deepEqual(brainScopeArgs(scope), []);
   });
@@ -30,7 +32,7 @@ describe('brainScope', () => {
     const scope = resolveBrainScope();
 
     assert.equal(scope.isIsolated, true);
-    assert.equal(scope.pipePath, pipePathFor('WonderBuildBridge-e2e'));
+    assert.equal(scope.editorPipeName, 'WonderBuildBridge-e2e.editor');
     assert.deepEqual(brainScopeArgs(scope), ['--hands-pipe', 'WonderBuildBridge-e2e', '--profile-root', profile]);
   });
 
@@ -50,19 +52,11 @@ describe('brainScope', () => {
     assert.throws(() => resolveBrainScope());
   });
 
-  it('puts the pipe where .NET looks for it on each platform', () => {
-    assert.equal(pipePathFor('WonderBuildBridge', 'win32'), '\\\\.\\pipe\\WonderBuildBridge');
-    assert.equal(pipePathFor('WonderBuildBridge', 'linux', '/tmp'), '/tmp/CoreFxPipe_WonderBuildBridge');
-    assert.equal(pipePathFor('WonderBuildBridge', 'darwin', '/var/folders/x/T'), '/var/folders/x/T/CoreFxPipe_WonderBuildBridge');
-  });
-
-  it('a fallback scope has its own pipe, named after the editor and process, and keeps the default profile', () => {
-    const scope = fallbackBrainScope('cursor', 4242);
-
-    assert.equal(scope.kind, 'fallback');
-    assert.equal(scope.pipeName, 'WonderBuildBridge-cursor-4242');
-    assert.equal(scope.isIsolated, false);
-    assert.deepEqual(brainScopeArgs(scope), ['--hands-pipe', 'WonderBuildBridge-cursor-4242']);
-    assert.equal(fallbackBrainScope('weird kind/!', 1).pipeName, 'WonderBuildBridge-weirdkind-1');
+  it('puts the editor pipe where .NET serves it on each platform', () => {
+    assert.equal(editorPipeName(null), 'ContrepointEditor');
+    assert.equal(editorPipeName('WonderBuildConformance-1'), 'WonderBuildConformance-1.editor');
+    assert.equal(editorPipePath('ContrepointEditor', 'win32'), '\\\\.\\pipe\\ContrepointEditor');
+    assert.equal(editorPipePath('ContrepointEditor', 'linux', {}), '/tmp/CoreFxPipe_ContrepointEditor');
+    assert.equal(editorPipePath('ContrepointEditor', 'darwin', { TMPDIR: '/var/folders/x/T/' }), '/var/folders/x/T/CoreFxPipe_ContrepointEditor');
   });
 });

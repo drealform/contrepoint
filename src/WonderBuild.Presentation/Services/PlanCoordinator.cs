@@ -50,6 +50,8 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
         _startPolicy = startPolicy ?? throw new ArgumentNullException(nameof(startPolicy));
         _sessions.RunChanged += OnRunChanged;
         _stagedRun.StagedRunChanged += OnStagedRunChanged;
+        _startHold = executor;
+        if (_startHold != null) _startHold.HoldReleased += OnHoldReleased;
     }
 
     /// <summary>The plan being run; null when none is.</summary>
@@ -197,7 +199,9 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
             }
             else if (stale.Count > 0 && PlanRunState.IsGeneratedNotSettled(dependent.Status))
             {
-                marked = marked with { StaleReason = string.Join("\n", stale) };
+                // A task stale for one needed task may turn stale for another: every cause stays named.
+                var causes = (marked.StaleReason?.Split('\n') ?? Array.Empty<string>()).Concat(stale).Distinct(StringComparer.Ordinal);
+                marked = marked with { StaleReason = string.Join("\n", causes) };
             }
 
             updated = Replace(updated, marked);
@@ -310,6 +314,10 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
     {
         _sessions.RunChanged -= OnRunChanged;
         _stagedRun.StagedRunChanged -= OnStagedRunChanged;
+        if (_startHold != null) _startHold.HoldReleased -= OnHoldReleased;
+        // The running task's loop still uses the gate to record how its run ended: it is stopped first, so it ends
+        // (its gate step then fails on the disposed gate) instead of running on past the coordinator.
+        _running?.Cancel();
         _gate.Dispose();
     }
 }

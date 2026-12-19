@@ -175,6 +175,13 @@ public partial class LinearManuscriptViewNode
             promptPanel.Visible = !string.IsNullOrWhiteSpace(item.Prompt);
             block.AddChild(promptPanel);
 
+            // What to try once the task is applied (edited in the task's editor), as the graph card shows it.
+            var checkLabel = CreateLabel(item.CheckText, GodotStyleFactory.ParseHex(_palette.SecondaryTextHex), 11, GodotFonts.Italic).WithAutomationId("LinearCodex.PlanTask.Check");
+            checkLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            checkLabel.EnableTextContextMenu();
+            checkLabel.Visible = item.HasCheck;
+            block.AddChild(checkLabel);
+
             if (item.IsStale) block.AddChild(CreatePlanTaskStaleBanner(item.StaleCauses));
             if (item.HasWarnings)
             {
@@ -190,7 +197,7 @@ public partial class LinearManuscriptViewNode
             keptLabel.TooltipText = "A re-plan restores this task exactly; change it in the task's editor";
             block.AddChild(keptLabel);
 
-            SubscribePlanTaskLiveFields(section.Vertex, item, title, profileLabel, needsLabel, craftCheck, promptPanel, promptLabel, keptLabel);
+            SubscribePlanTaskLiveFields(section.Vertex, item, title, profileLabel, needsLabel, craftCheck, promptPanel, promptLabel, keptLabel, checkLabel);
         }
 
         if (section.HasSavedChanges)
@@ -356,7 +363,8 @@ public partial class LinearManuscriptViewNode
         CheckBox? craftCheck,
         PanelContainer promptPanel,
         Label promptLabel,
-        Label keptLabel)
+        Label keptLabel,
+        Label checkLabel)
     {
         void OnTaskChanged(object? sender, PropertyChangedEventArgs e)
         {
@@ -380,6 +388,12 @@ public partial class LinearManuscriptViewNode
             {
                 needsLabel.Text = item.NeedsSummary;
                 needsLabel.Visible = item.HasSelectedNeeds;
+            }
+            else if (e.PropertyName is nameof(PlanTaskItemViewModel.CheckText) or nameof(PlanTaskItemViewModel.HasCheck)
+                     && GodotObject.IsInstanceValid(checkLabel))
+            {
+                checkLabel.Text = item.CheckText;
+                checkLabel.Visible = item.HasCheck;
             }
             else if (e.PropertyName == nameof(PlanTaskItemViewModel.IsKeptByUser)
                      && GodotObject.IsInstanceValid(keptLabel))

@@ -8,7 +8,7 @@ namespace WonderBuild.Hands.Host.Tests;
 /// An editor over a temporary workspace folder. Open documents hold their own text and version; edits, saves and
 /// closes raise the editor events as a real editor would.
 /// </summary>
-internal sealed class FakeEditorHost : IEditorHost, IDisposable
+internal class FakeEditorHost : IEditorHost, IDisposable
 {
     private readonly Dictionary<string, OpenDocument> _open = new(StringComparer.OrdinalIgnoreCase);
 
@@ -93,11 +93,22 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
     /// <summary>More workspace folders after <see cref="Root"/> (a multi-root workspace).</summary>
     public List<string> ExtraRoots { get; } = new();
 
-    public Task<EditorWorkspace> GetWorkspaceAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new EditorWorkspace(new[] { Root }.Concat(ExtraRoots).ToList(), Path.GetFileName(Root)));
+    /// <summary>The editor has no folder open (a solution closed); <see cref="GetWorkspaceAsync"/> then names no root.</summary>
+    public bool NoFolder { get; set; }
 
-    public Task<OpenDocument?> GetOpenDocumentAsync(string filePath, CancellationToken cancellationToken) =>
-        Task.FromResult(_open.TryGetValue(Key(filePath), out var doc) ? doc : null);
+    public Task<EditorWorkspace> GetWorkspaceAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(NoFolder
+            ? new EditorWorkspace(new List<string>(), "")
+            : new EditorWorkspace(new[] { Root }.Concat(ExtraRoots).ToList(), Path.GetFileName(Root)));
+
+    /// <summary>Every GetOpenDocumentAsync request, by path as asked.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> OpenDocumentRequests { get; } = new();
+
+    public Task<OpenDocument?> GetOpenDocumentAsync(string filePath, CancellationToken cancellationToken)
+    {
+        OpenDocumentRequests.Enqueue(filePath);
+        return Task.FromResult(_open.TryGetValue(Key(filePath), out var doc) ? doc : null);
+    }
 
     public Task<bool> IsOpenInEditorAsync(string filePath, CancellationToken cancellationToken) =>
         Task.FromResult(_open.ContainsKey(Key(filePath)));
@@ -123,8 +134,11 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Answers <see cref="GetDirtyFilesAsync"/> in place of the open documents: a slow or out-of-order editor.</summary>
+    public Func<Task<IReadOnlyList<string>>>? DirtyFilesSource { get; set; }
+
     public Task<IReadOnlyList<string>> GetDirtyFilesAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<string>>(_open.Values.Where(d => d.IsDirty).Select(d => d.FilePath).ToList());
+        DirtyFilesSource?.Invoke() ?? Task.FromResult<IReadOnlyList<string>>(_open.Values.Where(d => d.IsDirty).Select(d => d.FilePath).ToList());
 
     public Task<bool> SaveAllAsync(CancellationToken cancellationToken)
     {
@@ -222,6 +236,9 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
     /// <summary>Each file's diagnostics from its "compiler".</summary>
     public Dictionary<string, List<EditorDiagnostic>> FileDiagnostics { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Files no diagnostic source serves: a remote plugin answers <c>noSource</c> for them.</summary>
+    public HashSet<string> NoSourceFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Files that declare a name, by name.</summary>
     public Dictionary<string, List<string>> Declarations { get; } = new();
 
@@ -231,8 +248,11 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
 
     public void RaiseProblemsChanged() => ProblemsChanged?.Invoke();
 
+    /// <summary>Answers <see cref="GetProblemsAsync"/> in place of <see cref="ProblemList"/>: a slow or out-of-order editor.</summary>
+    public Func<Task<IReadOnlyList<EditorDiagnostic>>>? ProblemsSource { get; set; }
+
     public Task<IReadOnlyList<EditorDiagnostic>> GetProblemsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<EditorDiagnostic>>(ProblemList.ToList());
+        ProblemsSource?.Invoke() ?? Task.FromResult<IReadOnlyList<EditorDiagnostic>>(ProblemList.ToList());
 
     public Task<IReadOnlyList<EditorDiagnostic>> GetFileDiagnosticsAsync(string filePath, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<EditorDiagnostic>>(FileDiagnostics.TryGetValue(filePath, out var list) ? list : new List<EditorDiagnostic>());
@@ -249,8 +269,14 @@ internal sealed class FakeEditorHost : IEditorHost, IDisposable
     /// <summary>What the "language service" knows: references by symbol query.</summary>
     public Dictionary<string, List<ReferenceSite>> References { get; } = new();
 
-    public Task<IReadOnlyList<ReferenceSite>?> FindReferencesAsync(string symbol, int maxSites, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ReferenceSite>?>(References.TryGetValue(symbol, out var sites) ? sites.Take(maxSites).ToList() : null);
+    /// <summary>Runs before a symbol's reference lookup answers (the symbol): a language service still loading or catching up.</summary>
+    public Action<string>? BeforeFindReferences { get; set; }
+
+    public Task<IReadOnlyList<ReferenceSite>?> FindReferencesAsync(string symbol, int maxSites, CancellationToken cancellationToken)
+    {
+        BeforeFindReferences?.Invoke(symbol);
+        return Task.FromResult<IReadOnlyList<ReferenceSite>?>(References.TryGetValue(symbol, out var sites) ? sites.Take(maxSites).ToList() : null);
+    }
 
     private readonly Dictionary<string, List<ReferenceSite>> _fileReferences = new(StringComparer.OrdinalIgnoreCase);
 

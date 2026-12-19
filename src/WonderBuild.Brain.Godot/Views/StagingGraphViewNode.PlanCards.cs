@@ -35,7 +35,8 @@ public partial class StagingGraphViewNode
 
         var (cartouche, row) = CreateCartoucheRow(brushes);
         row.AddChild(StagingGraphStyleKit.CreateStatusChipLabel("⬡ PLAN", WpfColors.PlanAccentBackground, WpfColors.PlanAccent, 10));
-        row.AddChild(CreateExpandingTitle(plan.StateText, brushes.TextMuted, 10, GodotFonts.SemiBold));
+        // Wraps like a task's title (at most 3 lines, the whole text in the tooltip) rather than ending in "…" on one line.
+        row.AddChild(CreateCappedWrappedTitle(plan.StateText, brushes.TextMuted, 10, GodotFonts.SemiBold));
         if (!string.IsNullOrWhiteSpace(plan.ChallengeLevel))
         {
             row.AddChild(StagingGraphStyleKit.CreateMetaChipLabel(plan.ChallengeLevel, brushes.NodePlateDivider, brushes.AccentLight, 10, GodotFonts.SemiBold));
@@ -162,10 +163,12 @@ public partial class StagingGraphViewNode
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
         row.AddThemeConstantOverride("separation", 8);
         row.AddChild(CreatePlanTaskNumber(vertex.Task.Number));
-        row.AddChild(CreateExpandingTitle(vertex.Task.Title, brushes.TextBright, 12, GodotFonts.SemiBold));
+        // The title wraps (at most 3 lines, then "…", the whole title in the tooltip), top-aligned with the number.
+        row.AddChild(CreateCappedWrappedTitle(vertex.Task.Title, brushes.TextBright, 12, GodotFonts.SemiBold));
         if (task != null)
         {
             var status = StagingGraphStyleKit.CreateStatusChipLabel(task.StatusText, WpfColors.PlanTaskBackground, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 9);
+            status.SizeFlagsVertical = SizeFlags.ShrinkBegin; // stays at the top right beside a wrapped title
             // As WPF (MaxWidth 110, ellipsis): a long status ("Done: no changes. …") must not widen the card or squeeze
             // the title; the whole text is in the tooltip.
             if (status.GetChild(0) is Label statusLabel) GodotStyleFactory.FitLabelWidth(statusLabel, PlanStatusMaxWidth);
@@ -175,7 +178,20 @@ public partial class StagingGraphViewNode
         vbox.AddChild(row);
         if (task == null) return card;
 
+        // The card is built once, so an edit in the task's editor (prompt, profile, "Keep as is") redraws it, as Title and Check do.
+        void OnTaskEdited(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(PlanTaskItemViewModel.Prompt) or nameof(PlanTaskItemViewModel.ProfileLabel) or nameof(PlanTaskItemViewModel.IsKeptByUser))
+            {
+                QueueRebuild();
+            }
+        }
+        task.PropertyChanged += OnTaskEdited;
+        _cardTeardowns.Add(() => task.PropertyChanged -= OnTaskEdited);
+
         vbox.AddChild(CreateWrappedLabel(task.Prompt, brushes.TextMuted, 11));
+        // What to try once the task is applied (edited in the task's editor).
+        if (task.HasCheck) vbox.AddChild(CreateWrappedLabel(task.CheckText, brushes.TextSecondary, 10, GodotFonts.Italic).WithAutomationId("Graph.PlannedTask.Check"));
         var metaRow = new HFlowContainer { MouseFilter = MouseFilterEnum.Pass };
         metaRow.AddThemeConstantOverride("h_separation", 8);
         metaRow.AddThemeConstantOverride("v_separation", 2);

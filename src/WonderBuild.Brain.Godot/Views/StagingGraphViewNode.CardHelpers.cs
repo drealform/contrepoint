@@ -143,6 +143,21 @@ public partial class StagingGraphViewNode
         return label;
     }
 
+    /// <summary>
+    /// A card title that wraps, at most <paramref name="maxLines"/> lines, the last one ending in "…" when the text is
+    /// longer; the whole text is in the tooltip. Top-aligned, so it lines up with a badge beside it.
+    /// </summary>
+    private static Label CreateCappedWrappedTitle(string text, Color color, int fontSize, Font font, int maxLines = 3)
+    {
+        var label = CreateWrappedLabel(text, color, fontSize, font);
+        label.CustomMinimumSize = new Vector2(48, 0);
+        label.MaxLinesVisible = maxLines;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        label.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        label.TooltipText = text;
+        return label;
+    }
+
     private static Label CreateWrappedLabel(string text, Color color, int fontSize, Font? font = null)
     {
         var label = StagingGraphStyleKit.CreateLabel(text, color, fontSize, font);

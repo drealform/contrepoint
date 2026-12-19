@@ -90,8 +90,8 @@ public sealed class CraftModeTests : IDisposable
             null,
             new[]
             {
-                new PlanDraftTask("t1", "[Craft] Interval merger", "Merge overlapping intervals.", new[] { "src/Core/Merger.cs" }, null, PlanLevel.Moderate),
-                new PlanDraftTask("t2", "Wire caller", "Call IntervalMerger.", new[] { "src/App/Caller.cs" }, new[] { "t1" }, PlanLevel.Low)
+                new PlanDraftTask("t1", "[Craft] Interval merger", "Merge overlapping intervals.", new[] { "src/Core/Merger.cs" }, null, PlanLevel.Moderate, null),
+                new PlanDraftTask("t2", "Wire caller", "Call IntervalMerger.", new[] { "src/App/Caller.cs" }, new[] { "t1" }, PlanLevel.Low, null)
             });
 
         var received = new PlanDraftReceived(Guid.NewGuid(), Guid.NewGuid(), "Merge intervals", "Flash", "Low",
@@ -190,10 +190,10 @@ public sealed class CraftModeTests : IDisposable
                 new PlanDraftOutcome(
                     new PlanDraftSchema(PlanLevel.Moderate, "Updated.", null, new[]
                     {
-                        new PlanDraftTask("t1", "[Craft] Interval merger", "Merge intervals.", new[] { "src/Core/Merger.cs" }, null, PlanLevel.Moderate),
-                        new PlanDraftTask("t2", "Wire caller", "Wire caller.", new[] { "src/App/Caller.cs" }, new[] { "t1" }, PlanLevel.Low),
-                        new PlanDraftTask("t3", "[Craft] Scheduler math", "Compute schedule.", new[] { "src/App/Config.cs" }, null, PlanLevel.Moderate),
-                        new PlanDraftTask("t4", "[Craft] New parser", "Parse rules.", new[] { "src/Core/Parser.cs" }, null, PlanLevel.Moderate)
+                        new PlanDraftTask("t1", "[Craft] Interval merger", "Merge intervals.", new[] { "src/Core/Merger.cs" }, null, PlanLevel.Moderate, null),
+                        new PlanDraftTask("t2", "Wire caller", "Wire caller.", new[] { "src/App/Caller.cs" }, new[] { "t1" }, PlanLevel.Low, null),
+                        new PlanDraftTask("t3", "[Craft] Scheduler math", "Compute schedule.", new[] { "src/App/Config.cs" }, null, PlanLevel.Moderate, null),
+                        new PlanDraftTask("t4", "[Craft] New parser", "Parse rules.", new[] { "src/Core/Parser.cs" }, null, PlanLevel.Moderate, null)
                     }),
                     Array.Empty<PlanDraftIssue>(), null)),
             previous.SessionId, DateTime.UtcNow);

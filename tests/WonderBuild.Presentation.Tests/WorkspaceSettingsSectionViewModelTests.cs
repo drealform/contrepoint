@@ -20,6 +20,9 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         public bool FailNextGet { get; set; }
         public int SaveCallCount { get; private set; }
 
+        /// <summary>Set: each save waits for it before it stores the record.</summary>
+        public TaskCompletionSource? HoldSaves { get; set; }
+
         public Task<WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default)
         {
             if (FailNextGet)
@@ -42,11 +45,11 @@ public sealed class WorkspaceSettingsSectionViewModelTests
             return Task.FromResult(record);
         }
 
-        public Task SaveExclusionsAsync(WorkspaceExclusionRecord record, CancellationToken ct = default)
+        public async Task SaveExclusionsAsync(WorkspaceExclusionRecord record, CancellationToken ct = default)
         {
             SaveCallCount++;
+            if (HoldSaves is { } hold) await hold.Task;
             _store[record.Id] = record;
-            return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<WorkspaceExclusionRecord>> ListWorkspaceExclusionsAsync(CancellationToken ct = default)
@@ -147,6 +150,34 @@ public sealed class WorkspaceSettingsSectionViewModelTests
 
         vm.ResetDefaults();
         Assert.Equal(25_000, vm.LargeAstTokenThreshold);
+    }
+
+    [Fact]
+    public async Task The_fold_limit_loads_is_kept_in_range_persists_reaches_the_outline_source_and_resets()
+    {
+        var repo = new FakeExclusionRepo();
+        await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "default", MaxListedFilesPerFolder = 750 });
+        var source = new WonderBuild.Core.Orchestration.PromptCache.Sources.WorkspaceSymbolContextSource(null);
+        var vm = new WorkspaceSettingsSectionViewModel(repo, astSource: source);
+        await vm.InitializeAsync();
+
+        Assert.Equal(750, vm.MaxListedFilesPerFolder);
+
+        vm.MaxListedFilesPerFolder = 10;
+        Assert.Equal(WorkspaceExclusionRecord.MinMaxListedFilesPerFolder, vm.MaxListedFilesPerFolder);
+        vm.MaxListedFilesPerFolder = 5_000_000;
+        Assert.Equal(WorkspaceExclusionRecord.MaxMaxListedFilesPerFolder, vm.MaxListedFilesPerFolder);
+        vm.MaxListedFilesPerFolder = 0;
+        Assert.Equal(WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder, vm.MaxListedFilesPerFolder);
+
+        vm.MaxListedFilesPerFolder = 2_000;
+        await vm.SaveSecretsOrSideEffectsAsync();
+
+        Assert.Equal(2_000, (await repo.GetExclusionsAsync("default")).MaxListedFilesPerFolder);
+        Assert.Equal(2_000, source.MaxListedFilesPerFolder); // a map folded at 750 is now out of date
+
+        vm.ResetDefaults();
+        Assert.Equal(500, vm.MaxListedFilesPerFolder);
     }
 
     [Fact]
@@ -282,5 +313,95 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         Assert.Equal(initialSaves + 1, repo.SaveCallCount);
         var updated = await repo.GetExclusionsAsync("default");
         Assert.Contains("added-after-reload/**", updated.Exclusions);
+    }
+
+    [Fact]
+    public async Task The_repository_choice_made_in_an_editor_is_shown_kept_on_save_and_reset_at_once()
+    {
+        var repo = new FakeExclusionRepo();
+        await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "default", UseRepositoryKnowledge = true, HarnessKnowledgeNoticeDismissed = true });
+        var vm = new WorkspaceSettingsSectionViewModel(repo);
+        await vm.InitializeAsync();
+
+        Assert.True(vm.HasRepositoryChoice);
+        Assert.Contains("knowledge files are sent", vm.RepositoryChoiceText);
+
+        vm.Exclusions.Add("more/**");
+        await vm.SaveSecretsOrSideEffectsAsync();
+        var saved = await repo.GetExclusionsAsync("default");
+        Assert.True(saved.UseRepositoryKnowledge); // the settings window does not edit the editor's answers
+        Assert.True(saved.HarnessKnowledgeNoticeDismissed);
+
+        await vm.ResetRepositoryChoiceAsync();
+
+        var reset = await repo.GetExclusionsAsync("default");
+        Assert.False(reset.UseRepositoryKnowledge);
+        Assert.False(reset.RepositoryWarningOff);
+        Assert.True(reset.HarnessKnowledgeNoticeDismissed); // not part of the repository choice
+        Assert.Contains("more/**", reset.Exclusions);
+        Assert.False(vm.HasRepositoryChoice);
+    }
+
+    [Fact]
+    public async Task A_repository_reset_finishing_after_a_workspace_switch_leaves_the_new_choice_shown_and_a_second_click_meanwhile_does_nothing()
+    {
+        var repo = new FakeExclusionRepo();
+        await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "default", UseRepositoryKnowledge = true });
+        await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "other", RepositoryWarningOff = true });
+        var vm = new WorkspaceSettingsSectionViewModel(repo);
+        await vm.InitializeAsync();
+        Assert.Equal("default", vm.CurrentWorkspaceKey);
+        int saves = repo.SaveCallCount;
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.HoldSaves = hold;
+
+        var reset = vm.ResetRepositoryChoiceAsync();
+        Task second = vm.ResetRepositoryChoiceAsync();
+        Assert.True(second.IsCompleted);
+        vm.SelectedWorkspace = Assert.Single(vm.KnownWorkspaces, w => w.Key == "other");
+        Assert.Contains("not to be told again", vm.RepositoryChoiceText);
+
+        hold.SetResult();
+        await reset;
+
+        Assert.Equal(saves + 1, repo.SaveCallCount);
+        Assert.False((await repo.GetExclusionsAsync("default")).UseRepositoryKnowledge);
+        Assert.True(vm.HasRepositoryChoice); // the workspace shown now keeps its own choice
+        Assert.Contains("not to be told again", vm.RepositoryChoiceText);
+    }
+
+    [Fact]
+    public void A_fold_number_kept_at_the_value_it_already_had_is_still_announced_so_the_box_shows_it()
+    {
+        var vm = new WorkspaceSettingsSectionViewModel();
+        vm.MaxListedFilesPerFolder = WorkspaceExclusionRecord.MinMaxListedFilesPerFolder;
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        vm.MaxListedFilesPerFolder = WorkspaceExclusionRecord.MinMaxListedFilesPerFolder - 1;
+        Assert.Equal(new[] { nameof(WorkspaceSettingsSectionViewModel.MaxListedFilesPerFolder) }, raised);
+        Assert.Equal(WorkspaceExclusionRecord.MinMaxListedFilesPerFolder, vm.MaxListedFilesPerFolder);
+
+        raised.Clear();
+        vm.MaxListedFilesPerFolder = WorkspaceExclusionRecord.MinMaxListedFilesPerFolder;
+        Assert.Empty(raised);
+    }
+
+    [Fact]
+    public async Task The_in_app_hosts_answers_are_kept_in_the_workspaces_record()
+    {
+        var repo = new FakeExclusionRepo();
+        var store = new WonderBuild.Presentation.Services.WorkspaceChoiceStore(repo);
+        const string root = @"C:\Dev\Repo\src\App";
+        string key = WonderBuild.Core.Ipc.WorkspaceInfoPayload.ComputeWorkspaceKey(root)!;
+
+        Assert.Equal(WonderBuild.Hands.Host.Workspace.WorkspaceChoices.None, await store.LoadAsync(root, CancellationToken.None));
+
+        await store.SaveAsync(root, new WonderBuild.Hands.Host.Workspace.WorkspaceChoices(RepositoryWarningOff: true), CancellationToken.None);
+
+        var record = await repo.GetExclusionsAsync(key);
+        Assert.True(record.RepositoryWarningOff);
+        Assert.Equal(root, record.WorkspaceRoot);
+        Assert.Equal(new WonderBuild.Hands.Host.Workspace.WorkspaceChoices(RepositoryWarningOff: true), await store.LoadAsync("C:/Dev/Repo/src/App/", CancellationToken.None));
     }
 }

@@ -67,6 +67,9 @@ public sealed partial class PlanTaskVertex : StagingVertexBase, IArchDimmable
 
     public override string DisplayTitle => $"{Task.Number}. {Task.Title}";
 
+    /// <summary>What to try once the task is applied; raised when it is edited, so a card built from it is redrawn.</summary>
+    public string? Check => Task.Check;
+
     /// <summary>Whether the task's change set is shown under it.</summary>
     [GenProp]
     [AlsoNotify(nameof(ToggleChangesText))]
@@ -182,5 +185,6 @@ public sealed partial class PlanTaskVertex : StagingVertexBase, IArchDimmable
     {
         if (e.PropertyName is nameof(IPlanTaskNode.Title) or nameof(IPlanTaskNode.Number)) OnPropertyChanged(nameof(DisplayTitle));
         if (e.PropertyName is nameof(IPlanTaskNode.IsActive) or nameof(IPlanTaskNode.HasSettledRun)) OnPropertyChanged(nameof(HasChanges));
+        if (e.PropertyName == nameof(IPlanTaskNode.Check)) OnPropertyChanged(nameof(Check));
     }
 }

@@ -111,6 +111,43 @@
                 </ComboBox.Style>
             </ComboBox>
 
+            <!-- ================= LOGICAL BLOCK: TASK PROMPT STYLE DROPDOWN (PLAN MODE ONLY): "Tasks: Direction | Exact" ================= -->
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0"
+                        Visibility="{Binding AgentConfig.IsPlanSelected, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        ToolTip="{Binding AgentConfig.PlanTaskPromptStyleToolTip}"
+                        ToolTipService.ShowOnDisabled="True">
+                <TextBlock Text="Tasks:"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,4,0"/>
+                <ComboBox AutomationProperties.AutomationId="Prompt.PlanTaskPromptStyle" AutomationProperties.Name="Task prompts"
+                          ItemsSource="{Binding AgentConfig.PlanTaskPromptStyleOptions}"
+                          SelectedValuePath="Style"
+                          SelectedValue="{Binding AgentConfig.SelectedPlanTaskPromptStyle, Mode=TwoWay}"
+                          IsEnabled="{Binding CanConfigurePrompt}"
+                          ToolTip="{Binding AgentConfig.PlanTaskPromptStyleToolTip}"
+                          ToolTipService.ShowOnDisabled="True"
+                          Width="82"
+                          Height="24"
+                          Padding="6,0,14,0"
+                          FontSize="{DynamicResource AppFontSize.11}"
+                          VerticalAlignment="Center">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Title}" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.ItemContainerStyle>
+                        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                            <Setter Property="ToolTip" Value="{Binding Description}"/>
+                        </Style>
+                    </ComboBox.ItemContainerStyle>
+                </ComboBox>
+            </StackPanel>
+
             <!-- ================= LOGICAL BLOCK: CRAFTSMAN'S STUB CHECKBOX (TASK MODE ONLY, WHEN CRAFT MODE IS ENABLED) ================= -->
             <Border Background="{DynamicResource ControlDarkBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderMutedBrush}"
@@ -138,7 +175,7 @@
                               Padding="6,2"
                               IsEnabled="{Binding CanConfigurePrompt}"
                               Style="{DynamicResource SecondaryDarkToggleButtonStyle}"
-                              ToolTip="{Binding AgentConfig.RunScopePreviewText}">
+                              ToolTip="{Binding AgentConfig.RunScopeToolTip}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- Quick mode is on: shown on the chip, since its switch lives in the dropdown -->
                         <!-- Named in a word (amber), not by a sign; "Scope:" in the chip text says the rest -->
@@ -320,11 +357,21 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <!-- What the next run will read -->
+                            <!-- What the next run will read, and its outline's size (amber over the large-outline threshold) -->
                             <Separator Background="{DynamicResource BorderDarkBrush}" Margin="0,6,0,6"/>
-                            <TextBlock AutomationProperties.AutomationId="Prompt.ScopePreview"
-                                       Text="{Binding AgentConfig.RunScopePreviewText}" TextWrapping="Wrap"
-                                       FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock AutomationProperties.AutomationId="Prompt.ScopePreview" TextWrapping="Wrap"
+                                       FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       ><Run Text="{Binding AgentConfig.RunScopePreviewText, Mode=OneWay}"/><Run Text="{Binding AgentConfig.OutlineEstimateText, Mode=OneWay}">
+                                    <Run.Style>
+                                        <Style TargetType="Run">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding AgentConfig.IsOutlineEstimateLarge}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Run.Style>
+                                </Run></TextBlock>
                         </StackPanel>
                     </Border>
                 </Popup>

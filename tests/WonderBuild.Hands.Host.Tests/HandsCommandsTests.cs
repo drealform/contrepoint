@@ -210,10 +210,4 @@ public sealed class HandsCommandsTests : IDisposable
         Assert.True(saved.GetProperty("saved").GetBoolean());
         Assert.Equal("new", File.ReadAllText(path));
     }
-
-    [Fact]
-    public void The_locator_runs_in_process()
-    {
-        Assert.Equal("wb-locator", Locator.Call("locator/info", new { }).GetProperty("name").GetString());
-    }
 }

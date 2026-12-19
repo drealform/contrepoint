@@ -20,6 +20,11 @@ public interface IInspectionFocusModal : INotifyPropertyChanged
 
     bool HasAllDoneNext { get; }
 
+    /// <summary>What to try now that the plan task is applied ("Check: run the app…"); empty when it has none.</summary>
+    string AllDoneCheckText { get; }
+
+    bool HasAllDoneCheck { get; }
+
     /// <summary>The Continue button's text ("Continue with Task 3  (Ctrl+Space)"); empty when there is no next task.</summary>
     string AllDoneContinueText { get; }
 
@@ -31,6 +36,15 @@ public interface IInspectionFocusModal : INotifyPropertyChanged
 
     /// <summary>Shows or hides Before/After (B); only for a change whose anchor is the code it replaces or deletes.</summary>
     ICommand ToggleBeforeCommand { get; }
+
+    /// <summary>
+    /// Copies the change's new code (C), armed or not: for a change the editor could not place (an anchor found in several
+    /// places), pasted by hand and then marked done.
+    /// </summary>
+    ICommand CopyCodeCommand { get; }
+
+    /// <summary>What Copy code did ("Copied: paste it where it goes, then Mark Done"), until another change is shown.</summary>
+    string? CopyCodeHint { get; }
 
     /// <summary>Copies the task's whole notes, which Context shows cut at 15 lines.</summary>
     ICommand CopyArchitectureDescriptionCommand { get; }

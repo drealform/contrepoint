@@ -157,6 +157,7 @@ export interface ReferenceExcerptsPayload {
   unresolvedSymbols: string[];
   skippedFiles?: string[] | null;
   languageIndex?: LanguageIndexStatusPayload | null;
+  notCheckedSymbols?: string[] | null;
 }
 
 export interface LanguageIndexStatusPayload {
@@ -246,10 +247,31 @@ export interface FileSymbolOutline {
   isGenerated?: boolean;
 }
 
+export interface WorkspaceSymbolMapRequest {
+  maxFiles: number;
+  customExcludes?: string[] | null;
+  activeReferenceRuleIds?: string[] | null;
+  scopePatterns?: string[] | null;
+  maxListedFilesPerFolder?: number | null;
+}
+
 export interface WorkspaceSymbolMapPayload {
   outlines: FileSymbolOutline[];
   workspaceRoot?: string | null;
   workspaceRoots?: string[] | null;
   matchedFileCount?: number | null;
+  listedFiles?: string[] | null;
+  collapsedFolders?: CollapsedFolderSummary[] | null;
+}
+
+export interface CollapsedFolderSummary {
+  folderPath: string;
+  fileCount: number;
+  extensions?: FileExtensionCount[] | null;
+}
+
+export interface FileExtensionCount {
+  extension: string;
+  count: number;
 }
 

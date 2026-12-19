@@ -100,3 +100,4 @@ WonderBuild.Hands/godot-project-path.txt
 
 # Claude Code: working copies of isolated agents and sessions (created and cleaned up by the tool)
 .claude/worktrees/
+StrykerOutput/

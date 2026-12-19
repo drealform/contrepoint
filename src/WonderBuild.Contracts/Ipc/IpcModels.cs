@@ -155,13 +155,16 @@ public sealed record ReferenceExcerpt(
 /// SkippedFiles: files the editor's index still named for a usage that no longer exist anywhere (deleted since the index
 /// loaded them), so their usages are not in Excerpts. Absent from an older Hands. LanguageIndex: the editor's last
 /// project-index check, sent when it found projects not loaded (their usages cannot be in Excerpts); absent otherwise.
+/// NotCheckedSymbols: symbols the editor ran out of time to look up (it answers within a deadline, with what it found):
+/// their usages may be missing from Excerpts, which is not "no usages". Absent when every symbol was looked up.
 /// </summary>
 [GenerateTypeScript]
 public sealed record ReferenceExcerptsPayload(
     [property: JsonPropertyName("excerpts")] IReadOnlyList<ReferenceExcerpt> Excerpts,
     [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols,
     [property: JsonPropertyName("skippedFiles")] IReadOnlyList<string>? SkippedFiles = null,
-    [property: JsonPropertyName("languageIndex")] LanguageIndexStatusPayload? LanguageIndex = null
+    [property: JsonPropertyName("languageIndex")] LanguageIndexStatusPayload? LanguageIndex = null,
+    [property: JsonPropertyName("notCheckedSymbols")] IReadOnlyList<string>? NotCheckedSymbols = null
 );
 
 /// <summary>

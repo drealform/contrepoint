@@ -36,7 +36,7 @@ public static class QuickAddModels
 
     public static IReadOnlyList<QuickAddModel> All { get; } = new[]
     {
-        new QuickAddModel("Gemini", "gemini", string.Empty, "gemini-4-hydrogen", "Gemini API"),
+        new QuickAddModel("Gemini", "gemini", string.Empty, "gemini-helium", "Gemini API"),
         new QuickAddModel("ChatGPT", "openai", string.Empty, "gpt-6-luna", "OpenAI API"),
         new QuickAddModel("Claude", "anthropic", string.Empty, "claude-haiku-5-5", "Claude API"),
         new QuickAddModel("Muse", "openai", "https://" + ProviderPresets.MetaHost + "/v1", "muse-ember-1.1", "Meta Model API"),

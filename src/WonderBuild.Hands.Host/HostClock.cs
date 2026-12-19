@@ -6,8 +6,8 @@ namespace WonderBuild.Hands.Host;
 
 /// <summary>
 /// The clock a time budget is measured and cut on. <see cref="System"/> in the host; a test passes its own, so a budget
-/// runs out where the test says rather than with the machine's speed. (TimeProvider is not in netstandard2.0, and its
-/// backport package would be one more assembly for Visual Studio to load.)
+/// runs out where the test says rather than with the machine's speed. (Written when the host also ran in Visual Studio
+/// on .NET Framework, without TimeProvider; .NET's TimeProvider could replace it now.)
 /// </summary>
 public abstract class HostClock
 {

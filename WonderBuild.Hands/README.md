@@ -36,7 +36,7 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
 1. Open a folder or workspace.
 2. Run **Contrepoint: Show or Open App**. The first time, accept the download (see Requirements); the app starts and
    connects to this window.
-3. Describe a change in the app. It plans the edits, and the extension applies each one in the editor and checks the result.
+3. Describe a change in the app. It plans the edits, applies each one in the editor and checks the result.
 
 Closing the window, reloading it or opening another folder leaves the app open. The next window that opens connects to
 it; when that window has another folder, the app asks you first.
@@ -52,17 +52,15 @@ is read.
 | Contrepoint: Show or Open App | Windows: Ctrl+Alt+D · macOS: Cmd+Alt+D · Linux: Ctrl+Alt+Shift+D | Brings the app to the front. An app open for another window or folder is asked to connect here (it asks you first); the app is started only when none runs |
 | Contrepoint: Open App | | Starts the app |
 | Contrepoint: Save and Mark Change Applied | Ctrl+Alt+S | Saves the armed change's file and tells the app it was applied |
-| Contrepoint: Close App and Stop Listener | Ctrl+Alt+Q | Closes the app and stops the bridge |
-| Contrepoint: Check Extension Status | | Shows that the extension is active and listening |
-| Contrepoint: Reset Repository Knowledge Choice | | Stops sending the repository root's knowledge files and shows the subfolder warning again |
+| Contrepoint: Close App | Ctrl+Alt+Q | Asks the app connected to this window to close (it asks you first when there is work to lose) |
+| Contrepoint: Check Extension Status | | Shows that the extension is active and whether an app is connected |
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
-| `wb.autoLaunchApp` | off | Start the app when the editor starts |
+| `wb.autoLaunchApp` | off | Start the app when the editor starts with a folder |
 | `wb.advanceOnSave` | on | Saving the armed change's file (Ctrl+S) marks it applied |
-| `wb.warmupOnStartup` | `auto` | When to build the workspace's symbol outline in the background |
 | `wb.knowledgeFiles` | none | Extra Markdown files to include in the app's context |
 | `wb.appExecutablePath` | none | The Windows app to start (`Contrepoint.Wpf.exe`) |
 | `wb.appKind` | `wpf` | On Windows, start the Windows app (WPF) or the cross-platform app (Godot); Linux and macOS always use the cross-platform app |
@@ -77,7 +75,8 @@ the extension run a program of the repository's choosing.
 
 ## Privacy
 
-This extension talks to the app over a named pipe (a Unix socket on Linux and macOS) on your machine. Its only
+This extension talks to the app over a named pipe (a Unix socket on Linux and macOS; in a WSL window, a local port) on
+your machine. Its only
 network use is the app download you accept, from the project's GitHub Releases page; nothing about you or your code
 is sent. The app sends the code a task needs to the model provider of the profile you choose, or to a local model.
 
@@ -91,8 +90,8 @@ is sent. The app sends the code a task needs to the model provider of the profil
   add `--ozone-platform=x11` to the `Exec=` line of its `.desktop` file) and turn on `wb.raiseWithCommandLine`.
 - **Restricted Mode:** the extension needs a trusted folder (it edits files and starts the app). In an untrusted one
   its commands say so and offer **Manage Workspace Trust**; once you trust the folder it starts without a reload.
-- **The app runs where the extension runs:** in a WSL window that is Linux (the app's window shows through WSLg).
-  Remote SSH and container windows are not supported.
+- **WSL windows use the Windows app:** in a Remote - WSL window the extension waits on a local port, and the Windows
+  app connects to it. Remote SSH and container windows are not supported.
 - **Unsigned app:** the app is not code-signed yet, so the system may ask once before its first start: on Windows,
   SmartScreen (*More info › Run anyway*); on macOS, Gatekeeper (System Settings › Privacy & Security › *Open Anyway*).
 

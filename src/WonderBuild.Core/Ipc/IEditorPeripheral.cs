@@ -33,7 +33,11 @@ public interface IEditorPeripheral
     /// The selected scopes' folder patterns: the editor outlines those files first, so a cut at
     /// <paramref name="maxFiles"/> drops files outside them. Null or empty keeps plain path order.
     /// </param>
-    Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default);
+    /// <param name="maxListedFilesPerFolder">
+    /// The workspace's "fold folders over N path-only files" (<see cref="WorkspaceSymbolMapRequest.MaxListedFilesPerFolder"/>);
+    /// null leaves the editor's default (500).
+    /// </param>
+    Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, int? maxListedFilesPerFolder = null, CancellationToken ct = default);
     Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default);
     /// <summary>The usages of the request's symbols. Throws <see cref="System.NotSupportedException"/> when the editor has no such request.</summary>
     Task<ReferenceExcerptsPayload> GetReferenceExcerptsAsync(ReferenceExcerptsRequest request, CancellationToken ct = default);

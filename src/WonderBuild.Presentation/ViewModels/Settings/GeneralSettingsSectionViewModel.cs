@@ -93,6 +93,10 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
     [GenProp]
     private bool _minimizeToShowEditor = true;
 
+    [SettingProperty("Arm the Next Change at Once", Description = "After you apply a change, the next one is armed straight away: copied to the clipboard and selected in the editor, which stays behind Contrepoint. Off: the next change is only shown, and Space (Arm next) arms it.", Order = 10)]
+    [GenProp]
+    private bool _armNextChangeAtOnce;
+
     public override void LoadFrom(UserSettings settings)
     {
         SelectedGraphTheme = settings.GraphTheme;
@@ -106,6 +110,7 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         ArchitectureRoomTokenBudget = settings.ArchitectureRoomTokenBudget;
         ArchitectureReferenceRankedOutline = settings.ArchitectureReferenceRankedOutline;
         MinimizeToShowEditor = settings.MinimizeToShowEditor;
+        ArmNextChangeAtOnce = settings.ArmNextChangeAtOnce;
     }
 
     public override void SaveTo(UserSettings settings)
@@ -120,6 +125,7 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         settings.ArchitectureRoomTokenBudget = Math.Clamp(ArchitectureRoomTokenBudget, 2000, 15000);
         settings.ArchitectureReferenceRankedOutline = ArchitectureReferenceRankedOutline;
         settings.MinimizeToShowEditor = MinimizeToShowEditor;
+        settings.ArmNextChangeAtOnce = ArmNextChangeAtOnce;
     }
 
     private void SetGlobalFontSizeOffset(string option)

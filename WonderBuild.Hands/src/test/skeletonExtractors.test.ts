@@ -1,7 +1,7 @@
 import './setup';
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { extractTscnSkeleton, extractXamlSkeleton } from '../commands/skeletonExtractors';
+import { extractTscnSkeleton, extractXamlSkeleton } from '../core/outline/skeletonExtractors';
 
 describe('extractXamlSkeleton', () => {
   it('extracts root, code-behind class and named controls', () => {

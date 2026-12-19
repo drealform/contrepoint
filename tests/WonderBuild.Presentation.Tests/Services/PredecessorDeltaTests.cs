@@ -8,7 +8,7 @@ namespace WonderBuild.Presentation.Tests.Services;
 public sealed class PredecessorDeltaTests : IAsyncDisposable
 {
     private const string Intro =
-        "CHANGES OF EARLIER PLAN TASKS NOT ON DISK YET: this task needs the tasks below, which generated these changes. "
+        "CHANGES OF EARLIER PLAN TASKS NOT ON DISK YET: this task needs the tasks below, which generated these changes (each with the approach it took). "
         + "A change tagged NOT APPLIED YET is not in the files you read; one tagged ALREADY APPLIED is. Write this task's "
         + "changes against the code as it will be once all of them are applied, and match its anchors to that code. "
         + "Do not make these changes again.";
@@ -42,7 +42,10 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
         new(scope, id, state, action, anchor, code, rejected, null) { IsMarkedDone = markedDone };
 
     private static TaskGraphSnapshot Snapshot(IReadOnlyList<MutationTarget> targets, params MutationOverlay[] changes) =>
-        new(new ChangeSet("Moderate", "notes", false, "None", Array.Empty<PlanChallenge>(), Array.Empty<PlanAlternative>(), targets),
+        Snapshot("", targets, changes);
+
+    private static TaskGraphSnapshot Snapshot(string notes, IReadOnlyList<MutationTarget> targets, params MutationOverlay[] changes) =>
+        new(new ChangeSet("Moderate", notes, false, "None", Array.Empty<PlanChallenge>(), Array.Empty<PlanAlternative>(), targets),
             "raw", null, Array.Empty<string>(), true, changes, Array.Empty<ScopedMutationId>());
 
     /// <summary>Saves <paramref name="snapshot"/> as the history record of <paramref name="task"/>'s run.</summary>
@@ -56,6 +59,30 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
         Stage(task, Snapshot(
             new[] { Target("m1", "src/A.cs", symbol, MutationAction.ReplaceSymbol, $"void {symbol}()") },
             Change("m1", MutationAction.ReplaceSymbol, $"void {symbol}()", $"void {symbol}() {{ }}")));
+
+    [Fact]
+    public async Task Each_needed_task_says_the_approach_it_took_on_one_line_before_its_changes()
+    {
+        var store = Task(0, "Add the store", PlanTaskStatus.Staged);
+        var next = Task(1, "Use the store", PlanTaskStatus.Pending, store);
+        Stage(store, Snapshot(
+            "Keeps the store in memory:\r\n  the file format is not settled yet.",
+            new[] { Target("m1", "src/A.cs", "Foo", MutationAction.ReplaceSymbol, "public void Foo()") },
+            Change("m1", MutationAction.ReplaceSymbol, "public void Foo()", "public void Foo() { }")));
+
+        string section = (await _delta.ComposeAsync(Plan(store, next), next)).Section!;
+
+        Assert.Contains("Task 1: Add the store\nApproach: Keeps the store in memory: the file format is not settled yet.\n- [NOT APPLIED YET]", section.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void A_long_approach_is_cut_and_none_is_left_out() 
+    {
+        Assert.Null(PredecessorDeltaPrompt.Approach("  "));
+        string cut = PredecessorDeltaPrompt.Approach(new string('a', PredecessorDeltaPrompt.MaxApproachLength + 50))!;
+        Assert.Equal(PredecessorDeltaPrompt.MaxApproachLength + 1, cut.Length);
+        Assert.EndsWith("…", cut);
+    }
 
     [Fact]
     public async Task Each_change_is_given_whole_with_its_file_action_anchor_and_code()
@@ -105,6 +132,44 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
             "```",
             "public void Old()",
             "```"), section);
+    }
+
+    // Code holding a fence (Markdown, XML docs) closed a fixed ``` fence early.
+    [Fact]
+    public async Task Code_holding_fences_gets_a_longer_fence_and_the_same_fingerprint()
+    {
+        var store = Task(0, "Add the store", PlanTaskStatus.Staged);
+        var next = Task(1, "Use the store", PlanTaskStatus.Pending, store);
+        string code = Lines("/// ```", "/// Foo();", "/// ```", "/// ````md", "public void Foo() { }");
+        Stage(store, Snapshot(
+            new[] { Target("m1", "src/A.cs", "Foo", MutationAction.ReplaceSymbol, "public void Foo()") },
+            Change("m1", MutationAction.ReplaceSymbol, "public void Foo()", code)));
+        var withFences = await _delta.ComposeAsync(Plan(store, next), next);
+
+        Assert.Contains(Lines("Anchor:", "```", "public void Foo()", "```", "Code:", "`````", code, "`````"), withFences.Section);
+
+        // The fingerprint hashes the code, not the fence around it.
+        Stage(store, Snapshot(
+            new[] { Target("m1", "src/A.cs", "Foo", MutationAction.ReplaceSymbol, "public void Foo()") },
+            Change("m1", MutationAction.ReplaceSymbol, "public void Foo()", code.Replace("\n", "\r\n"))));
+        Assert.Equal(withFences.Received!.Hash, (await _delta.ComposeAsync(Plan(store, next), next)).Received!.Hash);
+    }
+
+    [Fact]
+    public async Task The_journal_cuts_the_real_section_not_a_quoted_heading()
+    {
+        var store = Task(0, "Add the store", PlanTaskStatus.Staged);
+        var next = Task(1, "Use the store", PlanTaskStatus.Pending, store);
+        // A change to the prompt's own code carries the section's start too, after the real one.
+        Stage(store, Snapshot(
+            new[] { Target("m1", "src/Prompt.cs", "Intro", MutationAction.ReplaceSymbol, "const string Intro") },
+            Change("m1", MutationAction.ReplaceSymbol, "const string Intro", $"/// Reads:\n\n{Intro}\nconst string Intro = \"...\";")));
+        string section = (await _delta.ComposeAsync(Plan(store, next), next)).Section!;
+        string user = $"Explain the \"{PredecessorDeltaPrompt.Heading}\" heading.\n\n{PredecessorDeltaPrompt.Heading}: as quoted, then fix it.";
+
+        Assert.Equal(user, PredecessorDeltaPrompt.WithoutSection(user));
+        Assert.Equal(user, PredecessorDeltaPrompt.WithoutSection($"{user}\n\n{section}"));
+        Assert.Equal(string.Empty, PredecessorDeltaPrompt.WithoutSection(section));
     }
 
     [Fact]

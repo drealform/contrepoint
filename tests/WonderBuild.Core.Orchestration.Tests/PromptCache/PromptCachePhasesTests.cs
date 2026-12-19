@@ -131,6 +131,45 @@ public class PromptCachePhasesTests
         Assert.Equal(0, same.MovedEntries);
     }
 
+    private static string OutlineWithListed(string[] files, string listedLines) =>
+        OutlineOf(files)[..^Closing.Length] + WonderBuild.Core.Ipc.WorkspaceSymbolFormatter.ListedFilesHeading + "\n" + listedLines + "\n" + Closing;
+
+    [Fact]
+    public void The_listed_section_is_an_entry_of_its_own_so_each_change_resends_only_what_changed()
+    {
+        var first = DiscoveryOutlineChunker.Arrange(OutlineWithListed(Files, "docs: a.md, b.md"), null, DateTimeOffset.UtcNow, chunkTokens: 30);
+
+        // The last outlined file changed: only its entry is re-sent, not the listed section after it.
+        string lastChanged = OutlineWithListed(Files, "docs: a.md, b.md").Replace("class F59\n    Run()", "class F59\n    Run()\n    Stop()");
+        var second = Next(lastChanged, first);
+        AssertGrowsOnlyAtTheEnd(first, second);
+        string appended = string.Join("\n", second.Chunks.Chunks.Skip(first.Chunks.Chunks.Count - 1).SkipLast(1));
+        Assert.Equal(DiscoveryOutlineChunker.UpdatesHeader + "\n[src/F59.cs]\n  class F59\n    Run()\n    Stop()", appended);
+        Assert.Equal(1, second.MovedEntries);
+
+        // The listed section changed: only the section is re-sent.
+        var third = Next(lastChanged.Replace("docs: a.md, b.md", "docs: a.md, b.md, c.md"), second);
+        AssertGrowsOnlyAtTheEnd(second, third);
+        Assert.Equal(1, third.MovedEntries);
+        Assert.Equal(WonderBuild.Core.Ipc.WorkspaceSymbolFormatter.ListedFilesHeading + "\ndocs: a.md, b.md, c.md", third.Order.Entries[^1]);
+
+        // Nothing changed: the same outline again, with no item re-sent.
+        var same = Next(lastChanged.Replace("docs: a.md, b.md", "docs: a.md, b.md, c.md"), third);
+        Assert.Equal(0, same.MovedEntries);
+        Assert.Equal(third.Chunks.Chunks, same.Chunks.Chunks);
+    }
+
+    [Fact]
+    public void A_listed_section_with_folder_lines_starting_with_a_bracket_stays_one_entry()
+    {
+        string outline = OutlineWithListed(Files.Take(2).ToArray(), "[x]: a.md\ndocs: b.md");
+
+        var chunks = DiscoveryOutlineChunker.Chunk(outline, chunkTokens: 5);
+
+        Assert.Equal(outline, string.Join("\n", chunks));
+        Assert.Contains(chunks, c => c == WonderBuild.Core.Ipc.WorkspaceSymbolFormatter.ListedFilesHeading + "\n[x]: a.md\ndocs: b.md");
+    }
+
     [Fact]
     public void Markers_go_on_the_first_chunk_the_last_kept_chunk_and_the_last_entry_chunk_only()
     {

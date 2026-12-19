@@ -26,6 +26,15 @@ public sealed class ConversationJournalCoordinator
     private const string Footer = "==========================================";
     private const int MaxPlannedTaskLines = 15;
 
+    /// <summary>What the journal adds to a stale plan task's status, in the app's words (the task's stale tooltip).</summary>
+    public const string StaleMark = "stale: a task it needs changed after it ran";
+
+    /// <summary>What the journal says of a plan never approved, in place of its approach and tasks.</summary>
+    public const string DraftNotApprovedLine = "Draft, not approved: not a template for a new plan.";
+
+    /// <summary>What the journal says of a draft the user discarded.</summary>
+    public const string DiscardedLine = "Discarded by the user.";
+
     private readonly ISessionRepository _repository;
     private readonly SessionHistoryService _historyService;
     private readonly int _maxTurns;
@@ -177,14 +186,28 @@ public sealed class ConversationJournalCoordinator
             return;
         }
 
+        // INVARIANT: a plan that was never approved is its request alone. Written in full, a new Plan in the same session
+        // took the old draft as its template (2026-12-18: four tasks and their titles copied). A re-plan gets the plan it
+        // revises explicitly (PlanRevision), so nothing needs it here.
+        if (plan.State is PlanState.Draft or PlanState.Discarded)
+        {
+            sb.AppendLine(plan.State == PlanState.Draft ? DraftNotApprovedLine : DiscardedLine);
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(plan.Approach)) sb.AppendLine($"Approach: {ExtractExecutiveSummary(plan.Approach, 300)}");
         if (tasks.Count == 0) return;
 
         sb.AppendLine("Planned tasks:");
+        // Numbered by position from 1, as the app and the earlier tasks' changes (PredecessorDeltaPrompt) number them;
+        // Order counts from 0.
+        int number = 0;
         foreach (var task in tasks.OrderBy(t => t.Order).Take(MaxPlannedTaskLines))
         {
             string title = !string.IsNullOrWhiteSpace(task.Title) ? task.Title : ExtractExecutiveSummary(task.Prompt, 120);
-            sb.AppendLine($"- {task.Order}. {title} [{task.Status}]");
+            // A stale task reads as the app shows it: its generated changes no longer match a task it needs.
+            string status = PlanRunState.IsStale(task) ? $"{task.Status}, {StaleMark}" : task.Status.ToString();
+            sb.AppendLine($"- {++number}. {title} [{status}]");
         }
         if (tasks.Count > MaxPlannedTaskLines) sb.AppendLine($"- (+{tasks.Count - MaxPlannedTaskLines} more)");
     }
@@ -252,8 +275,10 @@ public sealed class ConversationJournalCoordinator
         sb.AppendLine($"Response Summary: {responseSummary}");
     }
 
-    /// <summary>The prompt as the user's turn reads: a plan task's copy of its earlier tasks' changes is left out.</summary>
-    private static string JournalPrompt(TaskRecord task) => WonderBuild.Core.Plans.PredecessorDeltaPrompt.WithoutSection(task.UserPrompt).Trim();
+    /// <summary>The prompt as the user's turn reads: a plan task's copy of its earlier tasks' changes, and of its plan's
+    /// goal, is left out.</summary>
+    private static string JournalPrompt(TaskRecord task) => WonderBuild.Core.Plans.PlanTaskPrompt.WithoutGoal(
+        WonderBuild.Core.Plans.PredecessorDeltaPrompt.WithoutSection(task.UserPrompt)).Trim();
 
     private const int MaxChangeLines = 12;
     private const int MaxCodeLinesPerChange = 40;
@@ -350,10 +375,12 @@ public sealed class ConversationJournalCoordinator
             }
 
             budget -= code.Length;
+            // A fence longer than any backtick run in the code, so code holding a fence (Markdown, XML docs) stays inside.
+            string fence = PredecessorDeltaPrompt.FenceFor(code);
             sb.AppendLine($"Generated code for {change.Label}:");
-            sb.AppendLine("```");
+            sb.AppendLine(fence);
             sb.AppendLine(code);
-            sb.AppendLine("```");
+            sb.AppendLine(fence);
         }
     }
 

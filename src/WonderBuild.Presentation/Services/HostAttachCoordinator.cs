@@ -63,6 +63,25 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
         _target.ConnectionLost += OnConnectionLost;
     }
 
+    /// <summary>
+    /// Whether the window behind a Hands pipe is gone (its in-app editor session ended): such a request is dropped, and
+    /// a Connect answered for it is not dialled. Null: every window counts as there.
+    /// </summary>
+    public Func<string, bool>? IsWindowGone { get; set; }
+
+    private bool Gone(HostCandidate candidate)
+    {
+        try
+        {
+            return IsWindowGone?.Invoke(candidate.PipeName) == true;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("[HostAttach] Checking whether '{Pipe}' is still there failed: {Message}", candidate.PipeName, ex.Message);
+            return false;
+        }
+    }
+
     private void OnConnectionLost() => _ = ShowConnectionLostAsync();
 
     /// <summary>Tells the user the editor is gone; acknowledged with OK. A reconnect question waits until then.</summary>
@@ -115,7 +134,12 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
 
     private void OnAttachRequested(BrainAttachRequest request)
     {
-        var reason = request.Reason == BrainControlProtocol.ReasonCommand ? HostAttachReason.Command : HostAttachReason.Startup;
+        var reason = request.Reason switch
+        {
+            BrainControlProtocol.ReasonCommand => HostAttachReason.Command,
+            HostAttachPolicy.FolderOpenedReason => HostAttachReason.FolderOpened,
+            _ => HostAttachReason.Startup,
+        };
         var candidate = new HostCandidate(request.PipeName, request.WorkspaceRoot, request.WorkspaceName, reason);
         _ = HandleAsync(candidate);
     }
@@ -160,6 +184,14 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
     {
         try
         {
+            // A request that waited (or came) for a window that has gone meanwhile: nothing to connect to.
+            if (Gone(candidate))
+            {
+                Log.Information("[HostAttach] {Reason} request from '{Pipe}' ({Workspace}) dropped: its window is gone.",
+                    candidate.Reason, candidate.PipeName, candidate.DisplayName);
+                return;
+            }
+
             string declinedKey = candidate.WorkspaceKey ?? string.Empty;
             bool declined;
             lock (_gate)
@@ -184,7 +216,10 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
 
                 case HostAttachDecision.Connect:
                     if (candidate.Reason == HostAttachReason.Command) BringToFront();
-                    await ConnectAsync(candidate, stopTask: false).ConfigureAwait(false);
+                    // A folder the user chose in the editor may be another workspace: its task stops, as after a yes.
+                    bool otherFolder = candidate.Reason == HostAttachReason.FolderOpened && _target.WorkspaceKey != null &&
+                        !string.Equals(_target.WorkspaceKey, candidate.WorkspaceKey, StringComparison.OrdinalIgnoreCase);
+                    await ConnectAsync(candidate, stopTask: otherFolder).ConfigureAwait(false);
                     return;
 
                 case HostAttachDecision.Ask:
@@ -196,6 +231,13 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
                         return;
                     }
                     lock (_gate) _declined.Remove(declinedKey);
+                    // The question stayed open while its window went (the user closed the folder meanwhile): not dialled.
+                    if (TakeLiveCandidate(candidate) is not { } live)
+                    {
+                        Append($"[Peripheral] The window with '{candidate.DisplayName}' is gone; Contrepoint asks about it again when it comes back.");
+                        return;
+                    }
+                    candidate = live;
                     // Reconnecting to the same folder keeps a running task (e.g. an Ask run while the connection was lost).
                     bool sameWorkspace = _target.WorkspaceKey != null &&
                         string.Equals(_target.WorkspaceKey, candidate.WorkspaceKey, StringComparison.OrdinalIgnoreCase);
@@ -208,6 +250,28 @@ public sealed class HostAttachCoordinator : IAsyncDisposable
             Log.Warning(ex, "[HostAttach] Handling the request from '{Pipe}' failed.", candidate.PipeName);
             Append($"[Peripheral] Could not connect to '{candidate.DisplayName}': {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// The window to connect to after the user's yes for <paramref name="answered"/>: that one while it is there; when it
+    /// is gone, a newer request for the same folder that waits (taken from <see cref="_pending"/>), if its window is
+    /// there; else null.
+    /// </summary>
+    private HostCandidate? TakeLiveCandidate(HostCandidate answered)
+    {
+        if (!Gone(answered)) return answered;
+        lock (_gate)
+        {
+            if (_pending is { } waiting && !Gone(waiting) &&
+                string.Equals(waiting.WorkspaceKey ?? string.Empty, answered.WorkspaceKey ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+            {
+                _pending = null;
+                Log.Information("[HostAttach] The window on '{Gone}' is gone; connecting to the newer one with '{Workspace}' on '{Pipe}'.",
+                    answered.PipeName, waiting.DisplayName, waiting.PipeName);
+                return waiting;
+            }
+        }
+        return null;
     }
 
     private async Task<int> AskAsync(HostCandidate candidate)

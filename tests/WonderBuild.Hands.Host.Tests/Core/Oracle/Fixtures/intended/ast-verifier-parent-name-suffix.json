@@ -1,0 +1,7 @@
+{
+  "reason": "With no symbol matching the target, TypeScript skipped every member of a parent whose name merely ended in the target's ('Name' skipped FullName's members); C# skips only members of a parent of exactly that name, so a dropped FullName member is reported.",
+  "test": "CoreFixesTests.A_target_found_nowhere_skips_the_members_of_a_parent_of_its_name_not_of_a_name_ending_in_it",
+  "cases": [
+    { "area": "survivors-edit", "index": 32 }
+  ]
+}

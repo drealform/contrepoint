@@ -2,7 +2,7 @@
   <!-- The .NET version (ContrepointTargetFramework) lives in the root Directory.Build.props. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
   </PropertyGroup>
 
   <!-- Release builds keep their symbols inside the assembly: the WPF single-file exe bundles them, so its crash log
@@ -14,7 +14,8 @@
   <ItemGroup>
     <AssemblyAttribute Condition="'$(Configuration)' == 'Release'" Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>BuildTimestamp</_Parameter1>
-      <_Parameter2>$([System.DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss"))</_Parameter2>
+      <!-- UTC on every machine: GitHub's runners and a developer's machine stamp the same clock (BuildInfo adds "UTC"). -->
+      <_Parameter2>$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd HH:mm:ss"))</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 </Project>

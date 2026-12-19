@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using WonderBuild.Core.Orchestration.Schemas;
 
@@ -19,7 +20,11 @@ public static class PlanDraftValidator
     internal const string MaxTasksText = "8";
     internal const string MaxFilesPerTaskText = "5";
 
-    public static IReadOnlyList<PlanDraftIssue> Validate(PlanDraftSchema draft, IReadOnlyCollection<string>? knownFiles)
+    /// <param name="fileExists">
+    /// Whether a planned (workspace-relative) path exists on disk: a file the outline does not show (a document, an
+    /// excluded or cut file) is then not flagged as a wrong path. Null: the outline alone decides.
+    /// </param>
+    public static IReadOnlyList<PlanDraftIssue> Validate(PlanDraftSchema draft, IReadOnlyCollection<string>? knownFiles, Func<string, bool>? fileExists = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         var issues = new List<PlanDraftIssue>();
@@ -28,12 +33,26 @@ public static class PlanDraftValidator
         if (string.IsNullOrWhiteSpace(draft.Approach)) issues.Add(Error(null, "The plan has no 'notes' (approach)."));
         ValidateCount(draft, tasks, issues);
 
+        foreach (var challenge in draft.Challenges ?? [])
+        {
+            if (challenge == null) issues.Add(Error(null, "A risk is null."));
+            else if (string.IsNullOrWhiteSpace(challenge.Description)) issues.Add(Error(null, "A risk has no description."));
+        }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var earlierCreates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var task in tasks)
         {
+            if (task == null)
+            {
+                issues.Add(Error(null, "A task is null."));
+                continue;
+            }
+
             ValidateTask(task, seen, issues);
             if (!string.IsNullOrWhiteSpace(task.Id)) seen.Add(task.Id.Trim());
-            WarnOnFiles(task, knownFiles, issues);
+            WarnOnFiles(task, knownFiles, fileExists, earlierCreates, issues);
+            foreach (string created in NewFilesOf(task)) earlierCreates.Add(created);
         }
 
         return issues;
@@ -75,7 +94,7 @@ public static class PlanDraftValidator
         {
             issues.Add(Error(null, $"The plan has {tasks.Count} tasks; at most {MaxTasks} are allowed. Return no tasks and a Clarification risk for a goal this big."));
         }
-        else if (tasks.Count == 0 && draft.Challenges?.Any(c => c.Category == PlanChallengeCategory.Clarification) != true)
+        else if (tasks.Count == 0 && draft.Challenges?.Any(c => c?.Category == PlanChallengeCategory.Clarification) != true)
         {
             issues.Add(Error(null, "The plan has no tasks; an empty plan needs a Clarification risk saying why."));
         }
@@ -127,7 +146,7 @@ public static class PlanDraftValidator
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToList();
 
-    private static void WarnOnFiles(PlanDraftTask task, IReadOnlyCollection<string>? knownFiles, List<PlanDraftIssue> issues)
+    private static void WarnOnFiles(PlanDraftTask task, IReadOnlyCollection<string>? knownFiles, Func<string, bool>? fileExists, HashSet<string> earlierCreates, List<PlanDraftIssue> issues)
     {
         var files = FilesOf(task);
         if (files.Count > MaxFilesPerTask)
@@ -145,9 +164,9 @@ public static class PlanDraftValidator
         var created = new HashSet<string>(NewFilesOf(task), StringComparer.OrdinalIgnoreCase);
         foreach (string file in files.Where(f => !LeavesWorkspace(f)))
         {
-            bool exists = knownFiles.Any(k => SamePath(k, file));
+            bool exists = knownFiles.Any(k => SamePath(k, file)) || ExistsOnDisk(file, fileExists);
             bool isNew = created.Contains(NormalizePath(file));
-            if (!exists && !isNew)
+            if (!exists && !isNew && !earlierCreates.Contains(NormalizePath(file)))
             {
                 issues.Add(Warning(task.Id, $"'{file}' is not in the workspace outline and is not listed as a new file (a wrong path?)."));
             }
@@ -155,6 +174,20 @@ public static class PlanDraftValidator
             {
                 issues.Add(Warning(task.Id, $"'{file}' is listed as a new file but already exists in the workspace."));
             }
+        }
+    }
+
+    /// <summary>The disk check, which never throws: a path it cannot answer for is not known to exist.</summary>
+    private static bool ExistsOnDisk(string file, Func<string, bool>? fileExists)
+    {
+        if (fileExists == null) return false;
+        try
+        {
+            return fileExists(NormalizePath(file));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
         }
     }
 

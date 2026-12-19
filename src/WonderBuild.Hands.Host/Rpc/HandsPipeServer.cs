@@ -41,6 +41,12 @@ public sealed class HandsPipeServer : IDisposable
     /// <summary>Raised when a Brain connects (it is then the active connection).</summary>
     public event Action? Connected;
 
+    /// <summary>
+    /// Raised when the active Brain's connection ends (it closed or failed); not for one a new connection replaced, nor
+    /// when the server itself stops.
+    /// </summary>
+    public event Action? Disconnected;
+
     public bool IsConnected
     {
         get
@@ -179,7 +185,15 @@ public sealed class HandsPipeServer : IDisposable
             }
 
             _log("Brain connected via Named Pipe!");
-            Connected?.Invoke();
+            try
+            {
+                Connected?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                // A handler's failure must not stop this Brain from being served (nor end the accept loop).
+                _log($"Handling the Brain's connect failed: {ex.Message}");
+            }
             _ = Task.Run(() => ServeAsync(connection));
         }
     }
@@ -230,12 +244,25 @@ public sealed class HandsPipeServer : IDisposable
         }
         finally
         {
+            bool wasActive;
             lock (_gate)
             {
-                if (ReferenceEquals(_active, connection)) _active = null;
+                wasActive = ReferenceEquals(_active, connection);
+                if (wasActive) _active = null;
             }
             connection.Dispose();
             _log("Brain disconnected.");
+            if (wasActive)
+            {
+                try
+                {
+                    Disconnected?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    _log($"Handling the Brain's disconnect failed: {ex.Message}");
+                }
+            }
         }
     }
 

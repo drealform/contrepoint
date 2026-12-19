@@ -49,6 +49,13 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
 
     public bool HasAllDoneNext => AllDoneNextText.Length > 0;
 
+    /// <summary>The done plan task's check: what to try now that its changes are applied; empty when it has none.</summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasAllDoneCheck))]
+    private string _allDoneCheckText = string.Empty;
+
+    public bool HasAllDoneCheck => AllDoneCheckText.Length > 0;
+
     /// <summary>
     /// The completion card's Continue button: the next open change (the next task's, once staged), else the next task's
     /// editor to run it.
@@ -181,6 +188,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             changeIndex + 1, changeIndex < 0 ? 0 : queue.Count);
 
         InspectionFocusMutation?.Dispose();
+        CopyCodeHint = null;
         InspectionFocusMutation = new InspectionFocusViewModel(vertex, archDesc, altDesc)
         {
             PositionText = positionText,
@@ -229,6 +237,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         _currentReadOnlyQueue = null;
         InspectionFocusMutation?.Dispose();
         InspectionFocusMutation = null;
+        CopyCodeHint = null;
     }
 
     private void CancelAllDone()
@@ -242,7 +251,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     private CancellationTokenSource? _allDoneCts;
 
     /// <summary>How long the completion card stays before Inspection Focus closes by itself.</summary>
-    public TimeSpan AllDoneAutoClose { get; set; } = TimeSpan.FromSeconds(2.5);
+    public TimeSpan AllDoneAutoClose { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>The same with a plan's next task on the card: longer, so Continue (Ctrl+Space) can be reached.</summary>
     public TimeSpan AllDoneAutoCloseWithNext { get; set; } = TimeSpan.FromSeconds(5);
@@ -258,6 +267,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         BuildAllDone();
         IsAllDone = true;
 
+        // A next task keeps the card longer.
         var delay = HasAllDoneNext ? AllDoneAutoCloseWithNext : AllDoneAutoClose;
         var cts = _allDoneCts = new CancellationTokenSource();
         var token = cts.Token;
@@ -424,6 +434,30 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         }
     }
 
+    /// <summary>Copies the change's new code (C): to paste it by hand where the editor could not place it, then Mark Done.</summary>
+    [GenCommand(nameof(CanCopyCode), Name = "CopyCodeCommand")]
+    public async Task CopyCodeAsync()
+    {
+        var shown = InspectionFocusMutation;
+        string? code = shown?.Vertex.ReplacementCode;
+        if (string.IsNullOrEmpty(code)) return;
+        await _coordinator.CopyTextAsync(code);
+        // Not when the user moved to another change or left meanwhile: the hint is about this one.
+        if (ReferenceEquals(InspectionFocusMutation, shown)) CopyCodeHint = CopiedHint;
+    }
+
+    /// <summary>The hint after Copy code. Mark Done is M in Inspection Focus (Ctrl+Enter marks an armed change outside it).</summary>
+    public const string CopiedHint = "Copied: paste it where it goes, then Mark Done (M).";
+
+    private bool CanCopyCode() =>
+        IsFocusModeActive && InspectionFocusMutation != null
+        && InspectionFocusMutation.Vertex.Action != MutationAction.DeleteFile
+        && !string.IsNullOrEmpty(InspectionFocusMutation.Vertex.ReplacementCode);
+
+    /// <summary>What Copy code did, shown beside it until another change is shown.</summary>
+    [GenProp]
+    private string? _copyCodeHint;
+
     /// <summary>Before/After (B): shows the anchor beside the new code as a diff, or hides it.</summary>
     [GenCommand(nameof(CanToggleBefore), Name = "ToggleBeforeCommand")]
     public void ToggleBefore() => IsBeforeShown = !IsBeforeShown;
@@ -449,14 +483,20 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         {
             (AllDoneText, _allDoneNextTask, IsPlanDone) = (allApplied ? AllChangesAppliedText : AllChangesHandledText, null, false);
             AllDoneNextText = string.Empty;
+            AllDoneCheckText = string.Empty;
             return;
         }
 
         (AllDoneText, _allDoneNextTask, IsPlanDone) = DescribePlanStep(task.Task, task.TaskCount, _coordinator.PlanTaskNodes);
         AllDoneNextText = _allDoneNextTask is { } next ? $"Next: {next.Number}. {next.Title}" : string.Empty;
+        AllDoneCheckText = CheckTextOf(task.Task);
 
         static string? Count(int n, string what) => n > 0 ? $"{n} {what}" : null;
     }
+
+    /// <summary>The completion card's line for the done task's check ("Check: …"); empty when it has none.</summary>
+    public static string CheckTextOf(IPlanTaskNode done) =>
+        string.IsNullOrWhiteSpace(done.Check) ? string.Empty : $"Check: {done.Check.Trim()}";
 
     /// <summary>
     /// The completion card for a plan task: "Task n/c done" with the next open task (the next by number, else an earlier

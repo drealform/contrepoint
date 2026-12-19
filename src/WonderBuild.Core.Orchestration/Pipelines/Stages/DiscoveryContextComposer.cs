@@ -54,6 +54,8 @@ internal sealed class DiscoveryContextComposer
     /// Reads <paramref name="loadPaths"/>, fetches the usage excerpts of <paramref name="usageSymbols"/> and composes them
     /// with the targeted outline and <paramref name="baseSegment"/>'s editor context. <paramref name="outlineOnlyPaths"/>
     /// (Strict Node's 1-hop contracts) appear in the targeted outline only; their text is never read.
+    /// <paramref name="outline"/>, when given, is used instead of the targeted outline (a plan keeps the lean outline of
+    /// the whole workspace next to the files it read).
     /// </summary>
     public async Task<DiscoveredContext> LoadAsync(
         WorkspaceSymbolMapPayload symbolMap,
@@ -63,7 +65,8 @@ internal sealed class DiscoveryContextComposer
         IReadOnlyList<string>? scopePatterns,
         bool limitInventoryToScope,
         CancellationToken ct,
-        IReadOnlyList<string>? outlineOnlyPaths = null)
+        IReadOnlyList<string>? outlineOnlyPaths = null,
+        string? outline = null)
     {
         var roots = RunContextExpander.WorkspaceRoots(symbolMap);
         var files = loadPaths.Count > 0
@@ -76,7 +79,7 @@ internal sealed class DiscoveryContextComposer
             ? loaded
             : string.Join(Environment.NewLine + Environment.NewLine, loaded, excerpts.Context);
 
-        string outline = RunContextExpander.TargetedOutline(
+        outline ??= RunContextExpander.TargetedOutline(
             _astSource, symbolMap, loadPaths, loaded, scopePatterns, limitInventoryToScope, outlineOnlyPaths);
         return new DiscoveredContext(
             RunContextExpander.ComposeContext(outline, baseSegment.R0_BaseContext, hydrated), hydrated, excerpts.LogMessage, files.Files, excerpts.Lookup, excerpts.Gap);

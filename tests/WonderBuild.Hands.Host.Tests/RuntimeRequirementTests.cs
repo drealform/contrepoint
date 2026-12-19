@@ -15,7 +15,7 @@ public sealed class RuntimeRequirementTests
         string root = RepositoryRoot();
         int major = TargetFrameworkMajor(File.ReadAllText(Path.Combine(root, "Directory.Build.props")));
 
-        Assert.Equal(major, AppRelease.SmallBuildRuntimeMajor);
+        Assert.Equal(AppRelease.SmallBuildRuntimeMajor, major);
         Assert.Matches($@"export const SMALL_BUILD_RUNTIME_MAJOR = {major};",
             File.ReadAllText(Path.Combine(root, "WonderBuild.Hands", "src", "launcher", "appRelease.ts")));
         Assert.Matches($@"'contrepoint-wpf-win-x64-small'.*requires = 'dotnet-desktop-runtime-{major}'",

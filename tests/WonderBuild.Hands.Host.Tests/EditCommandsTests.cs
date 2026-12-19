@@ -460,10 +460,9 @@ public sealed class EditCommandsTests : IDisposable
     [Fact]
     public async Task Edit_commands_run_one_at_a_time_and_a_late_one_ends_without_changing_anything()
     {
-        var now = DateTime.UtcNow;
-        // The limit is also a real-time timer that lets the next command start: long enough that it never fires while
-        // the test waits on a slow machine; the fake clock moves past it instead.
-        var queue = new EditQueue(TimeSpan.FromSeconds(5), () => now);
+        // The limit's expiry runs on the test's clock too: it fires when the clock moves past it, never on its own.
+        var clock = new ManualClock();
+        var queue = new EditQueue(TimeSpan.FromSeconds(5), clock);
         var order = new List<string>();
         var firstMayFinish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -471,7 +470,7 @@ public sealed class EditCommandsTests : IDisposable
         {
             order.Add("first started");
             await firstMayFinish.Task;
-            now = now.AddSeconds(10); // its limit passed while it waited, before it committed
+            clock.Advance(TimeSpan.FromSeconds(10)); // its limit passed while it waited, before it committed
             return ticket.TryCommit();
         }, abortable: true);
         var second = queue.RunAsync(ticket =>
@@ -489,18 +488,107 @@ public sealed class EditCommandsTests : IDisposable
         Assert.Equal(new[] { "first started", "second started" }, order);
     }
 
+    [Fact]
+    public async Task A_command_that_committed_keeps_its_slot_when_its_time_limit_passes_after()
+    {
+        var clock = new ManualClock();
+        var queue = new EditQueue(TimeSpan.FromSeconds(5), clock);
+        var firstMayCommit = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstMayFinish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool secondStarted = false;
+
+        var first = queue.RunAsync(async ticket =>
+        {
+            await firstMayCommit.Task; // the second is queued by then, with the same limit
+            bool committed = ticket.TryCommit();
+            clock.Advance(TimeSpan.FromSeconds(10)); // the expiry fires after the commit: it must not release the slot
+            bool live = ticket.IsLive;
+            await firstMayFinish.Task;
+            return (committed, live, secondStartedMeanwhile: Volatile.Read(ref secondStarted));
+        }, abortable: true);
+        var second = queue.RunAsync(ticket =>
+        {
+            Volatile.Write(ref secondStarted, true);
+            return Task.FromResult(ticket.TryCommit());
+        }, abortable: true);
+
+        firstMayCommit.SetResult(true);
+        await Task.Delay(100);
+        Assert.False(Volatile.Read(ref secondStarted));
+        firstMayFinish.SetResult(true);
+
+        var (committed, live, meanwhile) = await first;
+        Assert.True(committed);
+        Assert.True(live);
+        Assert.False(meanwhile);
+        Assert.False(await second); // it waited past its own limit
+    }
+
+    [Fact]
+    public async Task A_command_whose_slot_was_released_can_no_longer_commit_even_if_its_clock_reads_within_the_limit()
+    {
+        var clock = new ManualClock();
+        var queue = new EditQueue(TimeSpan.FromSeconds(5), clock);
+        var expired = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRan = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = queue.RunAsync(async ticket =>
+        {
+            await expired.Task;
+            return (live: ticket.IsLive, committed: ticket.TryCommit(), after: ticket.IsCommitted);
+        }, abortable: true);
+        var second = queue.RunAsync(ticket =>
+        {
+            secondRan.TrySetResult(true);
+            return Task.FromResult((live: true, committed: false, after: false));
+        }, abortable: false);
+
+        clock.Advance(TimeSpan.FromSeconds(10)); // the expiry releases the slot: the next command runs
+        await secondRan.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        expired.SetResult(true);
+
+        var result = await first;
+        Assert.False(result.live);
+        Assert.False(result.committed);
+        Assert.False(result.after);
+        await second;
+    }
+
+    [Fact]
+    public void A_ticket_is_committed_or_expired_never_both()
+    {
+        var clock = new ManualClock();
+        var committedFirst = new EditTicket(TimeSpan.FromSeconds(5), clock);
+        Assert.True(committedFirst.TryCommit());
+        Assert.False(committedFirst.TryExpire());
+        Assert.True(committedFirst.IsLive);
+
+        var expiredFirst = new EditTicket(TimeSpan.FromSeconds(5), clock);
+        Assert.True(expiredFirst.TryExpire());
+        Assert.False(expiredFirst.TryCommit()); // the clock still reads within the limit
+        Assert.False(expiredFirst.IsLive);
+        Assert.False(expiredFirst.IsCommitted);
+
+        // Past the limit, a check expires it for good.
+        var late = new EditTicket(TimeSpan.FromSeconds(5), clock);
+        clock.Advance(TimeSpan.FromSeconds(6));
+        Assert.False(late.IsLive);
+        Assert.True(late.TryExpire());
+        Assert.False(late.TryCommit());
+    }
+
     /// <summary>Hands on its own fake editor whose edit queue reads a clock the test moves.</summary>
     private sealed class ClockedHands : IDisposable
     {
         public readonly FakeEditorHost Editor = new();
         public readonly EditQueue Queue;
         public readonly HandsCommands Hands;
-        public DateTime Now = DateTime.UtcNow;
+        public readonly ManualClock Clock = new();
         private readonly CommandRouter _router;
 
         public ClockedHands()
         {
-            Queue = new EditQueue(TimeSpan.FromSeconds(5), () => Now);
+            Queue = new EditQueue(TimeSpan.FromSeconds(5), Clock);
             Hands = new HandsCommands(Editor, Locator, new HostCapabilities(true, false, true, false, false, false, true), editQueue: Queue);
             _router = Hands.CreateRouter();
         }
@@ -538,7 +626,7 @@ public sealed class EditCommandsTests : IDisposable
         var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
         var apply = h.ResultAsync("editor/applyMutation", Change("m1", applyPath, "ReplaceBlock", "other.ts", "return sum;", "return 0;", Totals));
         await Task.Delay(100);
-        h.Now = h.Now.AddSeconds(10);
+        h.Clock.Advance(TimeSpan.FromSeconds(10));
         ahead.SetResult(true);
         await blocker;
 
@@ -557,7 +645,7 @@ public sealed class EditCommandsTests : IDisposable
         string onDisk = Totals + "// saved by git\n";
         string path = h.Editor.Write("src/totals.ts", onDisk);
         h.Editor.Open(path, Totals, dirty: false); // a clean buffer behind the file on disk, which the apply would reload
-        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+        h.Editor.OnShowDocument = _ => h.Clock.Advance(TimeSpan.FromSeconds(10));
 
         var result = await h.ResultAsync("editor/applyMutation", Change("m1", path, "ReplaceBlock", "totals.ts", "return sum;", "return 0;", onDisk));
 
@@ -580,7 +668,7 @@ public sealed class EditCommandsTests : IDisposable
         var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
         var locate = h.CallAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
         await Task.Delay(100);
-        h.Now = h.Now.AddSeconds(10);
+        h.Clock.Advance(TimeSpan.FromSeconds(10));
         ahead.SetResult(true);
         await blocker;
 
@@ -598,7 +686,7 @@ public sealed class EditCommandsTests : IDisposable
     {
         using var h = new ClockedHands();
         string path = h.Editor.Write("src/totals.ts", Totals);
-        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+        h.Editor.OnShowDocument = _ => h.Clock.Advance(TimeSpan.FromSeconds(10));
 
         // No baseline: the "cannot check for edits" warning would show if it came before the commit.
         var response = await h.CallAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", null));
@@ -661,7 +749,7 @@ public sealed class EditCommandsTests : IDisposable
     {
         using var h = new ClockedHands();
         string path = h.Editor.Write("src/Worker.cs", UnbalancedWorker);
-        h.Editor.OnShowDocument = _ => h.Now = h.Now.AddSeconds(10);
+        h.Editor.OnShowDocument = _ => h.Clock.Advance(TimeSpan.FromSeconds(10));
 
         var response = await h.CallAsync("editor/locateMutation", RunChange("a1", path, UnbalancedWorker));
 

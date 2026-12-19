@@ -735,10 +735,11 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     private async Task<WorkspaceSymbolMapPayload?> FetchSymbolMapAsync(CancellationToken ct)
     {
         if (!_services.Peripheral.IsConnected) return _store.SymbolMap;
-        var (excludes, ruleIds) = await _services.SymbolSource.ResolveSymbolMapScopeAsync(ct).ConfigureAwait(false);
+        var (excludes, ruleIds, foldOver) = await _services.SymbolSource.ResolveSymbolMapScopeAsync(ct).ConfigureAwait(false);
         return await _services.Peripheral.GetWorkspaceSymbolMapAsync(
             customExcludes: excludes,
             activeReferenceRuleIds: ruleIds,
+            maxListedFilesPerFolder: foldOver,
             ct: ct).ConfigureAwait(false);
     }
 

@@ -208,4 +208,18 @@ public sealed class LiteDbBsonMappersTests
         Assert.Null(restored.GraphLayoutOrientation);
         Assert.Equal(task with { IsPinned = false, HoldsForErrors = false, NewFiles = null }, restored.Tasks[0] with { DependsOn = null, ExpectedFiles = null, ActualFiles = null, Warnings = null });
     }
+
+    [Fact]
+    public void PlannedTask_Check_RoundTripsAndOlderTasksLoadWithout()
+    {
+        var task = new PlannedTask(Guid.NewGuid(), 0, "Add Water", null, null, null, false, null, null, PlanTaskStatus.Pending, null,
+            Check: "Run the app: water flows.");
+        var plan = new PlanRecord(Guid.NewGuid(), Guid.NewGuid(), "goal", DateTime.UtcNow, DateTime.UtcNow, null, null, false, new[] { task });
+
+        var doc = PlanRecordBsonMapper.ToBsonDocument(plan);
+        Assert.Equal("Run the app: water flows.", PlanRecordBsonMapper.FromBsonDocument(doc).Tasks[0].Check);
+
+        doc["Tasks"].AsArray[0].AsDocument.Remove("Check"); // the shape a version before 1.0.3 saved
+        Assert.Null(PlanRecordBsonMapper.FromBsonDocument(doc).Tasks[0].Check);
+    }
 }

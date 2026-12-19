@@ -32,6 +32,10 @@ public sealed partial class PromptDialogModalNode : Control
     private ColorRect _divider = null!;
     private ScrollContainer _messageScroll = null!;
     private Label _messageLabel = null!;
+
+    // A choice's "don't ask again" box, under the message; hidden unless the question has one.
+    private CheckBox _checkBox = null!;
+    private string? _openCheckLabel;
     private HBoxContainer _footerRow = null!;
 
     private bool _allowEscape;
@@ -143,6 +147,18 @@ public sealed partial class PromptDialogModalNode : Control
         return tcs.Task;
     }
 
+    /// <summary>
+    /// <see cref="ShowChoiceAsync"/> with a checkbox under the message (unticked at first): the button chosen and
+    /// whether the box was ticked when it was pressed.
+    /// </summary>
+    public async Task<(int Choice, bool Checked)> ShowChoiceWithCheckAsync(
+        string title, string message, IReadOnlyList<string> choices, string checkLabel, CancellationToken ct)
+    {
+        bool ticked = false;
+        int choice = await ShowChoiceAsync(title, message, choices, ct, checkLabel: checkLabel, onChecked: value => ticked = value);
+        return (choice, ticked);
+    }
+
     public Task<int> ShowChoiceAsync(
         string title,
         string message,
@@ -151,7 +167,9 @@ public sealed partial class PromptDialogModalNode : Control
         bool allowEscape = false,
         bool isWarning = false,
         string automationId = "ChoiceDialog",
-        float preferredWidth = 560f)
+        float preferredWidth = 560f,
+        string? checkLabel = null,
+        Action<bool>? onChecked = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
@@ -172,6 +190,8 @@ public sealed partial class PromptDialogModalNode : Control
         {
             if (tcs.Task.IsCompleted) return;
             registration.Dispose();
+            // Read before the dialog closes: the box belongs to whichever question is shown next.
+            if (shown && checkLabel != null) onChecked?.Invoke(IsInstanceValid(_checkBox) && _checkBox.ButtonPressed);
             tcs.TrySetResult(index);
             if (shown) CloseModalState();
         }
@@ -194,6 +214,7 @@ public sealed partial class PromptDialogModalNode : Control
         {
             if (tcs.Task.IsCompleted) return false;
             shown = true;
+            _openCheckLabel = checkLabel;
             _onPendingAbort = () => Resolve(cancelIndex);
             _onEscapeCancel = () => Resolve(cancelIndex);
             _allowEscape = allowEscape;
@@ -281,6 +302,11 @@ public sealed partial class PromptDialogModalNode : Control
         _titleLabel.TooltipText = title;
         _closeBtn.Visible = _allowEscape;
         _messageLabel.Text = message;
+        // Only the question that opened with a label shows the box, always unticked.
+        _checkBox.Visible = !string.IsNullOrWhiteSpace(_openCheckLabel);
+        _checkBox.Text = _openCheckLabel ?? string.Empty;
+        _checkBox.ButtonPressed = false;
+        _openCheckLabel = null;
 
         Button? defaultButton = BuildFooterButtons(descriptors);
         UpdateResponsiveSizing();
@@ -373,6 +399,10 @@ public sealed partial class PromptDialogModalNode : Control
         _messageLabel.AddThemeConstantOverride("line_spacing", 4);
         _messageLabel.EnableTextContextMenu();
         _messageScroll.AddChild(_messageLabel);
+
+        _checkBox = new CheckBox { Visible = false, FocusMode = FocusModeEnum.All, AutowrapMode = TextServer.AutowrapMode.WordSmart }.WithAutomationId("ChoiceDialog.Check");
+        _checkBox.SetAppFontSize(MessageFontSize);
+        rootVBox.AddChild(_checkBox);
 
         _footerRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
         _footerRow.AddThemeConstantOverride("separation", 8);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
 
 namespace WonderBuild.Core.Orchestration.PromptCache;
@@ -24,7 +25,8 @@ public sealed record ArrangedOutline(ContextChunks Chunks, OutlineOrder Order, i
 /// provider's prompt cache up to the first chunk that changed (Cache A).
 /// </summary>
 /// <remarks>
-/// <para>INVARIANT: chunks are cut only between file entries (lines starting with <c>[</c>). The header and legend open
+/// <para>INVARIANT: chunks are cut only between file entries (lines starting with <c>[</c>) and before the listed-files
+/// section, which is one entry of its own. The header and legend open
 /// the first chunk; the closing rule is a chunk of its own, so the entries before it end the same way whatever follows.
 /// No "part N of M" labels: the count changes as the outline grows and would rewrite every chunk.</para>
 /// <para>Across tasks (<see cref="Arrange"/>) the outline only grows at its end: everything the last Phase 0 sent stays
@@ -48,6 +50,13 @@ public static class DiscoveryOutlineChunker
         "=== UPDATED SINCE THE OUTLINE ABOVE: an entry below replaces the entry above for the same path ===";
 
     private const string RemovedNote = " (removed: no longer in the workspace)";
+
+    // The key of the listed-files section (WorkspaceSymbolFormatter.ListedFilesHeading and its lines): one item of its
+    // own, so a change to it re-sends the section alone and a change to the last outlined file leaves it out.
+    private const string ListedSectionKey = "\0listed";
+
+    private static readonly string ListedSectionRemoved =
+        WorkspaceSymbolFormatter.ListedFilesHeading + "\n(none: no longer in the workspace)";
 
     /// <summary>The outline in sorted order, cut greedily: the first Phase 0's layout.</summary>
     public static IReadOnlyList<string> Chunk(string? outline, int chunkTokens = ChunkTokens) =>
@@ -154,17 +163,20 @@ public static class DiscoveryOutlineChunker
 
         foreach (var path in sentOrder)
         {
-            if (!currentPaths.Contains(path) && !latest[path].EndsWith(RemovedNote, StringComparison.Ordinal))
-            {
-                updates.Add("[" + path + "]" + RemovedNote);
-            }
+            if (currentPaths.Contains(path)) continue;
+            string removed = path == ListedSectionKey ? ListedSectionRemoved : "[" + path + "]" + RemovedNote;
+            if (!string.Equals(latest[path], removed, StringComparison.Ordinal)) updates.Add(removed);
         }
         return updates;
     }
 
-    /// <summary>The path of a file entry (its first line is <c>[path]</c>, maybe followed by more); null for other items.</summary>
+    /// <summary>
+    /// The path of a file entry (its first line is <c>[path]</c>, maybe followed by more), <see cref="ListedSectionKey"/>
+    /// for the listed-files section; null for other items.
+    /// </summary>
     private static string? PathOf(string item)
     {
+        if (IsListedSectionStart(item)) return ListedSectionKey;
         if (!item.StartsWith('[')) return null;
         int end = item.IndexOf(']');
         return end > 1 ? item[1..end] : null;
@@ -196,8 +208,9 @@ public static class DiscoveryOutlineChunker
     }
 
     /// <summary>
-    /// The text before the first entry (header, legend), each entry with its symbol lines, and the closing rule (a last
-    /// line of '=' only). Joined with newlines, in that order, they are <paramref name="text"/>.
+    /// The text before the first entry (header, legend), each entry with its symbol lines, the listed-files section (from
+    /// <see cref="WorkspaceSymbolFormatter.ListedFilesHeading"/> to the end, one item) and the closing rule (a last line
+    /// of '=' only). Joined with newlines, in that order, they are <paramref name="text"/>.
     /// </summary>
     private static (string Head, List<string> Entries, string? Closing) Parse(string text)
     {
@@ -212,12 +225,16 @@ public static class DiscoveryOutlineChunker
         var head = new List<string>();
         var entries = new List<string>();
         List<string>? entry = null;
+        bool inListedSection = false;
         foreach (var line in lines)
         {
-            if (line.StartsWith('['))
+            // The listed section comes last: its lines are folder names, never entries, whatever they start with.
+            bool startsSection = !inListedSection && IsListedSectionStart(line);
+            if (startsSection || (!inListedSection && line.StartsWith('[')))
             {
                 if (entry != null) entries.Add(string.Join("\n", entry));
                 entry = new List<string> { line };
+                inListedSection = startsSection;
             }
             else if (entry != null)
             {
@@ -231,6 +248,9 @@ public static class DiscoveryOutlineChunker
         if (entry != null) entries.Add(string.Join("\n", entry));
         return (string.Join("\n", head), entries, closing);
     }
+
+    private static bool IsListedSectionStart(string text) =>
+        text.StartsWith(WorkspaceSymbolFormatter.ListedFilesHeading, StringComparison.Ordinal);
 
     // The same normalization PromptLayoutComposer applies to R0, so the joined chunks equal the R0 it accounts for.
     private static string Normalize(string? input) =>

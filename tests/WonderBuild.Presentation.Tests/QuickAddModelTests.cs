@@ -48,7 +48,7 @@ public sealed class QuickAddModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Gemini", "gemini", "", "gemini-4-hydrogen", "Gemini API", "https://generativelanguage.googleapis.com/v1beta/models")]
+    [InlineData("Gemini", "gemini", "", "gemini-helium", "Gemini API", "https://generativelanguage.googleapis.com/v1beta/models")]
     [InlineData("ChatGPT", "openai", "", "gpt-6-luna", "OpenAI API", "https://api.openai.com/v1")]
     [InlineData("Claude", "anthropic", "", "claude-haiku-5-5", "Claude API", "https://api.anthropic.com")]
     [InlineData("Muse", "openai", "https://api.meta.ai/v1", "muse-ember-1.1", "Meta Model API", "https://api.meta.ai/v1")]

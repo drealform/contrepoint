@@ -1,6 +1,5 @@
 using System;
 using System.ComponentModel.Design;
-using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -9,20 +8,19 @@ using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using WonderBuild.Core.Ipc;
-using WonderBuild.Hands.Host;
 using WonderBuild.Hands.Host.Brain;
-using WonderBuild.Hands.Host.Locator;
+using WonderBuild.Hands.Host.Remote;
 using WonderBuild.Hands.Host.Rpc;
-using WonderBuild.Hands.Host.Workspace;
 using Task = System.Threading.Tasks.Task;
 
 namespace WonderBuild.Hands.VisualStudio;
 
 /// <summary>
-/// Starts with Visual Studio (in the background) and serves the Hands pipe for this window until it closes. The pipe is
-/// <c>WB_HANDS_PIPE</c> when that is set (test and automation windows), else the shared default, else this window's
-/// own fallback when another editor window already serves the default (docs/hands-protocol.md, Transport).
-/// Tools > WonderBuild starts, focuses and closes the Brain; Tools > Options > WonderBuild holds the settings.
+/// Starts with Visual Studio (in the background) and connects this window to the Contrepoint app, which runs the Hands
+/// host: Visual Studio answers the editor protocol (docs/editor-protocol.md) on the app's editor pipe, as the Neovim
+/// plugin does. The pipe is the default profile's, or for a test window the one its <c>WB_HANDS_PIPE</c> and
+/// <c>WB_BRAIN_PROFILE_ROOT</c> give the app. Tools > Contrepoint starts, focuses and closes the app; Tools > Options >
+/// Contrepoint holds the settings.
 /// </summary>
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
 [Guid(PackageGuidString)]
@@ -37,21 +35,24 @@ public sealed class HandsPackage : AsyncPackage
     public const string ProfileRootEnv = "WB_BRAIN_PROFILE_ROOT";
     public const string AutomationPipeEnv = "WB_AUTOMATION_PIPE";
 
+    /// <summary>How long Open waits for an app it started to connect: the app serves its editor pipe a few seconds into its start.</summary>
+    private static readonly TimeSpan AppStartWait = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long Visual Studio's exit waits for the app to hear the editor leaves (<c>editor/leaving</c>).</summary>
+    private static readonly TimeSpan LeaveWait = TimeSpan.FromMilliseconds(1500);
+
     private static readonly Guid CommandSet = new("6a64d980-e395-4d72-a918-267c6cd6e459");
     private const int FocusBrainId = 0x0100;
     private const int LaunchBrainId = 0x0101;
     private const int CloseBrainId = 0x0102;
 
-    /// <summary>How long closing waits for the Brain to take window/hostDetaching (VS Code Hands waits as long).</summary>
-    private static readonly TimeSpan DetachTimeout = TimeSpan.FromMilliseconds(500);
-
     private HandsLog? _log;
     private VsEditorHost? _editor;
-    private HandsCommands? _commands;
-    private PipeClaim? _pipe;
-    private HandsPipeServer? _server;
     private BrainLauncher? _brain;
     private BrainScope? _scope;
+
+    /// <summary>The connection to the app's editor pipe; null in a test window without a profile of its own.</summary>
+    private EditorPluginClient? _client;
 
     /// <summary>Warns once per connection when the running app is not the one this extension version starts.</summary>
     private StaleAppNotice? _staleApp;
@@ -60,22 +61,28 @@ public sealed class HandsPackage : AsyncPackage
     private AppInstaller? _apps;
 
     /// <summary>
-    /// A test window (an automation agent is bound to it) holds no user work, so it may be restarted over the pipe
+    /// A test window (an automation agent is bound to it) holds no user work, so it may be restarted from the editor pipe
     /// (<c>window/reload</c>), as VS Code Hands allows in automation windows.
     /// </summary>
     private static bool IsAutomationWindow => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AutomationPipeEnv));
 
-    /// <summary>What this Hands offers.</summary>
+    /// <summary>What this editor offers; <c>windowReload</c> follows whether a restart is wired (test windows).</summary>
     private static HostCapabilities Capabilities => new(
         Decorations: true,
         DiffView: true,
         ReliableSaveSignal: true,
         ProblemsPush: true,
         DiagnosticsForUnopenedFiles: false,
-        WindowReload: IsAutomationWindow,
+        WindowReload: false,
         ClipboardPaste: true);
 
     private HandsOptions Options => (HandsOptions)GetDialogPage(typeof(HandsOptions));
+
+    /// <summary>
+    /// The knowledge files option, read on the UI thread (at start and when the options are saved): each connection's
+    /// hello reads it on a pool thread, where the options page must not be touched.
+    /// </summary>
+    private System.Collections.Generic.IReadOnlyList<string> _knowledgeFiles = Array.Empty<string>();
 
     protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
     {
@@ -86,81 +93,174 @@ public sealed class HandsPackage : AsyncPackage
         if (RepositoryRoot == null && _editor.Identity.HandsVersion is { Length: > 0 } appVersion) _apps = AppInstaller.ForVisualStudio(appVersion, _log.Write);
         var apps = _apps;
         _brain = new BrainLauncher(() => Options.ToBrainSettings(), ExtensionDirectory, RepositoryRoot, _log.Write, downloadedApp: apps == null ? null : host => apps.FindInstalled(host));
+        string? profileRoot = Environment.GetEnvironmentVariable(ProfileRootEnv)?.Trim() is { Length: > 0 } root ? root : null;
 
-        var locator = new CoreLocator();
-        locator.Warm();
-        _commands = new HandsCommands(_editor, locator, Capabilities, _log.Write)
-        {
-            KnowledgeFiles = () => Options.KnowledgeFileList(),
-        };
-        if (IsAutomationWindow) _commands.ReloadWindow = RestartAsync;
-        // Never in test windows: their drivers call host/getInfo without describing an app.
-        if (!IsAutomationWindow)
-        {
-            _staleApp = new StaleAppNotice(_editor.Identity.HandsVersion, HandsCommands.ProtocolVersion,
-                (message, app) => JoinableTaskFactory.RunAsync(() => OfferReopenAsync(message, app)).FileAndForget("WonderBuild/StaleApp"));
-            _commands.AppDescribed = _staleApp.AppDescribed;
-        }
-        var router = _commands.CreateRouter();
+        var options = Options;
+        _knowledgeFiles = options.KnowledgeFileList();
+        options.Saved += OnOptionsSaved;
+        _options = options;
+        StartClient(_editor, _log, profileRoot);
+        await _editor.WatchProblemsAsync(cancellationToken);
 
-        try
-        {
-            _pipe = PipeNames.Choose(Environment.GetEnvironmentVariable(PipeNameEnv), HostKind, Process.GetCurrentProcess().Id);
-            _scope = new BrainScope(_pipe.Scope, _pipe.Name, Environment.GetEnvironmentVariable(ProfileRootEnv)?.Trim() is { Length: > 0 } root ? root : null);
-            _server = new HandsPipeServer(_pipe.Name, router, _log.Write);
-            _commands.Notify = _server.Notify;
-            _server.Connected += () =>
-            {
-                _staleApp?.Connected();
-                _brain?.MarkConnected();
-                _ = _commands.OnBrainConnectedAsync(DisposalToken);
-            };
-            _server.Start();
-            await _editor.WatchProblemsAsync(cancellationToken);
-            _log.Write($"Hands {_editor.Identity.HandsVersion} serving pipe '{_pipe.Name}' ({_pipe.Scope}).");
-        }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-        {
-            _log.Write($"Hands could not serve its pipe: {ex.Message}");
-            return;
-        }
-
-        _editor.ActiveDocumentChanged += (path, version) =>
-        {
-            if (!CommitDiff.IsTemporaryFile(path)) _server?.Notify("workspace/activeFileChanged", new { filePath = path, version });
-        };
+        // Another solution or folder is another workspace: the app learnt the old one in the hello. Closing it leaves
+        // the app, as a VS Code window that closes its folder does.
+        // Static events: Close() unsubscribes.
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterOpenSolution += OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterOpenFolder += OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseSolution += OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseFolder += OnWorkspaceChanged;
 
         if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService menus)
         {
             menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(FocusBrainAsync).FileAndForget("WonderBuild/FocusBrain"), new CommandID(CommandSet, FocusBrainId)));
-            menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(LaunchBrainAsync).FileAndForget("WonderBuild/LaunchBrain"), new CommandID(CommandSet, LaunchBrainId)));
+            menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(() => LaunchBrainAsync()).FileAndForget("WonderBuild/LaunchBrain"), new CommandID(CommandSet, LaunchBrainId)));
             menus.AddCommand(new MenuCommand((_, _) => JoinableTaskFactory.RunAsync(CloseBrainAsync).FileAndForget("WonderBuild/CloseBrain"), new CommandID(CommandSet, CloseBrainId)));
         }
 
-        if (Options.AutoLaunchBrain) await LaunchBrainAsync();
+        // Not a user's command: an app that works with another window keeps it. Opening waits for the app's connection
+        // (up to a minute), so it runs beside the package's start rather than inside it.
+        if (Options.AutoLaunchBrain)
+        {
+            JoinableTaskFactory.RunAsync(() => LaunchBrainAsync(EditorProtocol.ReasonStartup)).FileAndForget("WonderBuild/AutoLaunch");
+        }
     }
 
-    /// <summary>Brings the connected Brain to the front, or starts one (Ctrl+Alt+D).</summary>
-    private async Task FocusBrainAsync()
+    /// <summary>
+    /// Connects this window to the editor pipe of the app its scope starts (the default profile's, or for a test window
+    /// the one its <c>WB_HANDS_PIPE</c> and profile give the app), and keeps trying while no app is there.
+    /// </summary>
+    private void StartClient(VsEditorHost editor, HandsLog log, string? profileRoot)
     {
-        if (_server is { IsConnected: true })
+        string? configured = Environment.GetEnvironmentVariable(PipeNameEnv)?.Trim();
+        _scope = string.IsNullOrEmpty(configured)
+            ? new BrainScope(PipeScope.Default, PipeNames.Default, profileRoot)
+            : new BrainScope(PipeScope.Isolated, configured!, profileRoot);
+        // The pipe the app started with this scope's switches serves (MainWindowViewModel: EditorProtocol.PipeName).
+        string pipe = EditorProtocol.PipeName(_scope.ProfileRoot, _scope.PipeName);
+        if (_scope.Kind == PipeScope.Isolated && _scope.ProfileRoot == null)
         {
-            _log?.Write("Focus Brain: asking the connected Brain to come to the front.");
-            _server.Notify("window/focusBrain", new { });
+            // Without a profile the pipe would be the default one: a test window would reach the user's own app.
+            log.Write($"Contrepoint does not connect to an app: {PipeNameEnv} is set without {ProfileRootEnv}; an isolated window needs its own Contrepoint profile.");
             return;
         }
-        _log?.Write("Focus Brain: no Brain is connected; starting one.");
+        if (!IsAutomationWindow)
+        {
+            _staleApp = new StaleAppNotice(editor.Identity.HandsVersion, HandsProtocol.Version,
+                (message, app) => JoinableTaskFactory.RunAsync(() => OfferReopenAsync(message, app)).FileAndForget("WonderBuild/StaleApp"));
+        }
+        _client = new EditorPluginClient(pipe, editor, Capabilities, log.Write, profileRoot: _scope.ProfileRoot)
+        {
+            // Read for each connection: a change of the option applies when Visual Studio next connects.
+            KnowledgeFiles = () => Volatile.Read(ref _knowledgeFiles),
+            ReloadWindow = IsAutomationWindow ? RestartAsync : null,
+            // The open solution (hello settings.defaultSolution): the app checks that solution's projects, not every
+            // solution in the folder. None in Open Folder mode.
+            Settings = async ct =>
+            {
+                await JoinableTaskFactory.SwitchToMainThreadAsync(ct);
+                if (await GetServiceAsync(typeof(SVsSolution)) is not IVsSolution solution) return null;
+                bool folderMode = ErrorHandler.Succeeded(solution.GetProperty((int)__VSPROPID7.VSPROPID_IsInOpenFolderMode, out object mode)) && mode is true;
+                string? file = !folderMode && ErrorHandler.Succeeded(solution.GetProperty((int)__VSPROPID.VSPROPID_SolutionFileName, out object name)) ? name as string : null;
+                return string.IsNullOrEmpty(file) ? null : new System.Collections.Generic.Dictionary<string, object?> { ["defaultSolution"] = file };
+            },
+        };
+        _client.Connected += connection =>
+        {
+            _brain?.MarkConnected();
+            _staleApp?.Connected();
+            // The hello names the app's version, not its Hands protocol: only the version is compared.
+            if (connection.App is { } app) _staleApp?.AppDescribed(new HostInfoRequest(app.AppVersion, null, app.AppPid));
+            // An app that crashed or dropped the pipe while a change was armed never clears its highlight: the
+            // connection's end does (on the UI thread, where the taggers redraw).
+            connection.Closed += _ => JoinableTaskFactory.RunAsync(async () =>
+            {
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                // A newer connection may have set its own highlight by now: only a leftover with no app is cleared.
+                if (_client?.Connection != null) return;
+                HighlightStore.Clear();
+            }).FileAndForget("WonderBuild/ClearHighlights");
+        };
+        // Windows: the pipe is served but no token proves it the app's (an app older than this extension): said once.
+        _client.AppTooOld += message => JoinableTaskFactory.RunAsync(() => editor.ShowMessageAsync($"Contrepoint: {message}", isWarning: true, DisposalToken))
+            .FileAndForget("WonderBuild/PipeToken");
+        _client.Start();
+        log.Write($"Contrepoint for Visual Studio {editor.Identity.HandsVersion}: connecting to the app's editor pipe '{pipe}' ({_scope.Kind}).");
+    }
+
+    /// <summary>The options were saved (UI thread): a changed knowledge files option applies when Visual Studio next connects.</summary>
+    // The options page subscribed to, unsubscribed at Close.
+    private HandsOptions? _options;
+
+    private void OnOptionsSaved(object? sender, EventArgs e) => Volatile.Write(ref _knowledgeFiles, Options.KnowledgeFileList());
+
+    private void OnWorkspaceChanged(object? sender, EventArgs e) => FollowWorkspace();
+
+    /// <summary>A solution or folder opened or closed: leaves the app, or reconnects, when the workspace is no longer the app's.</summary>
+    private void FollowWorkspace()
+    {
+        if (_client is not { } client) return;
+        JoinableTaskFactory.RunAsync(async () =>
+        {
+            try
+            {
+                await client.FollowWorkspaceAsync(DisposalToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Visual Studio is closing.
+            }
+        }).FileAndForget("WonderBuild/FollowWorkspace");
+    }
+
+    /// <summary>Brings the connected app to the front, or starts one (Ctrl+Alt+D).</summary>
+    private async Task FocusBrainAsync()
+    {
+        if (_client?.Connection is { } connection)
+        {
+            // editor/attach: the app comes to the front when it works with this window, else it connects (or asks first).
+            _log?.Write("Focus Brain: asking the app to come to this window.");
+            try
+            {
+                await connection.AttachAsync();
+                // A connection closed just now drops the attach unsent: start or reconnect as when none was there.
+                if (connection.IsOpen) return;
+                _log?.Write("Focus Brain: the app's connection closed before the request reached it.");
+            }
+            catch (System.IO.IOException ex)
+            {
+                // The connection dropped just now: start or reconnect as when none was there.
+                _log?.Write($"Focus Brain: the app's connection dropped ({ex.Message}).");
+            }
+        }
+        _log?.Write("Focus Brain: no app is connected; starting one.");
         await LaunchBrainAsync();
     }
 
-    private async Task LaunchBrainAsync()
+    /// <param name="reason">How the app is asked to connect: a command, or the start of Visual Studio.</param>
+    // The launch under way: Open at startup and Ctrl+Alt+D (or the menu) meanwhile share it, so the app is never started
+    // twice and its questions are not asked twice.
+    private Task? _launching;
+    private readonly object _launchGate = new();
+
+    private Task LaunchBrainAsync(string reason = EditorProtocol.ReasonCommand)
+    {
+        lock (_launchGate)
+        {
+            if (_launching is { IsCompleted: false } running) return running;
+            return _launching = LaunchBrainCoreAsync(reason);
+        }
+    }
+
+    private async Task LaunchBrainCoreAsync(string reason)
     {
         if (_brain == null || _scope == null || _editor == null) return;
-        if (_scope.Kind == PipeScope.Isolated && _scope.ProfileRoot == null)
+        if (_client == null)
         {
             await _editor.ShowMessageAsync($"Contrepoint: {PipeNameEnv} is set without {ProfileRootEnv}; an isolated window needs its own Contrepoint profile.", isWarning: true, DisposalToken);
             return;
         }
+        // An app that already runs is asked to connect rather than started a second time.
+        if (await _client.ConnectAsync(reason, TimeSpan.Zero, DisposalToken) != null) return;
         if (_apps != null && _brain.Resolve() == null)
         {
             var provided = await _apps.ProvideAsync(_brain.Host, AskAboutAppAsync, PickOwnAppAsync, DisposalToken);
@@ -181,6 +281,12 @@ public sealed class HandsPackage : AsyncPackage
         if (_brain.Launch(_scope, _editor.Identity, workspace) is { } error)
         {
             await _editor.ShowMessageAsync($"Contrepoint: {error}", isWarning: true, DisposalToken);
+            return;
+        }
+        if (await _client.ConnectAsync(reason, AppStartWait, DisposalToken) == null)
+        {
+            _log?.Write($"Open: the app did not connect on '{_client.PipeName}' within {AppStartWait.TotalSeconds:0} s.");
+            await _editor.ShowMessageAsync($"Contrepoint: the app did not connect within {AppStartWait.TotalSeconds:0} s. Visual Studio needs a Contrepoint app of this version or newer.", isWarning: true, DisposalToken);
         }
     }
 
@@ -246,12 +352,14 @@ public sealed class HandsPackage : AsyncPackage
     private async Task OfferReopenAsync(string message, HostInfoRequest? app)
     {
         if (_editor == null) return;
+        // Raised from the connection's thread: the options page is read on the UI thread only.
+        await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
         // An app the user set by path is theirs to update: reopening would start the same one, and the warning come back.
         if (UsesUserSetApp())
         {
             _log?.Write($"{message} Not shown: the app is set by path in Tools > Options > Contrepoint.");
             // A protocol change still matters: said without Close and reopen, which would start the same app.
-            if (UserSetAppCheck.Warning(HandsCommands.ProtocolVersion, app) is { } protocolWarning)
+            if (UserSetAppCheck.Warning(HandsProtocol.Version, app) is { } protocolWarning)
             {
                 await _editor.ShowMessageAsync($"Contrepoint: {protocolWarning}", isWarning: true, DisposalToken);
             }
@@ -263,11 +371,10 @@ public sealed class HandsPackage : AsyncPackage
 
     private async Task CloseAndReopenAsync(int? appPid)
     {
-        if (_editor == null || _brain == null || _commands == null) return;
+        if (_editor == null || _brain == null || _client == null) return;
         _log?.Write("Close and reopen: asking the running app to close.");
-        if (_server is { IsConnected: true } server)
+        if (await CloseConnectedBrainAsync() is { } outcome)
         {
-            var outcome = await CloseConnectedBrainAsync(server);
             if (outcome == CloseOutcome.Cancelled)
             {
                 await _editor.ShowMessageAsync("Contrepoint: the app stays open; closing was cancelled there.", isWarning: false, DisposalToken);
@@ -296,35 +403,32 @@ public sealed class HandsPackage : AsyncPackage
     }
 
     /// <summary>
-    /// Asks the connected Brain to close (CloseRequest). When it closes, gives it time to write its history; only the
-    /// Brain this window started is ended if it then hangs.
+    /// Asks the connected app to close over the editor pipe (<c>window/closeBrain</c>); it asks its own user first when
+    /// there is work to lose. When it closes, gives it time to write its history; only the app this window started is
+    /// ended if it then hangs. Null when no app works with this window: nothing was asked.
     /// </summary>
-    private async System.Threading.Tasks.Task<CloseOutcome> CloseConnectedBrainAsync(HandsPipeServer server)
+    private async System.Threading.Tasks.Task<CloseOutcome?> CloseConnectedBrainAsync()
     {
-        var outcome = await _commands!.CloseRequests.AskAsync(
-            () => server.Notify("window/closeBrain", new { }),
-            () => server.IsConnected,
-            CloseRequest.AnswerTimeout,
-            DisposalToken);
-        if (outcome == CloseOutcome.Closing && !await _brain!.WaitForGracefulCloseAsync(() => server.IsConnected, BrainLauncher.GracefulCloseTimeout, DisposalToken))
+        if (_client?.Connection is not { } connection) return null;
+        var answer = await connection.CloseAppAsync(DisposalToken);
+        if (answer == CloseOutcome.Closing && !await _brain!.WaitForGracefulCloseAsync(() => connection.IsOpen, BrainLauncher.GracefulCloseTimeout, DisposalToken))
         {
-            _log?.Write($"Close Brain: the Brain did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending the one this window started, if any.");
+            _log?.Write($"Close Brain: the app did not close within {BrainLauncher.GracefulCloseTimeout.TotalSeconds:0} s; ending the one this window started, if any.");
             _brain.EndStartedBrain();
         }
-        return outcome;
+        return answer;
     }
 
     /// <summary>
     /// Asks the Brain to close. It asks its user first when there is work to lose and answers (CloseRequest): cancelled
     /// leaves it open; no answer within 10 s leaves it as it is; closing gives it time to write its history, after which
-    /// only the Brain this window started is ended if it hangs. The pipe keeps serving either way.
+    /// only the Brain this window started is ended if it hangs. The window stays ready to connect again either way.
     /// </summary>
     private async Task CloseBrainAsync()
     {
-        if (_brain == null || _scope == null || _editor == null || _commands == null) return;
-        if (_server is { IsConnected: true } server)
+        if (_brain == null || _scope == null || _editor == null) return;
+        if (await CloseConnectedBrainAsync() is { } outcome)
         {
-            var outcome = await CloseConnectedBrainAsync(server);
             if (outcome == CloseOutcome.Cancelled)
             {
                 _log?.Write("Close Brain: the Brain's user kept it open.");
@@ -357,8 +461,9 @@ public sealed class HandsPackage : AsyncPackage
     }
 
     /// <summary>
-    /// <c>window/reload</c> in a test window: drops unsaved buffers when asked (reloads them from disk), then restarts
-    /// Visual Studio, which loads the newest installed Hands. The answer goes out before the restart.
+    /// <c>window/reload</c> in a test window (from the e2e runner, on the editor pipe): drops unsaved buffers when asked
+    /// (reloads them from disk), then restarts Visual Studio, which loads the newest installed extension. The answer goes
+    /// out before the restart.
     /// </summary>
     private async System.Threading.Tasks.Task<object> RestartAsync(bool discardUnsaved, CancellationToken ct)
     {
@@ -373,12 +478,13 @@ public sealed class HandsPackage : AsyncPackage
         }
 
         _log?.Write($"Restarting Visual Studio for a fresh Hands (discarded: {discarded.Count}).");
-        _ = Task.Run(async () =>
+        // After this answer is written; tracked by Visual Studio's own task factory, so a failure is reported, not lost.
+        JoinableTaskFactory.RunAsync(async () =>
         {
-            await Task.Delay(250);
-            await JoinableTaskFactory.SwitchToMainThreadAsync();
+            await Task.Delay(250, DisposalToken);
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
             if (await GetServiceAsync(typeof(SVsShell)) is IVsShell4 shell) shell.Restart((uint)__VSRESTARTTYPE.RESTART_Normal);
-        });
+        }).FileAndForget("WonderBuild/Restart");
         return new { scheduled = true, discarded };
     }
 
@@ -399,20 +505,35 @@ public sealed class HandsPackage : AsyncPackage
     }
 
     /// <summary>
-    /// Stops serving the pipe; Visual Studio disposes packages on its UI thread. A connected Brain is told this window is
-    /// leaving (window/hostDetaching) and stays open, as with VS Code; it is never closed from here.
+    /// Leaves the app (<c>editor/leaving</c> <c>windowClosing</c>, waited for at most <see cref="LeaveWait"/>) and drops the
+    /// connection; Visual Studio disposes packages on its UI thread. The app's session for this window ends with it and
+    /// the app stays open, as with VS Code; it is never closed from here.
     /// </summary>
     private void Close()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (_server != null)
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterOpenSolution -= OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterOpenFolder -= OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseSolution -= OnWorkspaceChanged;
+        Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseFolder -= OnWorkspaceChanged;
+        if (_options != null) _options.Saved -= OnOptionsSaved;
+        if (_client is { } client)
         {
-            // Never needs the UI thread, and waits at most DetachTimeout: closing Visual Studio does not hang on the Brain.
-            ThreadHelper.JoinableTaskFactory.Run(() => _server.DetachAsync(DetachTimeout));
+            try
+            {
+                // The notice is written off the UI thread (the peer's awaits do not come back to it); bounded, so a
+                // stuck app never holds up Visual Studio's exit.
+                ThreadHelper.JoinableTaskFactory.Run(async () =>
+                {
+                    _ = await Task.WhenAny(client.LeaveAsync(EditorProtocol.LeavingWindowClosing), Task.Delay(LeaveWait));
+                });
+            }
+            catch (Exception ex)
+            {
+                _log?.Write($"Leaving the app failed: {ex.Message}");
+            }
         }
-        _server?.Dispose();
-        _pipe?.Dispose();
-        _commands?.Dispose();
+        _client?.Dispose();
         _editor?.Dispose();
         _apps?.Dispose();
     }

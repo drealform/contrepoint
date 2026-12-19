@@ -1,0 +1,24 @@
+{
+  "reason": "The TypeScript conflict check compared the target lines exactly, so a line whose only change was its indentation (an editor re-indenting the line under a pasted insert) refused the change as edited. C# ignores leading whitespace in that check, except in files where indentation is meaning (Python, YAML, makefiles and the like); the baseline for the next change is still computed exactly.",
+  "test": "DriftValidatorTests.PassesWhenTheEditorOnlyReindentedATargetLine",
+  "cases": [
+    { "area": "edit", "index": 360 },
+    { "area": "edit", "index": 527 },
+    { "area": "edit", "index": 613 },
+    { "area": "edit", "index": 808 },
+    { "area": "edit", "index": 1062 },
+    { "area": "edit", "index": 1170 },
+    { "area": "edit", "index": 1959 },
+    { "area": "edit", "index": 2514 },
+    { "area": "edit", "index": 2544 },
+    { "area": "edit", "index": 2988 },
+    { "area": "edit", "index": 3059 },
+    { "area": "edit", "index": 3717 },
+    { "area": "edit", "index": 3934 },
+    { "area": "edit", "index": 4641 },
+    { "area": "edit", "index": 5052 },
+    { "area": "edit", "index": 6470 },
+    { "area": "edit", "index": 8050 },
+    { "area": "edit", "index": 8157 }
+  ]
+}

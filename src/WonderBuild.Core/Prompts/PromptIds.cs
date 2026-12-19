@@ -54,6 +54,9 @@ public static class PromptIds
     public const string PlanRole = "plan.role";
     public const string PlanQuick = "plan.quick";
     public const string PlanRules = "plan.rules";
+    public const string PlanRulesDirection = "plan.rules.direction";
+    public const string PlanRulesExact = "plan.rules.exact";
+    public const string PlanDiscoveryScope = "plan.discovery.scope";
     public const string PlanCraft = "plan.craft";
     public const string PlanRevisionIntro = "plan.revision.intro";
     public const string PlanRevisionPinned = "plan.revision.pinned";
@@ -111,6 +114,7 @@ public static class PromptIds
     public const string SchemaPlanTaskNeeds = "schema.plan.task.needs";
     public const string SchemaPlanTaskLevel = "schema.plan.task.level";
     public const string SchemaPlanTaskCreates = "schema.plan.task.creates";
+    public const string SchemaPlanTaskCheck = "schema.plan.task.check";
     public const string SchemaArchSteps = "schema.arch.steps";
     public const string SchemaArchEdges = "schema.arch.edges";
     public const string SchemaArchPortals = "schema.arch.portals";

@@ -305,7 +305,21 @@ public sealed class PromptExecutionEngine
         return runSegment with { R0_BaseContext = mergedContext };
     }
 
-    /// <summary>The planning call (<see cref="PlanDraftingPhase.RunAsync"/>) on the consultation context.</summary>
+    /// <summary>The most files a plan reads before slicing; a longer discovery answer is cut to its first ones.</summary>
+    public const int PlanDiscoveryMaxFiles = 4;
+
+    /// <summary>
+    /// The plan check's disk test: a planned path that exists under a workspace folder of the map is no wrong path, even
+    /// when the outline does not show it. Null without a map (the outline alone decides).
+    /// </summary>
+    private static Func<string, bool>? PlannedFileExists(WorkspaceSymbolMapPayload? symbolMap) =>
+        symbolMap == null ? null : path => MissingFileResolutionService.TryResolveOnDisk(path, symbolMap) != null;
+
+    /// <summary>
+    /// The planning call (<see cref="PlanDraftingPhase.RunAsync"/>) on the consultation context. Before it, the plan
+    /// reads a few key files (<see cref="DiscoverPlanContextAsync"/>), composed with the lean outline of the whole
+    /// workspace; when that fails the plan is drawn on the outline alone, as before (the plan is never blocked).
+    /// </summary>
     private async IAsyncEnumerable<PromptExecutionProgress> ExecutePlanDraftAsync(
         ModelProviderConfig profile,
         ILlmClient client,
@@ -314,7 +328,37 @@ public sealed class PromptExecutionEngine
         RunSettings settings,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        var runSegment = await WithLeanOutlineAsync(resolvedContext, options, ct);
+        var (found, discoveryError) = await DiscoverPlanContextAsync(profile, resolvedContext, options, settings, ct);
+        if (found != null)
+        {
+            if (found.Usage != null || found.Composition != null)
+            {
+                yield return new PromptExecutionProgress(string.Empty, Usage: found.Usage, StructuredPayload: found.Composition);
+            }
+
+            foreach (var log in found.LogMessages)
+            {
+                yield return new PromptExecutionProgress(string.Empty, LogMessage: log);
+            }
+        }
+
+        RunSegment runSegment;
+        if (found is { Succeeded: true })
+        {
+            runSegment = found.RunSegment!;
+            yield return new PromptExecutionProgress(string.Empty, HydrationFiles: found.Files);
+        }
+        else
+        {
+            if ((found?.FailureReason ?? discoveryError) is { } reason)
+            {
+                yield return new PromptExecutionProgress(string.Empty,
+                    LogMessage: $"[{DateTime.Now:HH:mm:ss.fff}] [PLAN] Reading key files failed ({reason}); planning on the outline only.");
+            }
+
+            runSegment = await WithLeanOutlineAsync(resolvedContext, options, ct);
+        }
+
         // The profile may plan on another thinking level than the one selected; the tasks keep the selected one.
         string? reasoningEffort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, options.ReasoningEffort);
         bool forcedToolChoice = profile.UsesForcedToolChoice(reasoningEffort);
@@ -325,7 +369,8 @@ public sealed class PromptExecutionEngine
 
         var stream = PlanDraftingPhase.RunAsync(
             _prompts,
-            new PlanDraftRequest(options.UserPrompt, options.Attachments, options.IsQuickMode, _contextCoordinator.AstSource?.LastLeanOutlineFiles, profile.ProfileName, options.PlanRevision, archScopeText, settings.EnableCraftMode),
+            new PlanDraftRequest(options.UserPrompt, options.Attachments, options.IsQuickMode, _contextCoordinator.AstSource?.LastLeanOutlineFiles, profile.ProfileName, options.PlanRevision, archScopeText, settings.EnableCraftMode, options.PlanTaskPromptStyle,
+                PlannedFileExists(resolvedContext.PrecomputedSymbolMap)),
             tail => PromptLayoutComposer.Compose(
                 resolvedContext.Ledger, runSegment, tail, forcedToolChoice, PlanDraftingPhase.PhaseId, PlanDraftingPhase.PhaseName),
             (composed, onAnswer, token) => ExecuteConsultationTransportLoopAsync(
@@ -337,6 +382,58 @@ public sealed class PromptExecutionEngine
             yield return progress;
         }
     }
+
+    /// <summary>
+    /// The plan's own hydration: an Ask's (<see cref="QuestionContextDiscovery"/>) with the goal as the question (a
+    /// re-plan's notes added), <see cref="PromptIds.PlanDiscoveryScope"/> as its role, at most
+    /// <see cref="PlanDiscoveryMaxFiles"/> files, and the lean outline kept. A re-plan reads too; Quick mode reads nothing
+    /// and plans on the outline alone. Null in Quick mode or without an editor or outline source (nothing to read; no
+    /// failure); an exception is returned as the error.
+    /// </summary>
+    private async Task<(QuestionContext? Found, string? Error)> DiscoverPlanContextAsync(
+        ModelProviderConfig profile,
+        ResolvedPromptContext resolvedContext,
+        PromptExecutionOptions options,
+        RunSettings settings,
+        CancellationToken ct)
+    {
+        if (options.IsQuickMode) return (null, null);
+
+        var astSource = _contextCoordinator.AstSource;
+        if (astSource == null || _peripheral is not { IsConnected: true }) return (null, null);
+
+        try
+        {
+            var found = await new QuestionContextDiscovery(_llmFactory, _prompts, _peripheral, astSource).DiscoverAsync(
+                new QuestionContextRequest(
+                    PlanDiscoveryQuestion(options),
+                    resolvedContext.Ledger,
+                    resolvedContext.RunSegment,
+                    profile,
+                    options.ReasoningEffort,
+                    settings,
+                    options.ActiveScopePatterns,
+                    options.AttachmentPhases.HasFlag(AttachmentPhases.Discovery) ? options.Attachments : null,
+                    PrecomputedOutline: resolvedContext.PrecomputedPhase0Ast,
+                    PrecomputedSymbolMap: resolvedContext.PrecomputedSymbolMap,
+                    ScopePromptId: PromptIds.PlanDiscoveryScope,
+                    KeepLeanOutline: true,
+                    MaxFiles: PlanDiscoveryMaxFiles),
+                ct);
+            return (found, null);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Warning(ex, "[PLAN] Reading key files before planning failed");
+            return (null, ex.Message);
+        }
+    }
+
+    /// <summary>What the plan's discovery is asked: the goal, and a re-plan's notes (they may need other files).</summary>
+    internal static string PlanDiscoveryQuestion(PromptExecutionOptions options) =>
+        options.PlanRevision is { Notes.Count: > 0 } revision
+            ? $"{options.UserPrompt}\n\n{string.Join("\n", revision.Notes.Select(n => $"- {n}"))}"
+            : options.UserPrompt;
 
     private static bool IsSelectedTaskAsk(PromptExecutionOptions options) =>
         options.PromptType == PromptType.Ask && options.AskContext?.Mode == AskContextMode.SelectedTaskContext;

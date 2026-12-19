@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Contrepoint"
-config/version="1.0.2"
+config/version="1.0.3"
 run/main_scene="res://Main.tscn"
 config/project_settings_override="user://window.cfg"
 config/features=PackedStringArray("4.8", "C#", "GL Compatibility")

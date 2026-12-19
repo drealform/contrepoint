@@ -161,6 +161,22 @@ public sealed class MissingFileResolutionServiceTests : IDisposable
     }
 
     [Fact]
+    public void AFileListedByPathAlone_IsResolvedByItsPathEndBeforeAFuzzyCodeMatch()
+    {
+        // Listed by the editor (a text file with no outline), named without its folder: not on disk at the root.
+        string settings = Path.Combine(_root, "src", "App", "appsettings.json");
+        string code = Path.Combine(_root, "src", "App", "AppSettings.cs");
+        var map = new WorkspaceSymbolMapPayload(
+            new[] { new FileSymbolOutline(code, new List<OutlineSymbol> { new("AppSettings", "class", 1, 10) }) },
+            _root,
+            ListedFiles: new[] { settings });
+
+        var result = MissingFileResolutionService.ResolveMatchingPaths(new[] { "App/appsettings.json" }, map);
+
+        Assert.Equal(settings, Assert.Single(result.ResolvedPaths));
+    }
+
+    [Fact]
     public void AnAbsolutePathInsideTheWorkspace_IsResolvedOnDisk()
     {
         var map = new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), _root);

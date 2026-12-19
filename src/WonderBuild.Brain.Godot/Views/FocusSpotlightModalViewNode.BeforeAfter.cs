@@ -29,6 +29,8 @@ public partial class FocusSpotlightModalViewNode : Control
     private RichTextLabel _beforeDiffLabel = null!;
     private RichTextLabel _afterDiffLabel = null!;
     private Button _beforeAfterBtn = null!;
+    private Button _copyCodeBtn = null!;
+    private Label _copyCodeHintLabel = null!;
     private SideBySideDiff? _shownDiff;
     private bool _syncingDiffScroll;
 
@@ -71,6 +73,26 @@ public partial class FocusSpotlightModalViewNode : Control
             _afterDiffScroll.GetVScrollBar().ValueChanged -= OnAfterScrolled;
             _afterDiffScroll.GetHScrollBar().ValueChanged -= OnAfterScrolled;
         });
+
+        // What [C] Copy code did, then the button: the new code to paste by hand where the editor could not place it.
+        _copyCodeHintLabel = new Label { Name = "CopyCodeHint", Visible = false, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        _copyCodeHintLabel.SetMeta("automation_id", "InspectionFocus.CopyCodeHint");
+        _copyCodeHintLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        _copyCodeHintLabel.SetAppFontSize(11);
+        _filePathLabel.GetParent().AddChild(_copyCodeHintLabel);
+        _copyCodeBtn = new Button
+        {
+            Name = "CopyCodeButton",
+            Text = "[C] ⧉ Copy code",
+            TooltipText = "Copy the change's new code, to paste it yourself where it goes; then Mark Done (M) (C)",
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FocusMode = FocusModeEnum.None
+        };
+        _copyCodeBtn.SetMeta("automation_id", "InspectionFocus.CopyCode");
+        _filePathLabel.GetParent().AddChild(_copyCodeBtn);
+        GodotStyleFactory.ApplyWpfButton(_copyCodeBtn, WpfButtonKind.Secondary, padX: 8, fontSize: 11, font: GodotFonts.Bold);
+        _copyCodeBtn.Pressed += OnCopyCodePressed;
+        _vfxTeardowns.Add(() => _copyCodeBtn.Pressed -= OnCopyCodePressed);
 
         // [B] Before/After at the end of the file bar
         _beforeAfterBtn = new Button
@@ -133,6 +155,12 @@ public partial class FocusSpotlightModalViewNode : Control
         label.AddThemeColorOverride("default_color", WpfColors.TextPrimary);
     }
 
+    private void OnCopyCodePressed()
+    {
+        var copy = _viewModel?.FocusModal?.CopyCodeCommand;
+        if (copy?.CanExecute(null) == true) copy.Execute(null);
+    }
+
     private void OnBeforeAfterPressed()
     {
         var toggle = _viewModel?.FocusModal?.ToggleBeforeCommand;
@@ -141,6 +169,11 @@ public partial class FocusSpotlightModalViewNode : Control
 
     private void RefreshBeforeAfter(InspectionFocusViewModel mut)
     {
+        _copyCodeBtn.Visible = _viewModel?.FocusModal?.CopyCodeCommand.CanExecute(null) == true;
+        string? hint = _viewModel?.FocusModal?.CopyCodeHint;
+        _copyCodeHintLabel.Visible = !string.IsNullOrEmpty(hint);
+        _copyCodeHintLabel.Text = hint ?? string.Empty;
+
         bool offered = mut.OffersBeforeAfter;
         bool shown = offered && _viewModel?.FocusModal?.IsBeforeShown == true;
         _beforeAfterBtn.Visible = offered;
@@ -165,6 +198,10 @@ public partial class FocusSpotlightModalViewNode : Control
         if (_beforeDiffLabel == null) return;
         StyleDiffLabel(_beforeDiffLabel);
         StyleDiffLabel(_afterDiffLabel);
+        // The file bar's buttons and hint, built in code: restyled with the theme like the rest of the view.
+        _copyCodeHintLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        GodotStyleFactory.ApplyWpfButton(_copyCodeBtn, WpfButtonKind.Secondary, padX: 8, fontSize: 11, font: GodotFonts.Bold);
+        GodotStyleFactory.ApplyWpfButton(_beforeAfterBtn, WpfButtonKind.Secondary, padX: 8, fontSize: 11, font: GodotFonts.Bold);
         _shownDiff = null;
     }
 

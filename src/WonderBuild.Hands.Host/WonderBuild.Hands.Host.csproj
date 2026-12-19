@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Hands for editors written in .NET (Visual Studio first): the pipe server, the JSON-RPC router, the Hands methods
-    and the locator core, which runs here through Jint. Editor work goes
-    through IEditorHost, which each editor implements. netstandard2.0, so it loads in Visual Studio (.NET Framework).
+    The app's editor host: the Hands pipe server, the Hands methods and the Hands core (Core/, the C# port of
+    WonderBuild.Hands/src/core), on top of an IEditorHost (in the app, a connected editor plugin: Remote/EditorSession).
+    The plugin side of the editor protocol and the editor contract are in WonderBuild.Hands.Plugin (netstandard2.0, for
+    Visual Studio).
   -->
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(ContrepointTargetFramework)</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <RootNamespace>WonderBuild.Hands.Host</RootNamespace>
@@ -14,34 +15,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WonderBuild.Contracts\WonderBuild.Contracts.csproj" />
-    <PackageReference Include="Jint" Version="4.18.2" />
-    <!-- C# document symbols from the syntax tree. Visual Studio supplies its own (newer) Roslyn at run time. -->
+    <ProjectReference Include="..\WonderBuild.Hands.Plugin\WonderBuild.Hands.Plugin.csproj" />
+    <!-- C# document symbols from the syntax tree. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-    <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="WonderBuild.Hands.Host.Tests" />
   </ItemGroup>
-
-  <!--
-    The locator core as one script (WonderBuild.Locator/dist/wb-locator.lib.js), built from the Hands TypeScript core
-    when any of its sources is newer than the script.
-  -->
-  <PropertyGroup>
-    <LocatorDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..\..\WonderBuild.Locator'))</LocatorDir>
-    <LocatorLibrary>$(LocatorDir)dist\wb-locator.lib.js</LocatorLibrary>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <LocatorSource Include="$(LocatorDir)src\**\*.ts;$(LocatorDir)scripts\bundle.js;$(MSBuildThisFileDirectory)..\..\WonderBuild.Hands\src\core\**\*.ts;$(MSBuildThisFileDirectory)..\..\WonderBuild.Hands\src\ipc\types*.ts" Exclude="$(MSBuildThisFileDirectory)..\..\WonderBuild.Hands\src\core\**\*.test.ts" />
-    <EmbeddedResource Include="$(LocatorLibrary)" LogicalName="wb-locator.lib.js" Visible="false" />
-  </ItemGroup>
-
-  <Target Name="BuildLocatorLibrary" BeforeTargets="PrepareForBuild" Inputs="@(LocatorSource)" Outputs="$(LocatorLibrary)">
-    <Message Importance="high" Text="Building the locator library (WonderBuild.Locator: npm run build)..." />
-    <Exec Command="npm run build" WorkingDirectory="$(LocatorDir)" />
-    <Touch Files="$(LocatorLibrary)" />
-  </Target>
 
 </Project>

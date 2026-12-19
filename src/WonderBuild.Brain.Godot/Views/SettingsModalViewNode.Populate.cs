@@ -34,6 +34,7 @@ public partial class SettingsModalViewNode : Control
             case nameof(WorkspaceSettingsSectionViewModel.SelectedWorkspace):
             case nameof(WorkspaceSettingsSectionViewModel.CurrentWorkspacePath):
             case nameof(WorkspaceSettingsSectionViewModel.LargeAstTokenThreshold):
+            case nameof(WorkspaceSettingsSectionViewModel.MaxListedFilesPerFolder):
                 PopulateWorkspaceTab();
                 break;
             case nameof(WorkspaceSettingsSectionViewModel.Scopes):
@@ -44,6 +45,13 @@ public partial class SettingsModalViewNode : Control
             case nameof(WorkspaceSettingsSectionViewModel.NewScopePatterns):
             case nameof(WorkspaceSettingsSectionViewModel.ScopeActionText):
                 RefreshScopeInputs();
+                break;
+            // Set after the other fields when a workspace loads (and by Reset Repository Choice): its row follows it.
+            case nameof(WorkspaceSettingsSectionViewModel.RepositoryChoiceText):
+            case nameof(WorkspaceSettingsSectionViewModel.HasRepositoryChoice):
+            case nameof(WorkspaceSettingsSectionViewModel.UsageGapChoiceText):
+            case nameof(WorkspaceSettingsSectionViewModel.HasUsageGapChoice):
+                if (_viewModel != null && IsInsideTree()) PopulateRepositoryChoice(_viewModel.WorkspaceSection);
                 break;
             case nameof(WorkspaceSettingsSectionViewModel.AstTokenEstimateText):
                 if (_viewModel != null) _astTokenEstimateLabel.Text = _viewModel.WorkspaceSection.AstTokenEstimateText;

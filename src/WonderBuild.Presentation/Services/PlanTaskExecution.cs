@@ -51,6 +51,16 @@ public interface IPlanTaskExecutor
 
     /// <summary>How many changes the live staging session of run <paramref name="runId"/> holds; 0 when no live session holds it.</summary>
     int StagedItemCount(Guid runId);
+
+    /// <summary>
+    /// Why a task may not start now (in its own session when <paramref name="inOwnSession"/>); null when it may. A task
+    /// that does not run in its own session takes the selected session over and clears it, so it must not start while a
+    /// change is armed there (decision 36). By default nothing holds a task.
+    /// </summary>
+    Task<string?> HeldReasonAsync(bool inOwnSession) => Task.FromResult<string?>(null);
+
+    /// <summary>Raised when what held a task back has ended (the armed change was applied, discarded or disarmed).</summary>
+    event Action? HoldReleased { add { } remove { } }
 }
 
 /// <summary>

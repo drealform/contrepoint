@@ -48,7 +48,8 @@ public static class PlanDraftMapper
                 DraftId: task.Id.Trim(),
                 NewFiles: PlanDraftValidator.NewFilesOf(task) is { Count: > 0 } created ? created : null,
                 IsCraftCandidate: isCraft,
-                UseCraftStub: isCraft);
+                UseCraftStub: isCraft,
+                Check: string.IsNullOrWhiteSpace(task.Check) ? null : task.Check.Trim());
         }).ToList();
 
         return new PlanRecord(
@@ -68,7 +69,8 @@ public static class PlanDraftMapper
                 .ToList(),
             State: PlanState.Draft,
             RevisedFromPlanId: revisedFromPlanId,
-            PlanningTaskId: received.PlanningTaskId);
+            PlanningTaskId: received.PlanningTaskId,
+            TaskPromptStyle: received.TaskPromptStyle.ToString());
     }
 
     private const string CraftTag = "[Craft]";

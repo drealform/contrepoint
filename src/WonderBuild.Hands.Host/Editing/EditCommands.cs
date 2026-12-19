@@ -7,10 +7,13 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Ipc;
+using WonderBuild.Hands.Host.Core;
+using WonderBuild.Hands.Host.Core.Locator;
 using WonderBuild.Hands.Host.Editor;
 using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Rpc;
 using WonderBuild.Hands.Host.Workspace;
+using LocateMutationPayload = WonderBuild.Hands.Host.Core.LocateMutationPayload;
 
 namespace WonderBuild.Hands.Host.Editing;
 
@@ -100,7 +103,7 @@ public sealed class EditCommands
         var document = open ?? new OpenDocument(path, File.ReadAllText(path), 0, LanguageIds.Of(path), false);
 
         var symbols = await SymbolMap.DocumentSymbolsAsync(_editor, path, document.Text, ct).ConfigureAwait(false);
-        var plan = await PlanAsync(document, symbols, change, "arm", ct).ConfigureAwait(false);
+        var plan = await PlanAsync(document, symbols, change, PlanMode.Arm, ct).ConfigureAwait(false);
         if (!plan.Ok || plan.IsDegradedSignatureOnly) return null;
         return MutationTracker.TextIn(document.Text, plan.EditRange);
     }
@@ -129,7 +132,7 @@ public sealed class EditCommands
         if (!ticket.IsLive) throw TimeLimit("armed");
         var document = await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
         var symbols = await SymbolMap.DocumentSymbolsAsync(_editor, path, document.Text, ct).ConfigureAwait(false);
-        var plan = await PlanAsync(document, symbols, change, "arm", ct).ConfigureAwait(false);
+        var plan = await PlanAsync(document, symbols, change, PlanMode.Arm, ct).ConfigureAwait(false);
 
         // A whole-file replacement is checked against the file on disk; the core checks every other change's lines.
         if (change.Traits.Action == "ReplaceFile")
@@ -200,18 +203,11 @@ public sealed class EditCommands
     private async Task<string?> CheckSavedPasteAsync(string path, Plan plan, Change change, OpenDocument before,
         IReadOnlyList<DocumentSymbol>? symbolsBefore, string savedText, CancellationToken ct)
     {
-        var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, savedText, ct).ConfigureAwait(false);
+        var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, savedText, ct, waitForServer: false).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        var verification = _locator.Call("locator/verifyEdit", new
-        {
-            plan = plan.Raw,
-            payload = change.Payload,
-            languageId = before.LanguageId,
-            before = new { text = before.Text, symbols = CoreLocator.WireSymbols(symbolsBefore) },
-            after = new { text = savedText, symbols = CoreLocator.WireSymbols(symbolsAfter) },
-        });
-        if (verification.GetProperty("valid").GetBoolean()) return null;
-        return verification.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : "Verification failed.";
+        var verification = _locator.VerifyEdit(plan.Core!, change.Payload, before.LanguageId, before.Text, symbolsBefore, savedText, symbolsAfter);
+        if (verification.Valid) return null;
+        return verification.Reason ?? "Verification failed.";
     }
 
     private async Task ArmCreateFileAsync(Change change, CancellationToken ct)
@@ -279,12 +275,21 @@ public sealed class EditCommands
                     throw new ChangeRefusedException(UnsavedChanges(path).Reason!);
                 }
                 _log($"Moved '{path}' to the recycle bin.");
-                if (ReferenceEquals(_tracker.Current, armed)) _tracker.Complete("File deleted");
+                // `only`: the check above and Complete are not one step; a change armed in between stays armed.
+                _tracker.Complete("File deleted", only: armed);
             }
             catch (Exception ex)
             {
                 _log($"Failed to delete '{path}': {ex.Message}");
-                await _editor.ShowMessageAsync($"Contrepoint: Failed to delete file: {ex.Message}", isWarning: true, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await _editor.ShowMessageAsync($"Contrepoint: Failed to delete file: {ex.Message}", isWarning: true, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception shown)
+                {
+                    // Nobody awaits this task: a failure left here would surface as an unobserved task exception.
+                    _log($"Could not show the delete failure: {shown.Message}");
+                }
             }
         });
     }
@@ -321,7 +326,7 @@ public sealed class EditCommands
 
         string originalText = document.Text;
         var symbolsBefore = await SymbolMap.DocumentSymbolsAsync(_editor, path, originalText, ct).ConfigureAwait(false);
-        var plan = await PlanAsync(document, symbolsBefore, change, "direct", ct).ConfigureAwait(false);
+        var plan = await PlanAsync(document, symbolsBefore, change, PlanMode.Direct, ct).ConfigureAwait(false);
         // The locator's warnings are shown whatever the outcome, as VS Code does (an expired apply shows nothing).
         if (ticket.IsLive) await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
         if (!plan.Ok)
@@ -330,7 +335,7 @@ public sealed class EditCommands
             var reveal = plan.RevealRange;
             if (reveal == null && plan.Stage == "Locator")
             {
-                var lenient = await PlanAsync(document, symbolsBefore, change, "arm", ct).ConfigureAwait(false);
+                var lenient = await PlanAsync(document, symbolsBefore, change, PlanMode.Arm, ct).ConfigureAwait(false);
                 if (lenient.Ok) reveal = lenient.LocatedRange;
                 // VS Code shows the lenient locate's warnings with its reveal (its plan's are about arming, not shown).
                 if (ticket.IsLive) await ShowWarningsAsync(change, lenient.LocatorWarnings, ct).ConfigureAwait(false);
@@ -358,20 +363,13 @@ public sealed class EditCommands
             string appliedText = applied?.Text ?? "";
             await _editor.SelectAsync(path, TextRange.At(plan.EditRange.Start), ct).ConfigureAwait(false);
 
-            var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, appliedText, ct).ConfigureAwait(false);
-            var verification = await Task.Run(() => _locator.Call("locator/verifyEdit", new
-            {
-                plan = plan.Raw,
-                payload = change.Payload,
-                languageId = document.LanguageId,
-                before = new { text = originalText, symbols = CoreLocator.WireSymbols(symbolsBefore) },
-                after = new { text = appliedText, symbols = CoreLocator.WireSymbols(symbolsAfter) },
-            }), ct).ConfigureAwait(false);
+            var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, appliedText, ct, waitForServer: false).ConfigureAwait(false);
+            var verification = await Task.Run(() => _locator.VerifyEdit(plan.Core!, change.Payload, document.LanguageId, originalText, symbolsBefore, appliedText, symbolsAfter), ct).ConfigureAwait(false);
 
-            if (!verification.GetProperty("valid").GetBoolean())
+            if (!verification.Valid)
             {
-                string stage = verification.TryGetProperty("failureStage", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString()! : "AstIntegrity";
-                string reason = verification.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()! : "Verification failed.";
+                string stage = verification.FailureStage?.ToString() ?? "AstIntegrity";
+                string reason = verification.Reason ?? "Verification failed.";
                 _log($"[Apply verification failed] [{change.MutationId}] {stage}: {reason}");
                 var failure = await UndoAsync(path, originalText, appliedVersion.Value, stage, reason, ct).ConfigureAwait(false);
                 await _editor.SelectAsync(path, plan.LocatedRange, ct).ConfigureAwait(false);
@@ -406,7 +404,7 @@ public sealed class EditCommands
 
             string nextBaseline = plan.NextBaselineText ?? ChangeText.Normalize(appliedText);
             _tracker.Arm(Armed(change, path, plan.Text, nextBaseline, appliedVersion.Value));
-            _tracker.Complete(DirectApplyReasons.Applied);
+            _tracker.Complete(ApplyReasons.Applied);
             _log($"Applied [{change.MutationId}] directly: verified and saved.");
             string? replacedText = change.Traits.IsInsert ? null : MutationTracker.TextIn(originalText, plan.EditRange);
             return new ApplyMutationResultPayload(true, false, null, "Applied directly and verified AST integrity.", nextBaseline, replacedText);
@@ -427,19 +425,75 @@ public sealed class EditCommands
 
         string content = change.ExpectedReplacement ?? "";
         var open = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
+        bool closedLeftover = false;
+        // INVARIANT: a leftover tab is found by its window, not only by its text: Visual Studio restores the tab of a file
+        // deleted since without a text buffer, which no open-document lookup sees, and showing the new file in it then
+        // failed ("opened … but not as a text document"; the 2026-12-19 e2e).
+        if (!File.Exists(path)
+            && _editor is IEditorCloseDocument { CanCloseDocument: true } closer
+            && (open != null || await _editor.IsOpenInEditorAsync(path, ct).ConfigureAwait(false)))
+        {
+            // A leftover tab of a file deleted on disk (git reset it away, say) is closed, not reloaded: the editor may
+            // react to the new file itself, and a stale tab saved later would write its old text over the new file.
+            // The editor checks for unsaved changes in the same step as the close, so typing is never closed away.
+            switch (await closer.CloseDocumentIfUnmodifiedAsync(path, ct).ConfigureAwait(false))
+            {
+                case CloseDocumentOutcome.Closed:
+                    open = null;
+                    closedLeftover = true;
+                    break;
+                case CloseDocumentOutcome.NotOpen:
+                    open = null;
+                    break;
+                case CloseDocumentOutcome.Unsaved:
+                    _log($"'{Path.GetFileName(path)}' was not created: its leftover tab (the file was deleted on disk) has unsaved changes.");
+                    return UnsavedChanges(path);
+                default:
+                    _log($"The editor did not close the leftover tab of '{Path.GetFileName(path)}'; it is reloaded after the file is created.");
+                    break;
+            }
+        }
         File.WriteAllText(path, content, Utf8);
         // Typing since the check stays in the buffer (unsaved, the editor flags the file as changed on disk).
         if (open != null && !await _editor.ReloadFromDiskAsync(path, open.Version, ct).ConfigureAwait(false))
         {
-            _log($"'{path}' was edited in the editor while it was being created; the buffer was left as it is.");
+            _log($"'{Path.GetFileName(path)}' was created, but its open tab was not reloaded: the buffer changed meanwhile " +
+                 "(typing, or the editor reacting to the file on disk), so it was left as it is.");
         }
         await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
         await _editor.SelectAsync(path, TextRange.At(new TextPosition(0, 0)), ct).ConfigureAwait(false);
-
         string nextBaseline = ChangeText.Normalize(content);
+        if (closedLeftover) await WaitForEditorTextAsync(path, nextBaseline, ct).ConfigureAwait(false);
+
         _tracker.Arm(Armed(change, path, content, nextBaseline, 0));
-        _tracker.Complete(DirectApplyReasons.FileCreated);
+        _tracker.Complete(ApplyReasons.FileCreated);
         return new ApplyMutationResultPayload(true, false, null, "File created and saved directly.", nextBaseline);
+    }
+
+    /// <summary>How long a created file's reopened tab may show its closed leftover's text before the editor reloads it.</summary>
+    internal TimeSpan ReopenSettleTime { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Waits until the editor's copy of a file shows <paramref name="expected"/>: VS Code reopens a just-closed tab from its
+    /// cache with the old text for a moment (~300 ms) before it reads the new file, and the next change of the same batch
+    /// must not plan against that. Not settled within <see cref="ReopenSettleTime"/>: logged, and the change goes on (the
+    /// file on disk is right; the tab is not dirty, so a save cannot write the old text back).
+    /// </summary>
+    private async Task WaitForEditorTextAsync(string path, string expected, CancellationToken ct)
+    {
+        // The monotonic clock: a system time change mid-wait neither ends nor stretches it.
+        var until = HostClock.System.Now + ReopenSettleTime;
+        while (true)
+        {
+            var shown = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
+            if (shown == null || ChangeText.Normalize(shown.Text) == expected) return;
+            if (HostClock.System.Now >= until)
+            {
+                _log($"'{Path.GetFileName(path)}' was created, but its reopened tab still shows the old text after {ReopenSettleTime.TotalSeconds:0.#} s.");
+                return;
+            }
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task<object?> DeleteFileAsync(Change change, CancellationToken ct)
@@ -450,7 +504,7 @@ public sealed class EditCommands
         if (whole.Text != null && !await _editor.MoveToTrashAsync(path, ct).ConfigureAwait(false)) return UnsavedChanges(path);
 
         _tracker.Arm(Armed(change, path, "", null, 0));
-        _tracker.Complete(DirectApplyReasons.FileDeleted);
+        _tracker.Complete(ApplyReasons.FileDeleted);
         return new ApplyMutationResultPayload(true, false, null, "File deleted directly.");
     }
 
@@ -588,16 +642,9 @@ public sealed class EditCommands
 
     // --- Helpers ---
 
-    private async Task<Plan> PlanAsync(OpenDocument document, IReadOnlyList<DocumentSymbol>? symbols, Change change, string mode, CancellationToken ct)
+    private async Task<Plan> PlanAsync(OpenDocument document, IReadOnlyList<DocumentSymbol>? symbols, Change change, PlanMode mode, CancellationToken ct)
     {
-        var result = await Task.Run(() => _locator.Call("locator/locateAndPlan", new
-        {
-            document = CoreLocator.Wire(document),
-            symbols = CoreLocator.WireSymbols(symbols),
-            payload = change.Payload,
-            mode,
-            symbolProviderKnown = symbols != null,
-        }), ct).ConfigureAwait(false);
+        var result = await Task.Run(() => _locator.LocateAndPlan(document, symbols, change.Payload, mode, symbolProviderKnown: symbols != null), ct).ConfigureAwait(false);
         return Plan.Read(result);
     }
 
@@ -636,9 +683,9 @@ public sealed class EditCommands
 
     private sealed record WholeFile(string? Text, ApplyMutationResultPayload? Failure);
 
-    /// <summary>The Brain's LocateMutationPayload: the raw JSON goes to the core as received; the rest is read here.</summary>
+    /// <summary>The Brain's LocateMutationPayload: <see cref="Payload"/> as the core reads it; the rest is read here.</summary>
     private sealed record Change(
-        JsonElement Payload,
+        LocateMutationPayload Payload,
         string MutationId,
         string FilePath,
         MutationTraits Traits,
@@ -652,16 +699,21 @@ public sealed class EditCommands
         {
             string id = p.RequireString("mutationId");
             string filePath = p.RequireString("filePath");
-            var traits = MutationTraits.Of(p.RequireString("action"));
-            return new Change(p.Raw.Clone(), id, filePath, traits, p.OptionalString("targetSymbol"), p.OptionalString("anchor"),
-                p.OptionalString("expectedReplacement"), p.OptionalString("armSessionToken"),
-                p.Get("baselineText") is { ValueKind: JsonValueKind.String } b ? b.GetString() : null);
+            string action = p.RequireString("action");
+            var traits = MutationTraits.Of(action);
+            string? targetSymbol = p.OptionalString("targetSymbol");
+            string? anchor = p.OptionalString("anchor");
+            string? expectedReplacement = p.OptionalString("expectedReplacement");
+            string? armSessionToken = p.OptionalString("armSessionToken");
+            string? baselineText = p.OptionalString("baselineText");
+            var payload = new LocateMutationPayload(id, filePath, action, targetSymbol, anchor, expectedReplacement, armSessionToken, baselineText);
+            return new Change(payload, id, filePath, traits, targetSymbol, anchor, expectedReplacement, armSessionToken, baselineText);
         }
     }
 
-    /// <summary>The core's plan (wb-locator's locateAndPlan), read for what this side needs; <see cref="Raw"/> goes back to verifyEdit.</summary>
+    /// <summary>The core's plan (locateAndPlan), read for what this side needs; <see cref="Core"/> goes back to verifyEdit.</summary>
     private sealed record Plan(
-        JsonElement Raw,
+        EditPlan? Core,
         bool Ok,
         string Stage,
         string Reason,
@@ -679,41 +731,27 @@ public sealed class EditCommands
         public IEnumerable<string> Warnings => LocatorWarnings.Concat(PlanWarnings);
 
         /// <summary>Reads locateAndPlan's result: its plan, and the resolution's warnings (also there when the plan refused).</summary>
-        public static Plan Read(JsonElement result)
+        public static Plan Read(LocateAndPlanResult result)
         {
-            var plan = result.GetProperty("plan");
-            bool ok = plan.GetProperty("ok").GetBoolean();
-            var located = result.TryGetProperty("resolution", out var r) && r.ValueKind == JsonValueKind.Object ? r
-                : ok ? plan.GetProperty("resolution") : default;
-            var locatorWarnings = Strings(located, "warnings");
-            if (!ok)
+            var located = result.Resolution ?? (result.Plan as EditPlan)?.Resolution;
+            IReadOnlyList<string> locatorWarnings = located?.Warnings ?? Array.Empty<string>();
+            if (result.Plan is EditPlanRefusal refusal)
             {
-                return new Plan(plan.Clone(), false, Str(plan, "stage") ?? "Locator", Str(plan, "reason") ?? "The change could not be placed.",
-                    default, default, RangeOrNull(plan, "revealRange"), "", null, false, "", locatorWarnings, Array.Empty<string>());
+                return new Plan(null, false, refusal.Stage.ToString(), refusal.Reason, default, default,
+                    refusal.RevealRange is { } reveal ? CoreLocator.ToTextRange(reveal) : null, "", null, false, "", locatorWarnings, Array.Empty<string>());
             }
-            var resolution = plan.GetProperty("resolution");
+            var plan = (EditPlan)result.Plan;
             return new Plan(
-                plan.Clone(), true, "", "",
-                CoreLocator.ReadRange(plan.GetProperty("editRange")),
-                RangeOrNull(plan, "locatedRange") ?? CoreLocator.ReadRange(plan.GetProperty("editRange")),
+                plan, true, "", "",
+                CoreLocator.ToTextRange(plan.EditRange),
+                CoreLocator.ToTextRange(plan.LocatedRange),
                 null,
-                Str(plan, "text") ?? "",
-                Str(plan, "nextBaselineText"),
-                resolution.TryGetProperty("isDegradedSignatureOnly", out var d) && d.ValueKind == JsonValueKind.True,
-                Str(resolution, "source") ?? "",
+                plan.Text,
+                plan.NextBaselineText,
+                plan.Resolution.IsDegradedSignatureOnly,
+                plan.Resolution.Source.Name(),
                 locatorWarnings,
-                Strings(plan, "warnings"));
+                plan.Warnings ?? Array.Empty<string>());
         }
-
-        private static string? Str(JsonElement e, string name) =>
-            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-        private static IReadOnlyList<string> Strings(JsonElement e, string name) =>
-            e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
-                ? v.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.String).Select(w => w.GetString()!).ToList()
-                : Array.Empty<string>();
-
-        private static TextRange? RangeOrNull(JsonElement e, string name) =>
-            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? CoreLocator.ReadRange(v) : null;
     }
 }

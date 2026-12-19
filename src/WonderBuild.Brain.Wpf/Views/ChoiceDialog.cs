@@ -18,7 +18,12 @@ public sealed class ChoiceDialog : Window
 
     public int Choice { get; private set; }
 
-    public ChoiceDialog(string title, string message, IReadOnlyList<string> choices)
+    private readonly CheckBox? _check;
+
+    /// <summary>The checkbox was ticked when a button was pressed (false without one).</summary>
+    public bool IsChecked => _check?.IsChecked == true;
+
+    public ChoiceDialog(string title, string message, IReadOnlyList<string> choices, string? checkLabel = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
@@ -71,6 +76,19 @@ public sealed class ChoiceDialog : Window
             }, 12.5)
         });
 
+        if (!string.IsNullOrWhiteSpace(checkLabel))
+        {
+            _check = AppFontSizes.Set(new CheckBox
+            {
+                // A TextBlock: wraps, and an underscore in the label is text, not an access key.
+                Content = new TextBlock { Text = checkLabel, TextWrapping = TextWrapping.Wrap },
+                Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                Margin = new Thickness(0, -8, 0, 18),
+            }, 12.5);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_check, "ChoiceDialog.Check");
+            stack.Children.Add(_check);
+        }
+
         var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         for (int i = 0; i < choices.Count; i++)
         {
@@ -89,9 +107,13 @@ public sealed class ChoiceDialog : Window
     }
 
     /// <summary>Shows the dialog modally (owned by <paramref name="owner"/> when given) and returns the chosen index.</summary>
-    public static int Prompt(Window? owner, string title, string message, IReadOnlyList<string> choices)
+    public static int Prompt(Window? owner, string title, string message, IReadOnlyList<string> choices) =>
+        PromptWithCheck(owner, title, message, choices, null).Choice;
+
+    /// <summary>As <see cref="Prompt"/>, with a checkbox under the message; returns the choice and whether it was ticked.</summary>
+    public static (int Choice, bool Checked) PromptWithCheck(Window? owner, string title, string message, IReadOnlyList<string> choices, string? checkLabel)
     {
-        var dialog = new ChoiceDialog(title, message, choices);
+        var dialog = new ChoiceDialog(title, message, choices, checkLabel);
         if (owner != null)
         {
             dialog.Owner = owner;
@@ -99,7 +121,7 @@ public sealed class ChoiceDialog : Window
         }
 
         dialog.ShowDialog();
-        return dialog.Choice;
+        return (dialog.Choice, dialog.IsChecked);
     }
 
     private Button CreateButton(string text, int index, bool isDefault, bool isCancel)

@@ -39,11 +39,27 @@ public partial class PlanTaskEditorModalNode : Control
     private PlanTaskItemViewModel? _watchedTask;
     private Label? _keptHint;
     private bool _keptHintDirty;
+    private Label? _newFilesNote;
+    private bool _newFilesDirty;
     private CheckBox? _craftCheck;
     private bool _builtShowCraftStub;
     private bool _craftStubDirty;
     private VBoxContainer _content = null!;
+    private ScrollContainer _scroll = null!;
+    private MarginContainer _column = null!;
     private bool _dirty;
+
+    // The Run earlier / Run later / Remove buttons, in DraftActions order: their tooltips (why a move is not possible)
+    // follow the task's needs in place, without a rebuild.
+    private readonly System.Collections.Generic.List<Button> _draftButtons = new();
+    private bool _draftHintsDirty;
+
+    /// <summary>The widest the fields get (WPF: CardContent MaxWidth 1600), centred in the card.</summary>
+    private const float ContentMaxWidth = 1600f;
+
+    /// <summary>One spacing rule (as WPF): 4 px from a label to its field, 12 px between fields.</summary>
+    private const int LabelToField = 4;
+    private const int BetweenFields = 12;
 
     public override void _Ready()
     {
@@ -73,11 +89,41 @@ public partial class PlanTaskEditorModalNode : Control
         card.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.SurfaceBackground, WpfColors.PlanTaskAccent, 8, 16, 12, 2));
         frame.AddChild(card);
 
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        card.AddChild(scroll);
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        card.AddChild(_scroll);
+        // The column keeps the fields at most ContentMaxWidth wide, centred: its side margins follow the card's width.
+        _column = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _scroll.AddChild(_column);
+        _scroll.Resized += CenterColumn;
         _content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        _content.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_content);
+        _content.AddThemeConstantOverride("separation", LabelToField);
+        _column.AddChild(_content);
+    }
+
+    private void CenterColumn()
+    {
+        int side = (int)Math.Max(0, (_scroll.Size.X - ContentMaxWidth) / 2);
+        _column.AddThemeConstantOverride("margin_left", side);
+        _column.AddThemeConstantOverride("margin_right", side);
+    }
+
+    /// <summary>
+    /// Text fields with a visible border on the card (as WPF's BorderMuted), the accent when focused, and none once the
+    /// plan is approved (read-only). Built on each rebuild, so it takes the current theme's colours.
+    /// </summary>
+    private static Theme BuildFieldTheme()
+    {
+        var theme = new Theme();
+        var normal = GodotStyleFactory.CreateBox(WpfColors.PanelBackground, WpfColors.BorderMuted, 4, 6, 4, 1);
+        var focus = GodotStyleFactory.CreateBox(Colors.Transparent, WpfColors.PlanTaskAccent, 4, 6, 4, 1);
+        var readOnly = GodotStyleFactory.CreateBox(Colors.Transparent, Colors.Transparent, 4, 6, 4, 1);
+        foreach (string type in new[] { "LineEdit", "TextEdit" })
+        {
+            theme.SetStylebox("normal", type, normal);
+            theme.SetStylebox("focus", type, focus);
+            theme.SetStylebox("read_only", type, readOnly);
+        }
+        return theme;
     }
 
     public void Bind(PlanTaskEditorViewModel editor)
@@ -103,6 +149,7 @@ public partial class PlanTaskEditorModalNode : Control
     public override void _ExitTree()
     {
         _zoom.Dispose();
+        if (IsInstanceValid(_scroll)) _scroll.Resized -= CenterColumn;
         Unbind();
     }
 
@@ -121,7 +168,14 @@ public partial class PlanTaskEditorModalNode : Control
             _keptHintDirty = false;
             _keptHint.Text = _watchedTask.KeptHint;
         }
+        if (_newFilesDirty && !_dirty && _newFilesNote != null && _watchedTask != null)
+        {
+            _newFilesDirty = false;
+            _newFilesNote.Text = _watchedTask.NewFilesText;
+            _newFilesNote.Visible = _watchedTask.HasNewFiles;
+        }
         if (_craftStubDirty && !_dirty && _watchedTask != null) UpdateCraftStub(_watchedTask);
+        if (_draftHintsDirty && !_dirty && _watchedTask != null) UpdateDraftHints(_watchedTask);
         if (!_dirty || _content == null) return;
         _dirty = false;
         Rebuild();
@@ -152,7 +206,25 @@ public partial class PlanTaskEditorModalNode : Control
         if (Array.IndexOf(RebuildOnTask, e.PropertyName) >= 0) _dirty = true;
         // Updated in place: typing a note must not rebuild the editor under the caret.
         else if (e.PropertyName == nameof(PlanTaskItemViewModel.KeptHint)) _keptHintDirty = true;
+        else if (e.PropertyName is nameof(PlanTaskItemViewModel.NewFilesText) or nameof(PlanTaskItemViewModel.HasNewFiles)) _newFilesDirty = true;
         else if (Array.IndexOf(CraftStubProperties, e.PropertyName) >= 0) _craftStubDirty = true;
+        else if (e.PropertyName == nameof(PlanTaskItemViewModel.DraftActions)) _draftHintsDirty = true;
+    }
+
+    /// <summary>A need was ticked or a task moved: the move buttons' tooltips say anew why they cannot run.</summary>
+    private void UpdateDraftHints(PlanTaskItemViewModel task)
+    {
+        _draftHintsDirty = false;
+        var actions = task.DraftActions;
+        if (actions.Count != _draftButtons.Count)
+        {
+            _dirty = true; // the task became editable or read-only: its buttons change
+            return;
+        }
+        for (int i = 0; i < actions.Count; i++)
+        {
+            if (IsInstanceValid(_draftButtons[i])) _draftButtons[i].TooltipText = actions[i].Hint ?? string.Empty;
+        }
     }
 
     private void UpdateCraftStub(PlanTaskItemViewModel task)
@@ -182,11 +254,16 @@ public partial class PlanTaskEditorModalNode : Control
     {
         _keptHint = null;
         _keptHintDirty = false;
+        _newFilesNote = null;
+        _newFilesDirty = false;
         _craftCheck = null;
         _builtShowCraftStub = false;
         _craftStubDirty = false;
+        _draftButtons.Clear();
+        _draftHintsDirty = false;
         _controls.Clear();
         foreach (var child in _content.GetChildren()) child.QueueFree();
+        _content.Theme = BuildFieldTheme();
 
         var task = _editor?.Task;
         bool taskChanged = !ReferenceEquals(task, _watchedTask);
@@ -200,8 +277,16 @@ public partial class PlanTaskEditorModalNode : Control
         var title = BuildFields(task);
         BuildNeeds(task);
         BuildProfile(_editor, task);
-        foreach (string cause in task.StaleCauses) _content.AddChild(BoundControls.Label($"{SymbolGlyphs.Stale} {cause}", WpfColors.AccentDanger, 13).EnableTextContextMenu());
-        foreach (string warning in task.Warnings) _content.AddChild(BoundControls.Label($"⚠ {warning}", WpfColors.AccentWarning, 13).EnableTextContextMenu());
+        // Stale causes, then warnings: one group, set apart from the profile row as a field is.
+        var notes = task.StaleCauses.Select(c => (Text: $"{SymbolGlyphs.Stale} {c}", Color: WpfColors.AccentDanger))
+            .Concat(task.Warnings.Select(w => (Text: $"⚠ {w}", Color: WpfColors.AccentWarning)));
+        bool firstNote = true;
+        foreach (var (text, color) in notes)
+        {
+            var label = BoundControls.Label(text, color, 13).EnableTextContextMenu();
+            _content.AddChild(firstNote ? WithGapAbove(label) : label);
+            firstNote = false;
+        }
         BuildRevision(task);
         BuildActions(task);
         ApplyEditorFontSizes(_content);
@@ -241,21 +326,28 @@ public partial class PlanTaskEditorModalNode : Control
             .WithAutomationId("PlannedTaskEditor.Title", "Title");
         title.AddChild(BoundControls.InlineLabel(task.StatusText, GodotStyleFactory.ParseHex(task.StatusColorHexFor(WpfColors.IsLightTheme)), 13, GodotFonts.SemiBold));
 
-        _content.AddChild(BoundControls.Label("Prompt", WpfColors.TextMuted, 13));
+        AddFieldLabel("Prompt");
         var prompt = _controls.AddTextEdit(_content, task.Prompt, task.IsReadOnly, 110, text => task.Prompt = text).WithAutomationId("PlannedTaskEditor.Prompt", "Prompt");
         prompt.ScrollFitContentHeight = false;
         prompt.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _content.AddChild(BoundControls.Label("Expected files (one per line; an estimate)", WpfColors.TextMuted, 13));
+        // What to try once the task is applied: shown on its card and Inspection Focus's completion card, never sent to its run.
+        AddFieldLabel("Check once applied");
+        var check = _controls.AddTextEdit(_content, task.Check, task.IsReadOnly, 30, text => task.Check = text).WithAutomationId("PlannedTaskEditor.Check", "Check once applied");
+        check.TooltipText = "What to try once the task is applied, e.g. run the app and open the new tab. Shown to you, not sent to the task's run";
+        AddFieldLabel("Expected files (one per line; an estimate)");
         var files = _controls.AddTextEdit(_content, task.FilesText, task.IsReadOnly, 56, text => task.FilesText = text)
             .WithAutomationId("PlannedTaskEditor.Files", "Expected files");
         files.AddThemeFontOverride("font", GodotFonts.Mono);
-        if (task.HasNewFiles) _content.AddChild(BoundControls.Label(task.NewFilesText, WpfColors.AccentSuccess, 12).EnableTextContextMenu());
+        // Always built, shown while there are new files, and updated in place as the file names are typed.
+        _newFilesNote = BoundControls.Label(task.NewFilesText, WpfColors.AccentSuccess, 12).EnableTextContextMenu();
+        _newFilesNote.Visible = task.HasNewFiles;
+        _content.AddChild(_newFilesNote);
         return titleInput;
     }
 
     private void BuildNeeds(PlanTaskItemViewModel task)
     {
-        _content.AddChild(BoundControls.Label("Needs", WpfColors.TextMuted, 13));
+        AddFieldLabel("Needs");
         if (task.Needs.Count == 0)
         {
             _content.AddChild(BoundControls.Label("None: no earlier task to build on", WpfColors.TextMuted, 13));
@@ -271,7 +363,8 @@ public partial class PlanTaskEditorModalNode : Control
 
     private void BuildProfile(PlanTaskEditorViewModel editor, PlanTaskItemViewModel task)
     {
-        var line = AddRow();
+        var line = new HBoxContainer();
+        _content.AddChild(WithGapAbove(line));
         line.AddChild(BoundControls.InlineLabel("Profile", WpfColors.TextMuted, 13));
         var choices = editor.Plan.ProfileChoices.ToList();
         int selected = Math.Max(0, choices.IndexOf(task.ProfileChoice));
@@ -301,7 +394,7 @@ public partial class PlanTaskEditorModalNode : Control
 
     private void BuildRevision(PlanTaskItemViewModel task)
     {
-        _content.AddChild(BoundControls.Label("Note for the next re-plan about this task", WpfColors.TextMuted, 13));
+        AddFieldLabel("Note for the next re-plan about this task");
         var line = AddRow();
         _controls.AddLineEdit(line, task.Note, readOnly: false, text => task.Note = text).WithAutomationId("PlannedTaskEditor.Note", "Note for the next re-plan");
         if (task.CanChangeKept) // a task that ran is always kept; nothing to choose
@@ -316,14 +409,46 @@ public partial class PlanTaskEditorModalNode : Control
         _content.AddChild(_keptHint);
     }
 
+    /// <summary>The action row, set apart from the fields: a line above it and more room below it than between fields.</summary>
     private void BuildActions(PlanTaskItemViewModel task)
     {
-        var actions = AddRow();
+        var separator = new HSeparator();
+        separator.AddThemeStyleboxOverride("separator", new StyleBoxLine { Color = WpfColors.BorderMuted, Thickness = 1 });
+        separator.AddThemeConstantOverride("separation", 1);
+        _content.AddChild(WithGapAbove(separator, BetweenFields + LabelToField));
+
+        var frame = new MarginContainer();
+        frame.AddThemeConstantOverride("margin_top", 8);
+        frame.AddThemeConstantOverride("margin_bottom", 8);
+        _content.AddChild(frame);
+        var actions = new HBoxContainer();
+        frame.AddChild(actions);
         ModalFontZoom.Exclude(actions); // the action buttons keep their size at any zoom
-        foreach (var action in task.RunActions.Concat(task.DraftActions))
+        foreach (var action in task.RunActions)
         {
             _controls.AddCommandButton(actions, action.Label, action.Command).TooltipText = action.Hint ?? string.Empty;
         }
+        foreach (var action in task.DraftActions)
+        {
+            var button = _controls.AddCommandButton(actions, action.Label, action.Command);
+            button.TooltipText = action.Hint ?? string.Empty;
+            _draftButtons.Add(button);
+        }
+    }
+
+    /// <summary>A field's label, <see cref="BetweenFields"/> below the field before it.</summary>
+    private void AddFieldLabel(string text) => _content.AddChild(WithGapAbove(BoundControls.Label(text, WpfColors.TextMuted, 13)));
+
+    /// <summary>
+    /// Wraps <paramref name="control"/> so it sits <paramref name="gap"/> below what comes before it (the column's own
+    /// separation included).
+    /// </summary>
+    private static MarginContainer WithGapAbove(Control control, int gap = BetweenFields)
+    {
+        var margin = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        margin.AddThemeConstantOverride("margin_top", Math.Max(0, gap - LabelToField));
+        margin.AddChild(control);
+        return margin;
     }
 
     private HBoxContainer AddRow()

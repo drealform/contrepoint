@@ -21,8 +21,6 @@ namespace WonderBuild.Hands.Host.Workspace;
 public sealed class ArchCallEdges
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
-    private static readonly Regex GenericArguments = new(@"<[^<>]*>", RegexOptions.Compiled);
-    private static readonly Regex Identifier = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.Compiled);
 
     private readonly IEditorHost _editor;
     private readonly Action<string> _log;
@@ -260,8 +258,8 @@ public sealed class ArchCallEdges
             }
 
             var symbols = text != null
-                ? await SymbolMap.DocumentSymbolsAsync(_editor, filePath, text, ct).ConfigureAwait(false)
-                : await _editor.GetDocumentSymbolsAsync(filePath, ct).ConfigureAwait(false);
+                ? await SymbolMap.DocumentSymbolsAsync(_editor, filePath, text, ct, waitForServer: false).ConfigureAwait(false)
+                : SymbolMap.Capped(await _editor.GetDocumentSymbolsAsync(filePath, ct).ConfigureAwait(false));
             flattened = Flatten(symbols ?? Array.Empty<DocumentSymbol>(), string.Empty);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -325,25 +323,7 @@ public sealed class ArchCallEdges
     /// The identifiers of a symbol path, outermost first: "App.Core.Repo&lt;T&gt;.Get(int) : T" gives App, Core, Repo, Get.
     /// Hosts use it to match a declaration's container chain.
     /// </summary>
-    public static IReadOnlyList<string> SymbolPathSegments(string symbolPath)
-    {
-        string head = StripParams(symbolPath ?? string.Empty);
-        string previous;
-        do
-        {
-            previous = head;
-            head = GenericArguments.Replace(head, string.Empty);
-        }
-        while (head != previous);
-
-        var segments = new List<string>();
-        foreach (string part in head.Split('.'))
-        {
-            var last = Identifier.Matches(part).Cast<Match>().LastOrDefault();
-            if (last != null) segments.Add(last.Value);
-        }
-        return segments;
-    }
+    public static IReadOnlyList<string> SymbolPathSegments(string symbolPath) => Symbols.SymbolPathText.Identifiers(symbolPath);
 
     /// <summary>Same symbol when equal, or when one path is the other qualified with namespaces or containers.</summary>
     private static bool SameSymbol(string a, string b) =>

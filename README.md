@@ -74,11 +74,9 @@ Contrepoint has two parts on your machine:
 - **The app:** a desktop app (.NET 10; WPF on Windows, Godot 4 on Windows, Linux and macOS) where you write the
   prompt, review the design and decide what lands.
 - **The editor extension** (VS Code 1.128 and later, or VSCodium, Cursor or Windsurf built on it; Visual Studio 2022
-  17.14 and later): reads
-  the workspace through the editor's language server, finds where each change goes, places it in the file and checks
-  it afterwards. Neovim 0.10 and later connects through the
-  [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin instead: there the app does this work and
-  the plugin only answers it.
+  17.14 and later), or for Neovim 0.10 and later the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim)
+  plugin: a thin plugin that gives the app your buffers and the editor's language servers. The app reads the
+  workspace through it, finds where each change goes, places it in the file and checks it afterwards.
 
 They talk JSON-RPC 2.0 over a local named pipe (a Unix socket on Linux and macOS). Nothing goes through a server of ours.
 
@@ -91,8 +89,8 @@ A task runs in three passes, with no embeddings and no agent loop:
 3. **Synthesis:** the code for each change, generated in parallel while you read the design.
 
 Every pass returns a fixed JSON structure, never prose, so the app shows a graph you can act on. You paste each change
-yourself (*Arm & Locate* selects the target and copies the code), or let the extension write it (*Direct Apply*, with a lock you
-control for harder work). After a Direct Apply, the extension checks the file's syntax and structure and reverts a broken edit.
+yourself (*Arm & Locate* selects the target and copies the code), or let the app write it (*Direct Apply*, with a lock you
+control for harder work). After a Direct Apply, the app checks the file's syntax and structure and reverts a broken edit.
 
 ### Modes
 
@@ -157,8 +155,8 @@ it ([details](docs/manual.md#the-two-apps-and-how-updates-work)).
 ## Models and API keys
 
 Providers: OpenAI, Anthropic, Gemini, DeepSeek, Kimi, GLM, Ollama, and any OpenAI-compatible endpoint through a
-profile's *Custom Base URL*. Fast models suit most work; the [manual](docs/manual.md#3-which-models-to-use) says which,
-and how to mix a strong planning model with a fast one for code. The prompt cache cuts cost and waiting time on Claude,
+profile's *Custom Base URL*. A fast model often covers the work; the [manual](docs/manual.md#3-which-models-to-use)
+says which, and when to add a stronger one for plans. The prompt cache cuts cost and waiting time on Claude,
 Gemini and OpenAI.
 
 Type the key in Settings, or set an environment variable named after the profile: `OPENAI_API_KEY` for a profile
@@ -168,8 +166,8 @@ named "OpenAI", `CLAUDE_OPUS_API_KEY` for "Claude Opus". The note under the key 
 
 Contrepoint gives you control, and control comes with a few levers. Plan on a short ramp-up:
 
-- **Set up the model profiles:** a fast model for everyday work, a stronger one for plans that hands discovery and code
-  to the fast one, and the request preset that matches your endpoint.
+- **Set up a model profile:** Quick add makes one from a provider and a key, with the matching request preset. If plans
+  or harder tasks come out weak, give design a stronger model and keep the fast one for discovery and code.
 - **Get a feel for task size:** which tasks and plans your models handle well in one turn, and when a change is quicker
   by hand.
 - **Map and navigate the architecture map:** map the flows of the projects you work in, open groups, and start work
@@ -274,7 +272,7 @@ Bugs and ideas are best as issues; security problems go privately, as [SECURITY.
 - [Manifesto](docs/manifesto.md): why it is built this way.
 - [Vocabulary](docs/ubiquitous_language_dictionary.md): the domain words and the code that carries each.
 - [Prompt catalog](docs/prompt-catalog.md): the prompt files you can read and edit.
-- [Locator](docs/wb-locator.md): the helper an editor uses to find and check a change's target.
+- [Editor protocol](docs/editor-protocol.md): how the app talks to an editor plugin.
 - [Building Contrepoint](docs/building.md): building the apps and the extension from source, on Windows, Linux and
   macOS; release builds; tests.
 

@@ -56,6 +56,91 @@ public sealed class JsonRpcPeerTests
         Assert.False(peer.IsOpen);
     }
 
+    /// <summary>A peer that holds its notifications, reading <paramref name="count"/> of them and then the end of the stream.</summary>
+    private static async Task<JsonRpcPeer> HoldingPeerAsync(int count)
+    {
+        var lines = string.Concat(Enumerable.Range(1, count).Select(i => $"{{\"jsonrpc\":\"2.0\",\"method\":\"editor/n{i}\"}}\n"));
+        var peer = new JsonRpcPeer(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(lines))) { HoldsNotifications = true };
+        peer.Start();
+        for (int i = 0; i < 500 && peer.IsOpen; i++) await Task.Delay(10);
+        Assert.False(peer.IsOpen);
+        return peer;
+    }
+
+    [Fact]
+    public async Task Notifications_read_before_anything_subscribed_are_handed_on_at_release_in_order_and_closed_after_them()
+    {
+        using var peer = await HoldingPeerAsync(3);
+        var seen = new List<string>();
+        peer.Notified += (method, _) => seen.Add(method);
+        peer.Closed += () => seen.Add("closed");
+        Assert.Empty(seen);
+
+        peer.Release();
+        peer.Release(); // once only
+
+        Assert.Equal(new[] { "editor/n1", "editor/n2", "editor/n3", "closed" }, seen);
+    }
+
+    [Fact]
+    public async Task A_dispose_during_the_release_stops_delivery_and_closes_once_after_the_drain()
+    {
+        var peer = await HoldingPeerAsync(3);
+        var seen = new List<string>();
+        peer.Notified += (method, _) =>
+        {
+            seen.Add(method);
+            if (method == "editor/n1") peer.Dispose(); // the editor's session ends while the first held one is handed on
+        };
+        peer.Closed += () => seen.Add("closed");
+
+        peer.Release();
+
+        Assert.Equal(new[] { "editor/n1", "closed" }, seen);
+    }
+
+    [Fact]
+    public async Task A_second_release_during_the_drain_neither_delivers_nor_closes_ahead_of_it()
+    {
+        using var peer = await HoldingPeerAsync(3);
+        var seen = new List<string>();
+        peer.Notified += (method, _) =>
+        {
+            seen.Add(method);
+            if (method == "editor/n1") peer.Release();
+        };
+        peer.Closed += () => seen.Add("closed");
+
+        peer.Release();
+
+        Assert.Equal(new[] { "editor/n1", "editor/n2", "editor/n3", "closed" }, seen);
+    }
+
+    [Fact]
+    public async Task At_most_the_first_held_notifications_are_kept()
+    {
+        using var peer = await HoldingPeerAsync(JsonRpcPeer.MaxHeldNotifications + 6);
+        var seen = new List<string>();
+        peer.Notified += (method, _) => seen.Add(method);
+
+        peer.Release();
+
+        Assert.Equal(Enumerable.Range(1, JsonRpcPeer.MaxHeldNotifications).Select(i => $"editor/n{i}"), seen);
+    }
+
+    [Fact]
+    public async Task A_peer_disposed_before_its_release_drops_what_it_held_and_still_says_it_closed()
+    {
+        var peer = await HoldingPeerAsync(2);
+        var seen = new List<string>();
+        peer.Notified += (method, _) => seen.Add(method);
+        peer.Closed += () => seen.Add("closed");
+
+        peer.Dispose();
+
+        Assert.Equal(new[] { "closed" }, seen);
+    }
+
     /// <summary>A line that never ends used to grow in memory without limit; past the limit the connection closes.</summary>
     [Fact]
     public async Task A_line_past_the_limit_closes_the_connection_and_shorter_lines_are_read()

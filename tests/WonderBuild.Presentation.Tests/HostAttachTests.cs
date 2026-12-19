@@ -212,6 +212,35 @@ public sealed class HostAttachTests
         await target.Switched.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    // The folder the user chose in the editor when the app asked (Open repository root): connects at once, also after the
+    // connection it dropped to open it and after a "Not now"; never takes the Brain from another connected window.
+    [Theory]
+    [InlineData(false, null, false, false, HostAttachDecision.Connect)]
+    [InlineData(false, null, true, false, HostAttachDecision.Connect)]
+    [InlineData(false, null, false, true, HostAttachDecision.Connect)]
+    [InlineData(true, "pipe-a", false, false, HostAttachDecision.Ignore)]
+    [InlineData(true, "pipe-b", false, false, HostAttachDecision.Ignore)]
+    public void Decide_TheFolderTheUserChoseInTheEditor_ConnectsWithoutAsking(bool connected, string? connectedPipe, bool lost, bool declined, HostAttachDecision expected)
+    {
+        Assert.Equal(expected, HostAttachPolicy.Decide(connected, connectedPipe, KeyA, B(HostAttachReason.FolderOpened), declined, lost));
+    }
+
+    [Fact]
+    public async Task TheFolderTheUserChoseInTheEditor_ReconnectsWithoutASecondQuestion_AndStopsTheOldFoldersTask()
+    {
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA", IsConnectionLost = true };
+        var dialog = new ScriptedChoice(1);
+        bool running = true, stopped = false;
+        var coordinator = Create(target, dialog, () => running, () => { stopped = true; running = false; });
+
+        coordinator.RequestAttach(new BrainAttachRequest("pipe-b", RootB, "FolderB", HostAttachPolicy.FolderOpenedReason));
+
+        await target.Switched.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(0, dialog.Calls);
+        Assert.True(stopped);
+        Assert.Equal("pipe-b", Assert.Single(target.Switches));
+    }
+
     [Fact]
     public async Task PeripheralSync_RefusesAnotherWorkspaceOnReconnect_AndConnectsAfterTheSwitch()
     {
@@ -367,6 +396,178 @@ public sealed class HostAttachTests
         Assert.Equal(1, lost); // a switch is no lost connection
     }
 
+    // Open repository root: the editor drops to open the folder and comes back on a new session; no "Connection lost".
+    [Fact]
+    public async Task PeripheralSync_AnEditorAskedToOpenAFolder_DropsWithoutALostConnection_AndIsLinkedOnIt()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipeB = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        int lost = 0;
+        sync.ConnectionLost += () => Interlocked.Increment(ref lost);
+
+        var closeA = new TaskCompletionSource();
+        var handsA = await ListenAsync(pipe, RootA, closeA.Task);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+
+        sync.ExpectReopen(pipe, TimeSpan.FromMinutes(2));
+        closeA.SetResult();
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => !sync.IsConnected);
+        Assert.False(sync.IsConnectionLost);
+
+        await ListenAsync(pipeB, RootB);
+        await sync.SwitchHostAsync(new HostCandidate(pipeB, RootB, "FolderB", HostAttachReason.FolderOpened));
+        Assert.True(sync.IsConnected);
+        Assert.False(sync.IsConnectionLost);
+        Assert.Equal(0, lost);
+    }
+
+    [Fact]
+    public async Task PeripheralSync_AnEditorAskedToOpenAFolder_ThatDoesNotComeBackInTime_IsLost()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.ConnectionLost += () => connectionLost.TrySetResult();
+
+        var closeA = new TaskCompletionSource();
+        var handsA = await ListenAsync(pipe, RootA, closeA.Task);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+
+        sync.ExpectReopen(pipe, TimeSpan.FromSeconds(1));
+        closeA.SetResult();
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => !sync.IsConnected);
+        Assert.False(sync.IsConnectionLost);
+
+        await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(sync.IsConnectionLost);
+    }
+
+    // Closing the folder or the window (editor/leaving, then window/hostDetaching): no lost connection; the same folder
+    // connects again without a question, another folder asks the usual question, and runs wait meanwhile.
+    [Fact]
+    public async Task PeripheralSync_AnEditorThatLeaves_IsNotLost_TheSameFolderReconnectsSilently_AndAnotherOneIsAsked()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        int lost = 0;
+        sync.ConnectionLost += () => Interlocked.Increment(ref lost);
+        var dialog = new ScriptedChoice(0);
+        await using var coordinator = new HostAttachCoordinator(sync, dialog, new ImmediateUiDispatcher(), () => false, () => { });
+
+        var closeA = new TaskCompletionSource();
+        var handsA = await ListenAsync(pipe, RootA, closeA.Task, detachOnClose: true);
+        await sync.StartAsync(timeoutMs: 5000);
+        Assert.True(sync.IsConnected);
+
+        // The folder closes: the editor says it leaves, then drops. Not lost; runs wait for an editor.
+        closeA.SetResult();
+        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => !sync.IsConnected && sync.HasEditorLeft);
+        Assert.False(sync.IsConnectionLost);
+        Assert.Equal(PeripheralSyncCoordinator.EditorLeftStatus, sync.ConnectionStatus);
+        Assert.Equal(KeyA, sync.WorkspaceKey);
+
+        // The same folder opens again (a new session's pipe): connected without a question.
+        string pipeA2 = $"wbt-{Guid.NewGuid():N}"[..16];
+        var closeA2 = new TaskCompletionSource();
+        var handsA2 = await ListenAsync(pipeA2, RootA, closeA2.Task, detachOnClose: true);
+        await coordinator.HandleAsync(new HostCandidate(pipeA2, RootA, "FolderA", HostAttachReason.Startup));
+        Assert.True(sync.IsConnected);
+        Assert.False(sync.HasEditorLeft);
+        Assert.Empty(dialog.Titles);
+
+        // It leaves again, and another folder opens: the usual question, then the switch.
+        closeA2.SetResult();
+        await handsA2.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => !sync.IsConnected && sync.HasEditorLeft);
+        string pipeB = $"wbt-{Guid.NewGuid():N}"[..16];
+        await ListenAsync(pipeB, RootB);
+        await coordinator.HandleAsync(new HostCandidate(pipeB, RootB, "FolderB", HostAttachReason.Startup));
+        Assert.Equal(new[] { HostAttachPolicy.QuestionTitle }, dialog.Titles);
+        Assert.True(sync.IsConnected);
+        Assert.Equal(WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), sync.WorkspaceKey);
+        Assert.Equal(0, lost);
+    }
+
+    // A window that links and leaves again before the switch to it returns (VS Code adding a first folder restarts its
+    // extensions right after they connected) left on purpose: no lost connection.
+    [Fact]
+    public async Task PeripheralSync_ASwitchToAnEditorThatLeavesRightAway_IsNotLost()
+    {
+        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        var peripheral = new HandsBridgeClient(pipe);
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        int lost = 0;
+        sync.ConnectionLost += () => Interlocked.Increment(ref lost);
+
+        await ListenAsync(pipe, RootB, leaveAfterLinked: TimeSpan.FromMilliseconds(300));
+        await sync.SwitchHostAsync(new HostCandidate(pipe, RootB, "FolderB", HostAttachReason.Startup));
+        await WaitUntilAsync(() => !sync.IsConnected);
+        Assert.Equal((false, true, 0, PeripheralSyncCoordinator.EditorLeftStatus), (sync.IsConnectionLost, sync.HasEditorLeft, lost, sync.ConnectionStatus));
+    }
+
+    // A question answered after its window went (the folder closed while it was open) never dials the dead pipe.
+    [Fact]
+    public async Task AQuestionForAWindowThatIsGone_ConnectsToTheNewerWindowOfThatFolder_OrToNothing()
+    {
+        var gone = new HashSet<string>();
+        var target = new FakeSwitchTarget { WorkspaceKey = KeyA, WorkspaceName = "FolderA" };
+        var first = new TaskCompletionSource<int>();
+        var dialog = new ScriptedChoice(0) { NextAnswer = first.Task };
+        var coordinator = Create(target, dialog);
+        coordinator.IsWindowGone = pipe => { lock (gone) return gone.Contains(pipe); };
+
+        // Asked about FolderB on pipe-b; the window closes and comes back on pipe-b2 while the question is open.
+        var asking = coordinator.HandleAsync(B(HostAttachReason.Startup));
+        await dialog.Asked.WaitAsync(TimeSpan.FromSeconds(30));
+        lock (gone) gone.Add("pipe-b");
+        await coordinator.HandleAsync(B(HostAttachReason.Startup, "pipe-b2"));
+        first.SetResult(0);
+        await asking;
+        Assert.Equal("pipe-b2", Assert.Single(target.Switches));
+        Assert.Single(dialog.Titles); // the newer window is the one the user said yes to: not asked again
+
+        // Gone with nothing newer: nothing is dialled, and nothing is remembered as declined.
+        var second = new TaskCompletionSource<int>();
+        dialog.NextAnswer = second.Task;
+        asking = coordinator.HandleAsync(B(HostAttachReason.Startup, "pipe-b3"));
+        await WaitUntilAsync(() => dialog.Titles.Count == 2);
+        lock (gone) gone.Add("pipe-b3");
+        second.SetResult(0);
+        await asking;
+        Assert.Single(target.Switches);
+
+        // A request whose window is gone before it is handled is dropped (here one that waited behind a question).
+        var third = new TaskCompletionSource<int>();
+        dialog.NextAnswer = third.Task;
+        asking = coordinator.HandleAsync(new HostCandidate("pipe-c", @"C:\Dev\FolderC", "FolderC", HostAttachReason.Startup));
+        await WaitUntilAsync(() => dialog.Titles.Count == 3);
+        await coordinator.HandleAsync(B(HostAttachReason.Startup, "pipe-b4"));
+        lock (gone) gone.Add("pipe-b4");
+        third.SetResult(1); // Not now for FolderC
+        await asking;
+        Assert.Equal(3, dialog.Titles.Count);
+        Assert.Single(target.Switches);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("The condition did not become true.");
+            await Task.Delay(20);
+        }
+    }
+
     // A workspace request that failed once linked the editor unchecked, even after a lost connection.
     [Fact]
     public async Task PeripheralSync_AfterALostConnection_AnEditorThatCannotSayItsFolder_IsNotLinked()
@@ -415,16 +616,23 @@ public sealed class HostAttachTests
     /// instance, which made the test fail on slower machines.
     /// </summary>
     /// <param name="failWorkspaceInfo">The editor answers its workspace request with an error (it could not say its folder).</param>
-    private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null, bool failWorkspaceInfo = false)
+    /// <param name="detachOnClose">The editor says it is leaving (window/hostDetaching) before it closes the pipe.</param>
+    /// <param name="leaveAfterLinked">
+    /// This long after its answer to the handshake's last request (workspace/getActiveFile: the app has linked it), the
+    /// editor says it is leaving and closes the pipe.
+    /// </param>
+    private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null, bool failWorkspaceInfo = false, bool detachOnClose = false,
+        TimeSpan? leaveAfterLinked = null)
     {
         var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var serving = ServeAsync(pipeName, root, close, listening, failWorkspaceInfo);
+        var serving = ServeAsync(pipeName, root, close, listening, failWorkspaceInfo, detachOnClose, leaveAfterLinked);
         await Task.WhenAny(listening.Task, serving);
         if (serving.IsFaulted) await serving;
         return serving;
     }
 
-    private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening, bool failWorkspaceInfo) => Task.Run(async () =>
+    private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening, bool failWorkspaceInfo, bool detachOnClose,
+        TimeSpan? leaveAfterLinked) => Task.Run(async () =>
     {
         // The previous fake editor may still be closing the pipe's one instance: retry until it is free.
         NamedPipeServerStream? created = null;
@@ -452,7 +660,12 @@ public sealed class HostAttachTests
             while (true)
             {
                 var read = reader.ReadLineAsync();
-                if (close != null && await Task.WhenAny(read, close) == close) return;
+                if (close != null && await Task.WhenAny(read, close) == close)
+                {
+                    // Closed, not disconnected (the server stream's dispose): the client still reads this line.
+                    if (detachOnClose) await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"window/hostDetaching\",\"params\":{}}");
+                    return;
+                }
                 if (await read is not { } line) return;
                 using var request = JsonDocument.Parse(line);
                 string id = request.RootElement.GetProperty("id").GetString()!;
@@ -464,6 +677,12 @@ public sealed class HostAttachTests
                           : new { hasWorkspace = true, rootPath = root, workspaceName = Path.GetFileName(root) }) + "}"
                     : "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
                 await writer.WriteLineAsync(answer);
+                if (leaveAfterLinked is { } wait && method == "workspace/getActiveFile")
+                {
+                    await Task.Delay(wait);
+                    await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"window/hostDetaching\",\"params\":{}}");
+                    return;
+                }
             }
         }
         catch (IOException)

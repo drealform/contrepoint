@@ -5,10 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Contracts.Workspace;
+using WonderBuild.Hands.Host.Core.Outline;
 using WonderBuild.Hands.Host.Editor;
 using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Symbols;
@@ -16,24 +18,26 @@ using WonderBuild.Hands.Host.Symbols;
 namespace WonderBuild.Hands.Host.Workspace;
 
 /// <summary>
-/// The workspace outline (<c>workspace/getSymbolMap</c>), as VS Code Hands builds it (workspaceCommands.ts): the
-/// source files, minus dependencies and build output, files under the selected scopes first, cut at maxFiles; each
-/// outlined by the core from the file's symbols (XAML and Godot scenes from their text). Files whose kind has no
-/// symbol provider in this editor are listed without symbols, so discovery can still pick them. Outlines of saved
-/// files are cached by modification time and size.
+/// The workspace outline (<c>workspace/getSymbolMap</c>): every
+/// file, minus dependencies and build output, classified by the core's file-kind table (core/outline/fileKinds.ts).
+/// Code and markup files, under the selected scopes first, are cut at maxFiles; each is outlined by the core from the
+/// file's symbols (markup from its text). Code files whose kind has no symbol provider in this editor are outlined
+/// without symbols, so discovery can still pick them. Every other text file is listed by path (listedFiles, not counted
+/// toward maxFiles), except in folders with more of them than the limit (the request's maxListedFilesPerFolder, else
+/// the table's), which are collapsed to one line each
+/// (collapsedFolders). Outlines of saved files are cached by modification time and size.
 /// </summary>
 public sealed class SymbolMap
 {
     public const int DefaultMaxFiles = 3000;
     /// <summary>
-    /// Every source file is looked at, up to this safety cap: finding is cheap, and scopes then choose which files are
+    /// Every file is looked at, up to this safety cap: finding is cheap, and scopes then choose which files are
     /// outlined, so a scope never loses files to a cut made before it (MAX_FOUND_FILES in VS Code Hands).
     /// </summary>
     public const int MaxFoundFiles = 100_000;
-    public const int MaxFileBytes = 200 * 1024;
 
-    private static readonly HashSet<string> SourceExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".cs", ".ts", ".js", ".py", ".rs", ".go", ".java", ".cpp", ".c", ".h", ".xaml", ".tscn" };
+    /// <summary>The files one map skips when the editor does not answer for them in time; one more ends the map.</summary>
+    internal const int MaxSkippedTimeouts = 2;
 
     /// <summary>DEFAULT_AST_EXCLUDES in VS Code Hands.</summary>
     private static readonly string[] DefaultExcludes =
@@ -50,6 +54,11 @@ public sealed class SymbolMap
     private readonly CoreLocator _locator;
     private readonly Action<string> _log;
     private readonly ConcurrentDictionary<string, CachedOutline> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CachedKind> _otherKinds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ReferenceRules _referenceRules = new();
+
+    /// <summary>The code outlines of the last map built, by file: what <see cref="FilesDeclaring"/> searches.</summary>
+    private volatile IReadOnlyDictionary<string, JsonElement> _lastCodeOutlines = new Dictionary<string, JsonElement>();
 
     public SymbolMap(IEditorHost editor, CoreLocator locator, Action<string> log)
     {
@@ -58,52 +67,289 @@ public sealed class SymbolMap
         _log = log;
     }
 
-    public async Task<object> BuildAsync(int maxFiles, IReadOnlyList<string>? customExcludes, IReadOnlyList<string>? scopePatterns, CancellationToken ct)
+    /// <summary>The map with every reference rule of the workspace's config applied (as VS Code Hands' warm-up asks it).</summary>
+    public Task<object> BuildAsync(int maxFiles, IReadOnlyList<string>? customExcludes, IReadOnlyList<string>? scopePatterns, CancellationToken ct) =>
+        BuildAsync(maxFiles, customExcludes, scopePatterns, null, null, ct);
+
+    /// <summary>
+    /// The map. Markup outlines carry the reference hints of the rules in <paramref name="activeReferenceRuleIds"/>
+    /// (every rule of <c>.contrepoint/references.json</c> when null or empty). A folder holding more listed files than
+    /// <paramref name="maxListedFilesPerFolder"/> (the workspace's setting; the kind table's limit when null or not
+    /// positive) is collapsed to one line.
+    /// </summary>
+    public async Task<object> BuildAsync(int maxFiles, IReadOnlyList<string>? customExcludes, IReadOnlyList<string>? scopePatterns, IReadOnlyList<string>? activeReferenceRuleIds, int? maxListedFilesPerFolder, CancellationToken ct)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
+        var referenceRules = ResolveReferenceRules(workspace.Roots.FirstOrDefault(), activeReferenceRuleIds);
         var excludes = DefaultExcludes.Concat(customExcludes ?? Array.Empty<string>()).Where(p => !string.IsNullOrWhiteSpace(p)).Select(PathPatterns.Exclude).ToList();
+        var kinds = _locator.FileKinds;
+        int foldOver = maxListedFilesPerFolder is int limit && limit > 0 ? limit : kinds.MaxListedFilesPerFolder;
 
-        var found = new List<SourceFile>();
+        // Code and markup by the kind table are outlined; every other file is listed, unless its folder is collapsed,
+        // it is binary or too large, or its content says it is UI markup (then it is outlined as markup).
+        var sources = new List<SourceFile>();
+        var listed = new List<string>();
+        var collapsed = new List<object>();
+        int foundCount = 0, otherCount = 0, binaryCount = 0;
+        HashSet<string>? dirty = null;
         foreach (string root in workspace.Roots)
         {
-            found.AddRange(Enumerate(root, excludes).Take(MaxFoundFiles - found.Count));
-            if (found.Count >= MaxFoundFiles) break;
+            // Each kind has its own cap (as in VS Code Hands): a folder of 100,000 images or data files never pushes code
+            // files past theirs. Binary files by extension are never read: they only count in a collapsed folder's line.
+            var others = new List<SourceFile>();
+            var binaries = new List<SourceFile>();
+            foreach (var file in Enumerate(root, excludes))
+            {
+                foundCount++;
+                switch (FileKinds.KindByExtension(file.RelativePath))
+                {
+                    case FileKind.Listed:
+                        if (otherCount < MaxFoundFiles) { others.Add(file); otherCount++; }
+                        break;
+                    case FileKind.Binary:
+                        if (binaryCount < MaxFoundFiles) { binaries.Add(file); binaryCount++; }
+                        break;
+                    default:
+                        if (sources.Count < MaxFoundFiles) sources.Add(file);
+                        break;
+                }
+                if (sources.Count >= MaxFoundFiles && otherCount >= MaxFoundFiles && binaryCount >= MaxFoundFiles) break;
+            }
+
+            var folders = others.Count > foldOver
+                ? await CollapseAsync(others, binaries, foldOver, ct).ConfigureAwait(false)
+                : Array.Empty<CollapsedFolder>();
+            var collapsedNames = new HashSet<string>(folders.Select(f => f.Folder), StringComparer.Ordinal);
+            string rootFull = WorkspaceFiles.Normalize(root).TrimEnd('\\', '/');
+            foreach (var folder in folders)
+            {
+                collapsed.Add(new
+                {
+                    folderPath = folder.Folder.Length == 0 ? rootFull : Path.Combine(rootFull, folder.Folder.Replace('/', Path.DirectorySeparatorChar)),
+                    fileCount = folder.FileCount,
+                    extensions = folder.Extensions.Select(e => new { extension = e.Extension, count = e.Count }).ToList(),
+                });
+            }
+
+            foreach (var file in others)
+            {
+                if (FileKinds.IsInCollapsedFolder(file.RelativePath, collapsedNames)) continue;
+                ct.ThrowIfCancellationRequested();
+                dirty ??= await DirtyFilesAsync(ct).ConfigureAwait(false);
+                switch (await OtherKindAsync(file.FullPath, kinds, dirty, ct).ConfigureAwait(false))
+                {
+                    case FileKind.Markup: sources.Add(file); break;
+                    case FileKind.Listed: listed.Add(file.FullPath); break;
+                }
+            }
+            if (sources.Count >= MaxFoundFiles && otherCount >= MaxFoundFiles && binaryCount >= MaxFoundFiles) break;
         }
 
-        var selected = Select(found, maxFiles, scopePatterns);
-        if (selected.Count < found.Count)
+        // Listed files do not count toward maxFiles: code and markup come first.
+        var selected = Select(sources, maxFiles, scopePatterns);
+        if (selected.Count < sources.Count)
         {
-            _log($"Outline cut at {selected.Count} of {found.Count} files{(scopePatterns is { Count: > 0 } ? " (selected scopes first)" : "")}.");
+            _log($"Outline cut at {selected.Count} of {sources.Count} files{(scopePatterns is { Count: > 0 } ? " (selected scopes first)" : "")}.");
         }
+        // An editor whose language servers can say they are still loading is waited for once per session first, so a
+        // window that just opened does not outline its code as empty (whenLanguageServersReady in VS Code Hands).
+        await SymbolReadiness.For(_editor).WhenLanguageServersReadyAsync(_editor, selected.Select(f => f.FullPath), _log, ct).ConfigureAwait(false);
         long findMs = watch.ElapsedMilliseconds;
 
+        // Asked once: only a file with unsaved edits is asked for its buffer (Visual Studio answers each request on its
+        // UI thread, and a map can outline thousands of files).
+        dirty ??= await DirtyFilesAsync(ct).ConfigureAwait(false);
         var outlines = new List<object>(selected.Count);
+        var codeOutlines = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         int built = 0;
+        int timeouts = 0;
         foreach (var file in selected)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var (outline, fromCache) = await OutlineAsync(file.FullPath, ct).ConfigureAwait(false);
-                if (outline != null) outlines.Add(outline);
+                bool isCode = FileKinds.KindByExtension(file.RelativePath) == FileKind.Code;
+                var (outline, symbols, fromCache) = await OutlineAsync(file.FullPath, isCode, referenceRules, dirty.Contains(file.FullPath), ct).ConfigureAwait(false);
+                if (outline != null)
+                {
+                    outlines.Add(outline);
+                    if (isCode) codeOutlines[file.FullPath] = symbols;
+                }
                 if (!fromCache) built++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Rpc.RpcException)
+            // One file's failure skips that file, not the map: an outline too deep to write or read as JSON
+            // (JsonException), or a language server that did not answer for it in time (TimeoutException). Timeouts are
+            // skipped up to MaxSkippedTimeouts: past that the editor itself is likely stuck, and asking each of
+            // thousands of files for its full wait would hold the map for hours; the map ends as it did before.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Rpc.RpcException or JsonException
+                                       || (ex is TimeoutException && ++timeouts <= MaxSkippedTimeouts))
             {
                 _log($"Failed to outline {file.FullPath}: {ex.Message}");
             }
         }
-        _log($"Symbol map: {outlines.Count} outlines of {found.Count} files found in {watch.ElapsedMilliseconds} ms " +
-             $"(finding {findMs} ms; {built} outlines built, the rest cached).");
+        _lastCodeOutlines = codeOutlines;
+        _log($"Symbol map: {outlines.Count} outlines of {sources.Count} source files, {listed.Count} listed and {collapsed.Count} folder(s) collapsed, " +
+             $"of {foundCount} files found in {watch.ElapsedMilliseconds} ms (finding {findMs} ms; {built} outlines built, the rest cached).");
 
+        listed.Sort(StringComparer.OrdinalIgnoreCase);
         return new
         {
             outlines,
-            matchedFileCount = found.Count,
+            matchedFileCount = sources.Count,
             workspaceRoot = workspace.Roots.FirstOrDefault(),
             workspaceRoots = workspace.Roots,
+            listedFiles = listed,
+            collapsedFolders = collapsed,
         };
+    }
+
+    /// <summary>
+    /// The reference rules one map applies, resolved once per request as VS Code Hands does: activated ids the config
+    /// does not have are logged and skipped (never widened to every rule); a config that cannot be read disables
+    /// reference hints for the request rather than guessing.
+    /// </summary>
+    private ResolvedReferenceRules ResolveReferenceRules(string? workspaceRoot, IReadOnlyList<string>? activeIds)
+    {
+        try
+        {
+            var rules = _referenceRules.Load(workspaceRoot, _log);
+            if (activeIds is { Count: > 0 })
+            {
+                var (matched, missing) = ReferenceRules.FilterByIds(rules, activeIds);
+                if (missing.Count > 0)
+                {
+                    _log($"ActiveReferenceRuleIds not found in .contrepoint/references.json (skipped): {string.Join(", ", missing)}");
+                }
+                rules = matched;
+            }
+            return new ResolvedReferenceRules(rules, ReferenceRules.VariantOf(rules));
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            _log($"Reference rule resolution failed; reference hints disabled for this request: {ex.Message}");
+            return ResolvedReferenceRules.None;
+        }
+    }
+
+    /// <summary>
+    /// The core's collapsed folders for the workspace folder's listed (and binary) files, counted per folder and extension
+    /// (the core's countFilesByFolder).
+    /// </summary>
+    private async Task<IReadOnlyList<CollapsedFolder>> CollapseAsync(IReadOnlyList<SourceFile> others, IReadOnlyList<SourceFile> binaries, int limit, CancellationToken ct)
+    {
+        var counts = new Dictionary<string, (Dictionary<string, int> Listed, Dictionary<string, int> Binary)>(StringComparer.Ordinal);
+        void Count(SourceFile file, bool binary)
+        {
+            int slash = file.RelativePath.LastIndexOf('/');
+            string folder = slash < 0 ? string.Empty : file.RelativePath.Substring(0, slash);
+            if (!counts.TryGetValue(folder, out var entry)) counts[folder] = entry = (new Dictionary<string, int>(StringComparer.Ordinal), new Dictionary<string, int>(StringComparer.Ordinal));
+            var map = binary ? entry.Binary : entry.Listed;
+            string extension = FileKinds.ExtensionOf(file.RelativePath);
+            map[extension] = map.TryGetValue(extension, out int n) ? n + 1 : 1;
+        }
+        foreach (var file in others) Count(file, binary: false);
+        foreach (var file in binaries) Count(file, binary: true);
+
+        var folders = counts.Select(c => new FolderFileCounts(c.Key, c.Value.Listed, c.Value.Binary)).ToArray();
+        return await Task.Run(() => _locator.CollapseFolders(folders, limit), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What a file the table does not name as code or markup is: markup when its root element is UI markup (the core
+    /// decides, from its first bytes), else listed; null when it is binary (a NUL in its first bytes), larger than the
+    /// table's cap or unreadable. A file with unsaved edits (in <paramref name="dirty"/>) is sniffed from its editor
+    /// buffer, as its outline is built from it, and not cached; others are cached by modification time and size.
+    /// </summary>
+    private async Task<FileKind?> OtherKindAsync(string path, FileKindsTable kinds, ISet<string> dirty, CancellationToken ct)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > kinds.MaxFileBytes) return null;
+            if (dirty.Contains(path) && await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false) is { IsDirty: true } open)
+            {
+                return await SniffAsync(path, HeadOf(open.Text, kinds.SniffBytes), ct).ConfigureAwait(false);
+            }
+            if (_otherKinds.TryGetValue(path, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Size == info.Length) return cached.Kind;
+
+            var kind = await SniffAsync(path, ReadHead(path, kinds.SniffBytes), ct).ConfigureAwait(false);
+            _otherKinds[path] = new CachedKind(info.LastWriteTimeUtc, info.Length, kind);
+            return kind;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        catch (Rpc.RpcException ex)
+        {
+            // The core could not sniff it (a bug on this side): listed, which is what it is unless it is markup.
+            _log($"Could not tell whether {path} is markup: {ex.Message}");
+            return FileKind.Listed;
+        }
+    }
+
+    /// <summary>The files with unsaved edits, by full path: asked once per map, as listed files can be many.</summary>
+    private async Task<HashSet<string>> DirtyFilesAsync(CancellationToken ct)
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in await _editor.GetDirtyFilesAsync(ct).ConfigureAwait(false))
+        {
+            try
+            {
+                files.Add(WorkspaceFiles.Normalize(file));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // Not a file path this map can hold.
+            }
+        }
+        return files;
+    }
+
+    /// <summary>The kind <see cref="OtherKindAsync"/> gives a file whose first bytes are <paramref name="head"/>.</summary>
+    private async Task<FileKind?> SniffAsync(string path, byte[] head, CancellationToken ct)
+    {
+        // UTF-16 text (its NULs are no sign of a binary file) is listed as it is, never sniffed: UI markup is UTF-8.
+        if (IsUtf16(head)) return FileKind.Listed;
+        if (Array.IndexOf(head, (byte)0) >= 0) return null;
+        string text = Utf8.GetString(head);
+        // Only text that starts with a tag can be markup: the core is asked about those alone.
+        if (!text.TrimStart('\uFEFF', ' ', '\t', '\r', '\n').StartsWith("<", StringComparison.Ordinal)) return FileKind.Listed;
+        var outline = await Task.Run(() => _locator.OutlineFile(path, text, null), ct).ConfigureAwait(false);
+        return outline.Markup != null ? FileKind.Markup : FileKind.Listed;
+    }
+
+    /// <summary>The first <paramref name="count"/> bytes of the buffer's text in UTF-8, as <see cref="ReadHead"/> reads a file's.</summary>
+    private static byte[] HeadOf(string text, int count)
+    {
+        // A character is at least one byte: count characters hold every byte wanted.
+        byte[] bytes = Utf8.GetBytes(text.Length > count ? text.Substring(0, count) : text);
+        if (bytes.Length <= count) return bytes;
+        var head = new byte[count];
+        Array.Copy(bytes, head, count);
+        return head;
+    }
+
+    /// <summary>A UTF-16 byte-order mark (FF FE or FE FF) at the start: isUtf16 in the core.</summary>
+    private static bool IsUtf16(byte[] head) =>
+        head.Length >= 2 && ((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF));
+
+    private static byte[] ReadHead(string path, int count)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var buffer = new byte[count];
+        int read = 0;
+        while (read < count)
+        {
+            int n = stream.Read(buffer, read, count - read);
+            if (n == 0) break;
+            read += n;
+        }
+        if (read == count) return buffer;
+        var head = new byte[read];
+        Array.Copy(buffer, head, read);
+        return head;
     }
 
     /// <summary>
@@ -121,36 +367,56 @@ public sealed class SymbolMap
         return inScope.Concat(rest).Take(maxFiles).OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>The file's outline (null: not listed), and whether it came from the cache.</summary>
-    private async Task<(object? Outline, bool FromCache)> OutlineAsync(string path, CancellationToken ct)
+    /// <summary>
+    /// The file's outline (null: not listed), and whether it came from the cache. A code file is outlined from its
+    /// symbols, any other from its text (markup by extension or content). Only a file in the editor's dirty set
+    /// (<paramref name="dirty"/>) is asked for its buffer, and outlined from it while it has unsaved edits; any other is
+    /// outlined from disk, or the cache.
+    /// </summary>
+    /// <remarks>
+    /// A clean buffer is the file on disk in VS Code and Visual Studio. In an editor that does not reload a file changed
+    /// outside it (Neovim without autoread) a clean buffer can be older than the disk: the disk, what is saved, is the
+    /// right source then too.
+    /// </remarks>
+    private async Task<(object? Outline, JsonElement Symbols, bool FromCache)> OutlineAsync(string path, bool isCode, ResolvedReferenceRules referenceRules, bool dirty, CancellationToken ct)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.Length > MaxFileBytes) return (null, true);
+        if (!info.Exists || info.Length > FileKinds.MaxOutlineFileBytes) return (null, EmptyArray, true);
 
-        var open = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
-        bool cacheable = open is not { IsDirty: true };
-        if (cacheable && _cache.TryGetValue(path, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Size == info.Length)
+        // Code outlines do not depend on the reference rules: one cached copy serves every rule set. Markup carries the
+        // hints, so its outline is cached per rule set.
+        string variant = isCode ? "" : referenceRules.Variant;
+        // Saved since the dirty set was read: outlined from disk, as any clean file.
+        var open = dirty && await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false) is { IsDirty: true } edited ? edited : null;
+        bool cacheable = open == null;
+        if (cacheable && _cache.TryGetValue(path, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Size == info.Length
+            && string.Equals(cached.Variant, variant, StringComparison.Ordinal))
         {
-            return (cached.Outline, true);
+            return (cached.Outline, cached.Symbols, true);
         }
 
         string text = open?.Text ?? File.ReadAllText(path, Utf8);
-        string extension = Path.GetExtension(path);
-        bool scene = extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase) || extension.Equals(".tscn", StringComparison.OrdinalIgnoreCase);
+        bool scene = !isCode;
 
         IReadOnlyList<DocumentSymbol>? symbols = null;
         if (!scene)
         {
-            symbols = await DocumentSymbolsAsync(_editor, path, text, ct).ConfigureAwait(false);
+            // Asked once: a server not ready yet leaves the file with C#'s syntax symbols, or none, and the outline is
+            // cached only once that server is known to be ready (its empty answer then is final), whatever the language.
+            var readiness = SymbolReadiness.For(_editor);
+            var answer = await readiness.GetAsync(_editor, path, waitForServer: false, ct, _log).ConfigureAwait(false);
+            if (answer.NotReady) cacheable = cacheable && readiness.EmptyOutlineIsFinal(path);
+            symbols = Capped(answer.Symbols) ?? await SyntaxSymbolsAsync(path, text, ct).ConfigureAwait(false);
         }
 
         JsonElement outlineSymbols;
         if (scene || symbols is { Count: > 0 })
         {
-            var result = await Task.Run(() => _locator.Call("locator/outlineFile", new { filePath = path, text, symbols = CoreLocator.WireSymbols(symbols) }), ct).ConfigureAwait(false);
-            outlineSymbols = result.GetProperty("symbols").Clone();
+            var result = await Task.Run(() => _locator.OutlineFile(path, text, symbols), ct).ConfigureAwait(false);
+            outlineSymbols = JsonSerializer.SerializeToElement(result.Symbols, OutlineJson);
             // A scene without a skeleton is not listed (VS Code Hands does the same).
-            if (scene && outlineSymbols.GetArrayLength() == 0) return (null, false);
+            if (scene && outlineSymbols.GetArrayLength() == 0) return (null, EmptyArray, false);
+            if (scene) outlineSymbols = ReferenceRules.AttachHints(outlineSymbols, ReferenceRules.ExtractHints(path, text, referenceRules.Rules, _log));
         }
         else
         {
@@ -159,20 +425,77 @@ public sealed class SymbolMap
         }
 
         var outline = new { filePath = path, symbols = outlineSymbols, isGenerated = IsGenerated(text) };
-        if (cacheable) _cache[path] = new CachedOutline(info.LastWriteTimeUtc, info.Length, outline);
-        return (outline, false);
+        if (cacheable) _cache[path] = new CachedOutline(info.LastWriteTimeUtc, info.Length, outline, outlineSymbols, variant);
+        return (outline, outlineSymbols, false);
+    }
+
+    /// <summary>
+    /// The existing code files whose outline in the last map built declares the member: a symbol named
+    /// <paramref name="memberId"/>, directly in a type named <paramref name="containerId"/> when one is given (names
+    /// compared as identifiers, without parameters, type arguments or ": base"). Built from disk and the editor's
+    /// document symbols, it knows a file the language service's workspace search may not yet (a file moved since its
+    /// index loaded). None before the first map.
+    /// </summary>
+    public IReadOnlyList<string> FilesDeclaring(string memberId, string containerId)
+    {
+        if (memberId.Length == 0) return Array.Empty<string>();
+        var result = new List<string>();
+        foreach (var (path, symbols) in _lastCodeOutlines.OrderBy(o => o.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (Declares(symbols, "", memberId, containerId) && File.Exists(path)) result.Add(path);
+        }
+        return result;
+    }
+
+    /// <summary>Whether a map was built, so <see cref="FilesDeclaring"/> can tell a symbol no code file declares.</summary>
+    public bool HasOutline => _lastCodeOutlines.Count > 0;
+
+    /// <summary>The existing code files the last map built outlined (its exclusions, scopes and file kinds applied), in order.</summary>
+    public IReadOnlyList<string> CodeFiles() =>
+        _lastCodeOutlines.Keys.Where(File.Exists).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static bool Declares(JsonElement symbols, string parent, string memberId, string containerId)
+    {
+        if (symbols.ValueKind != JsonValueKind.Array) return false;
+        foreach (var symbol in symbols.EnumerateArray())
+        {
+            if (symbol.ValueKind != JsonValueKind.Object || !symbol.TryGetProperty("name", out var nameValue) || nameValue.ValueKind != JsonValueKind.String) continue;
+            string name = SymbolPathText.BaseIdentifier(nameValue.GetString()!.Split('(')[0].Split(new[] { " : " }, StringSplitOptions.None)[0].Trim());
+            if (name == memberId && (containerId.Length == 0 || parent == containerId)) return true;
+            if (symbol.TryGetProperty("children", out var children) && Declares(children, name, memberId, containerId)) return true;
+        }
+        return false;
     }
 
     /// <summary>
     /// The document's symbols: the editor's own language service when it has one for this file, else Roslyn's syntax
-    /// for C#, else none.
+    /// for C#, else none. A language service that says it is not ready yet is waited for (<see cref="SymbolReadiness"/>;
+    /// without <paramref name="waitForServer"/>, asked once). A C# file is never waited for: while its server is not ready
+    /// it gets Roslyn's syntax symbols at once, shaped as the server's (<see cref="CSharpSymbols"/>), since a C# server
+    /// loading a solution can take a minute. Still not ready, a kind
+    /// that has returned symbols this session none (the locator then refuses rather than guess), any other null.
+    /// The tree is cut at <see cref="Core.SymbolDepth.DefaultMax"/> levels: the host walks it recursively.
     /// </summary>
-    public static async Task<IReadOnlyList<DocumentSymbol>?> DocumentSymbolsAsync(IEditorHost editor, string path, string text, CancellationToken ct)
+    public static async Task<IReadOnlyList<DocumentSymbol>?> DocumentSymbolsAsync(IEditorHost editor, string path, string text, CancellationToken ct, bool waitForServer = true)
     {
-        var symbols = await editor.GetDocumentSymbolsAsync(path, ct).ConfigureAwait(false);
-        if (symbols != null) return symbols;
-        return CSharpSymbols.Handles(path) ? await Task.Run(() => CSharpSymbols.Of(text), ct).ConfigureAwait(false) : null;
+        var readiness = SymbolReadiness.For(editor);
+        var answer = await readiness.GetAsync(editor, path, waitForServer && !CSharpSymbols.Handles(path), ct).ConfigureAwait(false);
+        if (answer.Symbols != null) return Capped(answer.Symbols);
+        if (await SyntaxSymbolsAsync(path, text, ct).ConfigureAwait(false) is { } syntax) return syntax;
+        return answer.NotReady && readiness.HasKnownSymbolProvider(path) ? Array.Empty<DocumentSymbol>() : null;
     }
+
+    /// <summary>
+    /// An editor's (or Roslyn's) symbol tree cut at <see cref="Core.SymbolDepth.DefaultMax"/> levels: the host and the core walk
+    /// trees recursively, and a deeper one would end the process in a StackOverflowException. Every symbol answer the host
+    /// reads passes here (DocumentSymbolsAsync, the outline, and the workspace's direct reads).
+    /// </summary>
+    internal static IReadOnlyList<DocumentSymbol>? Capped(IReadOnlyList<DocumentSymbol>? symbols) =>
+        symbols == null ? null : WonderBuild.Hands.Host.Core.SymbolDepth.Cap(symbols);
+
+    /// <summary>Roslyn's syntax symbols for a C# file; null for any other.</summary>
+    private static async Task<IReadOnlyList<DocumentSymbol>?> SyntaxSymbolsAsync(string path, string text, CancellationToken ct) =>
+        CSharpSymbols.Handles(path) ? Capped(await Task.Run(() => CSharpSymbols.Of(text), ct).ConfigureAwait(false)) : null;
 
     /// <summary>Generated-code markers in the file's first lines (hasGeneratedHeader in VS Code Hands).</summary>
     public static bool IsGenerated(string text) =>
@@ -187,7 +510,6 @@ public sealed class SymbolMap
             var folderExcluded = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             foreach (string relative in listed)
             {
-                if (!SourceExtensions.Contains(Path.GetExtension(relative))) continue;
                 if (InExcludedFolder(relative, excludes, folderExcluded) || excludes.Any(e => e(relative))) continue;
                 yield return new SourceFile(Path.Combine(rootFull, relative.Replace('/', Path.DirectorySeparatorChar)), relative);
             }
@@ -212,7 +534,6 @@ public sealed class SymbolMap
 
             foreach (string file in files)
             {
-                if (!SourceExtensions.Contains(Path.GetExtension(file))) continue;
                 string relative = Relative(rootFull, file);
                 if (excludes.Any(e => e(relative))) continue;
                 yield return new SourceFile(file, relative);
@@ -251,7 +572,25 @@ public sealed class SymbolMap
 
     private static readonly JsonElement EmptyArray = JsonDocument.Parse("[]").RootElement.Clone();
 
-    private sealed record CachedOutline(DateTime Modified, long Size, object Outline);
+    /// <summary>
+    /// Outline symbols as the core wrote them: a field it leaves out (children, signature) is left out, not null. As deep
+    /// as a symbol tree goes (<see cref="Rpc.CommandRouter.MaxJsonDepth"/>): the default 64 failed past about 31 levels.
+    /// </summary>
+    private static readonly JsonSerializerOptions OutlineJson = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        MaxDepth = Rpc.CommandRouter.MaxJsonDepth,
+    };
+
+    private sealed record CachedOutline(DateTime Modified, long Size, object Outline, JsonElement Symbols, string Variant);
+
+    /// <summary>The rules one map applies and their cache key (<see cref="ReferenceRules.VariantOf"/>).</summary>
+    private sealed record ResolvedReferenceRules(IReadOnlyList<ReferenceRule> Rules, string Variant)
+    {
+        public static ResolvedReferenceRules None { get; } = new(Array.Empty<ReferenceRule>(), "");
+    }
+
+    private sealed record CachedKind(DateTime Modified, long Size, FileKind? Kind);
 }
 
 /// <summary>A source file found for the outline: its full path and its path relative to its workspace folder.</summary>

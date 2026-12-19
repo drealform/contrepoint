@@ -205,6 +205,30 @@ public class PromptExecutionFailFastTests
         Assert.Equal(SessionHistoryViewModel.NotConnectedLabel, history.WorkspaceName);
     }
 
+    // The editor left on purpose (closed its folder or window): nothing is lost, but nothing runs without an editor either.
+    [Theory]
+    [InlineData(WonderBuild.Core.Llm.PromptType.Task)]
+    [InlineData(WonderBuild.Core.Llm.PromptType.Bug)]
+    [InlineData(WonderBuild.Core.Llm.PromptType.Plan)]
+    public async Task AfterTheEditorLeft_TaskBugAndPlanRunsAreRefused_AndTheBarSaysNotConnected(WonderBuild.Core.Llm.PromptType type)
+    {
+        var sp = CreateServiceProvider();
+        sp.GetRequiredService<AgentConfigViewModel>().SelectedPromptType = type;
+        var sync = Assert.IsType<WonderBuild.Presentation.Services.PeripheralSyncCoordinator>(sp.GetRequiredService<IPeripheralSyncCoordinator>());
+        var history = sp.GetRequiredService<SessionHistoryViewModel>();
+        sync.HasEditorLeft = true;
+
+        var vm = sp.GetRequiredService<PromptExecutionViewModel>();
+        string? status = null;
+        vm.StatusUpdated += s => status = s;
+
+        Assert.False(await vm.PipelineCoordinator.ExecuteAsync("Add a method"));
+        Assert.Equal($"Error: {WonderBuild.Presentation.Services.HostAttachPolicy.EditorLeftReason}", status);
+        Assert.False(vm.PipelineCoordinator.IsGenerating);
+        Assert.False(sync.IsConnectionLost);
+        Assert.Equal(SessionHistoryViewModel.NotConnectedLabel, history.WorkspaceName);
+    }
+
     [Theory]
     [InlineData(null, "Agent didn't respond / timeout")]
     [InlineData("HTTP request timed out after 30s", "Agent didn't respond / timeout")]

@@ -114,7 +114,7 @@ public sealed partial class SessionHistoryViewModel
                 }
             });
         }
-        else if (e.PropertyName is nameof(IPeripheralSyncCoordinator.IsConnectionLost))
+        else if (e.PropertyName is nameof(IPeripheralSyncCoordinator.IsConnectionLost) or nameof(IPeripheralSyncCoordinator.HasEditorLeft))
         {
             _dispatcher.Invoke(() => OnPropertyChanged(nameof(WorkspaceName)));
         }

@@ -514,10 +514,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 // same attach rules. Each profile watches its own WSL discovery folder, as it serves its own pipe.
                 if (_hostAttach != null && _editorHosts != null)
                 {
+                    // An editor the app asks to open a folder drops and comes back on it: that drop is no lost connection.
+                    if (PeripheralSync is IHostSwitchTarget switchTarget)
+                    {
+                        _editorHosts.ReopenExpected += pipe => switchTarget.ExpectReopen(pipe, ExpectedReopens.Window);
+                    }
+                    // A question answered after its window went (the folder closed meanwhile) does not dial its pipe.
+                    _hostAttach.IsWindowGone = _editorHosts.IsSessionGone;
+                    string editorPipe = WonderBuild.Hands.Host.Remote.EditorProtocol.PipeName(launch.ProfileRoot, launch.HandsPipeName);
                     _editorHosts.Start(
-                        WonderBuild.Hands.Host.Remote.EditorProtocol.PipeName(launch.ProfileRoot, launch.HandsPipeName),
+                        editorPipe,
                         _hostAttach.RequestAttach,
-                        wslFolder: WonderBuild.Hands.Host.Remote.WslEditorDiscovery.FolderFor(launch.ProfileRoot));
+                        wslFolder: WonderBuild.Hands.Host.Remote.WslEditorDiscovery.FolderFor(launch.ProfileRoot),
+                        // Windows: plugins check the pipe is this app's by the token in this file (same profile folder rule).
+                        pipeTokenFile: WonderBuild.Hands.Host.Remote.EditorPipeToken.FileFor(launch.ProfileRoot, editorPipe));
                 }
 
                 await _llmFactory.InitializeFromSettingsAsync();

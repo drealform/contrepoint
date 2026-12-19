@@ -190,6 +190,34 @@ public sealed class PromptCatalogServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_plan_file_from_before_the_task_prompt_choice_loads_with_the_shipped_rules_and_scope()
+    {
+        CopyDefaults();
+        string path = Path.Combine(_userFolder, PromptDefinitions.PlanFile);
+        string text = File.ReadAllText(path);
+        foreach (string id in new[] { PromptIds.PlanRulesDirection, PromptIds.PlanRulesExact, PromptIds.PlanDiscoveryScope })
+        {
+            int start = text.IndexOf($"[----- {id} -----]", StringComparison.Ordinal);
+            Assert.True(start >= 0, id);
+            int next = text.IndexOf("[-----", start + 1, StringComparison.Ordinal);
+            text = next < 0 ? text[..start] : text[..start] + text[next..];
+        }
+        File.WriteAllText(path, text);
+
+        var catalog = Catalog();
+        var result = catalog.LoadFromUserFolder();
+
+        Assert.False(result.HasProblems);
+        Assert.Equal(
+            new[] { PromptIds.PlanDiscoveryScope, PromptIds.PlanRulesDirection, PromptIds.PlanRulesExact },
+            result.Warnings.Select(w => w.Id).Where(id => id.StartsWith("plan.", StringComparison.Ordinal)).OrderBy(id => id, StringComparer.Ordinal));
+        Assert.Equal(Default(PromptIds.PlanRulesDirection), catalog.Get(PromptIds.PlanRulesDirection));
+        Assert.StartsWith("5. DESIGN, NOT IMPLEMENTATION:", catalog.Get(PromptIds.PlanRulesDirection));
+        Assert.StartsWith("5. SELF-CONTAINED PROMPTS:", catalog.Get(PromptIds.PlanRulesExact));
+        Assert.Contains("never more than 4", catalog.Get(PromptIds.PlanDiscoveryScope));
+    }
+
+    [Fact]
     public void An_id_the_app_no_longer_uses_is_a_warning_and_the_prompts_still_load()
     {
         CopyDefaults();

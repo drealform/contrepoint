@@ -110,26 +110,41 @@ public sealed partial class PlanCoordinator
         ArgumentNullException.ThrowIfNull(plan);
         var runs = await WithGateAsync(async () =>
         {
+            // The active plan's own copy: task states saved since the caller read its copy are kept.
             var current = ActivePlan?.Id == plan.Id ? ActivePlan : plan;
-            var retired = plan with { State = PlanState.Corrected, UpdatedAtUtc = DateTime.UtcNow };
+            var retired = current with { State = PlanState.Corrected, UpdatedAtUtc = DateTime.UtcNow };
             if (replacement != null) await _plans.SavePlansAsync(new[] { replacement, retired }, ct);
             else await _plans.SavePlanAsync(retired, ct);
 
-            if (ActivePlan?.Id == plan.Id) ActivePlan = null;
+            if (ActivePlan?.Id == plan.Id)
+            {
+                ActivePlan = null;
+                _held = null; // a retired plan no longer waits for anything
+            }
+
             _unannounced.Enqueue(retired); // its tab in the task strip stops showing it as a finished plan
-            return Runs(current!.Tasks);
+            return Runs(current.Tasks);
         });
         RemoveSessions(runs);
     }
 
-    /// <summary>The user discards a draft: it stays in history as Discarded, read-only, never approved or resumed.</summary>
+    /// <summary>
+    /// The user discards a draft: it stays in history as Discarded, read-only, never approved or resumed. The draft check
+    /// reads the stored plan under the gate, as <see cref="StartAsync"/> does: the plan may have been approved after the
+    /// caller read its copy. The caller's copy is saved: it carries the user's last edits.
+    /// </summary>
     public Task DiscardDraftAsync(PlanRecord draft, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        if (draft.State != PlanState.Draft) throw new InvalidOperationException($"Plan {draft.Id} is {draft.State}; only a draft can be discarded.");
 
         return WithGateAsync(async () =>
         {
+            var stored = await _plans.GetPlanAsync(draft.Id, ct) ?? draft;
+            if (stored.State != PlanState.Draft || ActivePlan?.Id == draft.Id)
+            {
+                throw new InvalidOperationException($"Plan {draft.Id} is {stored.State}; only a draft can be discarded.");
+            }
+
             var discarded = draft with { State = PlanState.Discarded, UpdatedAtUtc = DateTime.UtcNow };
             await _plans.SavePlanAsync(discarded, ct);
             _unannounced.Enqueue(discarded); // its Plan tab shows it discarded
@@ -236,7 +251,10 @@ public sealed partial class PlanCoordinator
         return refused;
     }
 
-    /// <summary>Approves <paramref name="plan"/>, makes it the active plan and runs its first task.</summary>
+    /// <summary>
+    /// Approves the draft <paramref name="plan"/>, makes it the active plan and runs its first task. Only a draft starts:
+    /// an approved plan goes on with <see cref="ResumeAsync"/>, which keeps its task states.
+    /// </summary>
     public async Task StartAsync(PlanRecord plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -246,6 +264,11 @@ public sealed partial class PlanCoordinator
         await WithGateAsync(async () =>
         {
             var stored = await _plans.GetPlanAsync(plan.Id) ?? plan;
+            if (stored.State != PlanState.Draft && !PlanRunState.IsRetired(stored.State))
+            {
+                throw new InvalidOperationException($"Plan {plan.Id} is {stored.State}; only a draft can be approved.");
+            }
+
             if (!CanStart(stored))
             {
                 throw new InvalidOperationException(PlanRunState.IsRetired(stored.State)
@@ -276,16 +299,25 @@ public sealed partial class PlanCoordinator
     public async Task ResumeAsync(Guid planId)
     {
         await ActivateAsync(planId, continuePastErrors: true);
-        await RunNextAsync();
+        await CheckSettledAsync(runNextAnyway: true); // a restored run's changes may all be final by now
     }
 
     /// <summary>
     /// Makes a saved plan the active one without running anything, so a task action (retry, settle, regenerate, drop)
     /// applies to it first; the action then starts whatever can run. An error hold stays: only Continue goes past it.
+    /// A staged task whose restored run has every change final settles here, as its session's event would have made
+    /// it; the next task still waits for the action.
     /// </summary>
-    public Task ActivateAsync(Guid planId) => ActivateAsync(planId, continuePastErrors: false);
+    public async Task ActivateAsync(Guid planId)
+    {
+        await ActivateAsync(planId, continuePastErrors: false);
+        await SettleReadyAsync();
+    }
 
-    /// <summary>The plan is read under the gate, so a change saved to it meanwhile (e.g. its graph direction) is kept.</summary>
+    /// <summary>
+    /// The plan is read under the gate, so a change saved to it meanwhile (e.g. its graph direction) is kept. Its staged
+    /// runs get their apply blocks (decision 37): a session restored before the plan was active may have none.
+    /// </summary>
     private Task ActivateAsync(Guid planId, bool continuePastErrors) =>
         WithGateAsync(async () =>
         {
@@ -300,11 +332,18 @@ public sealed partial class PlanCoordinator
                 throw new InvalidOperationException($"Plan {ActivePlan?.Id} still has work; finish or cancel it before resuming another plan.");
             }
 
+            // INVARIANT: only a plan that is not the active one has a Generating task left by a crash. The active plan's
+            // Generating task is running now (e.g. started by ReleaseErrorHoldAsync just before Continue): put back to
+            // Pending, its run would be thrown away when it ends. After a restart nothing is active, so crash leftovers
+            // are still reset. (IsRunning is no guard: a run's loop clears it before it records how the run ended.)
+            bool wasActive = ActivePlan?.Id == planId;
+            if (!wasActive) _held = null; // a hold belonged to the plan active before
             await SaveAsync(Map(plan, t =>
             {
-                var task = t.Status == PlanTaskStatus.Generating ? t with { Status = PlanTaskStatus.Pending } : t;
+                var task = t.Status == PlanTaskStatus.Generating && !wasActive ? t with { Status = PlanTaskStatus.Pending } : t;
                 return continuePastErrors ? task with { HoldsForErrors = false } : task;
             }));
+            RefreshApplyBlocks(ActivePlan!);
         });
 
     /// <summary>A follow-up fixed the new errors <paramref name="taskRecordId"/> left: the plan goes on.</summary>

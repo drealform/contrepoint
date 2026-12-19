@@ -5,8 +5,73 @@ What changed in each version of Contrepoint, newest first. The same text is the 
 
 ## 1.0.3
 
+- **Plans read your code first.** Before slicing a goal, the planner reads the few files whose design the plan must
+  fit (at most 4), so the plan follows how the code is built rather than only its names.
+- **Plan tasks are design, not implementation.** A task states what its step adds, where it belongs and what must hold,
+  in a few sentences, and leaves signatures and steps to the run; every task runs with your goal word for word, so it
+  does not repeat it. *Tasks: Exact* in the prompt bar (Plan mode) brings back step-by-step prompts. Each task also
+  says what to check once it is applied, and the task editor shows the planner's id for it (`t1`, `t2`).
+- **Every file type is visible to the model.** The outline lists files of any type (Avalonia `.axaml`, Razor, Vue,
+  Svelte, Kotlin, Swift and more), recognises UI markup by its content, and folds a folder of more than 500 non-code
+  files into one line; *Fold Folders Over N Path-Only Files* (Settings → Workspace) changes the number per workspace.
+  A plan no longer calls an existing file "a wrong path".
+- **Scope picker shows the outline size** for the chosen scopes, before you send.
+- **One editor host for every editor.** VS Code, Visual Studio and Neovim are now thin plugins: the app reads your
+  workspace, finds where a change goes, applies it and checks it, the same way in every editor. What only VS Code did
+  before now works in all three: pasted code gets its indentation back, the check that the language server loaded
+  every project, markup reference rules, the repository opt-in and the notice that offers a `CONTREPOINT.md`. The app
+  also builds the outline in the background as soon as it attaches to an editor, so the first task finds it ready, and
+  checks an armed change's target once you pause typing (0.4 s) rather than on every key.
+- **VS Code:** the extension connects to the app at start and while a folder is open; under Remote - WSL the Windows
+  app connects to it. The whitespace paste fix, Save and Mark Change Applied (Ctrl+Alt+S), the multi-file commit diff,
+  the Linux window raise and the startup warm-up (`wb.warmupOnStartup`: language servers are asked for the code
+  files' symbols, so a cold C# server is ready for the first outline) stay. Gone: the `ws.*` commands, the settings'
+  old names, *Close App and Stop Listener* (now *Close App*) and *Reset Repository Knowledge Choice* (now *Reset
+  Repository Choice* in the app's Settings → Workspace).
+- **Visual Studio:** the extension is 0.29 MB instead of 2.15 MB. Knowledge files and switching solutions work as
+  before, and closing the solution leaves the app.
+- **Closing a folder is no lost connection.** When you close the folder or the window, or Neovim exits or runs
+  `:Contrepoint disconnect`, the editor tells the app it is leaving: no *Connection lost*, the same folder connects
+  again without a question, and another folder asks first. Only an editor that crashes or is killed still shows
+  *Connection lost*. A question still open for a window that has closed no longer connects to it.
+- **Questions with more than two answers reach every editor** (a picker in Neovim, buttons in VS Code and Visual
+  Studio), and **"Open repository root" is back** in the question about a folder inside a larger repository: VS Code
+  and Visual Studio open the root as a folder, Neovim `:cd`s into it, and the app reconnects to it.
+- **Every editor on Windows checks the app's pipe is the app's:** the app writes a fresh token to a file only its user
+  can read and sends it in its hello; VS Code, Visual Studio and Neovim answer only a hello that carries it, so a pipe
+  another user's program created under the app's name is closed before the editor says anything about its workspace.
+  An editor plugin of this version does not answer an older app (no token): it says once to update or restart the
+  Contrepoint app, and connects as soon as an app of this version runs.
+- **One app folder for every editor.** VS Code, Visual Studio and Neovim install the app in one shared folder and
+  reuse each other's download; versions no editor started for 30 days are removed.
 - **Neovim support is in beta.** contrepoint.nvim is used daily on Windows and from WSL, and checked by CI only on
   Linux and macOS; the README, the manual and the plugin say so.
+  - **0.1.2:** paths through a symlinked folder resolve the way Neovim names buffers, on Linux and macOS (macOS keeps
+    its temp folder behind `/var` → `/private/var`), so a file the app opened, edited or asked about is found there.
+  - **0.1.3:** the error check waits 0.3 s instead of 2 s for a file no language server or linter serves; on Windows
+    the plugin checks the app's pipe token (`pipe_token_dir` for an app on its own profile); leaving a folder or
+    quitting tells the app (no *Connection lost*); `term://` buffers are never treated as files; a buffer opened only
+    for its symbols skips the swap-file prompt.
+- **A file created again over its old tab shows the new text.** When a file is deleted on disk while its tab stays open
+  (a git reset, say) and a change then creates it, the editor closes that tab and opens the new file, instead of
+  keeping the old text in the tab, where a later Save All wrote it over the new file. A tab with unsaved changes is
+  never closed: the change is refused and says so. In VS Code, Visual Studio and Neovim.
+- **A change whose anchor matches several places is refused** instead of being placed at the first one, and the
+  message names the lines. Inspection Focus's new **Copy code** (`C`) copies the change, to paste it where it goes
+  yourself and then **Mark done** (`M`). Peek on an applied change shows where its code now is.
+- **Indentation is not an edit.** A change is no longer refused as a conflict because your editor re-indented its line
+  (Visual Studio does on paste), except in files where indentation matters (Python, YAML, makefiles).
+- **After an apply, the next change waits for you.** It is shown but not armed, so the editor's selection and your
+  clipboard change only when you press `Space`. *Arm the Next Change at Once* (Settings → General) brings back the old
+  behaviour.
+- **Usages Unavailable** offers *Don't ask again for this workspace* with *Run without usages*; Settings → Workspace
+  asks again. Its advice names the fix for VS Code and for Visual Studio (unloaded projects, missing workloads).
+- **Faster usage lookups:** a lookup takes at most 8 s and says which names it could not finish; in Visual Studio,
+  members generated by source generators (`[ObservableProperty]`, `[RelayCommand]`) no longer wait out that time.
+- **Quick Add** offers Gemini Helium (`gemini-helium`), which replaced Hydrogen in the Gemini API.
+- **Smaller fixes:** plan task titles wrap on the graph (cross-platform app); the task editor is better spaced and
+  says what Run earlier / Run later do; build times show in UTC; closing the app no longer logs a thread
+  error; a new plan is not shaped by an earlier draft in the session.
 
 ## 1.0.2
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using WonderBuild.Hands.Host;
+using WonderBuild.Hands.Host.Editor;
 using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Rpc;
 using WonderBuild.Hands.Host.Workspace;
@@ -197,6 +198,45 @@ public sealed class ArchCallEdgesTests : IDisposable
         Assert.Equal("OrderService.ValidateAsync", edges[1].GetProperty("callerSymbol").GetString());
         Assert.Equal("LocalCache.Clear", edges[1].GetProperty("targetSymbol").GetString());
         Assert.Equal(6, edges[1].GetProperty("line").GetInt32());
+    }
+
+    /// <summary>
+    /// An editor answer 100,000 symbols deep (each walk of it recursed, ending the process in a StackOverflowException) is
+    /// cut where the host reads it (SymbolMap.Capped); the call edges are still found.
+    /// </summary>
+    [Fact]
+    public async Task GetSymbolCallEdges_ADeepEditorSymbolTreeIsCutWhereItIsRead()
+    {
+        string svc = _editor.Write("src/Svc.cs",
+            "class Svc\n" +
+            "{\n" +
+            "    public void Run() { }\n" +
+            "    public void Caller()\n" +
+            "    {\n" +
+            "        Run();\n" +
+            "    }\n" +
+            "}\n");
+        static TextRange Lines(int first, int last) => new(new TextPosition(first, 0), new TextPosition(last, 1));
+        IReadOnlyList<DocumentSymbol> deep = [];
+        for (int level = 100_000; level > 0; level--) deep = [new DocumentSymbol($"Inner{level}", "", 5, Lines(3, 6), Lines(3, 3), deep)];
+        _editor.Symbols[svc] =
+        [
+            new DocumentSymbol("Svc", "", 4, Lines(0, 7), Lines(0, 0),
+            [
+                new DocumentSymbol("Run", "", 5, Lines(2, 2), Lines(2, 2), []),
+                new DocumentSymbol("Caller", "", 5, Lines(3, 6), Lines(3, 3), deep),
+            ]),
+        ];
+        _editor.SetFileReferences(svc, "Svc.Run", new ReferenceSite(svc, 5));
+
+        var json = await ResultAsync("workspace/getSymbolCallEdges", new
+        {
+            targets = new[] { new { filePath = "src/Svc.cs", symbolPath = "Svc.Run" } },
+            maxReferencesPerTarget = 20
+        });
+
+        Assert.Empty(Unresolved(json));
+        Assert.Single(Edges(json));
     }
 
     [Fact]

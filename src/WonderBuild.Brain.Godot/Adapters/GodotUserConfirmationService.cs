@@ -15,6 +15,7 @@ public sealed class GodotUserConfirmationService : IUserConfirmationService
     private readonly IUiDispatcher _dispatcher;
     private Func<string, string, CancellationToken, Task<bool>>? _dialogHandler;
     private Func<string, string, IReadOnlyList<string>, CancellationToken, Task<int>>? _choiceHandler;
+    private Func<string, string, IReadOnlyList<string>, string, CancellationToken, Task<(int, bool)>>? _choiceWithCheckHandler;
 
     public GodotUserConfirmationService(IUiDispatcher dispatcher)
     {
@@ -39,6 +40,12 @@ public sealed class GodotUserConfirmationService : IUserConfirmationService
     public void UnregisterChoiceHandler()
     {
         _choiceHandler = null;
+        _choiceWithCheckHandler = null;
+    }
+
+    public void RegisterChoiceWithCheckHandler(Func<string, string, IReadOnlyList<string>, string, CancellationToken, Task<(int, bool)>> handler)
+    {
+        _choiceWithCheckHandler = handler ?? throw new ArgumentNullException(nameof(handler));
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, CancellationToken ct = default)
@@ -74,6 +81,26 @@ public sealed class GodotUserConfirmationService : IUserConfirmationService
         await _dispatcher.InvokeAsync(() =>
         {
             dialogTask = handler(title, message, choices, ct);
+        });
+
+        return await (dialogTask ?? throw new InvalidOperationException("The choice dialog did not start."));
+    }
+
+    /// <summary>The choice with its checkbox; without a checkbox dialog registered, asked as a plain choice (never ticked).</summary>
+    public async Task<(int Choice, bool Checked)> ChooseWithCheckAsync(
+        string title, string message, IReadOnlyList<string> choices, string checkLabel, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(choices);
+        ArgumentNullException.ThrowIfNull(checkLabel);
+        if (choices.Count == 0) throw new ArgumentException("A choice dialog needs at least one choice.", nameof(choices));
+        if (_choiceWithCheckHandler is not { } handler) return (await ChooseAsync(title, message, choices, ct), false);
+
+        Task<(int, bool)>? dialogTask = null;
+        await _dispatcher.InvokeAsync(() =>
+        {
+            dialogTask = handler(title, message, choices, checkLabel, ct);
         });
 
         return await (dialogTask ?? throw new InvalidOperationException("The choice dialog did not start."));

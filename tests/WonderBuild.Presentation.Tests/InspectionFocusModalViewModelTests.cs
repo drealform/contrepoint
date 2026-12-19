@@ -163,7 +163,7 @@ public sealed class InspectionFocusModalViewModelTests
         var (coord, modal, _) = CreateTestContext();
         var vertex = new MutationVertex { Id = "m1", TargetSymbol = "Target", ReplacementCode = "code();" };
         Enqueue(coord, vertex);
-        Assert.Equal(TimeSpan.FromSeconds(2.5), modal.AllDoneAutoClose);
+        Assert.Equal(TimeSpan.FromSeconds(3), modal.AllDoneAutoClose);
         modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(30);
 
         modal.EnterFocusModeFor(vertex);
@@ -373,7 +373,7 @@ public sealed class InspectionFocusModalViewModelTests
         var (sp, coord, _, modal) = CreatePlanContext();
         var router = sp.GetRequiredService<IUserIntentRouter>();
         var run1 = Guid.NewGuid();
-        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1 };
+        var task1 = new FakePlanTask(1, "Task 1") { IsActive = true, TaskRecordId = run1, Check = " Run the app: the A tab opens. " };
         var task2 = new FakePlanTask(2, "Use it", task1.Id);
         var target1 = coord.BeginRun(run1, task1.Id, inOwnSession: false);
         target1.AcceptPayload(Outline("m1", "src/A.cs"));
@@ -398,6 +398,8 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.Equal("✓ Task 1/2 done", modal.AllDoneText);
         Assert.Equal("1 applied · 1 file", modal.AllDoneSummary);
         Assert.Equal("Next: 2. Use it", modal.AllDoneNextText);
+        Assert.Equal("Check: Run the app: the A tab opens.", modal.AllDoneCheckText); // what to try now that it is applied
+        Assert.True(modal.HasAllDoneCheck);
         Assert.False(modal.IsPlanDone);
 
         task1.IsActive = false;
@@ -692,12 +694,49 @@ public sealed class InspectionFocusModalViewModelTests
 
         await ((AsyncRelayCommand)modal.PeekInEditorCommand).ExecuteAsync();
 
-        Assert.Equal(1, fakeDispatcher.PeekInEditorCallCount);
-        Assert.Equal("src/Foo.cs", fakeDispatcher.LastPeekedFilePath);
-        Assert.Equal("Foo", fakeDispatcher.LastPeekedSymbol);
-        Assert.Equal("void Foo()", fakeDispatcher.LastPeekedAnchor);
+        // An applied change is peeked where its applied code is: its anchor is no longer in the file.
+        Assert.Equal(0, fakeDispatcher.PeekInEditorCallCount);
+        Assert.Equal(1, fakeDispatcher.ShowAppliedCallCount);
+        Assert.Equal("src/Foo.cs", fakeDispatcher.LastShownFilePath);
+        Assert.Equal("void Foo() { }", fakeDispatcher.LastShownAppliedCode);
         Assert.Null(coord.WorkflowEngine!.CurrentlyArmedItem);
         Assert.Equal(MutationState.Applied, vertex.State);
+    }
+
+    [Fact]
+    public async Task CopyCode_CopiesTheNewCodeWithoutArming_AndSaysWhatToDoNext()
+    {
+        var sp = PresentationHost.Create();
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            new StagingSessions(new TaskStagingSessionFactory(dispatcher)),
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
+            stagingDispatcher: dispatcher);
+        using var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        var clipboard = (DummyClipboardService)sp.GetRequiredService<IClipboardService>();
+        var refused = new MutationVertex { Id = "m1", FilePath = "Views/BoardPage.xaml", TargetSymbol = "MenuFlyout", Action = MutationAction.InsertBefore, SearchAnchor = "<MenuFlyoutSeparator />", ReplacementCode = "<MenuFlyoutItem Text=\"Move\" />" };
+        var delete = new MutationVertex { Id = "m2", FilePath = "Old.cs", TargetSymbol = "Old.cs", Action = MutationAction.DeleteFile };
+        Enqueue(coord, refused);
+        Enqueue(coord, delete);
+
+        modal.EnterFocusModeFor(refused);
+        Assert.True(modal.CopyCodeCommand.CanExecute(null));
+        await ((AsyncRelayCommand)modal.CopyCodeCommand).ExecuteAsync();
+
+        Assert.Equal("<MenuFlyoutItem Text=\"Move\" />", clipboard.LastCopiedText);
+        Assert.Null(coord.WorkflowEngine!.CurrentlyArmedItem); // copied, not armed
+        Assert.Equal(InspectionFocusModalViewModel.CopiedHint, modal.CopyCodeHint);
+        Assert.Contains("Mark Done (M)", modal.CopyCodeHint);
+
+        modal.EnterFocusModeFor(delete);
+        Assert.Null(modal.CopyCodeHint); // the hint was about the other change
+        Assert.False(modal.CopyCodeCommand.CanExecute(null)); // a delete has no code to paste
     }
 
     private static (StagingAreaCoordinatorViewModel Coord, InspectionFocusModalViewModel Modal, FakeMutationStagingDispatcher Dispatcher) CreateApplyContext(
@@ -954,6 +993,7 @@ public sealed class InspectionFocusModalViewModelTests
         public Guid? TaskRecordId { get; init; }
         public bool IsActive { get; set; }
         public bool HasSettledRun { get; set; }
+        public string? Check { get; init; }
         public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
     }
 }

@@ -94,6 +94,8 @@ public sealed partial class PromptPipelineCoordinator
             // A Plan prompt's id is chosen up front, so the planning call's history record already names its plan.
             PlanId = planTask?.PlanId ?? (planTask == null && (revision != null || typed == PromptType.Plan) ? Guid.NewGuid() : null),
             PlanRevision = revision,
+            // A re-plan writes its tasks the way its plan did; a plan from before the choice existed takes the prompt bar's.
+            PlanTaskPromptStyle = revision?.TaskPromptStyle ?? _agentConfig.SelectedPlanTaskPromptStyle,
             ConfirmLargeOutline = planTask?.ConfirmLargeOutline,
             PredecessorSymbols = planTask?.PredecessorSymbols,
             ActiveScopePatterns = scopePatterns,
@@ -182,7 +184,8 @@ public sealed partial class PromptPipelineCoordinator
             ListsProblems: context.ListsProblems,
             ArchSelection: context.ArchSelection,
             UseCraftStub: context.UseCraftStub,
-            ResolveUsageGap: ResolveUsageGapAsync);
+            ResolveUsageGap: ResolveUsageGapAsync,
+            PlanTaskPromptStyle: context.PlanTaskPromptStyle);
 
         var outcome = await _runner.RunAsync(request, async progress =>
         {
@@ -232,14 +235,34 @@ public sealed partial class PromptPipelineCoordinator
     {
         if (BrainLaunchOptions.Current.IsUnattended) return UsageGapChoice.Cancel;
         if (_confirmationService == null) return UsageGapChoice.ContinueWithout;
-        int choice = await _confirmationService.ChooseAsync(UsagesUnavailableTitle, UsageGapMessage(gap), UsageGapChoices, ct);
-        return choice switch
+
+        string? root = _peripheralSync.WorkspaceRootPath;
+        if (_usageGapPreferences != null && await _usageGapPreferences.IsSkippedAsync(root, gap.UnloadedProjects, ct))
+        {
+            _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] Usages of {string.Join(", ", gap.Symbols)} unavailable ({gap.Reason}); "
+                + "run without them, as chosen for this workspace (Settings > Workspace asks again).");
+            return UsageGapChoice.ContinueWithout;
+        }
+
+        // The box is offered only with named projects: they are what is remembered, so a project that breaks later asks.
+        bool offer = _usageGapPreferences is { CanRemember: true } && gap.UnloadedProjects.Count > 0
+            && WonderBuild.Core.Ipc.WorkspaceInfoPayload.ComputeWorkspaceKey(root) != null;
+        var (choice, dontAsk) = offer
+            ? await _confirmationService.ChooseWithCheckAsync(UsagesUnavailableTitle, UsageGapMessage(gap), UsageGapChoices, UsageGapDontAskLabel, ct)
+            : (await _confirmationService.ChooseAsync(UsagesUnavailableTitle, UsageGapMessage(gap), UsageGapChoices, ct), false);
+        var answer = choice switch
         {
             0 => UsageGapChoice.Retry,
             1 => UsageGapChoice.ContinueWithout,
             _ => UsageGapChoice.Cancel
         };
+        // Remembered only with "Run without usages": that is the answer given from then on.
+        if (dontAsk && answer == UsageGapChoice.ContinueWithout) await _usageGapPreferences!.SkipAsync(root, gap.UnloadedProjects, ct);
+        return answer;
     }
+
+    /// <summary>The checkbox on Usages Unavailable; it takes effect with "Run without usages".</summary>
+    public const string UsageGapDontAskLabel = "Don't ask again for this workspace (with Run without usages)";
 
     internal static string UsageGapMessage(UsageGap gap)
     {
@@ -250,7 +273,8 @@ public sealed partial class PromptPipelineCoordinator
               + (gap.UnloadedProjects.Count > shown ? $" and {gap.UnloadedProjects.Count - shown} more" : string.Empty) + ".";
         return $"This task needs the usages of {string.Join(", ", gap.Symbols)}, but {gap.Reason}, so they could not be looked up.{projects}\n\n"
             + "Planned without them, the change can miss callers and tests and break the build.\n\n"
-            + "Retry once the editor has loaded the projects (check the C# output and C# Doctor; an outdated .NET SDK is a common cause), "
+            + "Retry once the editor has loaded the projects (VS Code: the C# output and C# Doctor, an outdated .NET SDK is a common "
+            + "cause; Visual Studio: unloaded projects in Solution Explorer, often a missing workload such as .NET MAUI or Android), "
             + "run without the usages, or cancel.";
     }
 

@@ -6,6 +6,7 @@ using Godot;
 using WonderBuild.Brain.Godot.Common;
 using WonderBuild.Brain.Godot.Effects;
 using WonderBuild.Brain.Godot.Themes;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Llm;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.ViewModels;
@@ -46,6 +47,7 @@ public partial class PromptBarViewNode
 
         bool canConfigure = _viewModel.CanConfigurePrompt;
         _askContextDirty = true;
+        _planTaskStyleDirty = true;
         _craftStubDirty = true;
         _openFileBtn.Visible = _viewModel.HasOpenEditorFile;
         _openFileDivider.Visible = _viewModel.HasOpenEditorFile;
@@ -123,6 +125,7 @@ public partial class PromptBarViewNode
     {
         if (_agentConfig == null) return;
         _askContextDirty = true;
+        _planTaskStyleDirty = true;
         _craftStubDirty = true;
 
         PromptType mode = _agentConfig.SelectedPromptType;
@@ -162,6 +165,52 @@ public partial class PromptBarViewNode
             _craftStubDirty = false;
             ApplyCraftStubState();
         }
+
+        if (_planTaskStyleDirty)
+        {
+            _planTaskStyleDirty = false;
+            ApplyPlanTaskStyleState();
+        }
+    }
+
+    /// <summary>"Tasks: Direction | Exact": shown in Plan only.</summary>
+    private void ApplyPlanTaskStyleState()
+    {
+        if (_agentConfig == null || _viewModel == null)
+        {
+            _planTaskStyleChip.Visible = false;
+            return;
+        }
+
+        IReadOnlyList<PlanTaskPromptStyleOption> options = _agentConfig.PlanTaskPromptStyleOptions;
+        if (_planTaskStyleOption.ItemCount != options.Count)
+        {
+            _planTaskStyleOption.Clear();
+            for (int i = 0; i < options.Count; i++)
+            {
+                _planTaskStyleOption.AddItem(options[i].Title, (int)options[i].Style);
+                _planTaskStyleOption.SetItemTooltip(i, options[i].Description);
+            }
+        }
+
+        int selected = _planTaskStyleOption.GetItemIndex((int)_agentConfig.SelectedPlanTaskPromptStyle);
+        if (_planTaskStyleOption.Selected != selected) _planTaskStyleOption.Select(selected);
+
+        _planTaskStyleChip.Visible = _agentConfig.SelectedPromptType == PromptType.Plan;
+        _planTaskStyleOption.Disabled = !_viewModel.CanConfigurePrompt;
+        _planTaskStyleOption.TooltipText = _agentConfig.PlanTaskPromptStyleToolTip;
+        _planTaskStyleLabel.TooltipText = _agentConfig.PlanTaskPromptStyleToolTip;
+    }
+
+    private void OnPlanTaskStyleItemSelected(long index)
+    {
+        if (_agentConfig == null || _viewModel is not { CanConfigurePrompt: true })
+        {
+            _planTaskStyleDirty = true;
+            return;
+        }
+
+        _agentConfig.SelectedPlanTaskPromptStyle = (PlanTaskPromptStyle)_planTaskStyleOption.GetItemId((int)index);
     }
 
     private void ApplyCraftStubState()
@@ -227,6 +276,7 @@ public partial class PromptBarViewNode
         if (_agentConfig == null || _viewModel is not { CanConfigurePrompt: true })
         {
             _askContextDirty = true;
+            _planTaskStyleDirty = true;
             return;
         }
 
@@ -263,7 +313,7 @@ public partial class PromptBarViewNode
         // Quick mode changes how the run behaves, so it is named in words (amber) rather than by a sign; "Scope:" says the rest.
         _scopeButtonContent.SetLeadText(_agentConfig.IsQuickMode ? QuickChipLead : string.Empty);
         _scopeButtonContent.SetText($"{Truncate(display, ScopeMaxChars)} ▾");
-        _scopeMenuButton.TooltipText = display + "\n" + _agentConfig.RunScopePreviewText;
+        _scopeMenuButton.TooltipText = display + "\n" + _agentConfig.RunScopeToolTip;
         _scopeMenuButton.AccessibilityName = _agentConfig.IsQuickMode ? $"{display}, Quick mode on" : display;
     }
 

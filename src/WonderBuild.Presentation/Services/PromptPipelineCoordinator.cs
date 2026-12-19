@@ -42,6 +42,7 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
     private readonly ITaskbarAttention? _taskbarAttention;
     private readonly IDesktopNotificationService? _desktopNotifications;
     private readonly SessionSwitchState? _switchState;
+    private readonly UsageGapPreferences? _usageGapPreferences;
     private readonly IUserSettingsSource _settings;
 
     /// <summary>How long a run waits for a session switch before it is refused; it never starts during a switch.</summary>
@@ -123,9 +124,11 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         ICueSoundPlayer? cueSounds = null,
         ITaskbarAttention? taskbarAttention = null,
         IDesktopNotificationService? desktopNotifications = null,
-        SessionSwitchState? switchState = null)
+        SessionSwitchState? switchState = null,
+        UsageGapPreferences? usageGapPreferences = null)
     {
         _switchState = switchState;
+        _usageGapPreferences = usageGapPreferences;
         _problemsTracker = problemsTracker;
         _cueSounds = cueSounds;
         _taskbarAttention = taskbarAttention;
@@ -152,8 +155,18 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         RefreshAskContextAvailability();
     }
 
-    /// <summary>The selected session's graph or changes changed (a run started, a task restored, the area cleared).</summary>
-    private void OnSelectedStagingChanged() => RaiseHydrationChanged();
+    /// <summary>
+    /// The selected session's graph or changes changed (a run started, a task restored, the area cleared, a change
+    /// armed, applied or discarded). A plan task held by an armed change may start once none is armed.
+    /// </summary>
+    private void OnSelectedStagingChanged()
+    {
+        RaiseHydrationChanged();
+        if (Volatile.Read(ref _planTaskHeld) == 1 && !_staging.HasArmedMutations && Interlocked.Exchange(ref _planTaskHeld, 0) == 1)
+        {
+            PlanTaskHoldReleased?.Invoke();
+        }
+    }
 
     private void OnPeripheralPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {

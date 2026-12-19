@@ -87,6 +87,62 @@ public sealed class WorkspaceSymbolFormatterTests
     }
 
     [Fact]
+    public void FormatOutlines_ListsPathOnlyFilesByFolderAndCollapsedFoldersOnOneLine()
+    {
+        var outlines = new List<FileSymbolOutline>
+        {
+            new(@"C:\Ws\src\App.cs", new List<OutlineSymbol> { new("App", "class", 1, 5) })
+        };
+        string[] listed = { @"C:\Ws\src\appsettings.json", @"C:\Ws\README.md", @"C:\Ws\src\App.csproj" };
+        var collapsed = new List<CollapsedFolderSummary>
+        {
+            new(@"C:\Ws\Assets\Images", 1240, new List<FileExtensionCount>
+            {
+                new(".png", 1180), new(".svg", 50), new(".jpg", 5), new(".gif", 3), new("", 1), new(".txt", 1)
+            })
+        };
+
+        string text = WorkspaceSymbolFormatter.FormatOutlines(outlines, Header, "C:/Ws", null, AstDetailLevel.Discovery, listed, collapsed);
+
+        Assert.Equal(string.Join(Environment.NewLine,
+            Header,
+            WorkspaceSymbolFormatter.OutlineLegend,
+            "[src/App.cs]",
+            "  class App",
+            WorkspaceSymbolFormatter.ListedFilesHeading,
+            ".: README.md",
+            "Assets/Images/ · 1,240 files (.png 1,180, .svg 50, .jpg 5, .gif 3, other 2), not listed",
+            "src: App.csproj, appsettings.json",
+            new string('=', Header.Length)), text);
+    }
+
+    [Fact]
+    public void FormatOutlines_WithOnlyListedFiles_RendersThemAndACollapsedWorkspaceFolderAsDot()
+    {
+        var collapsed = new[] { new CollapsedFolderSummary("C:/Ws", 612, new[] { new FileExtensionCount(".md", 612) }) };
+
+        string text = WorkspaceSymbolFormatter.FormatOutlines(new List<FileSymbolOutline>(), string.Empty, "C:/Ws", null, AstDetailLevel.Discovery, null, collapsed);
+
+        Assert.Equal(WorkspaceSymbolFormatter.ListedFilesHeading + Environment.NewLine + "./ · 612 files (.md 612), not listed" + Environment.NewLine, text);
+    }
+
+    [Fact]
+    public void FormatOutlines_InTwoWorkspaceFolders_AddsTheCountsOfSameNamedCollapsedFolders()
+    {
+        var collapsed = new[]
+        {
+            new CollapsedFolderSummary("C:/A/Assets", 600, new[] { new FileExtensionCount(".png", 550), new FileExtensionCount(".svg", 50) }),
+            new CollapsedFolderSummary("C:/B/Assets", 700, new[] { new FileExtensionCount(".svg", 600), new FileExtensionCount(".png", 100) }),
+        };
+
+        string text = WorkspaceSymbolFormatter.FormatOutlines(
+            new List<FileSymbolOutline>(), string.Empty, null, new[] { "C:/A", "C:/B" }, AstDetailLevel.Discovery, null, collapsed);
+
+        Assert.Equal(WorkspaceSymbolFormatter.ListedFilesHeading + Environment.NewLine
+            + "Assets/ · 1,300 files (.png 650, .svg 650), not listed" + Environment.NewLine, text);
+    }
+
+    [Fact]
     public void FormatOutlines_EmptyInput_ReturnsEmptyString()
     {
         Assert.Equal(string.Empty, WorkspaceSymbolFormatter.FormatOutlines(new List<FileSymbolOutline>(), Header));

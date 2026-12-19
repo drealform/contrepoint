@@ -71,6 +71,9 @@ $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $scratch = Join-Path $ScratchRoot "wb-conformance-nvim-$id"
 $workspace = Join-Path $scratch 'workspace'
 $discovery = Join-Path $scratch 'discovery'
+# The host writes the editor pipe's token file in this profile, as the app does; the plugin reads it (pipe_token_dir).
+$profileRoot = Join-Path $scratch 'brain-profile'
+$pipeTokenDir = (Join-Path $profileRoot 'Contrepoint\pipe') -replace '\\', '/'
 $pipe = "WonderBuildConformance-nvim-$id"
 $editorPipe = "ContrepointEditor-conformance-$id"
 New-Item -ItemType Directory -Force $workspace, $discovery | Out-Null
@@ -89,9 +92,9 @@ vim.opt.rtp:prepend('$plugin')
 vim.o.swapfile = false
 vim.o.shadafile = 'NONE'
 vim.o.hidden = true
-require('contrepoint').setup({ wsl = 'off', pipe_name = '$editorPipe', auto_connect = true, reconnect_interval_ms = 500, start_app = false, set_title = false })
+require('contrepoint').setup({ wsl = 'off', pipe_name = '$editorPipe', pipe_token_dir = '$pipeTokenDir', auto_connect = true, reconnect_interval_ms = 500, start_app = false, set_title = false })
 "@ | Set-Content -Path $init -Encoding ascii
-    $hostArgs += '--editor-pipe', $editorPipe
+    $hostArgs += '--editor-pipe', $editorPipe, '--profile-root', "`"$profileRoot`""
 }
 else {
     $wslPlugin = ConvertTo-WslPath $PluginPath

@@ -3,6 +3,8 @@ using WonderBuild.Core.Plans;
 using WonderBuild.Core.Orchestration.Schemas;
 using WonderBuild.Core.Orchestration.Tasks;
 using WonderBuild.Presentation.Services;
+using WonderBuild.Presentation.Staging.Services;
+using WonderBuild.Presentation.ViewModels.Components;
 
 namespace WonderBuild.Presentation.Tests.Services;
 
@@ -1005,10 +1007,11 @@ public sealed class PlanCoordinatorTests : IDisposable
     {
         var first = Task(0, "first");
         var challenges = new[] { new PlanRootChallenge("Risk", "Keep it thread-safe.", "Major", PassToTasks: true) };
-        string task = PlanTaskPrompt.Compose("first", challenges);
+        var plan = Plan(first) with { Challenges = challenges };
+        string task = PlanTaskPrompt.Compose("first", challenges, goal: plan.Goal);
         _delta.Returns = (_, t) => t.Id == first.Id ? "PREDECESSOR CHANGES" : null;
         _executor.Stages(task + "\n\nPREDECESSOR CHANGES", "src/A.cs");
-        await _plans.StartAsync(Plan(first) with { Challenges = challenges });
+        await _plans.StartAsync(plan);
 
         await _plans.ReviseStagedRunAsync(_executor.TaskIds.Single(), "Use a lock.");
 
@@ -1481,6 +1484,247 @@ public sealed class PlanCoordinatorTests : IDisposable
     }
 
     /// <summary>The completion hook's calls (each task and the status it entered), answered by the real drift check.</summary>
+    // --- Fixes from the plan-coordinator review (2026-12-19) ---
+
+    [Theory]
+    [InlineData(MutationLifecycleState.Applied)]
+    [InlineData(MutationLifecycleState.Discarded)]
+    public async Task A_task_waits_while_a_change_is_armed_in_the_session_it_would_take_over_and_starts_once_it_ends(MutationLifecycleState end)
+    {
+        var only = Task(0, "only");
+        _engine.Load("src/Typed.cs"); // a typed prompt's change, armed in the selected session
+        _engine.Set(0, MutationLifecycleState.Armed);
+
+        await _plans.StartAsync(Plan(only));
+
+        Assert.Empty(_executor.Ran); // the selected session is not cleared from under the armed change
+        Assert.Equal(PlanTaskStatus.Pending, Current(only).Status);
+        Assert.Equal(PlanCoordinator.ArmedChangeHoldReason, _plans.StartHeldReason(_plans.ActivePlan!.Id));
+
+        _engine.Set(0, end);
+        await Idle();
+
+        Assert.Equal(new[] { "only" }, _executor.Ran);
+        Assert.Null(_plans.StartHeldReason(_plans.ActivePlan!.Id));
+    }
+
+    [Fact]
+    public async Task A_start_refused_by_a_change_armed_and_ended_in_the_meantime_is_tried_again()
+    {
+        var only = Task(0, "only");
+        _engine.Load("src/Typed.cs");
+        _executor.RefuseNextStart = () =>
+        {
+            _engine.Set(0, MutationLifecycleState.Armed);     // armed after the plan decided to start the task
+            _engine.Set(0, MutationLifecycleState.Discarded); // and ended before the refusal is recorded
+            return true;
+        };
+
+        await _plans.StartAsync(Plan(only));
+        await Idle();
+
+        Assert.Equal(new[] { "only" }, _executor.Ran);
+        Assert.Null(_plans.StartHeldReason(_plans.ActivePlan!.Id));
+    }
+
+    [Fact]
+    public async Task The_arming_HUD_says_the_plan_waits_while_its_change_is_armed()
+    {
+        using var hud = new ActiveArmingHudViewModel(
+            new MutationWorkflowEngine(new FakeMutationStagingDispatcher()), new ImmediateUiDispatcher(), TestSettings.NewManager(), plans: _plans);
+        var only = Task(0, "only");
+        _engine.Load("src/Typed.cs");
+        _engine.Set(0, MutationLifecycleState.Armed);
+
+        await _plans.StartAsync(Plan(only));
+
+        Assert.True(hud.HasPlanWaiting);
+        Assert.Equal(ActiveArmingHudViewModel.PlanWaitingMessage, hud.PlanWaitingText);
+
+        _engine.Set(0, MutationLifecycleState.Applied);
+        await Idle();
+
+        Assert.False(hud.HasPlanWaiting);
+    }
+
+    [Fact]
+    public async Task Continue_right_after_a_run_started_on_the_active_plan_keeps_that_run()
+    {
+        var only = Task(0, "only");
+        var (generating, release) = _executor.HoldsUntilReleased("only");
+        var started = _plans.StartAsync(Plan(only));
+        await generating.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await _plans.ResumeAsync(_plans.ActivePlan!.Id); // a Generating task of the active plan is running, not left by a crash
+
+        Assert.Equal(PlanTaskStatus.Generating, Current(only).Status);
+        release.SetResult();
+        await started.WaitAsync(TimeSpan.FromSeconds(5));
+        await Idle();
+
+        Assert.Equal(new[] { "only" }, _executor.Ran);
+        Assert.Equal(PlanTaskStatus.Applied, Current(only).Status); // its run was recorded, not thrown away
+    }
+
+    [Fact]
+    public async Task After_a_restart_a_restored_dependent_run_may_not_apply_until_the_task_it_needs_is_applied()
+    {
+        var aRun = Guid.NewGuid();
+        var bRun = Guid.NewGuid();
+        var a = Task(0, "A") with { Status = PlanTaskStatus.Staged, TaskRecordId = aRun };
+        var b = Task(1, "B", a) with { Status = PlanTaskStatus.Staged, TaskRecordId = bRun };
+        var saved = Plan(a, b) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+        await _store.SaveTaskAsync(new TaskRecord() with { Id = bRun, SessionId = _session, PlanId = saved.Id });
+        _executor.HasRun(bRun, "src/B.cs");
+
+        _executor.ShowRun(bRun); // history restores B's run; no plan is active yet
+        await Idle();
+
+        Assert.Null(_plans.ActivePlan);
+        Assert.NotNull(_executor.ApplyBlocks[bRun]);
+
+        await _plans.ActivateAsync(saved.Id);
+        await _plans.SettleTaskAsync(a.Id, applied: true);
+
+        Assert.Null(_executor.ApplyBlocks[bRun]);
+    }
+
+    [Fact]
+    public async Task Activating_a_saved_plan_blocks_a_dependent_run_restored_before_it()
+    {
+        var aRun = Guid.NewGuid();
+        var bRun = Guid.NewGuid();
+        var a = Task(0, "A") with { Status = PlanTaskStatus.Staged, TaskRecordId = aRun };
+        var b = Task(1, "B", a) with { Status = PlanTaskStatus.Staged, TaskRecordId = bRun };
+        var saved = Plan(a, b) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+        _executor.HasRun(bRun, "src/B.cs");
+        _executor.ShowRun(bRun); // no history record names its plan here: the restore alone cannot block it
+        await Idle();
+        Assert.False(_executor.ApplyBlocks.ContainsKey(bRun));
+
+        await _plans.ActivateAsync(saved.Id);
+
+        Assert.NotNull(_executor.ApplyBlocks[bRun]);
+    }
+
+    [Fact]
+    public async Task A_needed_task_applied_while_the_prompt_is_written_restarts_the_run_on_it()
+    {
+        _chained = true;
+        DeltaNamesNeedsNotOnDisk();
+        var a = Task(0, "A");
+        var b = Task(1, "B", a);
+        _executor.Stages("A", "src/A.cs");
+        int composes = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _delta.BeforeCompose = async _ =>
+        {
+            if (Interlocked.Increment(ref composes) != 2) return; // B's first prompt, written while A is staged
+            entered.SetResult();
+            await resume.Task;
+        };
+
+        var started = _plans.StartAsync(Plan(a, b));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await _plans.SettleTaskAsync(a.Id, applied: true); // between B's read of A's changes and its record of them
+        resume.SetResult();
+        await started.WaitAsync(TimeSpan.FromSeconds(5));
+        await Idle();
+
+        Assert.Equal(3, composes);
+        Assert.Equal(new[] { "A", "B" }, _executor.Ran); // B ran on A as applied, not on its changes as not on disk yet
+    }
+
+    [Fact]
+    public async Task What_an_earlier_run_received_is_cleared_when_the_task_starts_again()
+    {
+        var a = Task(0, "A") with { Status = PlanTaskStatus.Applied };
+        var b = Task(1, "B", a) with
+        {
+            ReceivedPredecessors = new PredecessorFingerprint("old", new[] { new ReceivedPredecessorChange(a.Id, ScopedMutationId.DirectScope, "m0", "Pending", "old code") })
+        };
+        var saved = Plan(a, b) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+        var (generating, release) = _executor.HoldsUntilReleased("B");
+
+        var resumed = _plans.ResumeAsync(saved.Id);
+        await generating.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(PlanTaskStatus.Generating, Current(b).Status);
+        Assert.Null(Current(b).ReceivedPredecessors);
+        release.SetResult();
+        await resumed.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Retiring_saves_the_active_plans_task_states_not_the_callers_copy()
+    {
+        var first = Task(0, "first");
+        var plan = Plan(first);
+        _executor.Stages(first.Prompt, "src/A.cs");
+        await _plans.StartAsync(plan);
+
+        await _plans.RetireAsync(plan); // the caller's copy is the draft, its task still Pending
+
+        var stored = (await _store.GetPlanAsync(plan.Id))!;
+        Assert.Equal(PlanState.Corrected, stored.State);
+        Assert.Equal(PlanTaskStatus.Staged, stored.Tasks.Single().Status);
+        Assert.Equal(_executor.TaskIds[0], stored.Tasks.Single().TaskRecordId);
+    }
+
+    [Fact]
+    public async Task A_draft_copy_of_a_plan_approved_meanwhile_is_neither_discarded_nor_started_again()
+    {
+        var plan = Plan(Task(0, "only"));
+        await _store.SavePlanAsync(plan with { State = PlanState.Approved });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _plans.DiscardDraftAsync(plan));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _plans.StartAsync(plan));
+
+        Assert.Equal(PlanState.Approved, (await _store.GetPlanAsync(plan.Id))!.State);
+        Assert.Empty(_executor.Ran);
+    }
+
+    [Fact]
+    public async Task A_task_stale_for_one_needed_task_keeps_that_cause_when_another_makes_it_stale()
+    {
+        var a = Task(0, "A") with { Status = PlanTaskStatus.Applied };
+        var b = Task(1, "B") with { Status = PlanTaskStatus.Staged, TaskRecordId = Guid.NewGuid() };
+        var c = Task(2, "C", a, b) with { Status = PlanTaskStatus.Staged, TaskRecordId = Guid.NewGuid(), StaleReason = "Task 1 changed." };
+        var saved = Plan(a, b, c) with { State = PlanState.Approved };
+        await _store.SavePlanAsync(saved);
+        var check = new FixedDrift(new DependentDrift(c.Id, new[] { new PredecessorDriftCause(PredecessorDriftKind.Changed, "Task 2 changed.") }));
+        using var plans = new PlanCoordinator(_store, _executor, _executor, _executor, _delta, new PlanChainingSetting(() => _chained), check);
+        await plans.ActivateAsync(saved.Id);
+
+        await plans.SettleTaskAsync(b.Id, applied: true);
+
+        Assert.Equal("Task 1 changed.\nTask 2 changed.", plans.ActivePlan!.Tasks.Single(t => t.Id == c.Id).StaleReason);
+    }
+
+    private sealed class FixedDrift(params DependentDrift[] drifts) : IPlanCompletionCheck
+    {
+        public Task<IReadOnlyList<DependentDrift>> TaskCompletedAsync(PlanRecord plan, PlannedTask task, CancellationToken ct = default) =>
+            System.Threading.Tasks.Task.FromResult<IReadOnlyList<DependentDrift>>(drifts);
+    }
+
+    [Fact]
+    public async Task Disposing_the_coordinator_stops_its_running_task()
+    {
+        _executor.BlocksUntilCancelled("only");
+        var started = _plans.StartAsync(Plan(Task(0, "only")));
+        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _plans.Dispose();
+
+        Assert.True(_executor.CancelCalled);
+        // The run ends instead of waiting forever (its loop then finds the coordinator gone).
+        Assert.IsNotType<TimeoutException>(await Record.ExceptionAsync(() => started.WaitAsync(TimeSpan.FromSeconds(5))));
+    }
+
     private sealed class RecordingCompletionCheck(IPlanCompletionCheck inner) : IPlanCompletionCheck
     {
         public List<(Guid Task, PlanTaskStatus Status)> Calls { get; } = new();
@@ -1622,8 +1866,21 @@ public sealed class PlanCoordinatorTests : IDisposable
             _engine.ItemStateChanged += _ =>
             {
                 if (StagedRunId is { } run) RunChanged?.Invoke(run);
+                if (!IsArmed) HoldReleased?.Invoke(); // as the pipeline does once nothing is armed in the selected session
             };
         }
+
+        // --- The executor's hold: a change armed in the selected session holds a task that would take it over. ---
+
+        private bool IsArmed => _engine.Items.Any(i => i.State == MutationLifecycleState.Armed);
+
+        public Task<string?> HeldReasonAsync(bool inOwnSession) =>
+            System.Threading.Tasks.Task.FromResult(!inOwnSession && IsArmed ? PlanCoordinator.ArmedChangeHoldReason : null);
+
+        public event Action? HoldReleased;
+
+        /// <summary>History holds <paramref name="runId"/> with these files (a run of an earlier app session).</summary>
+        public void HasRun(Guid runId, params string[] files) => _runFiles[runId] = files;
 
         // --- IPlanRunSessions: the selected session holds StagedRunId; own sessions hold their run until removed. ---
 
@@ -1678,8 +1935,8 @@ public sealed class PlanCoordinatorTests : IDisposable
         public List<Guid> TaskIds { get; } = new();
         public IEnumerable<string> Ran => Runs.Select(r => Key(r.Prompt));
 
-        /// <summary>The prompt without the scope line every task but the last gets (PlanTaskPrompt), as the tests name it.</summary>
-        internal static string Key(string prompt) => System.Text.RegularExpressions.Regex.Replace(prompt, @"(\r?\n){2}" + System.Text.RegularExpressions.Regex.Escape(PlanTaskPrompt.ScopeLine), string.Empty);
+        /// <summary>The prompt without the scope line every task but the last gets and the plan's goal (PlanTaskPrompt), as the tests name it.</summary>
+        internal static string Key(string prompt) => System.Text.RegularExpressions.Regex.Replace(PlanTaskPrompt.WithoutGoal(prompt), @"(\r?\n){2}" + System.Text.RegularExpressions.Regex.Escape(PlanTaskPrompt.ScopeLine), string.Empty);
         public bool HitsLargeOutline { get; set; }
         public int ConfirmationsAsked { get; private set; }
         public bool CancelCalled { get; private set; }
@@ -1688,7 +1945,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         /// <summary>A run of a blocking prompt is waiting to be cancelled.</summary>
         public Task Blocked => _blocked.Task;
 
-        public void Stages(string prompt, params string[] files) => _staging[prompt] = files;
+        public void Stages(string prompt, params string[] files) => _staging[Key(prompt)] = files;
 
         /// <summary>The runs put back in the staging area for a task action, in order.</summary>
         public List<Guid> StagedPlanRuns { get; } = new();
@@ -1758,9 +2015,17 @@ public sealed class PlanCoordinatorTests : IDisposable
         /// <summary>A later run of <paramref name="prompt"/> no longer blocks (one already blocking waits on).</summary>
         public void StopsBlocking(string prompt) => _blocking.Remove(prompt);
 
+        /// <summary>Runs before the next start only; true refuses it (the pipeline found a change armed meanwhile).</summary>
+        public Func<bool>? RefuseNextStart { get; set; }
+
         public async Task<TaskOutcome?> RunPlanTaskAsync(PlanTaskRun run, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            if (RefuseNextStart is { } refuse)
+            {
+                RefuseNextStart = null;
+                if (refuse()) return null;
+            }
             using var cancellation = ct.Register(() => CancelCalled = true);
             try
             {

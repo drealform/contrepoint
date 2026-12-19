@@ -20,14 +20,15 @@ public static class PlanTaskPrompt
     /// </summary>
     public const string ScopeLine = "Do only this task's step; later tasks of the plan do the rest.";
 
-    public static string Compose(string prompt, IReadOnlyList<PlanRootChallenge>? challenges, bool hasLaterTasks = false)
+    public static string Compose(string prompt, IReadOnlyList<PlanRootChallenge>? challenges, bool hasLaterTasks = false, string? goal = null)
     {
         ArgumentNullException.ThrowIfNull(prompt);
 
         var passed = (challenges ?? Array.Empty<PlanRootChallenge>())
             .Where(IsPassable)
             .ToList();
-        if (passed.Count == 0 && !hasLaterTasks) return prompt;
+        bool hasGoal = !string.IsNullOrWhiteSpace(goal);
+        if (passed.Count == 0 && !hasLaterTasks && !hasGoal) return prompt;
 
         var sb = new StringBuilder(prompt.TrimEnd());
         if (hasLaterTasks)
@@ -35,6 +36,12 @@ public static class PlanTaskPrompt
             sb.AppendLine();
             sb.AppendLine();
             sb.Append(ScopeLine);
+        }
+        if (hasGoal)
+        {
+            sb.AppendLine();
+            sb.AppendLine();
+            sb.Append(GoalSection(goal!));
         }
         if (passed.Count == 0) return sb.ToString();
 
@@ -48,6 +55,37 @@ public static class PlanTaskPrompt
 
         return sb.ToString().TrimEnd();
     }
+
+    /// <summary>How the goal section begins. The planner's rule 5 relies on it: task prompts carry the design, not the
+    /// goal's requirements, because every task receives the goal itself.</summary>
+    public const string GoalStart = "PLAN GOAL: the user's request this plan was made from, word for word.";
+
+    /// <summary>
+    /// The user's goal, fenced (a goal may hold code or its own fences). INVARIANT: every task run receives it, so the
+    /// planner writes each task as design and never has to copy the user's exact requirements into it.
+    /// </summary>
+    private static string GoalSection(string goal)
+    {
+        string text = goal.Trim();
+        string fence = PredecessorDeltaPrompt.FenceFor(text);
+        return $"{GoalStart} Take this step's exact requirements (names, formats, cases, values) from it; build only "
+               + $"what this task's step asks for.\n{fence}\n{text}\n{fence}";
+    }
+
+    /// <summary>
+    /// <paramref name="prompt"/> without its goal section, for the journal: the goal is the plan's, not this turn's, and
+    /// repeating it in every task's entry would only cost tokens. A prompt without the section is returned as it is.
+    /// </summary>
+    public static string WithoutGoal(string prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        // Only the goal section is cut; the sections after it and every line ending stay as they are.
+        return GoalSectionPattern.Replace(prompt, string.Empty, 1);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex GoalSectionPattern = new(
+        @"(?:\r?\n){2}" + System.Text.RegularExpressions.Regex.Escape(GoalStart) + @"[^\n]*\n(?<fence>`{3,}|~{3,})\r?\n.*?\r?\n\k<fence>(?=\r?\n|$)",
+        System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>Passed and worth sending: an Alternative is a different plan, not something a task handles.</summary>
     public static bool IsPassable(PlanRootChallenge challenge) =>

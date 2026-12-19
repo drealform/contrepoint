@@ -40,6 +40,8 @@ public static class MissingFileResolutionService
         var unmatched = new List<string>();
 
         var outlines = symbolMap?.Outlines ?? Array.Empty<FileSymbolOutline>();
+        var outlinePaths = outlines.Select(o => o.FilePath).ToList();
+        var listedPaths = symbolMap?.ListedFiles ?? Array.Empty<string>();
 
         foreach (var req in fileQueries)
         {
@@ -48,8 +50,10 @@ public static class MissingFileResolutionService
             // Files left out of the outline (e.g. under the workspace exclusions, or documents, which are never
             // outlined) still exist and may be requested; only the outline is filtered, not what the model may read.
             // INVARIANT: a path that exists as asked is taken before the guessing stages (file name, symbol,
-            // similarity), which would otherwise turn docs/prompt-catalog.md into IPromptCatalog.cs.
-            string? matchedPath = (outlines.Count > 0 ? TryResolveByPathSuffix(req, outlines) : null)
+            // similarity), which would otherwise turn docs/prompt-catalog.md into IPromptCatalog.cs. Files the editor lists by
+            // path alone (no outline) count as asked too, before the disk is tried.
+            string? matchedPath = (outlines.Count > 0 ? TryResolveByPathSuffix(req, outlinePaths) : null)
+                                  ?? (listedPaths.Count > 0 ? TryResolveByPathSuffix(req, listedPaths) : null)
                                   ?? TryResolveOnDisk(req, symbolMap)
                                   ?? (outlines.Count > 0 ? TryResolveSinglePath(req, outlines, similarityThreshold) : null);
             onMatch?.Invoke(req, matchedPath);
@@ -72,7 +76,7 @@ public static class MissingFileResolutionService
     /// name ("Core/Types.cs" finds "WonderBuild.Core/Types.cs"). A match on whole folder names wins over a partial one;
     /// among equals the first outline wins.
     /// </summary>
-    private static string? TryResolveByPathSuffix(string query, IReadOnlyList<FileSymbolOutline> outlines)
+    private static string? TryResolveByPathSuffix(string query, IReadOnlyList<string> filePaths)
     {
         string normQuery = query.Replace('\\', '/').Trim().TrimStart('/');
         int lastSlash = normQuery.LastIndexOf('/');
@@ -80,15 +84,15 @@ public static class MissingFileResolutionService
         if (fileNameLength == 0) return null;
 
         string? partialFolderMatch = null;
-        foreach (var o in outlines)
+        foreach (string filePath in filePaths)
         {
-            string path = o.FilePath.Replace('\\', '/');
+            string path = filePath.Replace('\\', '/');
             if (!path.EndsWith(normQuery, StringComparison.OrdinalIgnoreCase)) continue;
 
             int start = path.Length - normQuery.Length;
-            if (start == 0 || path[start - 1] == '/') return o.FilePath;
+            if (start == 0 || path[start - 1] == '/') return filePath;
             if (lastSlash < 0) continue; // a bare file name must start a segment
-            partialFolderMatch ??= o.FilePath;
+            partialFolderMatch ??= filePath;
         }
         return partialFolderMatch;
     }
@@ -141,7 +145,7 @@ public static class MissingFileResolutionService
         string queryNameWithoutExt = Path.GetFileNameWithoutExtension(normQuery);
 
         // Stage 1: Exact / Suffix Path Match
-        if (TryResolveByPathSuffix(normQuery, outlines) is { } suffixMatch)
+        if (TryResolveByPathSuffix(normQuery, outlines.Select(o => o.FilePath).ToList()) is { } suffixMatch)
         {
             return suffixMatch;
         }

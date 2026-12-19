@@ -29,6 +29,9 @@ public interface IPlanTaskNode : INotifyPropertyChanged
 
     /// <summary>It ran and was settled: its saved change set can be shown, read-only, under its node.</summary>
     bool HasSettledRun { get; }
+
+    /// <summary>What to try once the task is applied (the planner's one sentence); null when it has none.</summary>
+    string? Check => null;
 }
 
 /// <summary>A plan shown in the staging graph and the Linear Codex instead of a task's change set.</summary>

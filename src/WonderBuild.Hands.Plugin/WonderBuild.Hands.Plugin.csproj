@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What an editor plugin written in .NET needs (Visual Studio): the plugin side of the editor protocol
+    (docs/editor-protocol.md: EditorPluginClient, EditorPluginConnection, JsonRpcPeer, the current-user pipe), the editor
+    contract it implements (IEditorHost and the optional features) and the app launcher and installer.
+    netstandard2.0, so it loads in Visual Studio (.NET Framework). WonderBuild.Hands.Host (the app's editor host) builds
+    on it. Namespaces stay WonderBuild.Hands.Host.*: moving a file here changes no caller.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WonderBuild.Hands.Host</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WonderBuild.Contracts\WonderBuild.Contracts.csproj" />
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WonderBuild.Hands.Host" />
+    <InternalsVisibleTo Include="WonderBuild.Hands.Host.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -3,8 +3,8 @@
   Builds Contrepoint Hands for Visual Studio (the VSIX) with Visual Studio's MSBuild.
 
 .DESCRIPTION
-  A VSIX builds with Visual Studio's own MSBuild, not with `dotnet build`, so it is not part of Contrepoint.slnx. The
-  locator script it embeds is rebuilt first when its TypeScript sources changed (WonderBuild.Locator: npm run build).
+  A VSIX builds with Visual Studio's own MSBuild, not with `dotnet build`, so it is not part of Contrepoint.slnx. It
+  carries WonderBuild.Hands.Plugin and the contracts only: no locator script, so no npm step.
 
   -DeployTo <suffix> also deploys the extension into that Visual Studio root suffix (an isolated hive such as
   WbConformance or WbE2E, started with `devenv /rootsuffix <suffix>`).

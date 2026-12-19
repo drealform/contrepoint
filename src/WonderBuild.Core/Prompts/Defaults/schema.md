@@ -85,10 +85,10 @@ Up to 2 sentences
 t1, t2, ...; revisions keep ids
 
 [----- schema.plan.task.title -----]
-Short label for the plan view
+Short label for the plan view, at most 6 words
 
 [----- schema.plan.task.prompt -----]
-Self-contained instruction for this task, as the developer would type it; no code
+The step's design; rule 5 says what it carries; no code
 
 [----- schema.plan.task.files -----]
 Workspace-relative POSIX paths from the symbol outline that the task will likely edit, plus new files it creates; an estimate, not a promise
@@ -101,6 +101,9 @@ Difficulty of this task
 
 [----- schema.plan.task.creates -----]
 The paths in 'files' that do not exist yet: files this task creates; empty when the task only changes existing files
+
+[----- schema.plan.task.check -----]
+One sentence: what the developer tries once this task is applied to see that it works (what to run, open or click, and what to expect); no code
 
 [----- schema.arch.steps -----]
 The subsystem's behavioral steps (usually 4 to 12, at most 15), in execution order where there is one

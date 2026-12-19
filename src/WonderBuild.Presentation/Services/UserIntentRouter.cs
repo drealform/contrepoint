@@ -146,6 +146,13 @@ public sealed class UserIntentRouter : IUserIntentRouter
             },
             new()
             {
+                Action = UserIntentAction.CopyCodeFocus,
+                Command = _focusModal.CopyCodeCommand,
+                IsActive = IsOnAChange,
+                Shortcuts = [new(AppKey.C)]
+            },
+            new()
+            {
                 Action = UserIntentAction.PeekInEditorFocus,
                 Command = _focusModal.PeekInEditorCommand,
                 IsActive = IsOnAChange,

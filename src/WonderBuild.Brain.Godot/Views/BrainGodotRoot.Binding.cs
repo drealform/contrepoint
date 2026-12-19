@@ -188,6 +188,10 @@ public partial class BrainGodotRoot
     private Task<int> ShowChoiceDialogAsync(string title, string message, IReadOnlyList<string> choices, CancellationToken ct) =>
         _promptDialog.ShowChoiceAsync(title, message, choices, ct, allowEscape: false);
 
+    private Task<(int Choice, bool Checked)> ShowChoiceWithCheckDialogAsync(
+        string title, string message, IReadOnlyList<string> choices, string checkLabel, CancellationToken ct) =>
+        _promptDialog.ShowChoiceWithCheckAsync(title, message, choices, checkLabel, ct);
+
     private void TeardownAll()
     {
         _promptBarView?.CancelDictation();

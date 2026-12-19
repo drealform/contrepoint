@@ -6,6 +6,7 @@
     "rootDir": "src",
     "sourceMap": true,
     "strict": true,
+    "resolveJsonModule": true,
     "types": ["node", "vscode"]
   },
   "include": ["src"],

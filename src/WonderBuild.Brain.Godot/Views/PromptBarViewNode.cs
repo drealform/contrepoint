@@ -114,6 +114,11 @@ public partial class PromptBarViewNode : PanelContainer
     // _askContextDirty; the control changes in _Process, on the main thread (events can arrive on worker threads).
     private OptionButton _askContextOption = null!;
     private volatile bool _askContextDirty;
+    // How the plan writes task prompts ("Tasks: Direction | Exact"); shown in Plan only, updated on the main thread via _planTaskStyleDirty.
+    private HBoxContainer _planTaskStyleChip = null!;
+    private Label _planTaskStyleLabel = null!;
+    private OptionButton _planTaskStyleOption = null!;
+    private volatile bool _planTaskStyleDirty;
     // Craftsman's Stub checkbox (Task mode only, when Craft Mode is enabled); updated on the main thread via _craftStubDirty.
     private PanelContainer _craftStubChip = null!;
     private CheckBox _craftStubCheckBox = null!;
@@ -259,6 +264,7 @@ public partial class PromptBarViewNode : PanelContainer
         _scopePicker.Unbind();
         _problemsPill?.Unbind();
         _askContextDirty = true;
+        _planTaskStyleDirty = true;
         _craftStubDirty = true;
     }
 
@@ -343,6 +349,7 @@ public partial class PromptBarViewNode : PanelContainer
         _phase0CheckBox.Toggled += OnPhase0Toggled;
         _phase2CheckBox.Toggled += OnPhase2Toggled;
         _askContextOption.ItemSelected += OnAskContextItemSelected;
+        _planTaskStyleOption.ItemSelected += OnPlanTaskStyleItemSelected;
         _craftStubCheckBox.Toggled += OnCraftStubToggled;
         _hydrationFilesBtn.Pressed += OnHydrationFilesPressed;
         _focusFirstBtn.Pressed += OnFocusFirstPressed;
@@ -381,6 +388,7 @@ public partial class PromptBarViewNode : PanelContainer
         _phase0CheckBox.Toggled -= OnPhase0Toggled;
         _phase2CheckBox.Toggled -= OnPhase2Toggled;
         _askContextOption.ItemSelected -= OnAskContextItemSelected;
+        _planTaskStyleOption.ItemSelected -= OnPlanTaskStyleItemSelected;
         _craftStubCheckBox.Toggled -= OnCraftStubToggled;
         _hydrationFilesBtn.Pressed -= OnHydrationFilesPressed;
         _focusFirstBtn.Pressed -= OnFocusFirstPressed;

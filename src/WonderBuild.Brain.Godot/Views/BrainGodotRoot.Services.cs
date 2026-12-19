@@ -63,6 +63,7 @@ public partial class BrainGodotRoot
             var confirmService = new GodotUserConfirmationService(dispatcher);
             confirmService.RegisterDialogHandler(ShowConfirmationDialogAsync);
             confirmService.RegisterChoiceHandler(ShowChoiceDialogAsync);
+            confirmService.RegisterChoiceWithCheckHandler(ShowChoiceWithCheckDialogAsync);
 
             var clipboard = new GodotClipboardService(dispatcher);
             var hydrationDialogService = new GodotHydrationFilesDialogService(clipboard);

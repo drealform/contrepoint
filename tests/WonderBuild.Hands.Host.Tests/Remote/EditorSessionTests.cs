@@ -101,6 +101,72 @@ public sealed class EditorSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_file_no_diagnostic_source_serves_reads_as_such_and_a_plain_list_as_served()
+    {
+        var (_, remote, _) = await RemoteAsync();
+        string bare = _editor.Write("notes.txt", "hello\n");
+        string served = _editor.Write("a.cs", "class A {}\n");
+        _editor.NoSourceFiles.Add(bare);
+        _editor.FileDiagnostics[served] = new() { new EditorDiagnostic(served, 0, 6, DiagnosticSeverity.Error, "CS1002", "; expected") };
+
+        var none = await remote.GetFileDiagnosticsWithSourceAsync(bare, default);
+        var some = await remote.GetFileDiagnosticsWithSourceAsync(served, default);
+
+        Assert.Equal((true, 0), (none.NoSource, none.Diagnostics.Count));
+        Assert.Equal((false, "CS1002"), (some.NoSource, some.Diagnostics.Single().Code));
+        Assert.Empty(await remote.GetFileDiagnosticsAsync(bare, default));
+    }
+
+    [Fact]
+    public async Task Errors_of_files_no_source_serves_are_read_after_a_short_wait()
+    {
+        var (_, remote, _) = await RemoteAsync();
+        string a = _editor.Write("a.txt", "a\n");
+        string b = _editor.Write("b.txt", "b\n");
+        _editor.NoSourceFiles.UnionWith(new[] { a, b });
+
+        var took = await TimeDiagnosticsAsync(remote, a, b);
+
+        Assert.InRange(took, Problems.NoSourceSettle.Minimum - TimeSpan.FromMilliseconds(20), SlowSettle.Minimum - TimeSpan.FromMilliseconds(300));
+    }
+
+    [Fact]
+    public async Task A_file_a_source_serves_or_an_editor_that_cannot_tell_keeps_the_usual_wait()
+    {
+        var (_, remote, _) = await RemoteAsync();
+        string bare = _editor.Write("a.txt", "a\n");
+        string served = _editor.Write("b.cs", "class B {}\n");
+        _editor.NoSourceFiles.Add(bare);
+
+        Assert.True(await TimeDiagnosticsAsync(remote, bare, served) >= SlowSettle.Minimum, "mixed answers");
+        Assert.True(await TimeDiagnosticsAsync(remote, served) >= SlowSettle.Minimum, "a plain list (an older plugin)");
+    }
+
+    [Fact]
+    public async Task A_source_that_attaches_during_the_short_wait_brings_back_the_usual_one()
+    {
+        var (plugin, remote, _) = await RemoteAsync();
+        string file = _editor.Write("a.lua", "x = 1\n");
+        _editor.NoSourceFiles.Add(file);
+        // The source attaches right after the first check said none, however long that check took.
+        plugin.FileDiagnosticsAnswered += _ => _editor.NoSourceFiles.Remove(file);
+
+        var timing = TimeDiagnosticsAsync(remote, file);
+
+        Assert.True(await timing >= SlowSettle.Minimum);
+    }
+
+    private static readonly SettleTiming SlowSettle = new(TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(5));
+
+    private static async Task<TimeSpan> TimeDiagnosticsAsync(RemoteEditorHost remote, params string[] files)
+    {
+        using var problems = new Problems(remote, (_, _) => { }, SlowSettle);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await problems.GetDiagnosticsAsync(files, default);
+        return clock.Elapsed;
+    }
+
+    [Fact]
     public async Task Editor_events_arrive_as_host_events()
     {
         var (_, remote, _) = await RemoteAsync();
@@ -171,6 +237,23 @@ public sealed class EditorSessionTests : IAsyncDisposable
         Assert.Equal(path, active.GetProperty("filePath").GetString());
     }
 
+    [Fact]
+    public async Task An_attaching_app_starts_the_outline_build_and_its_first_map_comes_from_the_cache()
+    {
+        _editor.Write("src/a.cs", "namespace N;\npublic class A { public void Run() {} }\n");
+        var (_, session) = await SessionAsync();
+
+        await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
+        string[] SymbolMaps() { lock (Log) return Log.Where(l => l.StartsWith("Symbol map:", StringComparison.Ordinal)).ToArray(); }
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (SymbolMaps().Length == 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
+
+        Assert.Contains("1 outlines built", Assert.Single(SymbolMaps()));
+        var map = await brain.CallAsync("workspace/getSymbolMap", new { maxFiles = 50 });
+        Assert.Single(map.GetProperty("outlines").EnumerateArray());
+        Assert.Contains("0 outlines built", SymbolMaps()[1]);
+    }
+
     [Theory]
     [InlineData("\"p\"")]
     [InlineData("[\"p\"]")]
@@ -200,7 +283,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_plugin_that_leaves_ends_the_session_and_the_app_is_told()
+    public async Task A_plugin_that_says_it_is_leaving_ends_the_session_and_the_app_is_told()
     {
         var (plugin, session) = await SessionAsync();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -208,11 +291,54 @@ public sealed class EditorSessionTests : IAsyncDisposable
         await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
         await brain.CallAsync("host/getInfo");
 
+        plugin.Notify(EditorProtocol.Leaving, new System.Text.Json.Nodes.JsonObject { ["reason"] = EditorProtocol.LeavingFolderClosed });
+        await WaitUntilAsync(() => session.LeavingReason != null);
+        Assert.Equal(EditorProtocol.LeavingFolderClosed, session.LeavingReason);
+
         // The Hands pipe has no buffer: the notification arrives while the app reads, as the app always does.
         var detaching = brain.WaitForNotificationAsync("window/hostDetaching");
         await plugin.DisposeAsync();
         await detaching.WaitAsync(TimeSpan.FromSeconds(5));
         await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task A_plugin_that_drops_without_leaving_ends_the_session_and_the_app_sees_only_the_drop()
+    {
+        var (plugin, session) = await SessionAsync();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Ended += _ => ended.TrySetResult();
+        await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
+        await brain.CallAsync("host/getInfo");
+
+        // A crashed or killed editor, or a plugin older than editor/leaving.
+        var seen = brain.ReadUntilClosedAsync();
+        await plugin.DisposeAsync();
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain("window/hostDetaching", await seen.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(session.LeavingReason);
+    }
+
+    [Fact]
+    public async Task An_app_that_closes_the_session_is_told_as_before()
+    {
+        var (_, session) = await SessionAsync();
+        await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
+        await brain.CallAsync("host/getInfo");
+
+        var detaching = brain.WaitForNotificationAsync("window/hostDetaching");
+        await session.CloseAsync();
+        await detaching.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("The condition did not come true in time.");
+            await Task.Delay(10);
+        }
     }
 
     [Fact]
@@ -227,6 +353,52 @@ public sealed class EditorSessionTests : IAsyncDisposable
         session.AttachRequested += _ => attach.TrySetResult();
         plugin.Notify(EditorProtocol.Attach, new System.Text.Json.Nodes.JsonObject { ["reason"] = "command" });
         await attach.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_attach_and_a_leaving_sent_right_after_the_hello_reach_an_owner_that_subscribes_then_begins(bool disconnect)
+    {
+        var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor);
+        _cleanup.Add(plugin);
+        plugin.AfterHello.Add((EditorProtocol.Attach, new System.Text.Json.Nodes.JsonObject { ["reason"] = "command" }));
+        plugin.AfterHello.Add((EditorProtocol.Leaving, new System.Text.Json.Nodes.JsonObject { ["reason"] = EditorProtocol.LeavingFolderClosed }));
+        plugin.DisconnectAfterHello = disconnect;
+        var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"), begin: false);
+        _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
+        await Task.Delay(200); // the notifications (and the disconnect) arrive before anything is subscribed
+
+        Assert.False(session.HasEnded);
+        Assert.Null(session.LeavingReason);
+        var events = new List<string>();
+        session.AttachRequested += _ => { lock (events) events.Add("attach"); };
+        session.Ended += s => { lock (events) events.Add("ended " + s.LeavingReason); };
+        session.Begin();
+
+        await WaitUntilAsync(() => { lock (events) return events.Count == (disconnect ? 2 : 1); });
+        Assert.Equal(EditorProtocol.LeavingFolderClosed, session.LeavingReason);
+        lock (events)
+        {
+            Assert.Equal(disconnect ? new[] { "attach", "ended " + EditorProtocol.LeavingFolderClosed } : new[] { "attach" }, events);
+        }
+    }
+
+    [Fact]
+    public async Task The_hello_carries_the_pipe_token_when_the_app_has_one_and_nothing_otherwise()
+    {
+        var (plain, _) = await SessionAsync();
+        Assert.False(plain.HelloParams!.ContainsKey(EditorPipeToken.HelloParam));
+
+        var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor);
+        _cleanup.Add(plugin);
+        string pipeToken = new('c', 64);
+        var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
+            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N"), pipeToken: pipeToken);
+        _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
+        Assert.Equal(pipeToken, plugin.HelloParams![EditorPipeToken.HelloParam]!.GetValue<string>());
+        Assert.Equal("1.0.2", plugin.HelloParams["appVersion"]!.GetValue<string>());
     }
 
     [Fact]
@@ -285,7 +457,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
     }
 
     /// <summary>The app's side of a Hands pipe, minimal: requests in order, notifications kept.</summary>
-    private sealed class HandsClient : IAsyncDisposable
+    internal sealed class HandsClient : IAsyncDisposable
     {
         private readonly NamedPipeClientStream _pipe;
         private readonly StreamReader _reader;
@@ -333,6 +505,25 @@ public sealed class EditorSessionTests : IAsyncDisposable
                     return seen.TryGetProperty("params", out var p) ? p : default;
                 }
                 await ReadAsync();
+            }
+        }
+
+        /// <summary>The methods of the notifications read until the pipe closes (or breaks).</summary>
+        public async Task<List<string>> ReadUntilClosedAsync()
+        {
+            var methods = _notifications.Select(n => n.GetProperty("method").GetString()!).ToList();
+            while (true)
+            {
+                int before = _notifications.Count;
+                try
+                {
+                    await ReadAsync();
+                }
+                catch (IOException)
+                {
+                    return methods;
+                }
+                if (_notifications.Count > before) methods.Add(_notifications[^1].GetProperty("method").GetString()!);
             }
         }
 

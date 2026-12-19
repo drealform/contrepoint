@@ -57,7 +57,10 @@ public sealed record TaskRequest(
     bool UseCraftStub = false,
 
     // See PromptExecutionOptions.ResolveUsageGap. Null goes on without the usages.
-    UsageGapPolicy? ResolveUsageGap = null);
+    UsageGapPolicy? ResolveUsageGap = null,
+
+    // See PromptExecutionOptions.PlanTaskPromptStyle (Plan runs only).
+    PlanTaskPromptStyle PlanTaskPromptStyle = PlanTaskPromptStyle.Direction);
 
 /// <summary>
 /// How a task run ended. <see cref="FinalChangeSet"/> is the generated plan; staging it is the caller's job.
@@ -142,7 +145,8 @@ public sealed class TaskRunner
             ArchSelection: request.ArchSelection,
             UseCraftStub: request.UseCraftStub,
             ResolveUsageGap: request.ResolveUsageGap,
-            RunId: request.TaskId);
+            RunId: request.TaskId,
+            PlanTaskPromptStyle: request.PlanTaskPromptStyle);
 
         try
         {

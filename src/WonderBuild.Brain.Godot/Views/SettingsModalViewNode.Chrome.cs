@@ -128,6 +128,11 @@ public partial class SettingsModalViewNode : Control
 
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow/AstTokenEstimateLabel", WpfColors.AccentSuccess);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspacePathLabel", WpfColors.AccentSuccess);
+        // The Workspace tab's labels built in code (SettingsModalViewNode.Workspace.cs), in the colors they were built with.
+        if (_foldFoldersLabel != null && GodotObject.IsInstanceValid(_foldFoldersLabel)) _foldFoldersLabel.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
+        if (_foldFoldersHint != null && GodotObject.IsInstanceValid(_foldFoldersHint)) _foldFoldersHint.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        if (_repositoryChoiceLabel != null && GodotObject.IsInstanceValid(_repositoryChoiceLabel)) _repositoryChoiceLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        if (_usageGapChoiceLabel != null && GodotObject.IsInstanceValid(_usageGapChoiceLabel)) _usageGapChoiceLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
 
         if (GetNodeOrNull<TextureRect>("OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot/AudioSectionLabelRow") is null &&
             GetNodeOrNull<HBoxContainer>("OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot/AudioSectionLabelRow") is { } audioRow)
@@ -173,6 +178,14 @@ public partial class SettingsModalViewNode : Control
         ReStyleStaticButton(_browseFileBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         ReStyleStaticButton(_browseFolderBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         ReStyleStaticButton(_resetWorkspaceDefaultsBtn, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1");
+        if (_resetRepositoryChoiceBtn != null && GodotObject.IsInstanceValid(_resetRepositoryChoiceBtn))
+        {
+            ReStyleStaticButton(_resetRepositoryChoiceBtn, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1");
+        }
+        if (_resetUsageGapChoiceBtn != null && GodotObject.IsInstanceValid(_resetUsageGapChoiceBtn))
+        {
+            ReStyleStaticButton(_resetUsageGapChoiceBtn, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1");
+        }
         ReStyleStaticButton(_autoDetectScopesBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         ReStyleStaticButton(_browseScopeFolderBtn, light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3");
         ApplyWorkspaceButtonIcons();

@@ -16,7 +16,9 @@ namespace WonderBuild.Hands.Host.Remote;
 /// each member is one request, and the plugin's notifications raise the events. Paths are mapped both ways by
 /// <see cref="EditorPathMapper"/>. A method the plugin lacks (-32601) reads as "not offered" where the contract allows.
 /// </summary>
-public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditorReveal
+public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditorReveal, IDiagnosticSourceCheck,
+    IEditorWindowActivation, IDocumentSaveDetails, IArmedChangeSink, IEditorChoice, IEditorMultiDiff, IDocumentSymbolReadiness,
+    IEditorOpenFolder, IEditorCloseDocument
 {
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Language = TimeSpan.FromSeconds(30);
@@ -26,13 +28,15 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
     private readonly EditorPathMapper _paths;
     private readonly Action<string> _log;
     private readonly bool _canReveal;
+    private readonly EditorFeatures _features;
 
-    public RemoteEditorHost(JsonRpcPeer peer, EditorIdentity identity, EditorPathMapper paths, bool canReveal, Action<string>? log = null)
+    public RemoteEditorHost(JsonRpcPeer peer, EditorIdentity identity, EditorPathMapper paths, bool canReveal, Action<string>? log = null, EditorFeatures? features = null)
     {
         _peer = peer;
         Identity = identity;
         _paths = paths;
         _canReveal = canReveal;
+        _features = features ?? EditorFeatures.None;
         _log = log ?? (_ => { });
         _peer.Notified += OnNotified;
     }
@@ -43,6 +47,7 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
     public event Action? ProblemsChanged;
     public event Action<DocumentChange>? DocumentChanged;
     public event Action<string, string>? DocumentSaved;
+    public event Action<DocumentSave>? DocumentSavedWithDetails;
     public event Action<string>? DocumentClosed;
 
     /// <summary>The plugin asked for the app window (<c>window/focusBrain</c>).</summary>
@@ -50,6 +55,12 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
 
     /// <summary>The user ran a Contrepoint command in the editor (<c>editor/attach</c>): the app should connect to it.</summary>
     public event Action? AttachRequested;
+
+    /// <summary>
+    /// The app is about to ask the plugin to open this folder (app-side path; <see cref="OpenFolderAsync"/>). Raised before
+    /// the request goes out: the plugin may reconnect for the folder before its answer, or instead of it.
+    /// </summary>
+    public event Action<string>? FolderOpenRequested;
 
     public async Task<EditorWorkspace> GetWorkspaceAsync(CancellationToken cancellationToken)
     {
@@ -127,10 +138,21 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
     public async Task<bool> MoveToTrashAsync(string filePath, CancellationToken cancellationToken) =>
         IsTrue(await RequestAsync(EditorProtocol.MoveToTrash, new { filePath = ToEditor(filePath) }, Quick, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>A provider that is not ready yet (<c>{ notReady: true }</c>) reads as no symbols; SymbolReadiness waits for it.</summary>
     public async Task<IReadOnlyList<DocumentSymbol>?> GetDocumentSymbolsAsync(string filePath, CancellationToken cancellationToken)
     {
+        var answer = await GetDocumentSymbolsOrNotReadyAsync(filePath, cancellationToken).ConfigureAwait(false);
+        return answer.NotReady ? Array.Empty<DocumentSymbol>() : answer.Symbols;
+    }
+
+    /// <summary>The list, null (no provider), or <c>{ notReady: true }</c> from a plugin whose language server is still loading.</summary>
+    public async Task<DocumentSymbolsAnswer> GetDocumentSymbolsOrNotReadyAsync(string filePath, CancellationToken cancellationToken)
+    {
         var result = await RequestOrNullAsync(EditorProtocol.GetDocumentSymbols, new { filePath = ToEditor(filePath) }, Language, cancellationToken).ConfigureAwait(false);
-        return result.ValueKind == JsonValueKind.Array ? result.EnumerateArray().Select(ReadSymbol).Where(s => s != null).Select(s => s!).ToList() : null;
+        if (result.ValueKind == JsonValueKind.Object && IsTrue(Property(result, "notReady"))) return DocumentSymbolsAnswer.NotReadyYet;
+        return new DocumentSymbolsAnswer(
+            result.ValueKind == JsonValueKind.Array ? result.EnumerateArray().Select(ReadSymbol).Where(s => s != null).Select(s => s!).ToList() : null,
+            NotReady: false);
     }
 
     public async Task<IReadOnlyList<ReferenceSite>?> FindReferencesAsync(string symbol, int maxSites, CancellationToken cancellationToken) =>
@@ -144,7 +166,16 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
         ReadDiagnostics(await RequestOrNullAsync(EditorProtocol.GetProblems, null, Quick, cancellationToken).ConfigureAwait(false));
 
     public async Task<IReadOnlyList<EditorDiagnostic>> GetFileDiagnosticsAsync(string filePath, CancellationToken cancellationToken) =>
-        ReadDiagnostics(await RequestOrNullAsync(EditorProtocol.GetFileDiagnostics, new { filePath = ToEditor(filePath) }, Language, cancellationToken).ConfigureAwait(false));
+        (await GetFileDiagnosticsWithSourceAsync(filePath, cancellationToken).ConfigureAwait(false)).Diagnostics;
+
+    /// <summary>The answer is the list, or <c>{ diagnostics, noSource }</c> from a plugin that can tell no source serves the file.</summary>
+    public async Task<FileDiagnostics> GetFileDiagnosticsWithSourceAsync(string filePath, CancellationToken cancellationToken)
+    {
+        var result = await RequestOrNullAsync(EditorProtocol.GetFileDiagnostics, new { filePath = ToEditor(filePath) }, Language, cancellationToken).ConfigureAwait(false);
+        return result.ValueKind == JsonValueKind.Object
+            ? new FileDiagnostics(ReadDiagnostics(Property(result, "diagnostics")), IsTrue(Property(result, "noSource")))
+            : new FileDiagnostics(ReadDiagnostics(result), NoSource: false);
+    }
 
     public async Task<IReadOnlyList<string>?> FindDeclarationFilesAsync(string name, CancellationToken cancellationToken) =>
         ReadPaths(await RequestOrNullAsync(EditorProtocol.FindDeclarationFiles, new { name }, Language, cancellationToken).ConfigureAwait(false));
@@ -152,6 +183,107 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
     public Task ShowDiffAsync(string leftPath, string rightPath, string title, string leftLabel, string rightLabel, CancellationToken cancellationToken) =>
         RequestAsync(EditorProtocol.ShowDiff,
             new { leftPath = ToEditor(leftPath), rightPath = ToEditor(rightPath), title, leftLabel, rightLabel }, Quick, cancellationToken);
+
+    public bool CanShowDiffs => _features.ShowDiffs;
+
+    /// <summary>All pairs in one view (<c>editor/showDiffs</c>), when the plugin offers <c>showDiffs</c>; else false and nothing is sent.</summary>
+    public async Task<bool> ShowDiffsAsync(string title, IReadOnlyList<DiffPair> pairs, CancellationToken cancellationToken)
+    {
+        if (!_features.ShowDiffs) return false;
+        var wire = pairs.Select(p => new { left = ToEditor(p.LeftPath), right = ToEditor(p.RightPath), label = p.Label }).ToArray();
+        await RequestAsync(EditorProtocol.ShowDiffs, new { title, pairs = wire }, Quick, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>editor/choose</c> when the plugin offers <c>choose</c>. Else <c>editor/confirm</c> asks for the first option
+    /// only: confirmed is 0, anything else null. A confirm cannot tell declining from closing it, so a closed question
+    /// never counts as an answer (as <see cref="Workspace.EditorQuestions"/>).
+    /// </summary>
+    public async Task<int?> ChooseAsync(string question, IReadOnlyList<string> options, CancellationToken ct)
+    {
+        if (options.Count == 0) return null;
+        if (!_features.Choose)
+        {
+            string decline = options.Count == 2 ? options[1] : "Not now";
+            return await ConfirmAsync(question, options[0], decline, ct).ConfigureAwait(false) ? 0 : null;
+        }
+        var result = await RequestOrNullAsync(EditorProtocol.Choose, new { question, options = options.ToArray() }, User, ct).ConfigureAwait(false);
+        return result.ValueKind == JsonValueKind.Number && result.TryGetInt32(out int index) && index >= 0 && index < options.Count ? index : null;
+    }
+
+    public bool CanOpenFolder => _features.OpenFolder;
+
+    /// <summary>
+    /// <c>editor/openFolder</c>, to a plugin that offers <c>openFolder</c>; false at once from any other. The plugin may
+    /// close this connection as it switches folders (it then connects again for the new one): a connection that drops
+    /// after the request went out counts as opened.
+    /// </summary>
+    public async Task<bool> OpenFolderAsync(string folderPath, CancellationToken ct)
+    {
+        if (!_features.OpenFolder || !_peer.IsOpen) return false;
+        FolderOpenRequested?.Invoke(folderPath);
+        try
+        {
+            return IsTrue(await RequestOrNullAsync(EditorProtocol.OpenFolder, new { path = ToEditor(folderPath) }, User, ct).ConfigureAwait(false));
+        }
+        catch (IOException)
+        {
+            _log($"The editor left while opening '{folderPath}'.");
+            return true;
+        }
+    }
+
+    public bool CanCloseDocument => _features.CloseDocument;
+
+    /// <summary>
+    /// <c>editor/closeDocument</c> with <c>onlyIfUnmodified</c>, to a plugin that offers <c>closeDocument</c>;
+    /// <see cref="CloseDocumentOutcome.Failed"/> at once, with nothing sent, from any other.
+    /// </summary>
+    public async Task<CloseDocumentOutcome> CloseDocumentIfUnmodifiedAsync(string filePath, CancellationToken cancellationToken)
+    {
+        if (!_features.CloseDocument) return CloseDocumentOutcome.Failed;
+        var result = await RequestOrNullAsync(EditorProtocol.CloseDocument,
+            new { filePath = ToEditor(filePath), onlyIfUnmodified = true }, Quick, cancellationToken).ConfigureAwait(false);
+        if (IsTrue(Property(result, "closed"))) return CloseDocumentOutcome.Closed;
+        return String(result, "reason") switch
+        {
+            EditorProtocol.CloseReasonUnsaved => CloseDocumentOutcome.Unsaved,
+            EditorProtocol.CloseReasonNotOpen => CloseDocumentOutcome.NotOpen,
+            _ => CloseDocumentOutcome.Failed,
+        };
+    }
+
+    /// <summary>Sent as <c>editor/setArmedChange</c> (null params to clear), only to a plugin that offers <c>armedChange</c>.</summary>
+    public void SetArmedChange(string? filePath, TextRange? range, string? expectedText)
+    {
+        if (!_features.ArmedChange) return;
+        object? parameters = filePath == null
+            ? null
+            : new { filePath = ToEditor(filePath), range = range is { } r ? WriteRange(r) : null, expectedText };
+        _ = NotifyQuietlyAsync(EditorProtocol.SetArmedChange, parameters);
+    }
+
+    public bool SupportsWindowActivation => _features.WindowActivation;
+
+    /// <summary>
+    /// <c>editor/reveal</c> with the app's activation token (when it has one), to a plugin that offers
+    /// <c>windowActivation</c>: the plugin raises its own window. False at once from any other.
+    /// </summary>
+    public async Task<bool> ActivateWindowAsync(string? activationToken, int deadlineMs, CancellationToken cancellationToken)
+    {
+        if (!_features.WindowActivation) return false;
+        object parameters = activationToken != null ? new { deadlineMs, activationToken } : new { deadlineMs };
+        try
+        {
+            var result = await RequestOrNullAsync(EditorProtocol.Reveal, parameters, TimeSpan.FromMilliseconds(Math.Max(deadlineMs, 100)), cancellationToken).ConfigureAwait(false);
+            return IsTrue(result);
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
 
     public void WatchDocuments(IReadOnlyCollection<string> filePaths)
     {
@@ -162,8 +294,16 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
     public async Task<bool> RevealAsync(int deadlineMs, CancellationToken cancellationToken)
     {
         if (!_canReveal) return false;
-        var result = await RequestOrNullAsync(EditorProtocol.Reveal, new { deadlineMs }, TimeSpan.FromMilliseconds(Math.Max(deadlineMs, 100)), cancellationToken).ConfigureAwait(false);
-        return IsTrue(result);
+        try
+        {
+            var result = await RequestOrNullAsync(EditorProtocol.Reveal, new { deadlineMs }, TimeSpan.FromMilliseconds(Math.Max(deadlineMs, 100)), cancellationToken).ConfigureAwait(false);
+            return IsTrue(result);
+        }
+        catch (TimeoutException)
+        {
+            // Optional, as ActivateWindowAsync: an editor too slow to raise its window has not revealed it.
+            return false;
+        }
     }
 
     private async Task SendQuietlyAsync(string method, object parameters)
@@ -173,6 +313,18 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
             await _peer.RequestAsync(method, parameters, Quick, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or RpcException or OperationCanceledException)
+        {
+            _log($"The editor did not take '{method}': {ex.Message}");
+        }
+    }
+
+    private async Task NotifyQuietlyAsync(string method, object? parameters)
+    {
+        try
+        {
+            await _peer.NotifyAsync(method, parameters).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException)
         {
             _log($"The editor did not take '{method}': {ex.Message}");
         }
@@ -214,7 +366,13 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
                 break;
 
             case EditorProtocol.DocumentSaved:
-                if (String(parameters, "filePath") is { Length: > 0 } saved) DocumentSaved?.Invoke(ToApp(saved), String(parameters, "text") ?? "");
+                if (String(parameters, "filePath") is { Length: > 0 } saved)
+                {
+                    // advance: the user saved with "save and mark applied"; absent from plugins that have no such command.
+                    string savedPath = ToApp(saved), savedText = String(parameters, "text") ?? "";
+                    DocumentSavedWithDetails?.Invoke(new DocumentSave(savedPath, savedText, IsTrue(Property(parameters, "advance"))));
+                    DocumentSaved?.Invoke(savedPath, savedText);
+                }
                 break;
 
             case EditorProtocol.DocumentClosed:
@@ -231,6 +389,10 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
 
             case EditorProtocol.Attach:
                 AttachRequested?.Invoke();
+                break;
+
+            case EditorProtocol.Leaving:
+                // The session's (EditorSession): it decides how the app hears the end.
                 break;
 
             default:

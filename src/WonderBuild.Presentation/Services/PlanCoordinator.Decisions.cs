@@ -280,6 +280,7 @@ public sealed partial class PlanCoordinator
         {
             if (ActivePlan is not { } plan) return Array.Empty<Guid>();
             if (_running is { } running && running.PlanId == plan.Id) running.Cancel();
+            _held = null; // nothing is left to start
             await SaveAsync(Map(plan, t => PlanRunState.IsOpen(t) ? t with { Status = PlanTaskStatus.Cancelled } : t));
             ActivePlan = null;
             return Runs(plan.Tasks.Where(PlanRunState.IsOpen));

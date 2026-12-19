@@ -29,6 +29,7 @@ public sealed class ArmNextTests : System.IDisposable
     private readonly StagingAreaCoordinatorViewModel _coord;
     private readonly InspectionFocusModalViewModel _modal;
     private readonly ArmChain _chain;
+    private readonly WonderBuild.Core.Configuration.IUserSettingsSource _settings;
     private readonly ActiveArmingHudViewModel _hud;
     private readonly UserIntentRouter _keys;
 
@@ -59,7 +60,9 @@ public sealed class ArmNextTests : System.IDisposable
         LoadCode("m1");
         LoadCode("m2");
 
-        _chain = new ArmChain(_coord.WorkflowEngine, _coord);
+        _settings = sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>();
+        _settings.Current.ArmNextChangeAtOnce = true; // most tests here are about the chain arming; one turns it off
+        _chain = new ArmChain(_coord.WorkflowEngine, _coord, _settings);
         _hud = new ActiveArmingHudViewModel(_coord.WorkflowEngine, _ui, sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(), _coord, _modal, _chain);
         _keys = new UserIntentRouter(_modal, _hud,
             sp.GetRequiredService<PromptExecutionViewModel>(),
@@ -146,6 +149,26 @@ public sealed class ArmNextTests : System.IDisposable
         Assert.False(_hud.IsNextReady);
         Assert.Contains("2 left", Root.ArmNextButtonText);
         Assert.False(Root.CanArmNext);
+    }
+
+    [Fact]
+    public async Task WithArmAtOnceOff_TheNextChangeIsOnlyShown_UntilArmNext()
+    {
+        _settings.Current.ArmNextChangeAtOnce = false;
+        Assert.False(new WonderBuild.Core.Configuration.UserSettings().ArmNextChangeAtOnce); // off by default
+
+        await _coord.ArmNextAsync();
+        await SaveArmedAsync();
+        await _chain.Continuation;
+
+        Assert.Equal(MutationState.Applied, Change("m1").State);
+        Assert.False(Change("m2").IsArmed); // no selection, no clipboard: nothing was sent to the editor
+        Assert.True(_chain.AwaitsArm);
+        Assert.True(_hud.IsNextReady); // the HUD offers Arm next
+
+        await _coord.ArmNextAsync(); // Space
+        Assert.True(Change("m2").IsArmed);
+        Assert.True(_editor.LastLocateBroughtEditorForward);
     }
 
     /// <summary>

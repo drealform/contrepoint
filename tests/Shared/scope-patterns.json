@@ -1,5 +1,5 @@
 {
-  "about": "How a scope pattern reads a workspace-relative path. The Brain's scope filter and the Visual Studio Hands (ScopePatterns.cs in WonderBuild.Contracts) and VS Code Hands (scopePatternMatcher in workspaceCommands.ts) all run these cases, so they cannot drift apart.",
+  "about": "How a scope pattern reads a workspace-relative path. The Brain's scope filter and the Hands host both read them with ScopePatterns.cs (WonderBuild.Contracts), and the tests run these cases, so they cannot drift apart.",
   "cases": [
     { "pattern": "src/WonderBuild.Core/**", "path": "src/WonderBuild.Core/Ipc/IpcModels.cs", "match": true, "why": "a folder and everything under it" },
     { "pattern": "src/WonderBuild.Core/**", "path": "src/WonderBuild.Core", "match": true, "why": "the folder itself" },

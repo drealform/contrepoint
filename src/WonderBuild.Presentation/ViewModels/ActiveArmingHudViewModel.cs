@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
+using WonderBuild.Core.History;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
@@ -54,6 +55,20 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     [GenProp]
     private string _anchorPreviewLine = string.Empty;
 
+    /// <summary>
+    /// Set while the active plan waits for this armed change (decision 36): the plan's own status line sits in its tab,
+    /// which cannot be opened while a change is armed, so the HUD says it where the user is.
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasPlanWaiting))]
+    private string _planWaitingText = string.Empty;
+
+    public bool HasPlanWaiting => PlanWaitingText.Length > 0;
+
+    public const string PlanWaitingMessage = "Plan waiting: apply, discard or disarm this change to continue.";
+
+    private readonly PlanCoordinator? _plans;
+
     private readonly IUserSettingsSource _settings;
 
     public bool AreVisualEffectsEnabled => VisualEffects.IsEnabled(_settings.Current);
@@ -64,7 +79,8 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         IUserSettingsSource settings,
         IStagingAreaCoordinator? staging = null,
         IInspectionFocusModal? focusModal = null,
-        ArmChain? armChain = null)
+        ArmChain? armChain = null,
+        PlanCoordinator? plans = null)
     {
         _workflowEngine = workflowEngine ?? throw new ArgumentNullException(nameof(workflowEngine));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -72,6 +88,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         _staging = staging;
         _focusModal = focusModal;
         _chain = armChain;
+        _plans = plans;
 
         _workflowEngine.ArmedItemChanged += OnArmedItemChanged;
         _settings.SettingsChanged += OnSettingsChanged;
@@ -82,9 +99,17 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         }
         if (_focusModal != null) _focusModal.PropertyChanged += OnFocusModalPropertyChanged;
         if (_chain != null) _chain.Changed += OnChainChanged;
+        if (_plans != null) _plans.PlanChanged += OnPlanChanged;
         UpdateFromArmedItem(_workflowEngine.CurrentlyArmedItem);
         RefreshNext();
+        RefreshPlanWaiting();
     }
+
+    private void OnPlanChanged(PlanRecord plan) => _dispatcher.Invoke(RefreshPlanWaiting);
+
+    /// <summary>The waiting line: the active plan is held, by an armed change (the only hold there is).</summary>
+    private void RefreshPlanWaiting() =>
+        PlanWaitingText = _plans?.ActivePlan is { } active && _plans.StartHeldReason(active.Id) != null ? PlanWaitingMessage : string.Empty;
 
     private bool CanArmNext() => (IsArmed || _staging?.NextToApply != null) && _focusModal?.IsFocusModeActive != true;
 
@@ -240,5 +265,6 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         }
         if (_focusModal != null) _focusModal.PropertyChanged -= OnFocusModalPropertyChanged;
         if (_chain != null) _chain.Changed -= OnChainChanged;
+        if (_plans != null) _plans.PlanChanged -= OnPlanChanged;
     }
 }

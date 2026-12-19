@@ -1,34 +1,30 @@
 import * as vscode from 'vscode';
-import * as os from 'os';
 import * as path from 'path';
+import { editorPipeName, editorPipePath, pipeTokenFile } from '../plugin/editorPipe';
 
 export const DEFAULT_PIPE_NAME = 'WonderBuildBridge';
 const PIPE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 /**
- * Which bridge this window serves:
- * - 'default': the shared WonderBuildBridge pipe and the default Brain profile.
- * - 'fallback': the default pipe was taken by another editor window, so this window serves its own pipe
- *   (WonderBuildBridge-<host>-<pid>) with the default profile; only a Brain launched from here connects to it.
- * - 'isolated': wb.pipeName with its own wb.brainProfileRoot, so a second Brain runs side by side (test windows).
+ * Which app this window works with:
+ * - 'default': the app of the default profile, on its editor pipe ContrepointEditor.
+ * - 'isolated': wb.pipeName with its own wb.brainProfileRoot, so a second app runs side by side (test windows); the app
+ *   is started with --hands-pipe <pipeName> --profile-root <root> and serves the editor pipe <pipeName>.editor.
  */
-export type BrainScopeKind = 'default' | 'fallback' | 'isolated';
+export type BrainScopeKind = 'default' | 'isolated';
 
-/** Per-window scope of the Brain bridge; process management is confined to it. */
+/** Per-window scope of the app; process management is confined to it. */
 export interface BrainScope {
   readonly kind: BrainScopeKind;
+  /** The Hands pipe name the app is started with (only an isolated one is passed). */
   readonly pipeName: string;
-  readonly pipePath: string;
+  /** The editor pipe the app serves for this scope (EditorProtocol.PipeName), and where it lives. */
+  readonly editorPipeName: string;
+  readonly editorPipePath: string;
+  /** Windows: where the app keeps the editor pipe's token (null elsewhere). */
+  readonly editorPipeTokenFile: string | null;
   readonly profileRoot: string | null;
   readonly isIsolated: boolean;
-}
-
-/**
- * Where a pipe of this name lives, as .NET's NamedPipeClientStream looks for it: a Windows named pipe, or on Linux and
- * macOS the Unix socket CoreFxPipe_<name> in the temp folder (TMPDIR, else /tmp, which a Brain launched from here inherits).
- */
-export function pipePathFor(pipeName: string, platform: NodeJS.Platform = process.platform, tempDir: string = os.tmpdir()): string {
-  return platform === 'win32' ? `\\\\.\\pipe\\${pipeName}` : path.posix.join(tempDir, `CoreFxPipe_${pipeName}`);
 }
 
 export function resolveBrainScope(): BrainScope {
@@ -51,20 +47,12 @@ export function resolveBrainScope(): BrainScope {
   return {
     kind: hasCustomPipe ? 'isolated' : 'default',
     pipeName,
-    pipePath: pipePathFor(pipeName),
+    editorPipeName: editorPipeName(hasCustomPipe ? pipeName : null),
+    editorPipePath: editorPipePath(editorPipeName(hasCustomPipe ? pipeName : null)),
+    editorPipeTokenFile: pipeTokenFile(editorPipeName(hasCustomPipe ? pipeName : null), profileRoot),
     profileRoot,
     isIsolated: hasCustomPipe
   };
-}
-
-/**
- * The scope a window serves when the default pipe is taken by another editor window: its own pipe, named after the
- * editor and this process, with the default Brain profile (the Brain's instance lock still allows one Brain per profile).
- */
-export function fallbackBrainScope(hostKind: string, pid: number = process.pid): BrainScope {
-  const safeHost = hostKind.replace(/[^A-Za-z0-9._-]/g, '') || 'editor';
-  const pipeName = `${DEFAULT_PIPE_NAME}-${safeHost}-${pid}`;
-  return { kind: 'fallback', pipeName, pipePath: pipePathFor(pipeName), profileRoot: null, isIsolated: false };
 }
 
 /**

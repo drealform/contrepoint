@@ -10,6 +10,7 @@ using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
+using WonderBuild.Core.Orchestration.PromptCache.Sources;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Services;
@@ -42,6 +43,21 @@ public sealed class ScopeSelectionItemViewModel : ViewModelBase
         FolderPatterns = folderPatterns;
         _isSelected = isSelected;
         _onChanged = onChanged;
+    }
+}
+
+/// <summary>One item of the prompt bar's "Tasks:" dropdown in Plan mode: how the plan writes each task's prompt.</summary>
+public sealed class PlanTaskPromptStyleOption
+{
+    public PlanTaskPromptStyle Style { get; }
+    public string Title { get; }
+    public string Description { get; }
+
+    public PlanTaskPromptStyleOption(PlanTaskPromptStyle style, string title, string description)
+    {
+        Style = style;
+        Title = title;
+        Description = description;
     }
 }
 
@@ -284,6 +300,56 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
             "Continues the selected task's proxy chat with just the question. Cheapest; needs a profile that keeps proxy chats.")
     };
 
+    /// <summary>The "Tasks:" dropdown's styles (Plan mode), in its order.</summary>
+    public IReadOnlyList<PlanTaskPromptStyleOption> PlanTaskPromptStyleOptions { get; } = new[]
+    {
+        new PlanTaskPromptStyleOption(PlanTaskPromptStyle.Direction, "Direction",
+            "Each task's prompt gives its goal and the design choices that matter; the task finds and reads its files itself. Types, members and files are named only where another task relies on them."),
+        new PlanTaskPromptStyleOption(PlanTaskPromptStyle.Exact, "Exact",
+            "Each task's prompt names the types, members and files it relies on, including those an earlier task adds.")
+    };
+
+    /// <summary>How Plan mode writes each task's prompt; saved like the prompt mode. A plan keeps its own (a re-plan uses it).</summary>
+    [GenProp]
+    [AlsoNotify(nameof(PlanTaskPromptStyleToolTip))]
+    private PlanTaskPromptStyle _selectedPlanTaskPromptStyle = PlanTaskPromptStyle.Direction;
+
+    private bool _isRestoringPlanTaskPromptStyle;
+
+    partial void OnSelectedPlanTaskPromptStyleChanged(PlanTaskPromptStyle value)
+    {
+        if (!Enum.IsDefined(value))
+        {
+            SelectedPlanTaskPromptStyle = PlanTaskPromptStyle.Direction;
+            return;
+        }
+
+        if (!_isRestoringPlanTaskPromptStyle) _ = SaveLastPlanTaskPromptStyleAsync(value);
+    }
+
+    public string PlanTaskPromptStyleToolTip =>
+        $"How this plan writes each task's prompt (Tasks: {PlanTaskPromptStyleOptions.First(o => o.Style == SelectedPlanTaskPromptStyle).Title}). " +
+        $"{PlanTaskPromptStyleOptions.First(o => o.Style == SelectedPlanTaskPromptStyle).Description} " +
+        "The plan keeps this choice: a re-plan writes its tasks the same way.";
+
+    private async Task SaveLastPlanTaskPromptStyleAsync(PlanTaskPromptStyle style)
+    {
+        try
+        {
+            // Only this view model reads the style: no settings broadcast.
+            await _settingsManager.UpdateIfChangedAsync(settings =>
+            {
+                if (settings.LastPlanTaskPromptStyle == style.ToString()) return false;
+                settings.LastPlanTaskPromptStyle = style.ToString();
+                return true;
+            }, notify: false);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Failed to save the plan's task prompt style '{Style}'", style);
+        }
+    }
+
     /// <summary>Why the selected task's context cannot be sent now; null when it can (AC-7).</summary>
     public string? SelectedTaskContextUnavailableReason { get; private set; }
 
@@ -485,6 +551,7 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
         _profiles.SelectionChanged -= OnProfileSelectionChanged;
         _profiles.ActiveProfileChanged -= OnActiveProfileSwitched;
         ArchScope.PropertyChanged -= OnArchScopeChanged;
+        if (_outlineEstimator != null) _outlineEstimator.Changed -= OnOutlineEstimatorChanged;
         if (_peripheralSync != null)
         {
             _peripheralSync.PropertyChanged -= OnPeripheralPropertyChanged;
@@ -550,6 +617,16 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
             _isRestoringAskContextMode = false;
         }
 
+        _isRestoringPlanTaskPromptStyle = true;
+        try
+        {
+            SelectedPlanTaskPromptStyle = PlanTaskPromptStyles.ParseOrDefault(settings.LastPlanTaskPromptStyle);
+        }
+        finally
+        {
+            _isRestoringPlanTaskPromptStyle = false;
+        }
+
         ActiveProfileChanged?.Invoke();
         ArchScope.RefreshFromSettings();
         _ = RefreshScopesAsync();
@@ -607,22 +684,23 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
 
         try
         {
-            var record = await _exclusionRepo.GetExclusionsAsync(wsKey, wsPath, ct);
             var selectedNames = AvailableScopes
                 .Where(s => s.IsSelected)
                 .Select(s => s.Name)
                 .ToList();
 
-            var existingNames = record.SelectedScopeNames ?? new List<string>();
-            if (!existingNames.SequenceEqual(selectedNames, StringComparer.OrdinalIgnoreCase))
+            // One writer of the workspace's record at a time: the other fields are saved as read under the same lock.
+            await _exclusionRepo.UpdateExclusionsAsync(wsKey, wsPath, record =>
             {
-                var updated = record with
-                {
-                    SelectedScopeNames = selectedNames,
-                    UpdatedAtUtc = DateTime.UtcNow
-                };
-                await _exclusionRepo.SaveExclusionsAsync(updated, ct);
-            }
+                var existingNames = record.SelectedScopeNames ?? new List<string>();
+                return existingNames.SequenceEqual(selectedNames, StringComparer.OrdinalIgnoreCase)
+                    ? null
+                    : record with
+                    {
+                        SelectedScopeNames = selectedNames,
+                        UpdatedAtUtc = DateTime.UtcNow
+                    };
+            }, ct);
         }
         catch (Exception ex)
         {
@@ -748,6 +826,103 @@ public sealed partial class AgentConfigViewModel : ViewModelBase, IModelChoice, 
     {
         OnPropertyChanged(nameof(ScopeChipText));
         OnPropertyChanged(nameof(RunScopePreviewText));
+        OnPropertyChanged(nameof(RunScopeToolTip));
+        if (_outlineEstimator != null)
+        {
+            if (PreviewOutlineScope() is { Searches: true } outline) _outlineEstimator.Track(outline.Patterns);
+            RefreshOutlineEstimate();
+        }
+    }
+
+    // ------------------------------------------------------------------ Outline size (the picker's last line)
+
+    private ScopeOutlineEstimator? _outlineEstimator;
+    private IUiDispatcher? _outlineDispatcher;
+    private ScopeOutlineEstimate? _outlineEstimate;
+
+    /// <summary>
+    /// Shows the discovery outline's size for the chosen scope after <see cref="RunScopePreviewText"/>, from
+    /// <paramref name="estimator"/>'s tables; <paramref name="dispatcher"/> brings its background updates to the UI thread.
+    /// </summary>
+    public void AttachOutlineEstimator(ScopeOutlineEstimator estimator, IUiDispatcher? dispatcher = null)
+    {
+        ArgumentNullException.ThrowIfNull(estimator);
+        if (_outlineEstimator != null) _outlineEstimator.Changed -= OnOutlineEstimatorChanged;
+        _outlineEstimator = estimator;
+        _outlineDispatcher = dispatcher;
+        estimator.Changed += OnOutlineEstimatorChanged;
+        RefreshOutlineEstimate();
+    }
+
+    /// <summary>
+    /// " · outline ≈ 18k tokens" after the picker's last line: the discovery outline the next Task or Plan run reads for
+    /// the chosen scope ("≥" while only a lower bound is known). Empty under Only these (no search outline) and while no
+    /// size is known.
+    /// </summary>
+    public string OutlineEstimateText => FormatOutlineEstimate(_outlineEstimate);
+
+    /// <summary>The outline is over the size a run asks about before it starts (amber in both front ends).</summary>
+    public bool IsOutlineEstimateLarge =>
+        _outlineEstimate is { } e && _outlineEstimator != null && e.Tokens > _outlineEstimator.LargeOutlineThreshold;
+
+    /// <summary>The Scope chip's tooltip: the picker's last line with the outline size.</summary>
+    public string RunScopeToolTip => RunScopePreviewText + OutlineEstimateText;
+
+    /// <summary>The picker opened: a missing or stale size is fetched in the background (never waited for).</summary>
+    public void OnScopePickerOpened()
+    {
+        if (_outlineEstimator != null && PreviewOutlineScope() is { Searches: true } outline)
+        {
+            _outlineEstimator.EnsureFresh(outline.Patterns);
+        }
+    }
+
+    /// <summary>"≈ 18k" (k rounding, one decimal under 10k, exact under 1,000); "≥" for a lower bound, rounded down.</summary>
+    internal static string FormatOutlineEstimate(ScopeOutlineEstimate? estimate)
+    {
+        if (estimate is not { } e) return string.Empty;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string amount;
+        if (e.Tokens < 1000)
+        {
+            amount = e.Tokens.ToString(inv);
+        }
+        else
+        {
+            double k = e.Tokens / 1000d;
+            double shown = k < 10
+                ? (e.IsLowerBound ? Math.Floor(k * 10) / 10 : Math.Round(k, 1, MidpointRounding.AwayFromZero))
+                : (e.IsLowerBound ? Math.Floor(k) : Math.Round(k, MidpointRounding.AwayFromZero));
+            amount = (shown >= 10 ? Math.Round(shown) : shown).ToString("0.#", inv) + "k";
+        }
+        return $" · outline {(e.IsLowerBound ? "≥" : "≈")} {amount} tokens";
+    }
+
+    /// <summary>Whether the next Task or Plan run searches (not Only these), and the folder patterns it sends.</summary>
+    private (bool Searches, IReadOnlyList<string>? Patterns) PreviewOutlineScope()
+    {
+        var pendingFocus = ArchScope.PendingFocusRunType == SelectedPromptType ? ArchScope.PendingFocusNodeIds : null;
+        var selection = ArchScope.BuildActiveArchSelection(pendingFocus);
+        var (patterns, _) = ArchRunScopeBuilder.FolderScopeFor(selection, GetActiveScopePatterns(), GetActiveScopeNames());
+        var scope = ArchRunScopeBuilder.Resolve(selection, symbolMap: null);
+        return scope is { EffectiveMode: ArchNodeScopeMode.StrictNode } ? (false, null) : (true, patterns);
+    }
+
+    private void RefreshOutlineEstimate()
+    {
+        var next = _outlineEstimator != null && PreviewOutlineScope() is { Searches: true } outline
+            ? _outlineEstimator.Estimate(outline.Patterns)
+            : null;
+        _outlineEstimate = next;
+        OnPropertyChanged(nameof(OutlineEstimateText));
+        OnPropertyChanged(nameof(IsOutlineEstimateLarge));
+        OnPropertyChanged(nameof(RunScopeToolTip));
+    }
+
+    private void OnOutlineEstimatorChanged()
+    {
+        if (_outlineDispatcher != null) _ = _outlineDispatcher.InvokeAsync(RefreshOutlineEstimate);
+        else RefreshOutlineEstimate();
     }
 
     private void OnArchScopeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

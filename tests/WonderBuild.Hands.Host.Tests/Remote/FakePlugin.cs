@@ -54,7 +54,62 @@ internal sealed class FakePlugin : IAsyncDisposable
 
     public int Reveals;
 
+    /// <summary>More hello capabilities (windowActivation, armedChange, showDiffs, choose), merged into the usual ones.</summary>
+    public JsonObject? ExtraCapabilities { get; set; }
+
+    /// <summary>The hello's <c>settings</c>; none when null.</summary>
+    public JsonObject? Settings { get; set; }
+
+    /// <summary>Files answered <c>{ notReady: true }</c> for symbols while this says so; asked with each request.</summary>
+    public Func<string, bool>? SymbolsNotReady { get; set; }
+
+    /// <summary>Notifications sent right after the hello answer, before anything else is read.</summary>
+    public List<(string Method, JsonObject? Params)> AfterHello { get; } = new();
+
+    /// <summary>Closes the connection right after the hello answer (and <see cref="AfterHello"/>).</summary>
+    public bool DisconnectAfterHello { get; set; }
+
+    /// <summary>Every getDocumentSymbols request, by path.</summary>
+    public ConcurrentQueue<string> SymbolRequests { get; } = new();
+
+    /// <summary>The params of each editor/reveal.</summary>
+    public ConcurrentQueue<JsonObject> RevealParams { get; } = new();
+
+    /// <summary>The params of each editor/showDiffs and editor/choose.</summary>
+    public ConcurrentQueue<JsonObject> ShowDiffsParams { get; } = new();
+
+    public ConcurrentQueue<JsonObject> ChooseParams { get; } = new();
+
+    /// <summary>What editor/choose answers.</summary>
+    public int? ChooseAnswer { get; set; }
+
+    /// <summary>The params of each editor/openFolder.</summary>
+    public ConcurrentQueue<JsonObject> OpenFolderParams { get; } = new();
+
+    /// <summary>What editor/openFolder answers; when <see cref="OpenFolderCloses"/>, the plugin closes the connection instead.</summary>
+    public bool OpenFolderAnswer { get; set; } = true;
+
+    public bool OpenFolderCloses { get; set; }
+
+    /// <summary>The params of each editor/closeDocument.</summary>
+    public ConcurrentQueue<JsonObject> CloseDocumentParams { get; } = new();
+
+    /// <summary>What editor/closeDocument answers.</summary>
+    public JsonObject CloseDocumentAnswer { get; set; } = new() { ["closed"] = true };
+
+    /// <summary>The app's notifications to the plugin, with their params (null when sent without or as null).</summary>
+    public ConcurrentQueue<(string Method, JsonNode? Params)> AppNotifications { get; } = new();
+
+    /// <summary>Raised after each notification from the app is queued in <see cref="AppNotifications"/>.</summary>
+    public event Action<string>? AppNotified;
+
+    /// <summary>Raised once a getFileDiagnostics answer is made (its noSource decided), with the file's path.</summary>
+    public event Action<string>? FileDiagnosticsAnswered;
+
     public bool AuthFailed { get; private set; }
+
+    /// <summary>The params of the app's <c>editor/hello</c>, once it came.</summary>
+    public JsonObject? HelloParams { get; private set; }
 
     /// <summary>A plugin on the far end of a loopback TCP connection: (plugin, the app's stream).</summary>
     public static async Task<(FakePlugin Plugin, Stream AppSide)> ConnectAsync(FakeEditorHost editor, string? token = null,
@@ -125,7 +180,12 @@ internal sealed class FakePlugin : IAsyncDisposable
                     _stream.Dispose();
                     return;
                 }
-                if (message["id"] is not { } id) continue;
+                if (message["id"] is not { } id)
+                {
+                    AppNotifications.Enqueue((method, message["params"]?.DeepClone()));
+                    AppNotified?.Invoke(method);
+                    continue;
+                }
                 JsonNode? result;
                 try
                 {
@@ -137,6 +197,18 @@ internal sealed class FakePlugin : IAsyncDisposable
                     continue;
                 }
                 await WriteAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id.DeepClone(), ["result"] = result });
+                if (method != EditorProtocol.Hello) continue;
+                foreach (var (notification, parameters) in AfterHello)
+                {
+                    var sent = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = notification };
+                    if (parameters != null) sent["params"] = parameters.DeepClone();
+                    await WriteAsync(sent);
+                }
+                if (DisconnectAfterHello)
+                {
+                    _stream.Dispose();
+                    return;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
@@ -152,8 +224,15 @@ internal sealed class FakePlugin : IAsyncDisposable
         switch (method)
         {
             case EditorProtocol.Hello:
+                HelloParams = (JsonObject)p.DeepClone();
                 var workspace = await _editor.GetWorkspaceAsync(ct);
-                return new JsonObject
+                var capabilities = new JsonObject
+                {
+                    ["decorations"] = true, ["diffView"] = true, ["reliableSaveSignal"] = true, ["problemsPush"] = true,
+                    ["diagnosticsForUnopenedFiles"] = false, ["windowReload"] = true, ["clipboardPaste"] = true,
+                };
+                foreach (var extra in ExtraCapabilities ?? new JsonObject()) capabilities[extra.Key] = extra.Value?.DeepClone();
+                var hello = new JsonObject
                 {
                     ["protocolVersion"] = EditorProtocol.Version,
                     ["hostKind"] = HostKind,
@@ -162,16 +241,14 @@ internal sealed class FakePlugin : IAsyncDisposable
                     ["pluginVersion"] = "0.1.0",
                     ["pid"] = 4321,
                     ["workspace"] = Workspace(workspace),
-                    ["capabilities"] = new JsonObject
-                    {
-                        ["decorations"] = true, ["diffView"] = true, ["reliableSaveSignal"] = true, ["problemsPush"] = true,
-                        ["diagnosticsForUnopenedFiles"] = false, ["windowReload"] = true, ["clipboardPaste"] = true,
-                    },
+                    ["capabilities"] = capabilities,
                     ["reveal"] = true,
                     ["reason"] = Reason,
                     ["titleMarker"] = "[Contrepoint:fake]",
                     ["keys"] = new JsonObject { ["paste"] = "p", ["save"] = ":w" },
                 };
+                if (Settings != null) hello["settings"] = Settings.DeepClone();
+                return hello;
             case EditorProtocol.GetWorkspace: return Workspace(await _editor.GetWorkspaceAsync(ct));
             case EditorProtocol.GetOpenDocument: return Document(await _editor.GetOpenDocumentAsync(Path(), ct));
             case EditorProtocol.IsOpen: return await _editor.IsOpenInEditorAsync(Path(), ct);
@@ -204,13 +281,19 @@ internal sealed class FakePlugin : IAsyncDisposable
                 return await _editor.ConfirmAsync(p["question"]!.GetValue<string>(), p["confirmLabel"]!.GetValue<string>(), p["declineLabel"]!.GetValue<string>(), ct);
             case EditorProtocol.MoveToTrash: return await _editor.MoveToTrashAsync(Path(), ct);
             case EditorProtocol.GetDocumentSymbols:
+                SymbolRequests.Enqueue(Path());
+                if (SymbolsNotReady?.Invoke(Path()) == true) return new JsonObject { ["notReady"] = true };
                 var symbols = await _editor.GetDocumentSymbolsAsync(Path(), ct);
                 return symbols == null ? null : new JsonArray(symbols.Select(Symbol).ToArray<JsonNode?>());
             case EditorProtocol.FindReferences: return Sites(await _editor.FindReferencesAsync(p["symbol"]!.GetValue<string>(), p["maxSites"]!.GetValue<int>(), ct));
             case EditorProtocol.FindReferencesInFile:
                 return Sites(await _editor.FindReferencesInFileAsync(Path(), p["symbolPath"]!.GetValue<string>(), p["maxSites"]!.GetValue<int>(), ct));
             case EditorProtocol.GetProblems: return Diagnostics(await _editor.GetProblemsAsync(ct));
-            case EditorProtocol.GetFileDiagnostics: return Diagnostics(await _editor.GetFileDiagnosticsAsync(Path(), ct));
+            case EditorProtocol.GetFileDiagnostics:
+                var fileDiagnostics = Diagnostics(await _editor.GetFileDiagnosticsAsync(Path(), ct));
+                JsonNode answer = _editor.NoSourceFiles.Contains(Path()) ? new JsonObject { ["diagnostics"] = fileDiagnostics, ["noSource"] = true } : fileDiagnostics;
+                FileDiagnosticsAnswered?.Invoke(Path());
+                return answer;
             case EditorProtocol.FindDeclarationFiles:
                 var files = await _editor.FindDeclarationFilesAsync(p["name"]!.GetValue<string>(), ct);
                 return files == null ? null : Paths(files);
@@ -222,7 +305,25 @@ internal sealed class FakePlugin : IAsyncDisposable
                 return null;
             case EditorProtocol.Reveal:
                 Interlocked.Increment(ref Reveals);
+                RevealParams.Enqueue((JsonObject)p.DeepClone());
                 return true;
+            case EditorProtocol.ShowDiffs:
+                ShowDiffsParams.Enqueue((JsonObject)p.DeepClone());
+                return null;
+            case EditorProtocol.Choose:
+                ChooseParams.Enqueue((JsonObject)p.DeepClone());
+                return ChooseAnswer;
+            case EditorProtocol.OpenFolder:
+                OpenFolderParams.Enqueue((JsonObject)p.DeepClone());
+                if (OpenFolderCloses)
+                {
+                    _stream.Dispose();
+                    throw new ObjectDisposedException("the plugin switched folders");
+                }
+                return OpenFolderAnswer;
+            case EditorProtocol.CloseDocument:
+                CloseDocumentParams.Enqueue((JsonObject)p.DeepClone());
+                return CloseDocumentAnswer.DeepClone();
             default:
                 throw new NotSupportedException(method);
         }

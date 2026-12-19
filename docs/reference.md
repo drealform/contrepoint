@@ -18,6 +18,7 @@ settings and what the screens show. Most defaults are fine; these are the ones w
 | `D`, `M`, `X` (`Delete`, `S`) | On the graph while a change is armed, as in Inspection Focus: disarm, mark done, reject. A text field with the cursor keeps these keys and `Space`. |
 | `L`, `Shift+L` | In Inspection Focus: Peek the change shown; show the change the last Apply wrote, in VS Code. |
 | `B` | In Inspection Focus: Before/After, the old code beside the new with what changed coloured as in a diff tool (Godot sets the changed words in bold italics). Only for a Replace block or Delete block: other changes' anchors are not the old code. |
+| `C` | In Inspection Focus: Copy code, the change's new code to the clipboard, armed or not. For a change the editor could not place (its anchor matches several places): paste it where it goes yourself, then Mark Done (`M`). |
 | Completion card | In Inspection Focus once the task's last change is handled: the task (of how many) or the plan done, what happened to the changes (applied, rejected, skipped, failed, files), and the next task. It stays until you act: `Ctrl+Space` goes on to the next open change (the next task's, once staged), else opens the next task to run it; `Esc` closes. The change keys do nothing while it shows. |
 | Focus Candle | Lit while the app has focus, so a glance tells you where your keys go. |
 | Errors pill | Appears when the editor reports errors; click it to add them below your prompt. |
@@ -46,7 +47,7 @@ In VS Code:
 | :--- | :--- |
 | `Ctrl+Alt+D` | Shows the app (*Contrepoint: Show or Open App*). An app that is open but not connected to this window is asked to connect here (it asks you first when it is on another folder); one is started only when none runs. |
 | `Ctrl+Alt+S` | Saves and marks the armed change applied. |
-| `Ctrl+Alt+Q` | Closes the app and stops the listener (*Contrepoint: Close App and Stop Listener*). |
+| `Ctrl+Alt+Q` | Asks the app connected to this window to close (*Contrepoint: Close App*). |
 
 ## 3. App settings
 
@@ -76,9 +77,12 @@ Settings live in two places: the app (its Settings window) and the extension (VS
 | Workspace | Exclusion patterns | Files and folders left out of the outline: generated code, vendored libraries. |
 | Workspace | *Folder Scopes*, *Auto-Detect Scopes* | Named folders of the repository (Core, UI, tests) a task can be limited to ([Scopes](#scopes)). |
 | Workspace | *Warning Threshold (Tokens)* | Asks before an outline larger than this many tokens is sent. |
+| Workspace | *Fold Folders Over N Path-Only Files* | A folder with more files that are neither code nor markup shows as one line in the outline (50 to 100,000; default 500). |
+| Workspace | *Reset Repository Choice* | For a folder inside a larger git repository: forgets your answer about the repository's knowledge files, so the editor asks again at its next connection. |
 | Sounds & Narrator | *Use Sounds*, *Flash*, *Desktop Notification* | How you are told a task is ready while you are in the editor (section 5). |
 | General | Theme, *Global Font Size*, *Disable Visual Effects* | The look of the app, text size, and whether anything animates. |
 | General | *Architecture Map* | The Architecture map tab and map pins, for every workspace. On by default; off, the app does no map work at all ([Architecture map tab](#architecture-map-tab)). |
+| General | *Arm the Next Change at Once* | After an apply, arm the next change straight away (code on the clipboard, target selected). Off by default: the next change is shown and `Space` arms it. |
 | General | *Minimize to Show the Editor* | Linux only, shown only there. On GNOME with Wayland the app minimizes itself so the editor gets the focus (on by default). Off, the app stays in front and you switch to the editor yourself. |
 | Appearance | *Kairos Decorator*, *Telemetry Corona*, *Spinner Intensity*, *Graph Font Family* | Decoration only: how task circles, spinners and graph text look. Nothing here changes what the app does. |
 
@@ -153,14 +157,16 @@ files in the chosen scopes first.
   never need.
 * Files larger than 200 KB (usually minified or generated) are left out of the outline.
 
-**Outline cache (extension):**
+**Outline cache:**
 
 * Each file's outline is kept until the file's modified time or size changes.
-* At startup (`wb.warmupOnStartup`) and when the app connects, the VS Code extension outlines up to 5,000 files in the
-  background: the scopes the app last asked for first, then the rest in path order. A workspace of up to 5,000 files
-  is warm whatever the scope; in a larger one, a newly chosen scope's files are outlined on its first turn and stay
-  cached. The Visual Studio extension has no warm-up: the first turn outlines, later turns are cached.
-* The app keeps no outline between turns: each turn asks for a fresh one, and the cache keeps that fast.
+* The app outlines the files of the turn's scopes and keeps each outline until the file changes: the first turn of a
+  workspace outlines, later turns are cached. When the app attaches to an editor it starts building the outline in the
+  background (stopped when a task asks for it, which then reuses what was built), so the first task usually finds it
+  ready.
+* VS Code also warms its language servers at startup (`wb.warmupOnStartup`: `auto`, the default, only in workspaces
+  where the app connected before; `always`; `never`): it quietly asks them for the code files' symbols, 4 files at a
+  time, so a cold C# server has loaded the solution before the app asks.
 
 ### Request presets
 
@@ -219,7 +225,6 @@ The preset is read from the profile's options, so nothing extra is saved; option
 | `wb.appExecutablePath`, `wb.godotAppExecutablePath` | empty | Where that app's exe is, when it is not found by itself. |
 | `wb.raiseWithCommandLine` | off | GNOME on Wayland: VS Code is brought forward with its command line (`code -r`) instead of the app stepping aside, for a mouse or keyboard action alike. Works only when VS Code runs through XWayland (started with `--ozone-platform=x11`); otherwise nothing happens, and the extension's log says why. Read when the app connects. |
 | `wb.autoLaunchApp` | off | Start the app when VS Code opens the workspace. |
-| `wb.warmupOnStartup` | `auto` | Outline the workspace in the background at startup, so the first task does not wait. |
 | `wb.knowledgeFiles` | none | Extra Markdown files added to every prompt as workspace knowledge. |
 | `wb.pipeName` with `wb.brainProfileRoot` | empty | A second VS Code window with its own app, settings and history. |
 

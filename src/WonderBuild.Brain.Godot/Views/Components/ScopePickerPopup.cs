@@ -52,7 +52,8 @@ public sealed partial class ScopePickerPopup : Node
     private CheckBox _onlyThese = null!;
     private Label _onlyTheseReason = null!;
     private MarginContainer _onlyTheseNote = null!;
-    private Label _previewLabel = null!;
+    // The next run's line, then its outline's size (amber over the large-outline threshold, as in WPF).
+    private RichTextLabel _previewLabel = null!;
     private readonly List<Label> _sectionHeaders = new();
 
     /// <summary>Takes over <paramref name="anchor"/> (a toggle button) to open the dropdown above or below it.</summary>
@@ -95,7 +96,7 @@ public sealed partial class ScopePickerPopup : Node
     public void RefreshSummary()
     {
         if (_agentConfig == null || !GodotObject.IsInstanceValid(_popup) || !_popup.Visible) return;
-        _previewLabel.Text = _agentConfig.RunScopePreviewText;
+        SetPreviewText();
         Callable.From(Place).CallDeferred();
     }
 
@@ -109,7 +110,8 @@ public sealed partial class ScopePickerPopup : Node
         _mapEmptyLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         _onlyTheseReason.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         _focusLabel.AddThemeColorOverride("font_color", WpfColors.PlanAccent);
-        _previewLabel.AddThemeColorOverride("font_color", WpfColors.TextSecondary);
+        _previewLabel.AddThemeColorOverride("default_color", WpfColors.TextSecondary);
+        SetPreviewText();
         GodotStyleFactory.ApplyWpfButton(_clearPinsButton, WpfButtonKind.Secondary, 6, 2);
         GodotStyleFactory.ApplyWpfButton(_clearFocusButton, WpfButtonKind.Secondary, 6, 2);
         _emptyLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
@@ -183,9 +185,17 @@ public sealed partial class ScopePickerPopup : Node
         BuildHowSection(root);
 
         root.AddChild(GodotStyleFactory.CreateDivider(WpfColors.BorderDark, 0, 0));
-        _previewLabel = GodotStyleFactory.CreateLabel(string.Empty, WpfColors.TextSecondary, 10);
-        _previewLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _previewLabel.CustomMinimumSize = new Vector2(PopupWidth - 16, 0);
+        _previewLabel = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = new Vector2(PopupWidth - 16, 0)
+        };
+        _previewLabel.AddThemeColorOverride("default_color", WpfColors.TextSecondary);
+        _previewLabel.SetAppFontSize("normal_font_size", 10);
         root.AddChild(_previewLabel);
 
         _popup.AddChild(root);
@@ -398,9 +408,27 @@ public sealed partial class ScopePickerPopup : Node
             return;
         }
 
+        _agentConfig.OnScopePickerOpened();
         RebuildRows();
         Place();
     }
+
+    /// <summary>The next run's line and the outline size after it, amber when over the large-outline threshold.</summary>
+    private void SetPreviewText()
+    {
+        if (_agentConfig == null || !GodotObject.IsInstanceValid(_previewLabel)) return;
+        string text = Escape(_agentConfig.RunScopePreviewText);
+        string size = _agentConfig.OutlineEstimateText;
+        if (size.Length > 0)
+        {
+            text += _agentConfig.IsOutlineEstimateLarge
+                ? $"[color=#{WpfColors.AccentWarning.ToHtml(false)}]{Escape(size)}[/color]"
+                : Escape(size);
+        }
+        _previewLabel.Text = text;
+    }
+
+    private static string Escape(string text) => text.Replace("[", "[lb]");
 
     private void OnPopupHide()
     {
@@ -446,7 +474,7 @@ public sealed partial class ScopePickerPopup : Node
         _emptyLabel.Visible = !hasScopes;
 
         RebuildMapRows();
-        _previewLabel.Text = _agentConfig.RunScopePreviewText;
+        SetPreviewText();
 
         foreach (var scope in scopes)
         {

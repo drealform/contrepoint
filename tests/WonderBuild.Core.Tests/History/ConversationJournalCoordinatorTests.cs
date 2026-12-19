@@ -194,13 +194,58 @@ public sealed class ConversationJournalCoordinatorTests
     public async Task PlanTaskPrompt_LeavesOutTheEarlierTasksChanges()
     {
         // As sent: the task, then the earlier task's changes (always last, so the journal can cut them).
-        string prompt = "Add tests for TextSlug.\n\n" + WonderBuild.Core.Plans.PredecessorDeltaPrompt.Heading + ": ...\n```\npublic static class TextSlug { }\n```";
+        string prompt = "Add tests for TextSlug.\n\n" + WonderBuild.Core.Plans.PredecessorDeltaPrompt.Heading
+                        + ": this task needs the tasks below, which generated these changes. ...\n```\npublic static class TextSlug { }\n```";
 
         string journal = await JournalOf(id => Question(id, 1, "", prompt) with { Title = "Tests", PromptType = "Task", GraphJson = null });
 
         Assert.Contains("User Prompt: Add tests for TextSlug.", journal);
         Assert.DoesNotContain(WonderBuild.Core.Plans.PredecessorDeltaPrompt.Heading, journal);
         Assert.DoesNotContain("public static class TextSlug", journal);
+    }
+
+    // A prompt that quotes the heading was cut there, and lost the rest of what the user asked.
+    [Fact]
+    public async Task PlanTaskPrompt_ThatQuotesTheHeading_IsKeptWhole()
+    {
+        string prompt = "Rename the \"" + WonderBuild.Core.Plans.PredecessorDeltaPrompt.Heading + "\" heading, then update its tests.";
+
+        string journal = await JournalOf(id => Question(id, 1, "", prompt) with { Title = "Rename", PromptType = "Task", GraphJson = null });
+
+        Assert.Contains("User Prompt: " + prompt, journal);
+    }
+
+    // Code holding a fence closed the journal's fixed ``` fence early.
+    [Fact]
+    public async Task TheLatestCode_IsFencedLongerThanAnyFenceInIt()
+    {
+        string code = "/// <example>\n/// ```\n/// Slug(\"a\");\n/// ```\n/// </example>\n/// ````md\npublic void Slug() { }";
+
+        string journal = await JournalOf(id => CodeTask(id, 1, "Document the slug", code));
+
+        Assert.Contains("\n`````\n" + code + "\n`````", journal.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public async Task A_stale_plan_task_is_marked_stale_not_only_staged()
+    {
+        var sessionId = Guid.NewGuid();
+        var planId = Guid.NewGuid();
+        var plan = SlugPlan(sessionId, planId);
+        plan = plan with
+        {
+            Tasks = new[]
+            {
+                plan.Tasks[0],
+                plan.Tasks[1] with { Status = PlanTaskStatus.Staged, StaleReason = "Task 1 changed src/Slug.cs after it ran." }
+            }
+        };
+        var (_, journal, _) = await SessionWith(5, plan, id => PlanningCall(id, 1, planId));
+
+        string text = await journal.BuildJournalAsync(sessionId);
+
+        Assert.Contains($"- 2. Slug tests [Staged, {ConversationJournalCoordinator.StaleMark}]", text);
+        Assert.Contains("- 1. Slug helper [Applied]", text);
     }
 
     private const string PlanJson = "{\"tasks\":[{\"id\":\"t1\",\"prompt\":\"Add the slug helper\"}]}";
@@ -263,6 +308,47 @@ public sealed class ConversationJournalCoordinatorTests
         Assert.Contains("- 2. Slug tests [Pending]", text);
         Assert.Contains("User Prompt: Add the slug helper", text);
         Assert.DoesNotContain("\"tasks\"", text);
+    }
+
+    [Fact]
+    public async Task Plan_tasks_are_numbered_from_one_whatever_their_order_values()
+    {
+        var sessionId = Guid.NewGuid();
+        var planId = Guid.NewGuid();
+        // Real plans store Order from 0 (PlanDraftMapper); the journal numbers them as the app does.
+        var plan = SlugPlan(sessionId, planId) with
+        {
+            Tasks = new[]
+            {
+                new PlannedTask(Guid.NewGuid(), 0, "Add the slug helper", null, null, null, false, null, null, PlanTaskStatus.Applied, null, Title: "Slug helper"),
+                new PlannedTask(Guid.NewGuid(), 1, "Test the slug helper", null, null, null, false, null, null, PlanTaskStatus.Pending, null, Title: "Slug tests")
+            }
+        };
+        var (_, journal, _) = await SessionWith(5, plan, id => PlanningCall(id, 1, planId));
+
+        string text = await journal.BuildJournalAsync(sessionId);
+
+        Assert.Contains("- 1. Slug helper [Applied]", text);
+        Assert.Contains("- 2. Slug tests [Pending]", text);
+        Assert.DoesNotContain("- 0. ", text);
+    }
+
+    [Theory]
+    [InlineData(PlanState.Draft, ConversationJournalCoordinator.DraftNotApprovedLine)]
+    [InlineData(PlanState.Discarded, ConversationJournalCoordinator.DiscardedLine)]
+    public async Task A_plan_never_approved_is_its_request_alone(PlanState state, string line)
+    {
+        var sessionId = Guid.NewGuid();
+        var planId = Guid.NewGuid();
+        var (_, journal, _) = await SessionWith(5, SlugPlan(sessionId, planId) with { State = state }, id => PlanningCall(id, 1, planId));
+
+        string text = await journal.BuildJournalAsync(sessionId);
+
+        Assert.Contains("User Request: Plan slug support for titles", text);
+        Assert.Contains(line, text);
+        Assert.DoesNotContain("Approach:", text);
+        Assert.DoesNotContain("Planned tasks:", text);
+        Assert.DoesNotContain("Slug helper", text);
     }
 
     [Fact]

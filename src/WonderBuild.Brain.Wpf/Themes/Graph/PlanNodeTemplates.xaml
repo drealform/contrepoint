@@ -236,6 +236,11 @@
                          AcceptsReturn="True" MaxHeight="{DynamicResource PlanTaskPromptMaxHeight}" VerticalScrollBarVisibility="Auto" FontSize="{DynamicResource AppFontSize.11}" Margin="0,4,0,0"
                          Foreground="{DynamicResource TextMutedBrush}" Style="{StaticResource PlanInlineTextBox}"/>
 
+                <!-- What to try once the task is applied (edited in the task's editor) -->
+                <TextBlock AutomationProperties.AutomationId="Graph.PlannedTask.Check" Text="{Binding Task.CheckText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondaryBrush}" FontStyle="Italic" FontSize="{DynamicResource AppFontSize.10.5}"
+                           Visibility="{Binding Task.HasCheck, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
                 <!-- Level, profile, Craft radar badge, inline needs (Codex) and the stronger-profile hint -->
                 <WrapPanel Margin="0,6,0,0">
                     <!-- Craft radar badge (shown only when Craft Mode is enabled and the planner flagged [Craft]) -->

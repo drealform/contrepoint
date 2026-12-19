@@ -1,0 +1,15 @@
+{
+  "stryker-config": {
+    "project": "WonderBuild.Hands.Host.csproj",
+    "test-projects": [ "WonderBuild.Hands.Host.Tests.csproj" ],
+    "mutate": [ "**/Core/**/*.cs" ],
+    "test-case-filter": "FullyQualifiedName~WonderBuild.Hands.Host.Tests.Core&Category!=Git&FullyQualifiedName!~OnASample",
+    "coverage-analysis": "perTest",
+    "mutation-level": "Standard",
+    "concurrency": 11,
+    "additional-timeout": 500,
+    "ignore-methods": [ "*Log*", "*.Debug", "*.Info", "*.Warn", "*.Error" ],
+    "reporters": [ "progress", "json", "html", "cleartext" ],
+    "thresholds": { "high": 90, "low": 75, "break": 0 }
+  }
+}

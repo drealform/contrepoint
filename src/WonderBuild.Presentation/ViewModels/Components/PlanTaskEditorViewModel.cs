@@ -32,7 +32,10 @@ public sealed partial class PlanTaskEditorViewModel : ViewModelBase
 
     public bool IsOpen => Task != null;
 
-    public string PositionText => Task == null ? string.Empty : $"Task {Task.Number} of {_plan.Tasks.Count}";
+    // The planner's id (t1, t2, …) too: task prompts name other tasks by it, and it stays when tasks move.
+    public string PositionText => Task == null ? string.Empty
+        : string.IsNullOrWhiteSpace(Task.DraftId) ? $"Task {Task.Number} of {_plan.Tasks.Count}"
+        : $"Task {Task.Number} of {_plan.Tasks.Count} · {Task.DraftId.Trim()}";
 
     public bool CanGoPrevious => Index > 0;
     public bool CanGoNext => Index >= 0 && Index < _plan.Tasks.Count - 1;

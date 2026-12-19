@@ -12,6 +12,15 @@ namespace WonderBuild.Core.Ipc;
 
 public sealed class NamedPipeBridgeClient : IAsyncDisposable
 {
+    /// <summary>
+    /// Host lines are read as deep as the host writes them (<see cref="IpcJsonDepth.Max"/>): a symbol map's outline adds
+    /// two levels per symbol level, and the default depth of 64 failed one deeper than about 31 levels.
+    /// </summary>
+    internal static readonly JsonDocumentOptions ReadDocument = new() { MaxDepth = IpcJsonDepth.Max };
+
+    /// <summary>The typed reading of a response, as deep as <see cref="ReadDocument"/>; otherwise the defaults, as before.</summary>
+    internal static readonly JsonSerializerOptions ReadJson = new() { MaxDepth = IpcJsonDepth.Max };
+
     // Changed only by RetargetAsync, under the connection lock (a connection always uses the name it was opened with).
     private volatile string _pipeName;
     private NamedPipeClientStream? _pipeStream;
@@ -149,7 +158,7 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
                 JsonElement root;
                 try
                 {
-                    using var doc = JsonDocument.Parse(line);
+                    using var doc = JsonDocument.Parse(line, ReadDocument);
                     root = doc.RootElement.Clone();
                 }
                 catch (JsonException ex)
@@ -359,7 +368,7 @@ public sealed class NamedPipeBridgeClient : IAsyncDisposable
                 Serilog.Log.Debug("[IPC-Pipe] Received response for ReqId={ReqId}, Method='{Method}' in {Elapsed}ms, {Bytes} bytes, thread {ThreadId}: {Response:l}",
                     requestId, method, sw.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(rawResponse), Environment.CurrentManagedThreadId, IpcLogText.ForLog(rawResponse));
             }
-            return JsonSerializer.Deserialize<JsonRpcResponse<TResponse>>(rawResponse);
+            return JsonSerializer.Deserialize<JsonRpcResponse<TResponse>>(rawResponse, ReadJson);
         }
         catch (TaskCanceledException)
         {

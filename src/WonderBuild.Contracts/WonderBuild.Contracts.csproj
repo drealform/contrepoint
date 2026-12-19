@@ -4,6 +4,7 @@
     The Hands IPC contracts. netstandard2.0 so editor hosts on .NET Framework (a Visual
     Studio extension) can reference the same records the Brain uses. Only records, enums and constants belong here:
     behaviour stays in WonderBuild.Core. Namespaces stay WonderBuild.Core.* so moving a contract here changes no caller.
+    Shared readers both sides must agree on (WonderBuild.Contracts.Workspace) are the exception.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
@@ -17,6 +18,14 @@
     <PackageReference Include="System.Text.Json" Version="8.0.6" />
     <ProjectReference Include="..\WonderBuild.BuildTasks\WonderBuild.BuildTasks.csproj"
                       ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!--
+    The outline's file-kind table (Workspace/FileKindsJson.cs), embedded once for every .NET reader: the Hands host's
+    FileKinds and the app's WorkspaceFileKinds. Its one source is where the VS Code plugin reads it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\WonderBuild.Hands\src\core\outline\fileKinds.json" LogicalName="fileKinds.json" Visible="false" />
   </ItemGroup>
 
   <!-- The contracts generate WonderBuild.Hands/src/ipc/types.generated.ts and the JSON Schema next to it. -->

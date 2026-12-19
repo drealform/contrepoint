@@ -1,234 +1,49 @@
+import { coalesceOpen } from './utils/openCoalescer';
 import * as vscode from 'vscode';
 import { contributedCommandIds, startWhenTrusted } from './restrictedMode';
-import * as fs from 'fs';
-import * as path from 'path';
-import { createConfiguredRouter, isAutomationWindow } from './commands/dispatcher';
-import { watchProblemsSummary } from './commands/problemsCommands';
-import { watchDirtyFiles } from './commands/dirtyFilesWatch';
-import { LanguageIndexWatch, watchLanguageIndex } from './commands/languageIndex';
-import { invalidateSymbolOutline, setHarnessFallbackHandler, setScopeMemory, warmWorkspaceSymbolCache } from './commands/workspaceCommands';
-import { showHarnessKnowledgeNotice } from './harnessKnowledgeNotice';
-import { NamedPipeServer, removeStaleUnixSocket } from './ipc/pipeServer';
-import { BrainScope, fallbackBrainScope, resolveBrainScope } from './ipc/brainScope';
-import { HANDS_PROTOCOL_VERSION, handsVersion, hostKindOf, onAppDescribed } from './commands/hostInfo';
-import { focusOrSpawnBrain, launchBrainApp, killBrainProcess, waitForGracefulClose, waitForProcessExit, GRACEFUL_CLOSE_TIMEOUT_MS, markBrainConnected, hasBrainEverConnected, usesUserSetApp } from './launcher/brainlauncher';
-import { askBrainToClose, CLOSE_ANSWER_TIMEOUT_MS, CloseOutcome } from './launcher/closeRequest';
-import { REOPEN_ACTION, StaleAppNotice, userSetAppWarning } from './launcher/appVersionCheck';
-import { initRepositoryContext, resetRepositoryChoice } from './repoContext';
-import { BRAIN_ATTACH_METHOD, BRAIN_STATUS_METHOD, BrainAttachReason, buildAttachRequest, controlPipePathFor, requestBrainControl } from './ipc/brainControl';
-import { mutationTracker } from './tracking/mutationTracker';
-import { clearMutationDecorations } from './commands/editorShared';
 import { logger } from './core/logger';
-import { isDirectApplyReason } from './core/applyReasons';
 import { getHandsVersionAndBuildInfo } from './utils/version';
-import { getSettingWithLegacy } from './utils/legacySettings';
-import { BRAIN_USED_KEY, LAST_SCOPES_KEY, STARTUP_WARMUP_CONCURRENCY, shouldWarmUpOnStartup } from './startupWarmup';
+import { readSetting } from './utils/settings';
+import { BrainScope, resolveBrainScope } from './ipc/brainScope';
+import { HANDS_PROTOCOL_VERSION, handsVersion } from './commands/hostInfo';
+import {
+  GRACEFUL_CLOSE_TIMEOUT_MS, hasBrainEverConnected, killBrainProcess, launchBrainApp, markBrainConnected, usesUserSetApp,
+  waitForGracefulClose, waitForProcessExit
+} from './launcher/brainlauncher';
+import { REOPEN_ACTION, StaleAppNotice, userSetAppWarning } from './launcher/appVersionCheck';
+import { findWindowsApp, startWindowsApp } from './launcher/wslApp';
+import { EditorConnection, EditorLink, PipeEditorClient, REASON_COMMAND, REASON_STARTUP } from './plugin/editorConnection';
+import { connectPipe, readPipeToken } from './plugin/editorPipe';
+import { isWsl, windowsLocalAppData, WslEditorListener } from './plugin/wslListener';
+import { Highlights } from './plugin/highlights';
+import { ArmedChange } from './plugin/armedChange';
+import { EditorEvents } from './plugin/editorEvents';
+import { currentWorkspace, defaultDiffFolder, VsCodeEditor } from './plugin/vscodeEditor';
+import { BRAIN_USED_KEY, shouldWarmUpOnStartup, STARTUP_WARMUP_CONCURRENCY, vscodeWarmupDeps, warmLanguageServers } from './plugin/startupWarmup';
 
+/** How long Open App waits for an app it started to connect. */
+const APP_START_WAIT_MS = 60_000;
 
-let pipeServer: NamedPipeServer | null = null;
-/** The bridge this window serves once its pipe server listens (see ensurePipeServerStarted). */
-let activeScope: BrainScope | null = null;
-let pipeServerReady: Promise<NamedPipeServer> | null = null;
+/** How long one try at the app's pipe may take. */
+const PIPE_CONNECT_TIMEOUT_MS = 500;
+
+/**
+ * Inside WSL the app connects to the window, not the other way round: how long Open App gives an app that is running
+ * already to find the window's discovery file and connect before it starts another.
+ */
+const WSL_RUNNING_APP_WAIT_MS = 2_000;
+
+let link: EditorLink | null = null;
 let logChannel: vscode.OutputChannel;
-let extensionContext: vscode.ExtensionContext | undefined;
-let problemsWatch: ReturnType<typeof watchProblemsSummary> | undefined;
-let languageIndexWatch: LanguageIndexWatch | undefined;
-let dirtyFilesWatch: ReturnType<typeof watchDirtyFiles> | undefined;
-let staleAppNotice: StaleAppNotice | undefined;
-let repositoryContext: { onBridgeConnected: () => Promise<void> } | undefined;
 
-/** Before falling back, the default pipe is retried briefly: a window just reloaded may still hold it for a moment. */
-const DEFAULT_PIPE_RETRY_DELAYS_MS = [300, 700];
-
-function log(msg: string): void {
+function log(message: string): void {
   const timestamp = new Date().toISOString().substring(11, 23);
-  logChannel.appendLine(`[${timestamp}] ${msg}`);
+  logChannel.appendLine(`[${timestamp}] ${message}`);
 }
 
-/**
- * Starts this window's pipe server once and resolves when it listens. The configured pipe is used; when that is the
- * shared default pipe and another editor window already serves it, this window serves its own fallback pipe instead,
- * and a Brain launched from here is pointed at it (see activeScope). Isolated pipes never fall back.
- */
-function ensurePipeServerStarted(context?: vscode.ExtensionContext): Promise<NamedPipeServer> {
-  if (!pipeServerReady) {
-    pipeServerReady = startPipeServer(context).catch((err: unknown) => {
-      pipeServerReady = null;
-      const message = err instanceof Error ? err.message : String(err);
-      log(`Could not start the IPC server: ${message}`);
-      void vscode.window.showErrorMessage(`The Contrepoint extension could not open its connection to the app: ${message}`);
-      throw err;
-    });
-  }
-  return pipeServerReady;
-}
-
-async function startPipeServer(context?: vscode.ExtensionContext): Promise<NamedPipeServer> {
-  log(context ? `Starting Named Pipe IPC server (${getHandsVersionAndBuildInfo(context)})...` : 'Starting Named Pipe IPC server...');
-  const configured = resolveBrainScope();
-  // Hands activates in every window at startup; its log panel only comes forward once the bridge is in use.
-  logChannel.show(true);
-
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await listenOn(configured);
-    } catch (err: unknown) {
-      const inUse = (err as { code?: string })?.code === 'EADDRINUSE';
-      if (inUse && attempt === 0 && (await removeStaleUnixSocket(configured.pipePath))) {
-        log(`Removed a stale socket file left at ${configured.pipePath}; listening again.`);
-        continue;
-      }
-      if (!inUse || configured.kind !== 'default') throw err;
-      if (attempt < DEFAULT_PIPE_RETRY_DELAYS_MS.length) {
-        await new Promise((resolve) => setTimeout(resolve, DEFAULT_PIPE_RETRY_DELAYS_MS[attempt]));
-        continue;
-      }
-      const fallback = fallbackBrainScope(hostKindOf(vscode.env?.appName ?? ''), process.pid);
-      log(`Pipe '${configured.pipeName}' is served by another editor window; this window serves '${fallback.pipeName}'. ` +
-        'A Brain launched from here connects to it.');
-      return await listenOn(fallback);
-    }
-  }
-}
-
-async function listenOn(scope: BrainScope): Promise<NamedPipeServer> {
-  log(`IPC scope: pipe '${scope.pipeName}' (${scope.kind})${scope.isIsolated ? `, isolated profile '${scope.profileRoot}'` : ''}`);
-  const server = new NamedPipeServer(scope.pipePath, createConfiguredRouter(), log, () => {
-    markBrainConnected();
-    staleAppNotice?.connected();
-    dirtyFilesWatch?.reset();
-    // Remembered per workspace: the next VS Code start warms this workspace's outline right away.
-    void extensionContext?.workspaceState.update(BRAIN_USED_KEY, true);
-    void warmWorkspaceSymbolCache();
-    problemsWatch?.pushNow();
-    languageIndexWatch?.start();
-    languageIndexWatch?.pushNow();
-    void repositoryContext?.onBridgeConnected();
-  });
-  await server.listen();
-  pipeServer = server;
-  activeScope = scope;
-  return server;
-}
-
-/** The started pipe server, or undefined when it could not start (already reported to the user). */
-async function pipeServerOrReported(context: vscode.ExtensionContext): Promise<NamedPipeServer | undefined> {
-  try {
-    return await ensurePipeServerStarted(context);
-  } catch {
-    return undefined;
-  }
-}
-
-/** Stops listening; a connected Brain is told this window is leaving and stays open (it is never closed from here). */
-function stopPipeServer(): Promise<void> {
-  const server = pipeServer;
-  pipeServer = null;
-  pipeServerReady = null;
-  activeScope = null;
-  return server ? server.detach() : Promise.resolve();
-}
-
-/**
- * Asks a running Brain (the one of this window's profile) to connect to this window. Returns false when no Brain
- * answers, so the caller can start one. The Brain decides itself whether it connects at once or asks the user first.
- */
-async function askRunningBrain(scope: BrainScope, reason: BrainAttachReason): Promise<boolean> {
-  const request = buildAttachRequest(
-    scope.pipeName,
-    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-    vscode.workspace.name,
-    reason);
-  const answer = await requestBrainControl(controlPipePathFor(scope), BRAIN_ATTACH_METHOD, request);
-  switch (answer.kind) {
-    case 'none':
-      log(`No Contrepoint app answered on its control pipe (${reason}).`);
-      return false;
-    case 'error':
-      log(`The running app refused the request to connect: ${answer.message}`);
-      return true;
-    case 'status':
-      log(`Asked the running app to connect to this window (${reason}); it was ${answer.status.connected ? `connected to '${answer.status.connectedPipeName}'` : 'not connected'}.`);
-      return true;
-  }
-}
-
-/**
- * At startup (also after a reload or a folder switch in this window): when a Brain of this window's profile runs and
- * no editor is connected to it, listen and ask it to connect. Nothing happens without such a Brain, so windows of
- * people who do not use WonderBuild stay quiet.
- */
-async function attachToWaitingBrain(context: vscode.ExtensionContext): Promise<boolean> {
-  let configured: BrainScope;
-  try {
-    configured = resolveBrainScope();
-  } catch {
-    return false; // Reported when the bridge is first used.
-  }
-  const status = await requestBrainControl(controlPipePathFor(configured), BRAIN_STATUS_METHOD);
-  if (status.kind !== 'status' || status.status.connected) return false;
-
-  const server = await pipeServerOrReported(context);
-  if (!server || server.isConnected || !activeScope) return false;
-  log('A Contrepoint app is open and waiting for an editor; asking it to connect to this window.');
-  void warmWorkspaceSymbolCache();
-  return askRunningBrain(activeScope, 'startup');
-}
-
-/**
- * Asks the connected Brain to close (`window/closeBrain`, as Close App does). When it closes, waits for it to write its
- * history and disconnect; only the Brain this window started is ended if it then hangs.
- */
-async function closeConnectedBrain(server: NamedPipeServer): Promise<CloseOutcome> {
-  // The Brain asks its user first when there is work to lose and answers (see closeRequest.ts).
-  const outcome = await askBrainToClose(() => {
-    server.notify('window/closeBrain', {});
-    server.notify('CLOSE_BRAIN', {});
-  }, () => server.isConnected);
-  if (outcome === 'closing' && !(await waitForGracefulClose(() => server.isConnected, GRACEFUL_CLOSE_TIMEOUT_MS))) {
-    log(`The Brain did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending the one this window started, if any.`);
-    killBrainProcess();
-  }
-  return outcome;
-}
-
-/**
- * Waits until the closed app is gone: its process when it said which (host/getInfo), else until its control pipe no
- * longer answers (an older app). A second app started earlier would find the profile still held.
- */
-async function waitUntilAppGone(appPid: number | null | undefined): Promise<void> {
-  if (appPid) {
-    if (!(await waitForProcessExit(appPid, GRACEFUL_CLOSE_TIMEOUT_MS))) log(`The app (PID ${appPid}) has not exited yet; opening it anyway.`);
-    return;
-  }
-  const scope = activeScope;
-  if (!scope) return;
-  const deadline = Date.now() + GRACEFUL_CLOSE_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if ((await requestBrainControl(controlPipePathFor(scope), BRAIN_STATUS_METHOD)).kind === 'none') return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  log('The closed app still answers on its control pipe; opening it anyway.');
-}
-
-/**
- * Show or Open App / Open App (reason 'command'), and wb.autoLaunchApp at startup ('startup', so opening a window never
- * takes a Brain from another one): focus the connected Brain, else ask a running one to come here, else start one.
- */
-async function connectOrLaunchBrain(
-  context: vscode.ExtensionContext,
-  server: NamedPipeServer,
-  focusWhenConnected: boolean,
-  reason: BrainAttachReason = 'command'
-): Promise<void> {
-  const scope = activeScope!;
-  if (server.isConnected) {
-    if (focusWhenConnected) focusOrSpawnBrain(context, server.socket, log, scope);
-    else log('The app is already connected to this window.');
-    return;
-  }
-  if (await askRunningBrain(scope, reason)) return;
-  await launchBrainApp(context, log, scope);
+/** A test window (wb.automationPipe set): window reload is offered, the stale-app warning is not. */
+function isAutomationWindow(): boolean {
+  return (vscode.workspace.getConfiguration('wb').get<string>('automationPipe', '') ?? '').trim().length > 0;
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -236,257 +51,257 @@ export function activate(context: vscode.ExtensionContext): void {
   startWhenTrusted(contributedCommandIds(context.extension.packageJSON), context.subscriptions, () => activateTrusted(context));
 }
 
+/**
+ * The extension is a thin plugin of the app (docs/editor-protocol.md, VS Code): the app runs the only Hands host, and
+ * this window answers its editor requests and reports its events. It connects at start and every 2 s while a folder is
+ * open and no app is connected; inside WSL the Windows app connects to it instead.
+ */
 function activateTrusted(context: vscode.ExtensionContext): void {
   logChannel = vscode.window.createOutputChannel('Contrepoint');
   logger.init(logChannel);
   context.subscriptions.push(logChannel);
-  extensionContext = context;
-  setHarnessFallbackHandler((fileName, rootPath) => void showHarnessKnowledgeNotice(fileName, rootPath, context.workspaceState));
-  repositoryContext = initRepositoryContext(context.workspaceState, log);
-  setScopeMemory({
-    get: () => context.workspaceState.get<string[]>(LAST_SCOPES_KEY),
-    update: (patterns) => void context.workspaceState.update(LAST_SCOPES_KEY, patterns)
-  });
-
   const buildInfo = getHandsVersionAndBuildInfo(context);
   log(`=== ${buildInfo} activated ===`);
 
+  const automationWindow = isAutomationWindow();
+  const wsl = isWsl();
+  let scope: BrainScope | null = null;
+  try {
+    scope = resolveBrainScope();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    log(`Contrepoint does not connect to an app: ${message}`);
+    void vscode.window.showErrorMessage(`Contrepoint: ${message}`);
+  }
 
-  context.subscriptions.push({ dispose: () => void stopPipeServer() });
+  const highlights = new Highlights();
+  const armed = new ArmedChange();
+  armed.register();
+  const events = new EditorEvents((method, params) => link?.connection?.notify(method, params));
+  events.register();
+  // Inside WSL the app's commit diffs are in the Windows temp folder (%LOCALAPPDATA%\Temp), known once Windows answered.
+  let windowsDiffFolder: string | null = null;
+  const diffFolders = () => windowsDiffFolder ? [defaultDiffFolder(), windowsDiffFolder] : [defaultDiffFolder()];
+  const editor = new VsCodeEditor({ automationWindow, highlights, armed, events, log, diffFolders });
+  context.subscriptions.push(highlights, armed, events);
 
-  // 1. Commands Registration
-  const handlePing = () => {
-    vscode.window.showInformationMessage('The Contrepoint extension is active and listening.');
-  };
-  const handleLaunch = async () => {
-    log(`[wb.launchBrain] Launching Brain... (${buildInfo})`);
-    const server = await pipeServerOrReported(context);
-    if (!server) return;
-    void warmWorkspaceSymbolCache();
-    await connectOrLaunchBrain(context, server, false);
-  };
-  const handleFocus = async () => {
-    log(`[wb.focusBrain] Show or Open App triggered | ${buildInfo}`);
-    const server = await pipeServerOrReported(context);
-    if (!server) return;
-    void warmWorkspaceSymbolCache();
-    await connectOrLaunchBrain(context, server, true);
-  };
-  const handleStopAndClose = async () => {
-    log('Requested stop IPC listener and close Brain...');
-    const server = pipeServer;
-    let leftAppRunning = false;
-    if (server?.isConnected) {
-      // Closing: time to write its history and exit. Only the Brain this window started is ended if it hangs; a Brain
-      // started by hand or by another window is never killed.
-      const outcome = await closeConnectedBrain(server);
+  const roots = () => currentWorkspace().roots;
+  if (scope && wsl) {
+    let localAppData: Promise<string | null> | null = null;
+    link = new WslEditorListener({
+      side: editor,
+      roots,
+      discoveryDir: async () => {
+        localAppData ??= windowsLocalAppData();
+        const lad = await localAppData;
+        // Not found (interop off, or Windows slow to answer): asked again the next time.
+        if (!lad) localAppData = null;
+        else windowsDiffFolder = defaultDiffFolder(`${lad}/Temp`);
+        return lad ? `${lad}/Contrepoint/wsl` : null;
+      },
+      log
+    });
+  } else if (scope) {
+    const pipePath = scope.editorPipePath;
+    const tokenFile = scope.editorPipeTokenFile;
+    link = new PipeEditorClient({
+      connect: () => connectPipe(pipePath, PIPE_CONNECT_TIMEOUT_MS, log), pipeToken: () => readPipeToken(tokenFile), side: editor, roots, log,
+      // Windows: the pipe is served but no token proves it the app's (an app older than the extension): said once.
+      onAppTooOld: (message) => { if (!automationWindow) void vscode.window.showWarningMessage(`Contrepoint: ${message}`); }
+    });
+    log(`Connecting to the app's editor pipe '${scope.editorPipeName}' (${scope.kind}) whenever a folder is open.`);
+  }
 
-      if (outcome === 'cancelled') {
-        log('The Brain was asked to close; its user kept it open. Still listening.');
-        vscode.window.showInformationMessage('Contrepoint stays open: closing was cancelled in the app. The extension keeps listening.');
-        return;
-      }
-      if (outcome === 'noAnswer') {
-        log(`The Brain did not answer the close request within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s; it is left running.`);
-        await stopPipeServer();
-        log('IPC listener stopped.');
-        vscode.window.showWarningMessage(
-          `The Contrepoint app did not answer within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s, so it was left running. The extension stopped listening.`);
-        return;
-      }
-    } else {
-      // Not connected: only end a Brain this window started that never connected. A Brain that already connected once
-      // may now be in use by another editor window, so it is left running.
-      if (!hasBrainEverConnected()) {
-        killBrainProcess();
-      } else {
-        leftAppRunning = true;
-        log('Not connected to the Brain (it may be in use by another window); leaving the app running.');
-      }
-    }
-
-    if (pipeServer) {
-      await stopPipeServer();
-      log('IPC listener stopped.');
-    }
-    vscode.window.showInformationMessage(
-      leftAppRunning
-        ? 'The extension stopped listening. The Contrepoint app is not connected to this window and was left running.'
-        : 'The Contrepoint app was closed and the extension stopped listening.'
-    );
-  };
-
-  /**
-   * The warning's Close and reopen: closes the running app the normal way (it writes its history first; its user may
-   * cancel), waits until it is gone, then opens the app as Show or Open App (Ctrl+Alt+D) does. The pipe keeps serving.
-   */
-  const handleCloseAndReopen = async (appPid: number | null | undefined) => {
-    log('Close and reopen: asking the running app to close.');
-    const server = pipeServer;
-    if (server?.isConnected) {
-      const outcome = await closeConnectedBrain(server);
-      if (outcome === 'cancelled') {
-        void vscode.window.showInformationMessage('Contrepoint stays open: closing was cancelled in the app.');
-        return;
-      }
-      if (outcome === 'noAnswer') {
-        void vscode.window.showWarningMessage(
-          `The Contrepoint app did not answer within ${CLOSE_ANSWER_TIMEOUT_MS / 1000} s, so it was left running.`);
-        return;
-      }
-      await waitUntilAppGone(appPid);
-    }
-    await handleFocus();
-  };
-
-  // Shown once per connection, and never in automation windows (test drivers call host/getInfo without describing an app).
-  staleAppNotice = new StaleAppNotice(handsVersion, HANDS_PROTOCOL_VERSION, (message, app) => {
-    if (isAutomationWindow()) return;
+  // Shown once per connection, and never in automation windows.
+  const staleAppNotice = new StaleAppNotice(handsVersion, HANDS_PROTOCOL_VERSION, (message, app) => {
+    if (automationWindow) return;
     log(message);
     // An app the user set by path is theirs to update: reopening would start the same one, and the warning come back.
     if (usesUserSetApp()) {
       log('Not shown: the app is set by path in the settings.');
-      // A protocol change still matters: said without Close and reopen, which would start the same app.
       const protocolWarning = userSetAppWarning(HANDS_PROTOCOL_VERSION, app);
       if (protocolWarning) void vscode.window.showWarningMessage(`Contrepoint: ${protocolWarning}`);
       return;
     }
     void vscode.window.showWarningMessage(message, REOPEN_ACTION).then((choice) => {
-      if (choice === REOPEN_ACTION) void handleCloseAndReopen(app?.appPid);
+      if (choice === REOPEN_ACTION) void closeAndReopen(app?.appPid);
     });
   });
-  onAppDescribed((app) => staleAppNotice?.appDescribed(app));
-  context.subscriptions.push({ dispose: () => onAppDescribed(null) });
+
+  let shownLog = false;
+  if (link) {
+    /** The app works with this window: the log panel comes forward (once), and an old app is named (once per connection). */
+    let inUse: EditorConnection | null = null;
+    const appInUse = (connection: EditorConnection) => {
+      if (inUse === connection) return;
+      inUse = connection;
+      if (!shownLog) {
+        // The log panel comes forward once the app is in use, not in every window at startup.
+        shownLog = true;
+        logChannel.show(true);
+      }
+      staleAppNotice.connected();
+      // The hello names the app's version, not its Hands protocol: only the version is compared.
+      const app = connection.app;
+      if (app) staleAppNotice.appDescribed({ appVersion: app.appVersion, appPid: app.appPid });
+    };
+    link.onConnected = (connection: EditorConnection) => {
+      markBrainConnected();
+      // What the app set for its session ends with it: no frozen highlights, no stale paste, no full-text changes for
+      // the files it watched, sent to the next app.
+      const clearSessionState = () => {
+        highlights.clear();
+        armed.set(null);
+        events.watch([]);
+      };
+      connection.onClose(() => {
+        if (link?.connection) return; // another connection took over (and sets its own)
+        clearSessionState();
+      });
+      // Another editor took the app over (editor/detached): this window keeps its connection but not the app's state.
+      connection.onDetached = clearSessionState;
+      // Every window connects in the background; the app works with one (editor/attached). Only that one, or the one the
+      // user asked for, brings the log panel forward and is remembered.
+      connection.onAttached = () => {
+        // Remembered per workspace: the next VS Code start warms this workspace's language servers right away.
+        void context.workspaceState.update(BRAIN_USED_KEY, true);
+        appInUse(connection);
+      };
+      if (connection.attached) connection.onAttached();
+      else if (connection.reason === REASON_COMMAND) appInUse(connection);
+    };
+    link.start();
+    const current = link;
+    context.subscriptions.push(
+      vscode.workspace.onDidChangeWorkspaceFolders(() => void current.followWorkspace()),
+      { dispose: () => current.dispose() }
+    );
+  }
+
+  /** Starts the app of this window's scope; false when none could be started (the user was told). */
+  const startApp = async (): Promise<boolean> => {
+    if (!scope) return false;
+    if (wsl) {
+      const lad = await windowsLocalAppData();
+      const program = lad ? findWindowsApp(lad, handsVersion() || '0.0.0') : null;
+      if (!program) {
+        void vscode.window.showWarningMessage(
+          'Contrepoint: open the Contrepoint app in Windows; it connects to this WSL window. No Windows app of this version was found to start.');
+        return false;
+      }
+      return startWindowsApp(program, log);
+    }
+    return await launchBrainApp(context, log, scope);
+  };
+
+  /**
+   * Show or Open App / Open App (reason command), and wb.autoLaunchApp at start (reason startup, so opening a window
+   * never takes the app from another one): a connected app comes to this window (editor/attach), a running one is
+   * asked to connect, else one is started and waited for.
+   */
+  const openAppOnce = async (reason: typeof REASON_COMMAND | typeof REASON_STARTUP): Promise<void> => {
+    if (!link) {
+      void vscode.window.showErrorMessage('Contrepoint: wb.pipeName and wb.brainProfileRoot are not valid; see the Contrepoint log.');
+      return;
+    }
+    if (roots().length === 0) {
+      void vscode.window.showInformationMessage('Contrepoint works on a folder: open one, and this window connects to the app.');
+      return;
+    }
+    if (await link.connect(reason, wsl ? WSL_RUNNING_APP_WAIT_MS : 0)) return;
+    if (!(await startApp())) return;
+    if (!(await link.connect(reason, APP_START_WAIT_MS))) {
+      log(`The app did not connect within ${APP_START_WAIT_MS / 1000} s.`);
+      void vscode.window.showWarningMessage(
+        `Contrepoint: the app did not connect within ${APP_START_WAIT_MS / 1000} s. This extension needs a Contrepoint app of its version or newer.`);
+    }
+  };
+
+  // Concurrent calls (autoLaunchApp over Open App, a double invoke) share one start: under WSL a second start shows
+  // "Instance Already Running". A command call during a startup one attaches once that ends.
+  const openAppCoalesced = coalesceOpen<typeof REASON_COMMAND | typeof REASON_STARTUP>(
+    REASON_COMMAND,
+    openAppOnce,
+    async (reason) => { if (link) await link.connect(reason, 0); });
+  const openApp = (reason: typeof REASON_COMMAND | typeof REASON_STARTUP = REASON_COMMAND): Promise<void> => openAppCoalesced(reason);
+
+  /**
+   * Close App (Ctrl+Alt+Q): the connected app is asked to close (`window/closeBrain`); it asks its own user first when
+   * there is work to lose. Only the app this window started is ended if it then hangs.
+   */
+  const closeApp = async (): Promise<'closed' | 'kept'> => {
+    const connection = link?.connection;
+    if (!connection) {
+      // Only an app this window started that never connected is ended: one that connected may work with another window.
+      if (!hasBrainEverConnected()) {
+        killBrainProcess();
+        void vscode.window.showInformationMessage('Contrepoint: no app is connected to this window.');
+      } else {
+        void vscode.window.showInformationMessage('Contrepoint: the app is not connected to this window and was left running.');
+      }
+      return 'kept';
+    }
+    const outcome = await connection.closeApp();
+    switch (outcome) {
+      case 'cancelled':
+        void vscode.window.showInformationMessage('Contrepoint stays open: closing was cancelled in the app.');
+        return 'kept';
+      case 'noAnswer':
+        void vscode.window.showWarningMessage('Contrepoint: the app did not answer within 10 s, so it was left running.');
+        return 'kept';
+      case null:
+        void vscode.window.showInformationMessage('Contrepoint: the app works with another window (or is too old to be closed from here); it was left running.');
+        return 'kept';
+      case 'closing':
+        if (!(await waitForGracefulClose(() => connection.isOpen, GRACEFUL_CLOSE_TIMEOUT_MS))) {
+          log(`The app did not close within ${GRACEFUL_CLOSE_TIMEOUT_MS / 1000} s; ending the one this window started, if any.`);
+          killBrainProcess();
+        }
+        return 'closed';
+    }
+  };
+
+  /** The stale-app warning's Close and reopen: closes the app the normal way, waits until it is gone, opens it again. */
+  const closeAndReopen = async (appPid: number | null | undefined): Promise<void> => {
+    log('Close and reopen: asking the running app to close.');
+    if ((await closeApp()) !== 'closed') return;
+    // Inside WSL the pid is a Windows process's, which cannot be looked up from here: the closed connection is all there is.
+    if (!wsl && !(await waitForProcessExit(appPid, GRACEFUL_CLOSE_TIMEOUT_MS))) log(`The app (PID ${appPid}) has not exited yet; opening it anyway.`);
+    await openApp();
+  };
 
   context.subscriptions.push(
-    // Canonical wb.* commands
-    vscode.commands.registerCommand('wb.ping', handlePing),
-    vscode.commands.registerCommand('wb.launchBrain', handleLaunch),
-    vscode.commands.registerCommand('wb.focusBrain', handleFocus),
-    vscode.commands.registerCommand('wb.stopBrain', handleStopAndClose),
-    vscode.commands.registerCommand('wb.closeBrain', handleStopAndClose),
-    vscode.commands.registerCommand('wb.resetRepositoryChoice', async () => {
-      await resetRepositoryChoice(context.workspaceState);
-      void vscode.window.showInformationMessage('Contrepoint: repository knowledge files are no longer sent, and the warning shows again on the next connect after a restart.');
+    vscode.commands.registerCommand('wb.ping', () => {
+      const app = link?.connection?.app;
+      void vscode.window.showInformationMessage(app
+        ? `The Contrepoint extension is active and connected to the app ${app.appVersion}.`
+        : 'The Contrepoint extension is active; no app is connected to this window.');
     }),
-
-    // ws.* commands
-    vscode.commands.registerCommand('ws.ping', handlePing),
-    vscode.commands.registerCommand('ws.launchBrain', handleLaunch),
-    vscode.commands.registerCommand('ws.focusBrain', handleFocus),
-    vscode.commands.registerCommand('ws.stopBrain', handleStopAndClose),
-    vscode.commands.registerCommand('ws.closeBrain', handleStopAndClose)
+    vscode.commands.registerCommand('wb.launchBrain', () => openApp()),
+    vscode.commands.registerCommand('wb.focusBrain', () => openApp()),
+    vscode.commands.registerCommand('wb.closeBrain', async () => { await closeApp(); })
   );
 
-  // 2. Active Editor Synchronization
-  context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor((editor) => {
-      if (editor && pipeServer?.isConnected) {
-        const doc = editor.document;
-        log(`Active editor switched: ${doc.uri.fsPath} (v${doc.version})`);
-        pipeServer.notify('ACTIVE_FILE_CHANGED', {
-          filePath: doc.uri.fsPath,
-          version: doc.version
-        });
-      }
-    })
-  );
-
-  // 2b. Symbol outline cache invalidation (entries are also validated by mtime/size on every read)
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.uri.scheme === 'file' && e.contentChanges.length > 0) {
-        invalidateSymbolOutline(e.document.uri.fsPath);
-      }
-    }),
-    vscode.workspace.onDidDeleteFiles((e) => e.files.forEach((uri) => invalidateSymbolOutline(uri.fsPath))),
-    vscode.workspace.onDidRenameFiles((e) => e.files.forEach((f) => invalidateSymbolOutline(f.oldUri.fsPath)))
-  );
-
-  // 2c. Problems-list counts for the Brain's errors pill
-  problemsWatch = watchProblemsSummary((summary) => {
-    if (pipeServer?.isConnected) pipeServer.notify('workspace/problemsChanged', summary);
-  });
-  context.subscriptions.push(problemsWatch);
-
-  // 2d. Whether the C# extension loaded every project: workspace symbol and reference search need it
-  languageIndexWatch = watchLanguageIndex((status) => {
-    if (pipeServer?.isConnected) pipeServer.notify('workspace/languageIndexChanged', status);
-  });
-  context.subscriptions.push(languageIndexWatch);
-
-  // 2e. Unsaved files for the app's Architecture map: a revert writes nothing to disk, so the app hears it from here
-  dirtyFilesWatch = watchDirtyFiles((payload) => {
-    if (pipeServer?.isConnected) pipeServer.notify('workspace/dirtyFilesChanged', payload);
-  });
-  context.subscriptions.push(dirtyFilesWatch);
-
-  // 3. Mutation Tracker
-
-  mutationTracker.initialize(
-    context,
-    (statusEvent) => {
-      log(`[MutationTracker] Status event: ${statusEvent.state} (${statusEvent.reason ?? 'No reason'})`);
-      pipeServer?.notify('editor/mutationStatusChanged', statusEvent);
-      // A paste the user saved here sends them back to the app; a direct apply was started there and moves nothing.
-      if (statusEvent.state === 'Applied' && !isDirectApplyReason(statusEvent.reason)) {
-        log('[MutationTracker] Mutation applied on save. Requesting focus back to Brain.');
-        pipeServer?.notify('window/focusBrain', {});
-      }
-    },
-    (disarmEvent) => {
-      log(`[MutationTracker] Disarmed passively: ${disarmEvent.mutationId} (${disarmEvent.reason})`);
-      pipeServer?.notify('editor/mutationDisarmed', disarmEvent);
-    },
-    clearMutationDecorations
-  );
-
-  // 4. Auto-launch Brain if explicitly enabled in configuration (default is false)
   const wbConfig = vscode.workspace.getConfiguration('wb');
-  const autoLaunch = getSettingWithLegacy<boolean>(wbConfig, 'autoLaunchApp') ?? false;
-  if (autoLaunch) {
-    void warmWorkspaceSymbolCache();
-    ensurePipeServerStarted().then((server) => connectOrLaunchBrain(context, server, false, 'startup'), () => {
-      // Reported by ensurePipeServerStarted
-    });
-  } else if (hasListenOnStartupMarker()) {
-    ensurePipeServerStarted(context).then(() => attachToWaitingBrain(context), () => {
-      // Reported by ensurePipeServerStarted
-    });
-    // Start outlining with the window, not when the Brain first connects: a cold C# server needs a minute.
-    void warmWorkspaceSymbolCache();
-  } else {
-    void startQuietly(context, wbConfig);
+  if (readSetting<boolean>(wbConfig, 'autoLaunchApp') === true) {
+    void openApp(REASON_STARTUP);
   }
-}
 
-/** A normal window: connect to a Brain left waiting (folder switch, reload, closed window), else only warm up. */
-async function startQuietly(context: vscode.ExtensionContext, wbConfig: vscode.WorkspaceConfiguration): Promise<void> {
-  if (await attachToWaitingBrain(context)) return;
-  if (shouldWarmUpOnStartup(
-    wbConfig.get<string>('warmupOnStartup', 'auto'),
-    context.workspaceState.get<boolean>(BRAIN_USED_KEY, false),
-    (vscode.workspace.workspaceFolders?.length ?? 0) > 0
-  )) {
-    // No pipe server and no log panel: just a quiet, low-concurrency outline so the first Brain task finds it cached.
-    log(`Warming the symbol outline at startup (concurrency ${STARTUP_WARMUP_CONCURRENCY}).`);
-    void warmWorkspaceSymbolCache(STARTUP_WARMUP_CONCURRENCY);
+  // Restricted Mode never gets here (startWhenTrusted). No pipe and no log panel: a quiet, low-concurrency pass so the
+  // language servers are warm when the app's host first asks this window for symbols.
+  if (shouldWarmUpOnStartup(readSetting<string>(wbConfig, 'warmupOnStartup'), context.workspaceState.get<boolean>(BRAIN_USED_KEY, false), roots().length > 0)) {
+    log(`Warming the language servers at startup (concurrency ${STARTUP_WARMUP_CONCURRENCY}).`);
+    const warmup = warmLanguageServers(vscodeWarmupDeps(log), STARTUP_WARMUP_CONCURRENCY);
+    context.subscriptions.push({ dispose: () => warmup.cancel() });
   }
 }
 
 /**
- * Automation windows (never normal usage) carry '.contrepoint/listen-on-startup' so the bridge is back right after a
- * reload; the same file is the 'workspaceContains' activation event, so other windows still activate on first command.
+ * The window closes, reloads or changes its folder: the connection leaves the app (`editor/leaving`, waited for here so
+ * VS Code keeps the extension host until it is written); the app stays open and waits.
  */
-function hasListenOnStartupMarker(): boolean {
-  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  return Boolean(root && fs.existsSync(path.join(root, '.contrepoint', 'listen-on-startup')));
-}
-
-/**
- * The window closes, reloads or switches folders. The Brain is not closed: it is told this window is leaving and waits
- * until a window asks for it (attachToWaitingBrain, or a WonderBuild command). Close it with WonderBuild: Close App and Stop Listener (Ctrl+Alt+Q).
- */
-export function deactivate(): Promise<void> {
-  return stopPipeServer();
+export function deactivate(): Promise<void> | undefined {
+  const leaving = link?.dispose();
+  link = null;
+  return leaving;
 }

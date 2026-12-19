@@ -9,6 +9,7 @@
     <Project Path="src/WonderBuild.Architecture.Llm/WonderBuild.Architecture.Llm.csproj" />
     <Project Path="src/WonderBuild.Benchmarking/WonderBuild.Benchmarking.csproj" />
     <Project Path="src/WonderBuild.Hands.Host/WonderBuild.Hands.Host.csproj" />
+    <Project Path="src/WonderBuild.Hands.Plugin/WonderBuild.Hands.Plugin.csproj" />
     <Project Path="src/WonderBuild.Presentation.Common/WonderBuild.Presentation.Common.csproj" />
     <Project Path="src/WonderBuild.Presentation.Staging/WonderBuild.Presentation.Staging.csproj" />
     <Project Path="src/WonderBuild.Presentation.Architecture/WonderBuild.Presentation.Architecture.csproj" />

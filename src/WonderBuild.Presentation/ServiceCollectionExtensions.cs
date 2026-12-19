@@ -126,8 +126,11 @@ public static class ServiceCollectionExtensions
         {
             var exclusionRepo = sp.GetService<IWorkspaceExclusionRepository>();
             var peripheralSync = sp.GetService<IPeripheralSyncCoordinator>();
-            return new AgentConfigViewModel(sp.GetRequiredService<AgentProfileService>(), sp.GetRequiredService<UserSettingsManager>(),
+            var agentConfig = new AgentConfigViewModel(sp.GetRequiredService<AgentProfileService>(), sp.GetRequiredService<UserSettingsManager>(),
                 exclusionRepo, peripheralSync);
+            // The picker's outline size (1.0.3 item 7).
+            agentConfig.AttachOutlineEstimator(sp.GetRequiredService<ScopeOutlineEstimator>(), sp.GetService<IUiDispatcher>());
+            return agentConfig;
         });
         services.AddSingleton(sp => new JournalCompactionViewModel(
             sp.GetRequiredService<JournalCompactor>(), sp.GetRequiredService<IUserConfirmationService>(),
@@ -185,6 +188,7 @@ public static class ServiceCollectionExtensions
                 exclusionRepo,
                 () => peripheralSync?.WorkspaceKey);
         });
+        services.AddSingleton(sp => new ScopeOutlineEstimator(sp.GetRequiredService<WorkspaceSymbolContextSource>()));
         services.AddSingleton(sp =>
         {
             // Created with the engine so the tool registry follows the catalog before the first request.
@@ -246,6 +250,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<PromptAttachmentTrayViewModel>();
 
         // 9. Execution Pipeline Coordinator & ViewModels
+        services.AddSingleton(sp => new UsageGapPreferences(sp.GetService<IWorkspaceExclusionRepository>()));
         services.AddSingleton<PromptPipelineCoordinator>();
         services.AddSingleton<IPlanTaskExecutor>(sp => sp.GetRequiredService<PromptPipelineCoordinator>());
         services.AddSingleton<IPlanDraftSource>(sp => sp.GetRequiredService<PromptPipelineCoordinator>());

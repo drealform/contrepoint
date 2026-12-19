@@ -97,15 +97,25 @@ public static class PredecessorDeltaPrompt
 
     /// <summary>
     /// <paramref name="prompt"/> without its section. INVARIANT: the section is the last part of a prompt as sent, so
-    /// everything from its heading on is cut. The journal uses it: the earlier task has its own entry, and repeating its
+    /// everything from its start on is cut. The journal uses it: the earlier task has its own entry, and repeating its
     /// whole code in every later call would only cost tokens.
     /// </summary>
+    /// <remarks>
+    /// The section is found by how it is appended (a blank line, then <see cref="SectionStart"/>; or at the very start
+    /// of an empty prompt), not by the heading alone: a user prompt may quote the heading, and a cut there loses the
+    /// rest of the prompt. The first such start is the section's own: the code inside it (a change to this file, say)
+    /// comes after it, so the last occurrence would be the wrong one.
+    /// </remarks>
     public static string WithoutSection(string prompt)
     {
         ArgumentNullException.ThrowIfNull(prompt);
-        int at = prompt.IndexOf(Heading, StringComparison.Ordinal);
+        if (prompt.StartsWith(SectionStart, StringComparison.Ordinal)) return string.Empty;
+        int at = prompt.IndexOf("\n\n" + SectionStart, StringComparison.Ordinal);
         return at < 0 ? prompt : prompt[..at].TrimEnd();
     }
+
+    /// <summary>How the section begins; the runner appends it after a blank line (PlanCoordinator.Running).</summary>
+    private const string SectionStart = Heading + ": this task needs the tasks below";
 
     /// <summary>The section, or null when no needed task has a change left to show.</summary>
     public static string? Compose(PlanRecord plan, IReadOnlyList<PredecessorChangeSet> needed) =>
@@ -120,7 +130,7 @@ public static class PredecessorDeltaPrompt
             .ToList();
         if (blocks.Count == 0) return null;
 
-        return $"{Heading}: this task needs the tasks below, which generated these changes. A change tagged {NotApplied} "
+        return $"{SectionStart}, which generated these changes (each with the approach it took). A change tagged {NotApplied} "
                + $"is not in the files you read; one tagged {Applied} is. Write this task's changes against the code as "
                + "it will be once all of them are applied, and match its anchors to that code. Do not make these changes again.\n\n"
                + string.Join("\n\n", blocks);
@@ -131,12 +141,31 @@ public static class PredecessorDeltaPrompt
         string title = !string.IsNullOrWhiteSpace(needed.Task.Title)
             ? needed.Task.Title.Trim()
             : needed.Task.Prompt.Trim().Split('\n')[0].Trim();
-        string heading = $"Task {number}: {title}";
+        // The planner's id with it: the task's own prompt may name the earlier task by it ("the contract t1 adds").
+        string heading = string.IsNullOrWhiteSpace(needed.Task.DraftId) ? $"Task {number}: {title}" : $"Task {number} ({needed.Task.DraftId.Trim()}): {title}";
 
         if (needed.Snapshot == null) return $"{heading}\n(its changes could not be read from history)";
 
         var changes = sent.Select(Describe).ToList();
-        return changes.Count == 0 ? null : $"{heading}\n{string.Join("\n", changes)}";
+        if (changes.Count == 0) return null;
+        // The why behind the code (the task's own one- or two-sentence approach): a dependent task would otherwise see
+        // only the result and might work against a choice it cannot see the reason for. Only from the staged change set
+        // itself, so no rejected attempt or earlier draft reaches it; one line, capped.
+        string? approach = Approach(needed.Snapshot.ChangeSet.ArchitecturalNotes);
+        return approach == null
+            ? $"{heading}\n{string.Join("\n", changes)}"
+            : $"{heading}\nApproach: {approach}\n{string.Join("\n", changes)}";
+    }
+
+    /// <summary>Longest approach line carried for one earlier task, in characters.</summary>
+    public const int MaxApproachLength = 600;
+
+    /// <summary>The change set's approach on one line, cut at <see cref="MaxApproachLength"/>; null when it wrote none.</summary>
+    public static string? Approach(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        string line = System.Text.RegularExpressions.Regex.Replace(notes.Trim(), @"\s+", " ");
+        return line.Length <= MaxApproachLength ? line : line[..MaxApproachLength].TrimEnd() + "…";
     }
 
     /// <summary>Each change sent with its state and content hash, and one hash over all of them; null when none was sent.</summary>
@@ -216,5 +245,27 @@ public static class PredecessorDeltaPrompt
         return sb.ToString();
     }
 
-    private static string Fenced(string code) => $"```\n{code.Replace("\r\n", "\n").TrimEnd()}\n```";
+    private static string Fenced(string code)
+    {
+        string body = code.Replace("\r\n", "\n").TrimEnd();
+        string fence = FenceFor(body);
+        return $"{fence}\n{body}\n{fence}";
+    }
+
+    /// <summary>
+    /// A Markdown fence for <paramref name="code"/>: backticks, one more than its longest run of them and at least
+    /// three, so code that holds a fence itself (Markdown, XML docs) cannot close it early. Only the text sent changes:
+    /// fingerprints hash the raw code (<see cref="ContentHash"/>).
+    /// </summary>
+    internal static string FenceFor(string code)
+    {
+        int longest = 0, run = 0;
+        foreach (char c in code)
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        return new string('`', Math.Max(3, longest + 1));
+    }
 }

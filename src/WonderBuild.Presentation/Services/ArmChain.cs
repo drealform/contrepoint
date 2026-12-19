@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;
 
@@ -18,6 +19,9 @@ public sealed class ArmChain : IDisposable
     private readonly IStagingAreaCoordinator _staging;
     private readonly IDiagnosticsLogSink? _log;
 
+    // "Arm the next change at once" (off by default): read at each apply.
+    private readonly Func<bool> _armAtOnce;
+
     // The chain's armed change: it continues once that change is both settled (applied or rejected) and released (no
     // longer armed). The engine does the two in either order (a save settles first, Mark Done releases first).
     private ScopedMutationId? _armedId;
@@ -34,11 +38,13 @@ public sealed class ArmChain : IDisposable
     // success bumps (OnArmedItemChanged).
     private int _armTicket;
 
-    public ArmChain(IMutationWorkflowEngine engine, IStagingAreaCoordinator staging, IDiagnosticsLogSink? log = null)
+    public ArmChain(IMutationWorkflowEngine engine, IStagingAreaCoordinator staging, IUserSettingsSource settings, IDiagnosticsLogSink? log = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _staging = staging ?? throw new ArgumentNullException(nameof(staging));
         _log = log;
+        ArgumentNullException.ThrowIfNull(settings);
+        _armAtOnce = () => settings.Current.ArmNextChangeAtOnce;
 
         _engine.ArmedItemChanged += OnArmedItemChanged;
         _engine.ItemStateChanged += OnItemStateChanged;
@@ -112,6 +118,14 @@ public sealed class ArmChain : IDisposable
         if (_staging.NextToApply == null)
         {
             Stop();
+            return;
+        }
+
+        // The setting off: the next change is only shown (AwaitsArm: the HUD and Inspection Focus offer Arm next), so the
+        // editor's selection and the clipboard change only when the user arms it.
+        if (!_armAtOnce())
+        {
+            Changed?.Invoke();
             return;
         }
 

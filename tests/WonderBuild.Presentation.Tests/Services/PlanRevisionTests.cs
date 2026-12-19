@@ -28,7 +28,7 @@ public sealed class PlanRevisionTests
             Revision: run);
 
     private static PlanDraftTask Draft(string id, string title, params string[] needs) =>
-        new(id, title, $"Model's {title}.", null, needs, PlanLevel.Low);
+        new(id, title, $"Model's {title}.", null, needs, PlanLevel.Low, Check: $"Try {title}.");
 
     [Fact]
     public void Prepare_SendsThePlanByPositionWithPinsAndNotes()
@@ -61,6 +61,24 @@ public sealed class PlanRevisionTests
 
         Assert.Contains("\"creates\":[\"src/Cache.cs\"]", Text(run));
         Assert.DoesNotContain("RemovedByTheUser", Text(run));
+    }
+
+    [Fact]
+    public void Prepare_SendsEachTasksCheck_AndAKeptTaskKeepsItsOwn()
+    {
+        var store = Task(0, "Store", pinned: true) with { Check = "Run the app: the cache file appears." };
+        var use = Task(1, "Use") with { Check = "Open a file twice: the second open is instant." };
+        var plan = Plan(store, use);
+
+        var run = PlanRevision.Prepare(plan, "Rewrite Use", new Dictionary<Guid, string>());
+        Assert.Contains("\"check\":\"Run the app: the cache file appears.\"", Text(run));
+        Assert.Contains("\"check\":\"Open a file twice: the second open is instant.\"", Text(run));
+
+        var answer = Answer(run, Draft("t1", "Store rewritten anyway"), Draft("t2", "Use rewritten", "t1"));
+        var revised = PlanRevision.Apply(PlanDraftMapper.ToDraft(answer, plan.SessionId, Now, plan.Id), plan, run);
+
+        Assert.Equal("Run the app: the cache file appears.", revised.Tasks[0].Check); // kept as is: restored in code
+        Assert.Equal("Try Use rewritten.", revised.Tasks[1].Check); // rewritten: the model's new check
     }
 
     [Fact]
@@ -135,6 +153,36 @@ public sealed class PlanRevisionTests
 
         Assert.Equal(new[] { "Other only", "Pinned" }, revised.Tasks.Select(t => t.Title));
         Assert.Contains(revised.Tasks[1].Warnings!, w => w.Contains("left this pinned task out"));
+    }
+
+    // A kept unpinned task gets a new id; the dropped pinned task came back needing the old one, so the need was cut
+    // with a false "a task it needed was removed" warning.
+    [Fact]
+    public void Apply_PutsBackAPinnedTaskTheModelDropped_NeedingTheNewIdOfAKeptTask()
+    {
+        var store = Task(0, "Store");
+        var use = Task(1, "Use", pinned: true, needs: store.Id);
+        var plan = Plan(store, use);
+        var run = PlanRevision.Prepare(plan, "Reword Store", new Dictionary<Guid, string>());
+
+        var revised = PlanRevision.Apply(PlanDraftMapper.ToDraft(Answer(run, Draft("t1", "Store reworded")), plan.SessionId, Now, plan.Id), plan, run);
+
+        Assert.Equal(new[] { "Store reworded", "Use" }, revised.Tasks.Select(t => t.Title));
+        Assert.NotEqual(store.Id, revised.Tasks[0].Id);
+        Assert.Equal(new[] { revised.Tasks[0].Id }, revised.Tasks[1].DependsOn);
+        Assert.Equal(new[] { "The re-plan left this pinned task out; it was kept." }, revised.Tasks[1].Warnings);
+    }
+
+    [Fact]
+    public void Apply_PutsBackPinnedTasksTheModelDroppedInTheirPreviousOrder()
+    {
+        var tasks = Enumerable.Range(0, 6).Select(i => Task(i, $"Pinned {i}", pinned: true)).ToList();
+        var plan = Plan(tasks.Append(Task(6, "Other")).ToArray());
+        var run = PlanRevision.Prepare(plan, "Drop what is not needed", new Dictionary<Guid, string>());
+
+        var revised = PlanRevision.Apply(PlanDraftMapper.ToDraft(Answer(run, Draft("t7", "Other only")), plan.SessionId, Now, plan.Id), plan, run);
+
+        Assert.Equal(new[] { "Other only" }.Concat(tasks.Select(t => t.Title!)), revised.Tasks.Select(t => t.Title));
     }
 
     [Fact]

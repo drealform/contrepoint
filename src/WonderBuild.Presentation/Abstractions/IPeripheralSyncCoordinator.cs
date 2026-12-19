@@ -20,6 +20,12 @@ public interface IPeripheralSyncCoordinator : INotifyPropertyChanged, IAsyncDisp
     /// <summary>A linked editor dropped and none is linked again yet: tasks are refused, the session bar says so.</summary>
     bool IsConnectionLost => false;
 
+    /// <summary>
+    /// The linked editor left on purpose (closed its folder or window) and none is linked again yet: tasks are refused,
+    /// as after a lost connection, but nothing was lost.
+    /// </summary>
+    bool HasEditorLeft => false;
+
     event Action<MutationStatusEventPayload>? MutationStatusReceived;
     event Action<MutationDisarmedEventPayload>? MutationDisarmed;
     event Action? HostDisconnected;

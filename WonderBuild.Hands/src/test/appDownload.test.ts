@@ -6,15 +6,34 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { ChildProcess, execFileSync, spawn } from 'child_process';
 import { AddressInfo } from 'net';
 import {
     DownloadOffer, ReleaseManifest, currentPlatform, describeFile, fileUrl, findProgram, hasDesktopRuntime, highestOlderVersion,
-    installFolder, installedFolders, isAllowedUrl, manifestUrl, offerDetail, offerLogLines, offerTitle, parseManifest,
-    releaseBaseUrl, releasePageUrl, selectFile, verifiedLogLines, verifiedMessage, versionsToRemove
+    installFolder, installedFolders, isAllowedUrl, isVersion, manifestUrl, offerDetail, offerLogLines, offerTitle, parseManifest,
+    releaseBaseUrl, releasePageUrl, selectFile, verifiedLogLines, verifiedMessage
 } from '../launcher/appRelease';
-import { downloadFile, fetchText, installRelease, installedProgram, previousInstalledVersion, removeOldVersions } from '../launcher/appInstall';
+import {
+    LAST_USED, downloadFile, fetchText, hasRunningProgram, installRelease, installedProgram, markProgramUsed, previousInstalledVersion,
+    removeOldVersions, sharedRoot
+} from '../launcher/appInstall';
 import { downloadedProgram } from '../launcher/appDownload';
+
+/** Starts a copy of PING.EXE at `program` (a running app's stand-in, Windows only), from another folder. */
+async function startCopyOfPing(program: string): Promise<ChildProcess> {
+    fs.mkdirSync(path.dirname(program), { recursive: true });
+    fs.copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'PING.EXE'), program);
+    const child = spawn(program, ['-n', '30', '127.0.0.1'], { cwd: os.tmpdir(), stdio: 'ignore' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return child;
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+    if (child.exitCode !== null) return;
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await exited;
+}
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -96,6 +115,16 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(highestOlderVersion(['0.8.5', '0.9.0', '0.10.0', 'notes'], '0.9.1'), '0.9.0');
         assert.equal(highestOlderVersion(['0.9.1', '0.10.0'], '0.9.1'), null);
         assert.equal(highestOlderVersion([], '0.9.1'), null);
+        assert.equal(highestOlderVersion(['0.8.5', '0.9.0.bak'], '0.9.1'), '0.8.5', 'a copy beside a version is not one');
+    });
+
+    it('reads a version folder name as the C# host does: major.minor.patch, a pre-release, build metadata', () => {
+        for (const name of ['1.0.3', '10.20.30', '1.0.3-rc.1', '1.0.3+abc', '1.0.3-rc.1+abc']) {
+            assert.ok(isVersion(name), name);
+        }
+        for (const name of ['1.0.3.bak', '1.0.3.4', '1.0', '1.0.3-', 'v1.0.3', '1.0.3 copy', 'notes']) {
+            assert.ok(!isVersion(name), name);
+        }
     });
 
     it('links the GitHub release page, not the file, and a fake release by its version folder', () => {
@@ -155,13 +184,12 @@ describe('the release manifest and the build this machine needs', () => {
         });
     });
 
-    it('keeps the current version, the one before it and every newer one', () => {
-        assert.deepEqual(versionsToRemove(['0.9.0', '0.9.1', '0.8.5', '0.10.0'], '0.9.1'), ['0.8.5']);
-        assert.deepEqual(versionsToRemove(['0.9.1'], '0.9.1'), []);
-        // A rollback to 0.9.0 keeps 0.9.1 and 0.10.0 for the next upgrade.
-        assert.deepEqual(versionsToRemove(['0.8.0', '0.8.5', '0.9.0', '0.9.1', '0.10.0'], '0.9.0'), ['0.8.0']);
-        // An empty 0.8.5 (a failed download) does not take the place of the real 0.8.0.
-        assert.deepEqual(versionsToRemove(['0.8.0', '0.8.5', '0.9.1'], '0.9.1', (v) => v !== '0.8.5'), ['0.8.5']);
+    it('keeps the app in the folder every editor shares, the one the app logs use', () => {
+        assert.equal(sharedRoot('win32', { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, 'C:\\Users\\u'), 'C:\\Users\\u\\AppData\\Local\\Contrepoint');
+        assert.equal(sharedRoot('win32', {}, 'C:\\Users\\u'), 'C:\\Users\\u\\AppData\\Local\\Contrepoint');
+        assert.equal(sharedRoot('darwin', {}, '/Users/u'), '/Users/u/Library/Application Support/Contrepoint');
+        assert.equal(sharedRoot('linux', {}, '/home/u'), '/home/u/.local/share/Contrepoint');
+        assert.equal(sharedRoot('linux', { XDG_DATA_HOME: '/data' }, '/home/u'), '/data/Contrepoint');
     });
 
     it('lists the small WPF build only while the desktop runtime is installed, best first', () => {
@@ -172,22 +200,90 @@ describe('the release manifest and the build this machine needs', () => {
     });
 
     it('does not reuse a downloaded small WPF build once the desktop runtime is gone', () => {
-        const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-cached-'));
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-cached-'));
+        const shared = path.join(work, 'shared');
         try {
-            const context = { globalStorageUri: { fsPath: storage }, extension: { packageJSON: { version: '0.9.1' } } } as any;
-            const small = path.join(storage, 'app', '0.9.1', 'app-wpf-small-win-x64');
+            const context = { globalStorageUri: { fsPath: path.join(work, 'storage') }, extension: { packageJSON: { version: '0.9.1' } } } as any;
+            const small = path.join(shared, 'app', '0.9.1', 'app-wpf-small-win-x64');
             fs.mkdirSync(small, { recursive: true });
             fs.writeFileSync(path.join(small, 'Contrepoint.Wpf.exe'), 'program');
-            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true), path.join(small, 'Contrepoint.Wpf.exe'));
-            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false), null);
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true, shared), path.join(small, 'Contrepoint.Wpf.exe'));
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false, shared), null);
 
-            const full = path.join(storage, 'app', '0.9.1', 'app-wpf-win-x64');
+            const full = path.join(shared, 'app', '0.9.1', 'app-wpf-win-x64');
             fs.mkdirSync(full, { recursive: true });
             fs.writeFileSync(path.join(full, 'Contrepoint.Wpf.exe'), 'program');
-            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false), path.join(full, 'Contrepoint.Wpf.exe'));
-            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true), path.join(small, 'Contrepoint.Wpf.exe'));
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false, shared), path.join(full, 'Contrepoint.Wpf.exe'));
+            assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true, shared), path.join(small, 'Contrepoint.Wpf.exe'));
+            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.1', LAST_USED)), 'the version started is marked as used');
         } finally {
-            fs.rmSync(storage, { recursive: true, force: true });
+            fs.rmSync(work, { recursive: true, force: true });
+        }
+    });
+
+    it('moves a build from the extension storage of 1.0.2 into the shared folder, or uses it where it is', () => {
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-adopt-'));
+        const shared = path.join(work, 'shared');
+        const storage = path.join(work, 'storage');
+        try {
+            const context = { globalStorageUri: { fsPath: storage }, extension: { packageJSON: { version: '0.9.1' } } } as any;
+            const old = path.join(storage, 'app', '0.9.1', 'app-godot-win-x64');
+            fs.mkdirSync(old, { recursive: true });
+            fs.writeFileSync(path.join(old, 'Contrepoint.Godot.exe'), 'program');
+            const moved = path.join(shared, 'app', '0.9.1', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
+            assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), moved);
+            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.1', LAST_USED)));
+            assert.equal(fs.existsSync(path.join(storage, 'app', '0.9.1')), false, 'the emptied version folder goes');
+            assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), moved);
+
+        } finally {
+            fs.rmSync(work, { recursive: true, force: true });
+        }
+    });
+
+    it('starts a build whose app runs where it is, and moves it once it has stopped', { skip: process.platform !== 'win32' }, async () => {
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-adopt-busy-'));
+        const shared = path.join(work, 'shared');
+        const storage = path.join(work, 'storage');
+        const context = { globalStorageUri: { fsPath: storage }, extension: { packageJSON: { version: '0.9.1' } } } as any;
+        const old = path.join(storage, 'app', '0.9.1', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
+        const running = await startCopyOfPing(old);
+        try {
+            assert.ok(hasRunningProgram(path.dirname(old)));
+            assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), old);
+            assert.ok(fs.existsSync(path.join(storage, 'app', '0.9.1', LAST_USED)));
+        } finally {
+            await stop(running);
+        }
+        try {
+            assert.equal(hasRunningProgram(path.dirname(old)), false);
+            assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared),
+                path.join(shared, 'app', '0.9.1', 'app-godot-win-x64', 'Contrepoint.Godot.exe'));
+        } finally {
+            fs.rmSync(work, { recursive: true, force: true });
+        }
+    });
+
+    it('marks the version of an app started from a path in the settings, only in a known app folder', () => {
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-mark-'));
+        const shared = path.join(work, 'shared');
+        const storage = path.join(work, 'storage');
+        try {
+            for (const folder of [
+                path.join(shared, 'app', '0.9.0', 'app-wpf-win-x64'), path.join(shared, 'Neovim', 'app', '0.8.0', 'app-godot-win-x64'),
+                path.join(storage, 'app', '0.7.0', 'app-wpf-win-x64'), path.join(work, 'mine', 'app', '0.6.0', 'b')
+            ]) fs.mkdirSync(folder, { recursive: true });
+            const roots = [shared, storage];
+            assert.ok(markProgramUsed(path.join(shared, 'app', '0.9.0', 'app-wpf-win-x64', 'Contrepoint.Wpf.exe'), roots));
+            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.0', LAST_USED)));
+            assert.ok(markProgramUsed(path.join(shared, 'Neovim', 'app', '0.8.0', 'app-godot-win-x64', 'Contrepoint.Godot.exe'), roots));
+            assert.ok(fs.existsSync(path.join(shared, 'Neovim', 'app', '0.8.0', LAST_USED)));
+            assert.ok(markProgramUsed(path.join(storage, 'app', '0.7.0', 'app-wpf-win-x64', 'Contrepoint.Wpf.exe'), roots));
+            assert.equal(markProgramUsed(path.join(work, 'mine', 'app', '0.6.0', 'b', 'Contrepoint.Wpf.exe'), roots), false);
+            assert.equal(markProgramUsed(path.join(shared, 'Contrepoint.Wpf.exe'), roots), false);
+            assert.equal(fs.existsSync(path.join(work, 'mine', 'app', '0.6.0', LAST_USED)), false);
+        } finally {
+            fs.rmSync(work, { recursive: true, force: true });
         }
     });
 });
@@ -343,16 +439,23 @@ describe('installing a release file from a fake release', () => {
 
     it('an older version with an app in it makes the download an update; an empty one does not', () => {
         const root = path.join(work, 'previous');
-        assert.equal(previousInstalledVersion(root, '0.9.1'), null);
+        const older = path.join(work, 'previous-own');
+        assert.equal(previousInstalledVersion([root, older], '0.9.1'), null);
         fs.mkdirSync(path.join(root, 'app', '0.8.0', 'app-wpf-win-x64'), { recursive: true });
         fs.mkdirSync(path.join(root, 'app', '0.9.0'), { recursive: true }); // left empty by a failed download
         fs.mkdirSync(path.join(root, 'app', '0.9.1', 'app-wpf-win-x64'), { recursive: true });
         fs.mkdirSync(path.join(root, 'app', '1.0.0', 'app-wpf-win-x64'), { recursive: true });
-        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.8.0');
+        assert.equal(previousInstalledVersion([root, older], '0.9.1'), '0.8.0');
+        // Leftovers of any editor's unpack (VS Code's <build>.partial-x, Visual Studio's .partial-x, Neovim's <build>.old…).
         fs.mkdirSync(path.join(root, 'app', '0.9.0', 'app-wpf-win-x64.partial-1-2'));
-        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.8.0');
+        fs.mkdirSync(path.join(root, 'app', '0.9.0', '.partial-ab'));
+        fs.mkdirSync(path.join(root, 'app', '0.9.0', 'app-wpf-win-x64.old0a1b'));
+        assert.equal(previousInstalledVersion([root, older], '0.9.1'), '0.8.0');
+        // An app in the extension's own storage of 1.0.2 and before counts too.
+        fs.mkdirSync(path.join(older, 'app', '0.8.5', 'app-godot-win-x64'), { recursive: true });
+        assert.equal(previousInstalledVersion([root, older], '0.9.1'), '0.8.5');
         fs.mkdirSync(path.join(root, 'app', '0.9.0', 'app-godot-win-x64'));
-        assert.equal(previousInstalledVersion(root, '0.9.1'), '0.9.0');
+        assert.equal(previousInstalledVersion([root, older], '0.9.1'), '0.9.0');
     });
 
     it('Cancel pressed while unpacking installs nothing and returns no program', async () => {
@@ -369,19 +472,46 @@ describe('installing a release file from a fake release', () => {
         fs.rmSync(path.join(storage, 'app', version), { recursive: true, force: true });
     });
 
-    it('keeps only the current and the previous downloaded version', () => {
-        for (const version of ['0.8.0', '0.9.0']) fs.mkdirSync(path.join(storage, 'app', version), { recursive: true });
-        fs.mkdirSync(path.join(storage, 'app', '0.9.0', 'app-godot-linux-x64'));
-        assert.deepEqual(removeOldVersions(storage, '0.9.1'), ['0.8.0']);
-        assert.deepEqual(fs.readdirSync(path.join(storage, 'app')).sort(), ['0.9.0', '0.9.1']);
-        // An empty folder above the kept version (a failed download) or one holding only a partial unpack goes; the
-        // version with an app stays.
-        fs.rmSync(path.join(storage, 'app', '0.9.0'), { recursive: true, force: true });
-        fs.mkdirSync(path.join(storage, 'app', '0.8.0', 'app-godot-linux-x64'), { recursive: true });
-        fs.mkdirSync(path.join(storage, 'app', '0.8.5'));
-        fs.mkdirSync(path.join(storage, 'app', '0.8.6', 'app-godot-linux-x64.partial-1-2'), { recursive: true });
-        assert.deepEqual(removeOldVersions(storage, '0.9.1').sort(), ['0.8.5', '0.8.6']);
-        assert.deepEqual(fs.readdirSync(path.join(storage, 'app')).sort(), ['0.8.0', '0.9.1']);
+    it('removes a version no editor started for 30 days, never the current one, and marks one without a marker', () => {
+        const shared = path.join(work, 'clean-shared');
+        const own = path.join(work, 'clean-own');
+        const day = 24 * 60 * 60 * 1000;
+        const marked = (root: string, version: string, daysAgo: number) => {
+            const folder = path.join(root, 'app', version);
+            fs.mkdirSync(path.join(folder, 'app-godot-linux-x64'), { recursive: true });
+            const marker = path.join(folder, LAST_USED);
+            fs.writeFileSync(marker, '');
+            const when = new Date(Date.now() - daysAgo * day);
+            fs.utimesSync(marker, when, when);
+        };
+        marked(shared, '0.8.0', 31);
+        marked(shared, '0.8.5', 29);
+        marked(shared, '0.9.1', 400); // the current version, however old its marker
+        marked(shared, '1.0.0', 31); // a newer one goes too: no editor uses it
+        fs.mkdirSync(path.join(own, 'app', '0.7.0', 'app-godot-linux-x64'), { recursive: true }); // no marker yet
+        fs.mkdirSync(path.join(shared, 'app', '.remove-0.6.0-1-2', 'x'), { recursive: true }); // an unfinished removal
+        fs.mkdirSync(path.join(shared, 'app', 'notes'));
+        marked(shared, '0.8.0.bak', 31); // a copy beside a version: not a version, never removed
+        assert.deepEqual(removeOldVersions([shared, own], '0.9.1').sort(), ['0.8.0', '1.0.0']);
+        assert.deepEqual(fs.readdirSync(path.join(shared, 'app')).sort(), ['0.8.0.bak', '0.8.5', '0.9.1', 'notes']);
+        assert.ok(fs.existsSync(path.join(own, 'app', '0.7.0', LAST_USED)), 'a version without a marker gets one and stays');
+        assert.deepEqual(removeOldVersions([shared, own], '0.9.1', Date.now() + 31 * day).sort(), ['0.7.0', '0.8.5']);
+        assert.deepEqual(fs.readdirSync(path.join(own, 'app')), []);
+    });
+
+    it('keeps an old version whose app runs (Windows: a running copy of PING.EXE)', { skip: process.platform !== 'win32' }, async () => {
+        const shared = path.join(work, 'clean-busy');
+        const program = path.join(shared, 'app', '0.8.0', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
+        const later = Date.now() + 31 * 24 * 60 * 60 * 1000;
+        const running = await startCopyOfPing(program);
+        try {
+            fs.writeFileSync(path.join(shared, 'app', '0.8.0', LAST_USED), '');
+            assert.deepEqual(removeOldVersions([shared], '0.9.1', later), []);
+            assert.ok(fs.existsSync(program));
+        } finally {
+            await stop(running);
+        }
+        assert.deepEqual(removeOldVersions([shared], '0.9.1', later), ['0.8.0']);
     });
 
     it('unpacks a Windows .zip with the system tar (Windows only)', { skip: process.platform !== 'win32' }, async () => {

@@ -83,7 +83,11 @@ public sealed record PlanRecord(
     string? GraphLayoutOrientation = null,
 
     // The one change bookmarked across all of the plan's tasks; null when none is.
-    PlanChangeBookmark? BookmarkedChange = null
+    PlanChangeBookmark? BookmarkedChange = null,
+
+    // How the planner wrote the task prompts (a PlanTaskPromptStyle name); a re-plan uses it. Null: a plan from before
+    // the choice existed, re-planned with the prompt bar's current choice.
+    string? TaskPromptStyle = null
 )
 {
     public PlanRecord() : this(Guid.Empty, Guid.Empty, string.Empty, DateTime.UtcNow, DateTime.UtcNow, null, null, false, Array.Empty<PlannedTask>())
@@ -167,7 +171,11 @@ public sealed record PlannedTask(
 
     // What a revise or regenerate asked of the task's next run, saved with the Pending state it set and cleared in the
     // write that starts the run, so neither a restart nor a failed start loses it. Null: a plain run.
-    PlanTaskStartRequest? StartRequest = null
+    PlanTaskStartRequest? StartRequest = null,
+
+    // The planner's one sentence on what to try once the task is applied, shown to the user (the task's card, its editor,
+    // Inspection Focus's completion card); never sent to the task's run. Null: none (plans saved before it existed).
+    string? Check = null
 )
 {
     public PlannedTask() : this(Guid.Empty, 0, string.Empty, null, null, null, false, null, null, PlanTaskStatus.Pending, null)

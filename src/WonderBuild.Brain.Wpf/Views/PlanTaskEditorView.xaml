@@ -11,18 +11,20 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- Label above a field -->
+        <!-- Label above a field. One spacing rule: 12 px between fields, 4 px from a label to its field (Godot: the same) -->
         <Style x:Key="EditorFieldLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
             <Setter Property="FontSize" Value="{DynamicResource AppFontSize.13}"/>
-            <Setter Property="Margin" Value="0,8,0,2"/>
+            <Setter Property="Margin" Value="0,12,0,4"/>
         </Style>
 
         <!-- Editable text; read-only once the plan is approved -->
         <Style x:Key="EditorTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <!-- BorderMuted, not BorderSubtle: on the card's surface a subtle border barely shows -->
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderMutedBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentPrimaryBrush}"/>
             <!-- Selected text stays readable: a faint task-accent tint instead of the system blue under light text -->
             <Setter Property="SelectionBrush" Value="{DynamicResource PlanTaskAccentBrush}"/>
@@ -49,10 +51,13 @@
             <StackPanel Orientation="Horizontal"/>
         </ItemsPanelTemplate>
         <DataTemplate x:Key="EditorActionButton">
-            <Button AutomationProperties.AutomationId="PlannedTaskEditor.Task" Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}" Style="{StaticResource EditorButton}"/>
+            <!-- The hint also says why a disabled button cannot run (Run earlier: "Not now: it needs task 1") -->
+            <Button AutomationProperties.AutomationId="PlannedTaskEditor.Task" AutomationProperties.Name="{Binding Label}" Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}"
+                    ToolTipService.ShowOnDisabled="True" Style="{StaticResource EditorButton}"/>
         </DataTemplate>
     </UserControl.Resources>
 
+    <!-- Escape closes the editor; Alt+Left / Alt+Right step to the previous / next task -->
     <UserControl.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
         <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding PreviousCommand}"/>
@@ -69,8 +74,9 @@
             <Border.Effect>
                 <DropShadowEffect BlurRadius="28" Color="{DynamicResource ShadowColor}" Opacity="0.85" ShadowDepth="0"/>
             </Border.Effect>
-            <!-- Zoomed with Ctrl + wheel / Ctrl + plus, minus, 0 (DialogZoom) -->
-            <DockPanel x:Name="CardContent" Margin="16,12" DataContext="{Binding Task}" TextElement.FontSize="{DynamicResource AppFontSize.14}">
+            <!-- Zoomed with Ctrl + wheel / Ctrl + plus, minus, 0 (DialogZoom). At most 1600 wide, centred (MaxWidth on a
+                 stretched element centres it), so a prompt line stays readable on a wide screen. -->
+            <DockPanel x:Name="CardContent" Margin="16,12" MaxWidth="1600" DataContext="{Binding Task}" TextElement.FontSize="{DynamicResource AppFontSize.14}">
 
                 <!-- ================= LOGICAL BLOCK: HEADER (position, navigation, close) ================= -->
                 <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,6"
@@ -86,12 +92,16 @@
 
                 <!-- ================= LOGICAL BLOCK: RUN ACTIONS (offered by the task's state) ================= -->
                 <!-- The task's own lists (PlanTaskItemViewModel.RunActions, DraftActions): run actions, then its place in a draft -->
-                <StackPanel x:Name="ActionRow" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-                    <ItemsControl ItemsSource="{Binding RunActions}" ItemsPanel="{StaticResource EditorActionRow}"
-                                  ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
-                    <ItemsControl ItemsSource="{Binding DraftActions}" ItemsPanel="{StaticResource EditorActionRow}"
-                                  ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
-                </StackPanel>
+                <!-- Set apart from the fields: a line above, and more room below than the fields have -->
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderMutedBrush}" BorderThickness="0,1,0,0"
+                        Margin="0,16,0,0" Padding="0,12,0,8">
+                    <StackPanel x:Name="ActionRow" Orientation="Horizontal">
+                        <ItemsControl ItemsSource="{Binding RunActions}" ItemsPanel="{StaticResource EditorActionRow}"
+                                      ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
+                        <ItemsControl ItemsSource="{Binding DraftActions}" ItemsPanel="{StaticResource EditorActionRow}"
+                                      ItemTemplate="{StaticResource EditorActionButton}" Focusable="False"/>
+                    </StackPanel>
+                </Border>
 
                 <!-- ================= LOGICAL BLOCK: TASK FIELDS ================= -->
                 <!-- The card fills the window; the prompt takes the height the other fields leave -->
@@ -132,6 +142,12 @@
                              Style="{StaticResource EditorTextBox}"/>
 
                     <StackPanel Grid.Row="3">
+                        <!-- What to try once the task is applied: shown on its card and Inspection Focus's completion card, never sent to its run -->
+                        <TextBlock Text="Check once applied" Style="{StaticResource EditorFieldLabel}"/>
+                        <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Check" Text="{Binding Check, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
+                                 Style="{StaticResource EditorTextBox}"
+                                 ToolTip="What to try once the task is applied, e.g. run the app and open the new tab. Shown to you, not sent to the task's run"/>
+
                         <!-- Expected files (an estimate), one per line -->
                         <TextBlock Text="Expected files (one per line; an estimate)" Style="{StaticResource EditorFieldLabel}"/>
                         <TextBox AutomationProperties.AutomationId="PlannedTaskEditor.Files" Text="{Binding FilesText, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnly}"
@@ -139,7 +155,7 @@
                                  Style="{StaticResource EditorTextBox}"/>
                         <!-- The files the planner said this task creates (not a warning: they are expected to be missing) -->
                         <TextBlock Text="{Binding NewFilesText}" Foreground="{DynamicResource AccentSuccessBrush}" FontSize="{DynamicResource AppFontSize.12}" TextWrapping="Wrap"
-                                   Margin="0,3,0,0" Visibility="{Binding HasNewFiles, Converter={StaticResource BoolToVisibility}}"/>
+                                   Margin="0,4,0,0" Visibility="{Binding HasNewFiles, Converter={StaticResource BoolToVisibility}}"/>
 
                         <!-- Needs: the earlier tasks this one builds on (the first task has none to pick) -->
                         <TextBlock Text="Needs" Style="{StaticResource EditorFieldLabel}"/>
@@ -169,7 +185,7 @@
                         </TextBlock>
 
                         <!-- Profile (the task's own, or "Plan default") with the difficulty hint and Craft Mode controls -->
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                             <TextBlock Text="Profile" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.13}" VerticalAlignment="Center"/>
                             <ComboBox AutomationProperties.AutomationId="PlannedTaskEditor.Profile" Margin="8,0,0,0" MinWidth="200" IsEnabled="{Binding IsEditable}" SelectedItem="{Binding ProfileChoice}"
                                       ItemsSource="{Binding DataContext.Plan.ProfileChoices, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
@@ -198,7 +214,7 @@
                         </StackPanel>
 
                         <!-- Stale causes (decision 43): which change of which needed task changed after this task used it -->
-                        <ItemsControl ItemsSource="{Binding StaleCauses}" Margin="0,6,0,0"
+                        <ItemsControl ItemsSource="{Binding StaleCauses}" Margin="0,12,0,0"
                                       Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -208,7 +224,7 @@
                         </ItemsControl>
 
                         <!-- Warnings (validator notes, new errors after applying) -->
-                        <ItemsControl ItemsSource="{Binding Warnings}" Margin="0,6,0,0"
+                        <ItemsControl ItemsSource="{Binding Warnings}" Margin="0,12,0,0"
                                       Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

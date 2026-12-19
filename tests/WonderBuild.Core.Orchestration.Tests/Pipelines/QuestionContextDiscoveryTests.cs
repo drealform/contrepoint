@@ -67,6 +67,102 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Discover_ForAPlan_AsksWithThePlanScope_KeepsTheLeanOutline_AndCapsTheFiles()
+    {
+        var client = new ScriptedClient($$"""{"intent":"plan","required_files":["{{Alpha}}","{{Beta}}"],"usage_symbols":["BetaRepository.Save","AlphaService.Run"]}""");
+        var request = Request() with
+        {
+            ScopePromptId = PromptIds.PlanDiscoveryScope,
+            KeepLeanOutline = true,
+            MaxFiles = 1,
+            PrecomputedOutline = "precomputed lean outline of the whole workspace",
+        };
+
+        var found = await Discovery(Peripheral(), client).DiscoverAsync(request, CancellationToken.None);
+
+        Assert.True(found.Succeeded, found.FailureReason);
+        Assert.Equal(new[] { Alpha }, found.Files);
+        Assert.StartsWith("precomputed lean outline of the whole workspace", found.RunSegment!.R0_BaseContext);
+        Assert.Contains("alpha body", found.RunSegment.R0_BaseContext);
+        Assert.DoesNotContain("beta body", found.RunSegment.R0_BaseContext);
+        var cap = Assert.Single(found.LogMessages, l => l.Contains("[DISCOVERY CAP]"));
+        Assert.Contains("the first 1 read; dropped: " + Beta, cap);
+        Assert.Contains("usages dropped with them: BetaRepository.Save", cap);
+
+        string prompt = string.Join("\n", Assert.Single(client.Requests).Messages.Select(m => m.Content));
+        Assert.Contains("Workspace file discovery for a plan.", prompt);
+        Assert.DoesNotContain(AskScopeMarker, prompt);
+    }
+
+    [Fact]
+    public void CapFiles_KeepsTheFirstFilesInTheModelsOrder_AndOnlyTheUsagesOfKeptOrUnplacedTypes()
+    {
+        var files = Enumerable.Range(0, 10).Select(i => $"{Root}/Src/F{i}.cs").ToList();
+        var map = new WorkspaceSymbolMapPayload(
+            files.Select((f, i) => new FileSymbolOutline(f, new List<OutlineSymbol>
+            {
+                new("Space", "Namespace", 1, 9, new List<OutlineSymbol> { new($"F{i}", "Class", 2, 8) }),
+            })).ToList(),
+            Root);
+
+        var cap = QuestionContextDiscovery.CapFiles(files, new[] { "F1.Run", "F9.Save", "Gone.Call", "Space.F8.Load" }, 8, map);
+
+        Assert.Equal(files.Take(8), cap.Files);
+        Assert.Equal(files.Skip(8), cap.DroppedFiles);
+        Assert.Equal(new[] { "F1.Run", "Gone.Call" }, cap.UsageSymbols);
+        Assert.Equal(new[] { "F9.Save", "Space.F8.Load" }, cap.DroppedUsageSymbols);
+    }
+
+    [Fact]
+    public void CapFiles_DoesNotLetBlankOrRepeatedEntriesTakeAPlace()
+    {
+        var files = new[] { Alpha, " ", Alpha.ToUpperInvariant(), Beta };
+
+        var cap = QuestionContextDiscovery.CapFiles(files, Array.Empty<string>(), 2, new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), Root));
+
+        Assert.Equal(new[] { Alpha, Beta }, cap.Files);
+        Assert.Empty(cap.DroppedFiles);
+    }
+
+    [Fact]
+    public void CapFiles_CountsAPathWrittenWithEitherSeparatorOnce_AndSkipsNullUsageSymbols()
+    {
+        var files = new[] { Alpha, Alpha.Replace('/', '\\'), Beta, Root + "/Src/Gamma.cs" };
+        var symbols = new[] { null!, " ", "BetaRepository.Save", "Gamma.Run" };
+
+        var cap = QuestionContextDiscovery.CapFiles(files, symbols, 2, new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), Root));
+
+        Assert.Equal(new[] { Alpha, Beta }, cap.Files);
+        Assert.Equal(new[] { Root + "/Src/Gamma.cs" }, cap.DroppedFiles);
+        Assert.Equal(new[] { "BetaRepository.Save", "Gamma.Run" }, cap.UsageSymbols);
+        Assert.Empty(cap.DroppedUsageSymbols);
+    }
+
+    [Fact]
+    public void CapFiles_LeavesAnAnswerWithinTheCapAsItIs()
+    {
+        var files = new[] { Alpha, Beta };
+        var symbols = new[] { "BetaRepository.Save" };
+
+        var cap = QuestionContextDiscovery.CapFiles(files, symbols, 8, new WorkspaceSymbolMapPayload(Array.Empty<FileSymbolOutline>(), Root));
+
+        Assert.Same(files, cap.Files);
+        Assert.Same(symbols, cap.UsageSymbols);
+        Assert.Empty(cap.DroppedFiles);
+    }
+
+    [Fact]
+    public async Task Discover_RequestsTheSymbolMapWithTheRequestsScope()
+    {
+        var peripheral = Peripheral();
+        var scope = new[] { "src/Core" };
+
+        await Discovery(peripheral).DiscoverAsync(Request() with { ScopePatterns = scope }, CancellationToken.None);
+
+        Assert.Equal(scope, peripheral.LastScopePatterns);
+    }
+
+    [Fact]
     public async Task Discover_NamesItsCallWithTheCallersPhase()
     {
         await Discovery(Peripheral()).DiscoverAsync(Request() with { DispatchPhaseName = LlmDispatchPhases.QuickAsk }, CancellationToken.None);
@@ -149,6 +245,53 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
         Assert.Null(found.Composition);
         Assert.Equal(new[] { WorkspaceSymbolMapCollector.EmptyWorkspaceLog }, found.LogMessages);
         Assert.Empty(_client.Requests);
+    }
+
+    [Fact]
+    public async Task Discover_ForAPlan_InAWorkspaceOfListedFilesOnly_AsksTheModel_AndKeepsTheListedSection()
+    {
+        var client = new ScriptedClient($$"""{"intent":"plan","required_files":["{{Readme}}"]}""");
+        var peripheral = Peripheral(ListedOnlyMap());
+        peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+            paths.Select(p => (p, "# readme body")).ToList());
+        var request = Request() with { ScopePromptId = PromptIds.PlanDiscoveryScope, KeepLeanOutline = true };
+
+        var found = await Discovery(peripheral, client).DiscoverAsync(request, CancellationToken.None);
+
+        Assert.True(found.Succeeded, found.FailureReason);
+        Assert.DoesNotContain(WorkspaceSymbolMapCollector.EmptyWorkspaceLog, found.LogMessages);
+        string prompt = string.Join("\n", Assert.Single(client.Requests).Messages.Select(m => m.Content));
+        Assert.Contains(WorkspaceSymbolFormatter.ListedFilesHeading, prompt);
+        Assert.Contains("readme.md", prompt);
+        Assert.Contains(WorkspaceSymbolFormatter.ListedFilesHeading, found.RunSegment!.R0_BaseContext);
+        Assert.Contains("editor context", found.RunSegment.R0_BaseContext);
+    }
+
+    [Fact]
+    public async Task DiscoveryStage_InAWorkspaceOfListedFilesOnly_RunsDiscoveryOnTheListedSection()
+    {
+        var precomputed = ListedOnlyMap();
+        var run = TaskRun("Update the readme", precomputed);
+
+        var progress = new List<PromptExecutionProgress>();
+        await foreach (var item in Stage(Peripheral(precomputed), new PromptCacheLedger()).RunAsync(run, CancellationToken.None)) progress.Add(item);
+
+        Assert.False(WorkspaceSymbolMapCollector.IsEmptyWorkspace(run.SymbolMap!));
+        Assert.DoesNotContain(progress, p => p.LogMessage == WorkspaceSymbolMapCollector.EmptyWorkspaceLog);
+        string prompt = string.Join("\n", Assert.Single(_client.Requests).Messages.Select(m => m.Content));
+        Assert.Contains(WorkspaceSymbolFormatter.ListedFilesHeading, prompt);
+        Assert.Contains("readme.md", prompt);
+    }
+
+    [Fact]
+    public void IsEmptyWorkspace_OnlyWithoutSourceAndListedFiles()
+    {
+        Assert.True(WorkspaceSymbolMapCollector.IsEmptyWorkspace(EmptyMap(0)));
+        Assert.False(WorkspaceSymbolMapCollector.IsEmptyWorkspace(ListedOnlyMap()));
+        Assert.False(WorkspaceSymbolMapCollector.IsEmptyWorkspace(EmptyMap(0) with
+        {
+            CollapsedFolders = new[] { new CollapsedFolderSummary(Root + "/Assets", 900) },
+        }));
     }
 
     [Fact]
@@ -391,6 +534,10 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
 
     private static WorkspaceSymbolMapPayload EmptyMap(int? matchedFileCount) =>
         new(Array.Empty<FileSymbolOutline>(), Root, MatchedFileCount: matchedFileCount);
+
+    private const string Readme = Root + "/Docs/readme.md";
+
+    private static WorkspaceSymbolMapPayload ListedOnlyMap() => EmptyMap(0) with { ListedFiles = new[] { Readme } };
 
     private QuestionContextDiscovery Discovery(FakeEditorPeripheral peripheral, ScriptedClient? client = null) =>
         new(FactoryWith(_profile, client ?? _client), TestPrompts.Catalog, peripheral, new WorkspaceSymbolContextSource(peripheral));

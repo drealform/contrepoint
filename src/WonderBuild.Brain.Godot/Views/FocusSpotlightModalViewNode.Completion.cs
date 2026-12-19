@@ -8,12 +8,13 @@ namespace WonderBuild.Brain.Godot.Views;
 /// <summary>
 /// The completion card shown once the task's last change is handled: the title (task n/c done, plan done, or every
 /// change applied), what happened to the changes, the next task, and Continue (Ctrl+Space) / Close (Esc). Inspection Focus
-/// closes by itself 2.5 seconds later, 5 with a plan task next (the view model's AllDoneAutoClose). The plan done plays the grand Cathode Ray Sunshine.
+/// closes by itself 3 seconds later, 5 with a plan task next (the view model's AllDoneAutoClose). The plan done plays the grand Cathode Ray Sunshine.
 /// </summary>
 public partial class FocusSpotlightModalViewNode
 {
     private Label? _allDoneTitle;
     private Label? _allDoneSummaryLabel;
+    private Label? _allDoneCheckLabel;
     private Label? _allDoneNextLabel;
     private Button? _allDoneContinueBtn;
     private Button? _allDoneCloseBtn;
@@ -32,6 +33,15 @@ public partial class FocusSpotlightModalViewNode
         _allDoneSummaryLabel = new Label { Name = "AllDoneSummary", HorizontalAlignment = HorizontalAlignment.Center };
         _allDoneSummaryLabel.SetAppFontSize(13);
         _allDoneSummaryLabel.SetMeta("automation_id", "InspectionFocus.AllDoneSummary");
+
+        // The done plan task's check, wrapped within the card (a long sentence must not widen it).
+        _allDoneCheckLabel = new Label
+        {
+            Name = "AllDoneCheck", HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(420, 0)
+        };
+        _allDoneCheckLabel.SetAppFontSize(13);
+        _allDoneCheckLabel.SetMeta("automation_id", "InspectionFocus.AllDoneCheck");
 
         _allDoneNextLabel = new Label { Name = "AllDoneNext", HorizontalAlignment = HorizontalAlignment.Center };
         _allDoneNextLabel.AddThemeFontOverride("font", GodotFonts.SemiBold);
@@ -53,6 +63,7 @@ public partial class FocusSpotlightModalViewNode
         card.AddThemeConstantOverride("separation", 8);
         card.AddChild(_allDoneTitle);
         card.AddChild(_allDoneSummaryLabel);
+        card.AddChild(_allDoneCheckLabel);
         card.AddChild(_allDoneNextLabel);
         card.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore });
         card.AddChild(buttons);
@@ -67,6 +78,8 @@ public partial class FocusSpotlightModalViewNode
         _allDoneTitle!.Text = modal.AllDoneText;
         _allDoneSummaryLabel!.Text = modal.AllDoneSummary;
         _allDoneSummaryLabel.Visible = modal.AllDoneSummary.Length > 0;
+        _allDoneCheckLabel!.Text = modal.AllDoneCheckText;
+        _allDoneCheckLabel.Visible = modal.HasAllDoneCheck;
         _allDoneNextLabel!.Text = modal.AllDoneNextText;
         _allDoneNextLabel.Visible = modal.HasAllDoneNext;
         _allDoneContinueBtn!.Text = modal.AllDoneContinueText;
@@ -85,6 +98,7 @@ public partial class FocusSpotlightModalViewNode
 
         _allDoneTitle.AddThemeColorOverride("font_color", accent);
         _allDoneSummaryLabel!.AddThemeColorOverride("font_color", WpfColors.TextSecondary);
+        _allDoneCheckLabel!.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         _allDoneNextLabel!.AddThemeColorOverride("font_color", WpfColors.TextBright);
         GodotStyleFactory.ApplyWpfButton(_allDoneContinueBtn!, WpfButtonKind.Primary, padX: 14, fontSize: 12, font: GodotFonts.Bold);
         GodotStyleFactory.ApplyWpfButton(_allDoneCloseBtn!, WpfButtonKind.Secondary, padX: 14, fontSize: 12, font: GodotFonts.Bold);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,12 +16,16 @@ namespace WonderBuild.Hands.Host.Workspace;
 /// <summary>
 /// A commit's changes in the editor's diff view (<c>scm/showCommitChanges</c>), for editors without a multi-file
 /// commit view of their own: each file's version before and after the commit is read with <c>git show</c> into a
-/// temporary folder, and the editor compares the two, one view per file (at most <see cref="MaxFiles"/>). An added
+/// temporary folder, and the editor compares the two: all in one view when it has one (<see cref="IEditorMultiDiff"/>),
+/// else one view per file (at most <see cref="MaxFiles"/>). An added
 /// file is compared with an empty one, a deleted file with an empty one on the other side.
 /// </summary>
 public sealed class CommitDiff
 {
     public const int MaxFiles = 20;
+
+    /// <summary>The cap for an editor that shows every file in one view (<see cref="IEditorMultiDiff"/>).</summary>
+    public const int MaxFilesInOneView = 200;
 
     private static readonly Regex Sha = new("^[0-9a-fA-F]{7,64}$", RegexOptions.Compiled);
 
@@ -55,8 +60,12 @@ public sealed class CommitDiff
         string title = p.OptionalString("title")?.Trim() is { Length: > 0 } t ? t : $"Commit {sha.Substring(0, 7)}";
 
         string folder = Path.Combine(_tempRoot, sha.Substring(0, Math.Min(12, sha.Length)));
-        int shown = 0;
-        foreach (var file in files.Take(MaxFiles))
+        // An editor with a multi-file view shows the whole commit in one (as VS Code's own view does); others get one
+        // view per file, the first MaxFiles.
+        var multi = _editor is IEditorMultiDiff { CanShowDiffs: true } m ? m : null;
+        int limit = multi != null ? MaxFilesInOneView : MaxFiles;
+        var pairs = new List<(DiffPair Pair, string Title, string LeftLabel, string RightLabel)>();
+        foreach (var file in files.Take(limit))
         {
             string relative = InsideRepository(root, file.Path);
             // A rename or copy is recorded by its new path only, which the parent does not have.
@@ -65,9 +74,21 @@ public sealed class CommitDiff
             string before = await WriteVersionAsync(root, added ? null : parentSha, relative, Path.Combine(folder, "before"), ct).ConfigureAwait(false);
             string after = await WriteVersionAsync(root, deleted ? null : sha, relative, Path.Combine(folder, "after"), ct).ConfigureAwait(false);
             string name = Path.GetFileName(relative);
-            await _editor.ShowDiffAsync(before, after, $"{name} ({title})",
+            pairs.Add((new DiffPair(before, after, relative), $"{name} ({title})",
                 added ? $"{name} (added)" : $"{name} @ {parentSha!.Substring(0, 7)}",
-                deleted ? $"{name} (deleted)" : $"{name} @ {sha.Substring(0, 7)}", ct).ConfigureAwait(false);
+                deleted ? $"{name} (deleted)" : $"{name} @ {sha.Substring(0, 7)}"));
+        }
+
+        if (multi != null && await multi.ShowDiffsAsync(title, pairs.Select(p => p.Pair).ToList(), ct).ConfigureAwait(false))
+        {
+            if (files.Count > limit) _log($"Commit {sha.Substring(0, 7)} changes {files.Count} files; the first {limit} are shown.");
+            return new { shown = pairs.Count };
+        }
+
+        int shown = 0;
+        foreach (var (pair, fileTitle, leftLabel, rightLabel) in pairs.Take(MaxFiles))
+        {
+            await _editor.ShowDiffAsync(pair.LeftPath, pair.RightPath, fileTitle, leftLabel, rightLabel, ct).ConfigureAwait(false);
             shown++;
         }
         if (files.Count > MaxFiles) _log($"Commit {sha.Substring(0, 7)} changes {files.Count} files; the first {MaxFiles} are shown.");
@@ -79,30 +100,121 @@ public sealed class CommitDiff
     {
         string target = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        byte[] content = commit == null ? Array.Empty<byte>() : await GitShowAsync(root, $"{commit}:{relative}", ct).ConfigureAwait(false);
         if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
-        File.WriteAllBytes(target, content);
+        if (commit == null) File.WriteAllBytes(target, Array.Empty<byte>());
+        else await RunToFileAsync(GitShowStart(root, $"{commit}:{relative}"), target, ct).ConfigureAwait(false);
         File.SetAttributes(target, FileAttributes.ReadOnly);
         return target;
     }
 
-    private static async Task<byte[]> GitShowAsync(string root, string objectName, CancellationToken ct)
+    /// <summary>
+    /// <c>git show &lt;commit&gt;:&lt;path&gt;</c> in the repository, each argument passed as it is (ArgumentList): the path comes
+    /// from the repository's history, and one with a quote in it, joined into a command line, closed the quote and
+    /// passed git options of its own (<c>--output=&lt;file&gt;</c> writes anywhere); a root ending in <c>\</c> escaped its
+    /// closing quote the same way.
+    /// </summary>
+    /// <remarks>
+    /// INVARIANT: <paramref name="objectName"/> starts with the commit id (hex, checked by <see cref="RequireSha"/>), so git
+    /// cannot take it for an option. <c>--end-of-options</c> would say so too, but git before 2.24 refuses it.
+    /// core.fsmonitor off: a repository's config must not start a program (as in GitFileList).
+    /// </remarks>
+    internal static ProcessStartInfo GitShowStart(string root, string objectName)
     {
-        var start = new ProcessStartInfo("git", $"-C \"{root}\" show \"{objectName}\"")
+        var start = new ProcessStartInfo("git")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        using var git = Process.Start(start) ?? throw new RpcException(RpcException.InternalError, "Git could not be started.");
-        using var output = new MemoryStream();
-        var copy = git.StandardOutput.BaseStream.CopyToAsync(output, 81920, ct);
-        string error = await git.StandardError.ReadToEndAsync().ConfigureAwait(false);
-        await copy.ConfigureAwait(false);
-        git.WaitForExit();
-        if (git.ExitCode != 0) throw new RpcException(RpcException.InternalError, $"git show {objectName} failed: {error.Trim()}");
-        return output.ToArray();
+        foreach (string argument in new[] { "-c", "core.fsmonitor=false", "-C", root, "show", objectName }) start.ArgumentList.Add(argument);
+        return start;
+    }
+
+    /// <summary>How long a git that was ended is waited for, so its pipes close before it is disposed.</summary>
+    private const int KillWaitMs = 5000;
+
+    /// <summary>
+    /// Runs the program and streams its output into <paramref name="target"/> (a large file never sits in memory),
+    /// reading its errors at the same time so neither pipe fills and holds it. Cancelled, or failing to write, it ends
+    /// the program and whatever it started, and the partial file is deleted. <paramref name="started"/> is for tests.
+    /// </summary>
+    internal static async Task RunToFileAsync(ProcessStartInfo start, string target, CancellationToken ct, Action<Process>? started = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        // The file first: a target that cannot be written starts no program.
+        var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.Read, 81920, useAsync: true);
+        Process? git = null;
+        Task<string>? error = null;
+        bool done = false;
+        try
+        {
+            try
+            {
+                git = Process.Start(start) ?? throw new RpcException(RpcException.InternalError, "Git could not be started.");
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                throw new RpcException(RpcException.InternalError, $"Git could not be started: {ex.Message}");
+            }
+            started?.Invoke(git);
+            error = git.StandardError.ReadToEndAsync(CancellationToken.None);
+            // A read of the output pipe may not see the token until git writes again: ending git ends the read.
+            using var onCancel = ct.Register(static g => Kill((Process)g!), git);
+            await git.StandardOutput.BaseStream.CopyToAsync(file, 81920, ct).ConfigureAwait(false);
+            await file.FlushAsync(ct).ConfigureAwait(false);
+            await git.WaitForExitAsync(ct).ConfigureAwait(false);
+            string message = await error.ConfigureAwait(false);
+            if (git.ExitCode != 0)
+            {
+                string objectName = start.ArgumentList.Count > 0 ? start.ArgumentList[start.ArgumentList.Count - 1] : "";
+                throw new RpcException(RpcException.InternalError, $"git show {objectName} failed: {message.Trim()}");
+            }
+            done = true;
+        }
+        catch when (git != null && !done)
+        {
+            Stop(git);
+            throw;
+        }
+        finally
+        {
+            // Whichever way it ends, a failed read is not left unobserved.
+            if (error != null) _ = error.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            git?.Dispose();
+            await file.DisposeAsync().ConfigureAwait(false);
+            if (!done) TryDelete(target);
+        }
+    }
+
+    /// <summary>Ends the program and its children (a cancelled or failed run), and waits for it to go.</summary>
+    private static void Stop(Process git)
+    {
+        Kill(git);
+        try
+        {
+            git.WaitForExit(KillWaitMs); // the pipes close, so the reads end before the process is disposed
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+    }
+
+    /// <summary>Ends the program and its children; it may have ended already.</summary>
+    private static void Kill(Process git)
+    {
+        try
+        {
+            if (!git.HasExited) git.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or AggregateException) { }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private static string InsideRepository(string root, string relative)
@@ -116,7 +228,8 @@ public sealed class CommitDiff
     }
 
     private static string RequireAbsolute(string? value, string name) =>
-        !string.IsNullOrEmpty(value) && Path.IsPathRooted(value) ? value! : throw RpcException.MissingParameter(name);
+        // Fully qualified: a rooted "\repo" or "C:repo" would be resolved against the host's current drive or folder.
+        !string.IsNullOrEmpty(value) && Path.IsPathFullyQualified(value) ? value! : throw RpcException.MissingParameter(name);
 
     private static string RequireSha(string? value, string name) =>
         value != null && Sha.IsMatch(value) ? value : throw RpcException.MissingParameter(name);

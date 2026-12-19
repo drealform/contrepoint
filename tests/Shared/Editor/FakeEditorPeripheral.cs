@@ -63,14 +63,18 @@ internal sealed class FakeEditorPeripheral : IEditorPeripheral
         => ReadFilesBatchHandler?.Invoke(filePaths, ct)
            ?? Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(Array.Empty<(string, string)>());
 
-    public Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, CancellationToken ct = default)
+    public Task<WorkspaceSymbolMapPayload?> GetWorkspaceSymbolMapAsync(int maxFiles = WorkspaceOutlineLimits.MaxFiles, IReadOnlyList<string>? customExcludes = null, IReadOnlyList<string>? activeReferenceRuleIds = null, IReadOnlyList<string>? scopePatterns = null, int? maxListedFilesPerFolder = null, CancellationToken ct = default)
     {
         LastScopePatterns = scopePatterns;
+        LastMaxListedFilesPerFolder = maxListedFilesPerFolder;
         return GetWorkspaceSymbolMapHandler?.Invoke(maxFiles, ct) ?? Task.FromResult<WorkspaceSymbolMapPayload?>(null);
     }
 
     /// <summary>The scope patterns of the last symbol-map request.</summary>
     public IReadOnlyList<string>? LastScopePatterns { get; private set; }
+
+    /// <summary>The fold limit of the last symbol-map request (null: the editor's default).</summary>
+    public int? LastMaxListedFilesPerFolder { get; private set; }
 
     public Task<IReadOnlyList<WorkspaceKnowledgeFile>> GetWorkspaceKnowledgeAsync(CancellationToken ct = default)
         => GetWorkspaceKnowledgeHandler?.Invoke(ct)

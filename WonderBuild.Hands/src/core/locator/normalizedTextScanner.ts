@@ -27,6 +27,14 @@ export function sanitizeLlmSnippet(raw: string): string {
   return cleaned;
 }
 
+/** Modifiers and keywords extractBaseIdentifier skips (built once: it runs for every symbol of a file). */
+const IDENTIFIER_KEYWORDS = new Set([
+  'public', 'private', 'protected', 'internal', 'static', 'async', 'virtual',
+  'override', 'abstract', 'sealed', 'partial', 'readonly', 'const', 'export',
+  'default', 'function', 'def', 'fn', 'func', 'class', 'struct', 'interface',
+  'record', 'enum', 'void', 'task', 'var', 'let', 'int', 'string', 'bool'
+]);
+
 /**
  * Safely extracts the core method/symbol name even if the LLM passes:
  * - "public async Task<List<int>> MyMethod<T>(int a) {"
@@ -62,14 +70,7 @@ export function extractBaseIdentifier(raw: string): string {
     }
 
     // Filter out common language modifiers/keywords in case the LLM passed "public class" or similar
-    const keywords = new Set([
-      'public', 'private', 'protected', 'internal', 'static', 'async', 'virtual',
-      'override', 'abstract', 'sealed', 'partial', 'readonly', 'const', 'export',
-      'default', 'function', 'def', 'fn', 'func', 'class', 'struct', 'interface',
-      'record', 'enum', 'void', 'task', 'var', 'let', 'int', 'string', 'bool'
-    ]);
-
-    const meaningful = tokens.filter((t) => !keywords.has(t.toLowerCase()));
+    const meaningful = tokens.filter((t) => !IDENTIFIER_KEYWORDS.has(t.toLowerCase()));
     const chosen = meaningful.length > 0 ? meaningful[meaningful.length - 1] : tokens[tokens.length - 1];
     return chosen.toLowerCase();
   } catch {

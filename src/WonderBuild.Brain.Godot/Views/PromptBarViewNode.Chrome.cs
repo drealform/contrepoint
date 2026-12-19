@@ -85,6 +85,33 @@ public partial class PromptBarViewNode
         _modeHeaderRow.AddChild(_askContextOption);
         _modeHeaderRow.MoveChild(_askContextOption, _scopeMenuButton.GetIndex());
 
+        // Plan only, in the same place: "Tasks: Direction | Exact".
+        _planTaskStyleChip = new HBoxContainer
+        {
+            Name = "PlanTaskPromptStyleChip",
+            Visible = false,
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        };
+        _planTaskStyleChip.AddThemeConstantOverride("separation", 4);
+        _planTaskStyleLabel = new Label { Text = "Tasks:", VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Pass };
+        _planTaskStyleLabel.SetAppFontSize(11);
+        _planTaskStyleOption = new OptionButton
+        {
+            Name = "PlanTaskPromptStyleOption",
+            FitToLongestItem = false,
+            ClipText = true,
+            CustomMinimumSize = new Vector2(82, 0),
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        };
+        _planTaskStyleOption.WithAutomationId("Prompt.PlanTaskPromptStyle", "Task prompts");
+        _planTaskStyleOption.SetAppFontSize(11);
+        _planTaskStyleChip.AddChild(_planTaskStyleLabel);
+        _planTaskStyleChip.AddChild(_planTaskStyleOption);
+        _modeHeaderRow.AddChild(_planTaskStyleChip);
+        _modeHeaderRow.MoveChild(_planTaskStyleChip, _scopeMenuButton.GetIndex());
+
         _craftStubChip = new PanelContainer
         {
             Name = "CraftStubChip",
@@ -172,6 +199,17 @@ public partial class PromptBarViewNode
             askContextPopup.HideOnItemSelection = true;
             askContextPopup.HideOnCheckableItemSelection = true;
             _askContextDirty = true;
+            _planTaskStyleDirty = true;
+        }
+        if (_planTaskStyleOption != null)
+        {
+            GodotStyleFactory.ApplyWpfButton(_planTaskStyleOption, WpfButtonKind.Secondary, 6, 2);
+            PopupMenu planTaskStylePopup = _planTaskStyleOption.GetPopup();
+            ApplyScopePopupChrome(planTaskStylePopup);
+            planTaskStylePopup.HideOnItemSelection = true;
+            planTaskStylePopup.HideOnCheckableItemSelection = true;
+            _planTaskStyleLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+            _planTaskStyleDirty = true;
         }
         if (_craftStubChip != null && _craftStubCheckBox != null)
         {

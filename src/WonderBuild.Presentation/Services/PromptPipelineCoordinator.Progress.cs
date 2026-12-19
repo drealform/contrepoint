@@ -99,7 +99,8 @@ public sealed partial class PromptPipelineCoordinator
                 context.Reasoning,
                 draft,
                 context.LargeOutlineConfirmed,
-                context.PlanRevision));
+                context.PlanRevision,
+                context.PlanTaskPromptStyle));
         }
         else if (progress.StructuredPayload != null)
         {

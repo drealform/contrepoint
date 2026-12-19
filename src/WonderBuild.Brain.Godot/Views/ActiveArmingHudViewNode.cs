@@ -50,6 +50,9 @@ public partial class ActiveArmingHudViewNode : PanelContainer
 
     private HBoxContainer _readyRow = null!;
     private Label _readyLabel = null!;
+
+    // The active plan waits for this change: its own status line is in a tab that cannot open while a change is armed.
+    private Label _planWaitingLabel = null!;
     private Label _readyPathLabel = null!;
     private Button _armNextBtn = null!;
     private Button _dismissNextBtn = null!;
@@ -61,9 +64,26 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         ValidateExportedNodes();
         StyleTelemetry();
         BuildReadyRow();
+        BuildPlanWaitingLabel();
         WireActionButtons();
         ApplyTheme();
     }
+
+    /// <summary>The plan's waiting line, right after the anchor preview in the armed row.</summary>
+    private void BuildPlanWaitingLabel()
+    {
+        _planWaitingLabel = new Label { Visible = false, VerticalAlignment = VerticalAlignment.Center }
+            .WithAutomationId("ArmingHud.PlanWaiting");
+        _planWaitingLabel.AddThemeFontOverride("font", GodotFonts.Italic);
+        _planWaitingLabel.SetAppFontSize(11);
+        _planWaitingLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _planWaitingLabel.CustomMinimumSize = new Vector2(PlanWaitingWidth, 0);
+        var parent = _anchorPanel.GetParent();
+        parent.AddChild(_planWaitingLabel);
+        parent.MoveChild(_planWaitingLabel, _anchorPanel.GetIndex() + 1);
+    }
+
+    private const float PlanWaitingWidth = 240f;
 
     public void ApplyTheme()
     {
@@ -78,6 +98,7 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         else if (_viewModel?.IsArmed == true && _pulseTween == null) StartGlowPulse();
         _targetSymbolLabel.AddThemeColorOverride("font_color", WpfColors.TextBright);
         _filePathLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        _planWaitingLabel?.AddThemeColorOverride("font_color", WpfColors.PlanTaskAccent);
         _anchorPanel.AddThemeStyleboxOverride("panel",
             GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 3, 6, 2));
         _anchorPreviewLabel.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
@@ -329,6 +350,9 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         _anchorPreviewLabel.Text = _viewModel.AnchorPreviewLine ?? string.Empty;
         _anchorPreviewLabel.TooltipText = _anchorPreviewLabel.Text;
         GodotStyleFactory.FitLabelWidth(_anchorPreviewLabel, AnchorPreviewMaxWidth);
+
+        _planWaitingLabel.Visible = _viewModel.HasPlanWaiting;
+        _planWaitingLabel.Text = _viewModel.PlanWaitingText ?? string.Empty;
     }
 
     private void StartGlowPulse()

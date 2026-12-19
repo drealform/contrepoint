@@ -23,6 +23,7 @@ public partial class PromptBarViewNode
             case nameof(AgentConfigViewModel.SelectedScopesDisplay):
             case nameof(AgentConfigViewModel.ScopeChipText):
             case nameof(AgentConfigViewModel.RunScopePreviewText):
+            case nameof(AgentConfigViewModel.RunScopeToolTip):
                 RefreshScopeText();
                 _scopePicker.RefreshSummary();
                 break;
@@ -40,6 +41,10 @@ public partial class PromptBarViewNode
             case nameof(AgentConfigViewModel.OwnHydrationUnavailableReason):
             case nameof(AgentConfigViewModel.ContinueChatUnavailableReason):
                 _askContextDirty = true;
+                break;
+            case nameof(AgentConfigViewModel.SelectedPlanTaskPromptStyle):
+            case nameof(AgentConfigViewModel.PlanTaskPromptStyleToolTip):
+                _planTaskStyleDirty = true;
                 break;
         }
     }

@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "An AI workbench for building software in flow: the model carries the plumbing, the decisions stay with you. This extension connects VS Code to the Contrepoint app.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",
@@ -26,19 +26,11 @@
   ],
   "activationEvents": [
     "onStartupFinished",
-    "workspaceContains:.contrepoint/listen-on-startup",
     "onCommand:wb.launchBrain",
     "onCommand:wb.focusBrain",
-    "onCommand:wb.stopBrain",
     "onCommand:wb.closeBrain",
     "onCommand:wb.ping",
-    "onCommand:wb.saveAndAdvance",
-    "onCommand:wb.resetRepositoryChoice",
-    "onCommand:ws.launchBrain",
-    "onCommand:ws.focusBrain",
-    "onCommand:ws.stopBrain",
-    "onCommand:ws.closeBrain",
-    "onCommand:ws.ping"
+    "onCommand:wb.saveAndAdvance"
   ],
   "main": "./out/extension.js",
   "capabilities": {
@@ -62,40 +54,12 @@
         "title": "Contrepoint: Show or Open App"
       },
       {
-        "command": "wb.resetRepositoryChoice",
-        "title": "Contrepoint: Reset Repository Knowledge Choice"
-      },
-      {
-        "command": "ws.ping",
-        "title": "Contrepoint (ws): Check Extension Status"
-      },
-      {
-        "command": "ws.launchBrain",
-        "title": "Contrepoint (ws): Open App"
-      },
-      {
-        "command": "ws.focusBrain",
-        "title": "Contrepoint (ws): Show or Open App"
-      },
-      {
-        "command": "wb.stopBrain",
-        "title": "Contrepoint: Close App and Stop Listener"
-      },
-      {
         "command": "wb.saveAndAdvance",
         "title": "Contrepoint: Save and Mark Change Applied"
       },
       {
         "command": "wb.closeBrain",
-        "title": "Contrepoint: Close App and Stop Listener"
-      },
-      {
-        "command": "ws.stopBrain",
-        "title": "Contrepoint (ws): Close App and Stop Listener"
-      },
-      {
-        "command": "ws.closeBrain",
-        "title": "Contrepoint (ws): Close App and Stop Listener"
+        "title": "Contrepoint: Close App"
       }
     ],
     "keybindings": [
@@ -113,40 +77,19 @@
         "linux": "ctrl+shift+alt+d"
       },
       {
-        "command": "wb.stopBrain",
-        "key": "ctrl+alt+q",
-        "mac": "cmd+alt+q"
-      },
-      {
-        "command": "wb.stopBrain",
-        "key": "ctrl+shift+alt+q",
-        "mac": "cmd+shift+alt+q"
-      },
-      {
         "command": "wb.closeBrain",
         "key": "ctrl+alt+q",
         "mac": "cmd+alt+q"
+      },
+      {
+        "command": "wb.closeBrain",
+        "key": "ctrl+shift+alt+q",
+        "mac": "cmd+shift+alt+q"
       }
     ],
     "configuration": {
       "title": "Contrepoint",
       "properties": {
-        "wb.warmupOnStartup": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "always",
-            "never"
-          ],
-          "enumDescriptions": [
-            "Warm the symbol outline at startup only in workspaces where the Contrepoint app has connected before.",
-            "Warm the symbol outline at startup in every workspace.",
-            "Never warm at startup; outline when the Contrepoint app is opened or connects."
-          ],
-          "default": "auto",
-          "scope": "resource",
-          "description": "When VS Code starts, outline the workspace's symbols in the background so the first task in the Contrepoint app does not wait for it."
-        },
         "wb.advanceOnSave": {
           "type": "boolean",
           "default": true,
@@ -155,7 +98,7 @@
         "wb.autoLaunchApp": {
           "type": "boolean",
           "default": false,
-          "description": "Open the Contrepoint app automatically when the extension activates."
+          "description": "Open the Contrepoint app when VS Code starts with a folder (an app that already runs is asked to connect instead)."
         },
         "wb.appExecutablePath": {
           "type": "string",
@@ -166,7 +109,7 @@
         "wb.raiseWithCommandLine": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "**Linux, GNOME on Wayland.** Bring this VS Code window forward with its own command line (`code -r`) when Contrepoint asks (Arm & Locate, Open in editor), instead of the app minimizing itself. GNOME lets no app raise VS Code in its default native-Wayland mode, but it does when VS Code runs through XWayland: start VS Code with `--ozone-platform=x11` (for example `code --ozone-platform=x11`, or add it to the `Exec=` line of VS Code's `.desktop` file). Without that flag this setting does nothing, so GNOME never shows *Visual Studio Code is ready* for it. Takes effect when Contrepoint next connects (Ctrl+Alt+Shift+D)."
+          "markdownDescription": "**Linux, GNOME on Wayland.** Bring this VS Code window forward with its own command line (`code -r`) when Contrepoint asks (Arm & Locate, Open in editor), instead of the app minimizing itself. GNOME lets no app raise VS Code in its default native-Wayland mode, but it does when VS Code runs through XWayland: start VS Code with `--ozone-platform=x11` (for example `code --ozone-platform=x11`, or add it to the `Exec=` line of VS Code's `.desktop` file). Without that flag this setting does nothing, so GNOME never shows *Visual Studio Code is ready* for it. Takes effect when the app next connects to this window."
         },
         "wb.appKind": {
           "type": "string",
@@ -203,13 +146,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Isolation: named pipe for this window's connection to the app (default WonderBuildBridge). Requires wb.brainProfileRoot. Lets a second window run its own app side by side."
+          "description": "Isolation: the Hands pipe name of this window's own app (default WonderBuildBridge); the app is started with it and serves the editor pipe <name>.editor, which this window connects to. Requires wb.brainProfileRoot. Lets a second window work with its own app side by side (test windows)."
         },
         "wb.brainProfileRoot": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Isolation: absolute folder for the app's settings, logs and history when opened from this window. Requires wb.pipeName."
+          "description": "Isolation: absolute folder for the settings, logs and history of the app this window works with. Requires wb.pipeName."
         },
         "wb.automationPipe": {
           "type": "string",
@@ -236,6 +179,22 @@
           },
           "default": [],
           "description": "Additional markdown or documentation files to include in the Contrepoint app's prompt context (relative to workspace root)."
+        },
+        "wb.warmupOnStartup": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Warm up at startup only in workspaces where the Contrepoint app has connected before.",
+            "Warm up at startup in every workspace.",
+            "Never warm up at startup; the app's host outlines the workspace when the app connects."
+          ],
+          "default": "auto",
+          "scope": "resource",
+          "description": "When VS Code starts, quietly ask the language servers for the symbols of the workspace's code files (4 at a time), so a cold language server (C#) loads the project before the Contrepoint app's first task asks for the outline."
         }
       }
     }
@@ -250,8 +209,7 @@
     "vscode:prepublish": "npm run compile",
     "package": "vsce package",
     "package-release": "npm run publish-brain && vsce package",
-    "package-openvsx": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/publish-hands-openvsx.ps1",
-    "golden:update": "tsc -p ./ && node out/test/goldenUpdate.js"
+    "package-openvsx": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/publish-hands-openvsx.ps1"
   },
   "devDependencies": {
     "@types/node": "~24.13.0",

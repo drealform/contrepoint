@@ -12,7 +12,8 @@ export function getHandsVersionAndBuildInfo(context: vscode.ExtensionContext): s
       const stat = fs.statSync(extJsPath);
       const d = stat.mtime;
       const pad = (n: number) => n.toString().padStart(2, '0');
-      compileTime = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      // UTC, labelled, as the app's build time is (BuildInfo.GetBuildTimestamp).
+      compileTime = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
     }
   } catch {
     // Ignore filesystem read errors

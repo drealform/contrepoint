@@ -183,6 +183,18 @@
                                FontSize="{DynamicResource AppFontSize.10.5}"
                                TextTrimming="CharacterEllipsis"/>
                 </Border>
+
+                <!-- The active plan waits for this change (its own status line is in a tab that cannot open now) -->
+                <TextBlock AutomationProperties.AutomationId="ArmingHud.PlanWaiting"
+                           Text="{Binding PlanWaitingText}"
+                           Foreground="{DynamicResource PlanTaskAccentBrush}"
+                           FontSize="{DynamicResource AppFontSize.11}"
+                           FontStyle="Italic"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"
+                           TextWrapping="Wrap"
+                           MaxWidth="260"
+                           Visibility="{Binding HasPlanWaiting, Converter={StaticResource BooleanToVisibilityConverter}}"/>
             </StackPanel>
 
             <!-- ================= LOGICAL BLOCK: RIGHT ACTION BUTTONS ================= -->

@@ -17,6 +17,9 @@ internal interface IPlanTaskItemHost
     void Remove(PlanTaskItemViewModel item);
     void Move(PlanTaskItemViewModel item, int offset);
     bool CanMove(PlanTaskItemViewModel item, int offset);
+
+    /// <summary>Why the task cannot move by <paramref name="offset"/> ("Task 2 needs this task"); null when it can.</summary>
+    string? WhyCannotMove(PlanTaskItemViewModel item, int offset);
     Task RetryAsync(PlanTaskItemViewModel item);
     Task SettleAsync(PlanTaskItemViewModel item, bool applied);
     Task CompleteAsync(PlanTaskItemViewModel item);
@@ -41,7 +44,14 @@ internal interface IPlanTaskItemHost
 }
 
 /// <summary>One button a task offers: its text and what it runs. Every view draws a task's actions from these.</summary>
-public sealed record PlanTaskAction(string Label, System.Windows.Input.ICommand Command, string? Hint = null);
+public sealed record PlanTaskAction(string Label, System.Windows.Input.ICommand Command, string? Hint = null)
+{
+    /// <summary>
+    /// The label. A list item's automation name is its data's text: a record's generated ToString gave screen readers
+    /// "PlanTaskAction { Label = ▲ Run earlier, … }".
+    /// </summary>
+    public override string ToString() => Label;
+}
 
 /// <summary>An earlier task this task may build on; selected means it is in the task's <c>needs</c>.</summary>
 [GenViewModel]
@@ -89,6 +99,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         _task = task ?? throw new ArgumentNullException(nameof(task));
         _title = task.Title ?? string.Empty;
         _prompt = task.Prompt;
+        _check = task.Check ?? string.Empty;
         _filesText = string.Join(Environment.NewLine, task.ExpectedFiles ?? Array.Empty<string>());
         _profileName = task.ProfileName;
         _status = task.Status;
@@ -143,6 +154,22 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
 
     [GenProp]
     private string _prompt;
+
+    /// <summary>
+    /// What to try once the task is applied (one sentence from the planner, editable). Shown on its card, in its editor
+    /// and on Inspection Focus's completion card; never sent to the task's run (<see cref="Core.Plans.PlanTaskPrompt"/>).
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasCheck))]
+    [AlsoNotify(nameof(CheckText))]
+    private string _check;
+
+    public bool HasCheck => !string.IsNullOrWhiteSpace(Check);
+
+    /// <summary>The check as a card shows it ("Check: …"); empty when there is none.</summary>
+    public string CheckText => HasCheck ? $"Check: {Check.Trim()}" : string.Empty;
+
+    string? IPlanTaskNode.Check => HasCheck ? Check.Trim() : null;
 
     /// <summary>The expected files, one path per line (an estimate; the run finds the real ones).</summary>
     [GenProp]
@@ -391,16 +418,56 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         _ => Array.Empty<PlanTaskAction>()
     };
 
-    /// <summary>What the user can do with the task's place in a draft; shown in the task editor.</summary>
-    public IReadOnlyList<PlanTaskAction> DraftActions => !IsEditable
-        ? Array.Empty<PlanTaskAction>()
-        : new[] { new PlanTaskAction("▲ Move up", MoveUpCommand), new PlanTaskAction("▼ Move down", MoveDownCommand), new PlanTaskAction("✕ Remove task", RemoveCommand) };
+    public const string RunEarlierLabel = "▲ Run earlier";
+    public const string RunLaterLabel = "▼ Run later";
+
+    private (bool Editable, string Up, string Down)? _draftActionsKey;
+    private IReadOnlyList<PlanTaskAction> _draftActions = Array.Empty<PlanTaskAction>();
+
+    /// <summary>
+    /// What the user can do with the task's place in a draft; shown in the task editor. The same list is returned while
+    /// nothing it shows changed, so a view does not redraw its buttons (and lose focus) for nothing.
+    /// </summary>
+    public IReadOnlyList<PlanTaskAction> DraftActions
+    {
+        get
+        {
+            var key = DraftActionsKey;
+            if (_draftActionsKey != key)
+            {
+                _draftActionsKey = key;
+                _draftActions = !IsEditable
+                    ? Array.Empty<PlanTaskAction>()
+                    : new[]
+                    {
+                        new PlanTaskAction(RunEarlierLabel, MoveUpCommand, key.Up),
+                        new PlanTaskAction(RunLaterLabel, MoveDownCommand, key.Down),
+                        new PlanTaskAction("✕ Remove task", RemoveCommand, "Removes this task from the draft; the tasks that needed it no longer do")
+                    };
+            }
+            return _draftActions;
+        }
+    }
+
+    private (bool Editable, string Up, string Down) DraftActionsKey => (IsEditable, MoveUpHint, MoveDownHint);
 
     public bool CanMoveUp => IsEditable && _host.CanMove(this, -1);
     public bool CanMoveDown => IsEditable && _host.CanMove(this, 1);
 
+    /// <summary>What Run earlier does and, when it cannot, why ("Not now: it needs task 1", "… it is the first task").</summary>
+    public string MoveUpHint => MoveHint("Runs this task earlier in the plan", -1);
+
+    /// <summary>What Run later does and, when it cannot, why ("Not now: task 3 needs this task", "… it is the last task").</summary>
+    public string MoveDownHint => MoveHint("Runs this task later in the plan", 1);
+
+    private string MoveHint(string what, int offset) =>
+        IsEditable && _host.WhyCannotMove(this, offset) is { } why ? $"{what}.\nNot now: {LowerFirst(why)}." : $"{what}.";
+
+    private static string LowerFirst(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+
     partial void OnTitleChanged(string value) => _host.OnTaskEdited(this);
     partial void OnPromptChanged(string value) => _host.OnTaskEdited(this);
+    partial void OnCheckChanged(string value) => _host.OnTaskEdited(this);
     partial void OnFilesTextChanged(string value) => _host.OnTaskEdited(this);
     partial void OnProfileNameChanged(string? value) => _host.OnTaskEdited(this);
     partial void OnIsPinnedChanged(bool value) => _host.OnTaskEdited(this);
@@ -518,6 +585,9 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     {
         OnPropertyChanged(nameof(CanMoveUp));
         OnPropertyChanged(nameof(CanMoveDown));
+        OnPropertyChanged(nameof(MoveUpHint));
+        OnPropertyChanged(nameof(MoveDownHint));
+        if (_draftActionsKey != DraftActionsKey) OnPropertyChanged(nameof(DraftActions));
         RaiseCommandStates();
     }
 
@@ -532,6 +602,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         Order = order,
         Title = Title.Trim(),
         Prompt = Prompt.Trim(),
+        Check = HasCheck ? Check.Trim() : null,
         ExpectedFiles = ExpectedFiles,
         NewFiles = NewFiles is { Count: > 0 } created ? created : null,
         DependsOn = SelectedNeeds,

@@ -213,21 +213,35 @@ internal sealed class SynthesisStage : IPipelineStage
         if (changed.Count == 0) return null;
 
         string? failed = null;
+        IReadOnlyList<string> notChecked = Array.Empty<string>();
         // Projects the editor had not loaded: from this lookup, else from Phase 0's (the user chose to go on without them).
         string? missing = run.MissingUsages;
         var symbols = PlannedCallerCheck.SymbolsToLookUp(allTargets, run.LookedUpUsageSymbols);
         if (symbols.Count > 0)
         {
             var (payload, failure) = await _excerpts.LookUpAsync(symbols, ct).ConfigureAwait(false);
-            if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(symbols, payload.Excerpts));
+            if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(ReferenceExcerptPhase.LookedUp(symbols, payload.NotCheckedSymbols), payload.Excerpts));
             else if (failure != null) failed = $" (the lookup of {string.Join(", ", symbols)} failed: {failure})";
             if (payload?.LanguageIndex is { UnloadedProjects.Count: > 0 } index) missing = ReferenceExcerptPhase.IndexSummary(index);
+            // INVARIANT: a symbol the editor ran out of time on is "not looked up", never "no usages outside the plan".
+            notChecked = payload?.NotCheckedSymbols ?? Array.Empty<string>();
+            if (notChecked.Count > 0)
+            {
+                Serilog.Log.Warning("[PLANNED CALLERS] The editor ran out of time looking up the usages of {Symbols}; the code step is told.", notChecked);
+                failed = (failed ?? string.Empty) + $" (not looked up in time: {string.Join(", ", notChecked)})";
+            }
         }
 
         var check = PlannedCallerCheck.Evaluate(run.UsageExcerpts, allTargets, RunContextExpander.WorkspaceRoots(run.SymbolMap));
-        if (check.Callers == null) return PlannedCallerCheck.NoneOutsideThePlan(changed, missing, failed);
+        string notCheckedNote = notChecked.Count > 0 ? ReferenceExcerptPhase.NotCheckedNotice(notChecked) : string.Empty;
+        if (check.Callers == null)
+        {
+            if (notChecked.Count > 0) outcome.PlannedCallers = notCheckedNote;
+            return PlannedCallerCheck.NoneOutsideThePlan(changed, missing, failed);
+        }
 
-        outcome.PlannedCallers = _prompts.Format(PromptIds.TaskSynthesisPlannedCallers, ("callers", check.Callers));
+        outcome.PlannedCallers = _prompts.Format(PromptIds.TaskSynthesisPlannedCallers, ("callers", check.Callers))
+            + (notChecked.Count > 0 ? "\n" + notCheckedNote : string.Empty);
         foreach (var (id, warning) in check.Warnings) outcome.CallerWarnings[id] = warning;
         Serilog.Log.Warning("[PLANNED CALLERS] {Count} usage(s) outside the plan: {Warnings}", check.UncoveredCount, check.Warnings.Values);
         string unknown = missing == null ? string.Empty : $" ({missing}, so usages there are unknown)";

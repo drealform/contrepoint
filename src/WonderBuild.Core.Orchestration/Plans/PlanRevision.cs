@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Orchestration.Schemas;
@@ -18,7 +19,11 @@ public sealed record PlanRevisionRun(
     string? ReasoningLevel,
     PlanRevisionRequest Revision,
     IReadOnlyDictionary<string, Guid> TaskIdsBySentId,
-    IReadOnlySet<Guid> PinnedTaskIds);
+    IReadOnlySet<Guid> PinnedTaskIds,
+
+    // How the plan's task prompts were written (PlanRecord.TaskPromptStyle); null for a plan from before the choice
+    // existed, which re-plans with the prompt bar's current choice.
+    PlanTaskPromptStyle? TaskPromptStyle = null);
 
 /// <summary>
 /// Re-planning with notes (docs/plan-feature.md, decision 19 and "Keeping what the user wrote"). The model sees the
@@ -59,6 +64,7 @@ public static class PlanRevision
                 x.Task.ExpectedFiles,
                 (x.Task.DependsOn ?? Array.Empty<Guid>()).Where(idOf.ContainsKey).Select(d => idOf[d]).ToList(),
                 ParseLevel(x.Task.ChallengeLevel),
+                x.Task.Check,
                 StillListedNewFiles(x.Task))).ToList());
 
         var pinned = ordered.Where(IsPinned).Select(t => t.Id).ToHashSet();
@@ -75,7 +81,8 @@ public static class PlanRevision
         return new PlanRevisionRun(
             plan.Id, plan.Goal, plan.DefaultProfileName, plan.DefaultReasoningLevel, revision,
             sentIds.ToDictionary(x => x.Id, x => x.Task.Id, StringComparer.OrdinalIgnoreCase),
-            pinned);
+            pinned,
+            PlanTaskPromptStyles.TryParse(plan.TaskPromptStyle));
     }
 
     /// <summary>
@@ -104,7 +111,10 @@ public static class PlanRevision
             restored.Add(ran.Id);
         }
 
-        // A restored task keeps its original id, so needs on the model's copy of it are pointed back at the original.
+        // Where each need now points. A restored task keeps its original id, so needs on the model's copy of it (draft id)
+        // are pointed back at the original; a kept unpinned task gets a new id (PlanDraftMapper), so a pinned task left
+        // out, which comes back with its original needs, is pointed from the original id to the new one. INVARIANT: one
+        // map holds both kinds of key, since Guids never collide.
         var finalIdOf = new Dictionary<Guid, Guid>();
         foreach (var task in draft.Tasks.OrderBy(t => t.Order))
         {
@@ -128,6 +138,7 @@ public static class PlanRevision
                     ProfileName = matchedPrevious ? original!.ProfileName : task.ProfileName,
                     ReasoningLevel = matchedPrevious ? original!.ReasoningLevel : task.ReasoningLevel
                 });
+                if (matchedPrevious) finalIdOf.TryAdd(originalId, task.Id);
             }
             else if (restored.Contains(originalId))
             {
@@ -141,23 +152,24 @@ public static class PlanRevision
             }
         }
 
+        // A pinned task the model left out comes back, in its previous order, after the tasks it needed when they are
+        // still there.
+        foreach (var original in run.PinnedTaskIds.Where(id => !restored.Contains(id)).Select(id => previousById[id]).OrderBy(t => t.Order))
+        {
+            tasks.Add(original with
+            {
+                Order = tasks.Count,
+                Warnings = Append(original.Warnings, LeftOutWarning)
+            });
+        }
+
+        // After the left-out tasks are back, so their original needs on kept unpinned tasks follow those tasks' new ids.
         for (int i = 0; i < tasks.Count; i++)
         {
             if (tasks[i].DependsOn is { Count: > 0 } needs)
             {
                 tasks[i] = tasks[i] with { DependsOn = needs.Select(id => finalIdOf.TryGetValue(id, out var final) ? final : id).Distinct().ToList() };
             }
-        }
-
-        // A pinned task the model left out comes back, after the tasks it needed when they are still there.
-        foreach (var originalId in run.PinnedTaskIds.Where(id => !restored.Contains(id)))
-        {
-            var original = previousById[originalId];
-            tasks.Add(original with
-            {
-                Order = tasks.Count,
-                Warnings = Append(original.Warnings, LeftOutWarning)
-            });
         }
 
         var present = tasks.Select(t => t.Id).ToHashSet();

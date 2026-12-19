@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import * as vscode from 'vscode';
-import { findWorkspaceFiles, GitRunner, listGitFiles, setGitRunnerForTests } from '../commands/workspaceFiles';
+import { findWorkspaceFiles, GitRunner, listGitFiles, setGitRunnerForTests } from '../plugin/workspaceFiles';
 import { stub } from './stubs';
 
 function hasGit(): boolean {
@@ -141,7 +141,8 @@ describe('workspace files', () => {
     }
   });
 
-  describe('in a git repository', { skip: !hasGit() }, () => {
+  // Real git repositories take seconds: on demand only (WB_GIT_TESTS=1 npm test), as the .NET Category=Git tests.
+  describe('in a git repository', { skip: process.env.WB_GIT_TESTS !== '1' || !hasGit() }, () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-gitws-'));
     const root = path.join(base, 'repo');
     const library = path.join(base, 'library');

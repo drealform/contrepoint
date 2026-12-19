@@ -1,5 +1,3 @@
-import { beforeEach } from 'node:test';
-import { resetSymbolProviderRegistry } from '../locator/symbolProviderRegistry';
 import * as Module from 'module';
 
 export class Position {
@@ -9,6 +7,9 @@ export class Position {
   }
   isAfter(other: Position): boolean {
     return this.line > other.line || (this.line === other.line && this.character > other.character);
+  }
+  isEqual(other: Position): boolean {
+    return this.line === other.line && this.character === other.character;
   }
 }
 
@@ -43,6 +44,21 @@ export class Uri {
   constructor(public readonly fsPath: string) {}
   static file(fPath: string): Uri {
     return new Uri(fPath);
+  }
+}
+
+export class Location {
+  public readonly range: Range;
+  constructor(public readonly uri: any, rangeOrPosition: Range | Position) {
+    this.range = rangeOrPosition instanceof Position ? new Range(rangeOrPosition, rangeOrPosition) : rangeOrPosition;
+  }
+}
+
+/** Records replacements; tests stub workspace.applyEdit to read or refuse them. */
+export class WorkspaceEdit {
+  public readonly edits: { uri: any; range: Range; text: string }[] = [];
+  replace(uri: any, range: Range, text: string): void {
+    this.edits.push({ uri, range, text });
   }
 }
 
@@ -159,6 +175,8 @@ export const mockVscode = {
   Range,
   Selection,
   Uri,
+  Location,
+  WorkspaceEdit,
   ThemeColor,
   EndOfLine,
   DiagnosticSeverity,
@@ -235,7 +253,3 @@ const originalRequire = (Module.prototype as any).require;
   }
   return originalRequire.apply(this, arguments);
 };
-// The symbol-provider registry is session state: once any test sees symbols for a file kind (e.g. '.cs'), an empty
-// symbol answer in a later test reads as "language server still loading" and waits ~20 s before falling back.
-// Every test starts from a clean session; tests that exercise the wait set up that state themselves.
-beforeEach(() => resetSymbolProviderRegistry());

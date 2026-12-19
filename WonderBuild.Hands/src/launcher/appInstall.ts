@@ -2,11 +2,13 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
+import * as os from 'os';
 import * as path from 'path';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { execFile } from 'child_process';
-import { AppHost, AppPlatform, ReleaseFile, findProgram, highestOlderVersion, installFolder, isAllowedUrl, versionsToRemove } from './appRelease';
+import { AppHost, AppPlatform, ReleaseFile, findProgram, highestOlderVersion, installFolder, isAllowedUrl, isVersion } from './appRelease';
+import { logger } from '../core/logger';
 
 /**
  * Fetching, checking and unpacking a release file, with no VS Code API. A file is
@@ -169,6 +171,8 @@ export async function installRelease(request: InstallRequest): Promise<string> {
 
     const parent = path.dirname(folder);
     fs.mkdirSync(parent, { recursive: true });
+    // Marked from the start, so another editor's clean-up does not take the folder while this download runs.
+    markUsed(parent);
     const stamp = `${process.pid}-${Date.now()}`;
     const archive = path.join(parent, `${file.name}.${stamp}.download`);
     const partial = `${folder}.partial-${stamp}`;
@@ -200,8 +204,22 @@ export async function installRelease(request: InstallRequest): Promise<string> {
         }
         return findProgram(folder, host, platform)!;
     } finally {
-        fs.rmSync(archive, { force: true });
-        fs.rmSync(partial, { recursive: true, force: true });
+        tryRm(archive);
+        tryRm(partial);
+        // A failed install leaves no marked version without an app.
+        if (!hasApp(parent)) tryRm(path.join(parent, LAST_USED));
+    }
+}
+
+/**
+ * Removes a file or folder, logging a failure (a file in use, EBUSY or EPERM on Windows) instead of throwing, so a
+ * clean-up neither hides the error that ended an install nor fails one that worked.
+ */
+function tryRm(target: string): void {
+    try {
+        fs.rmSync(target, { recursive: true, force: true });
+    } catch (err) {
+        logger.warn('AppInstall', `Could not remove ${target}: ${err instanceof Error ? err.message : String(err)}`);
     }
 }
 
@@ -209,39 +227,208 @@ function throwIfCancelled(token: Cancellation | undefined): void {
     if (token?.isCancellationRequested) throw new Error('the download was cancelled');
 }
 
-/** Deletes downloaded versions older than the current one but the one just before it; returns the versions removed. */
-export function removeOldVersions(storageRoot: string, currentVersion: string): string[] {
-    const appRoot = path.join(storageRoot, 'app');
-    if (!fs.existsSync(appRoot)) return [];
-    const installed = fs.readdirSync(appRoot, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+/** The file in a version folder whose time says when an editor last started that version. */
+export const LAST_USED = 'last-used';
+
+/** A version no editor started for this long is removed after the next install. */
+export const REMOVE_UNUSED_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The folder every editor (VS Code, Visual Studio, Neovim) keeps the app in, under app/<version>/<build>/:
+ * %LOCALAPPDATA%\Contrepoint on Windows, ~/Library/Application Support/Contrepoint on macOS, and
+ * $XDG_DATA_HOME/Contrepoint (~/.local/share/Contrepoint) elsewhere: the folders the app's own logs use.
+ */
+export function sharedRoot(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+    const join = platform === 'win32' ? path.win32.join : path.posix.join;
+    if (platform === 'win32') return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Contrepoint');
+    if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'Contrepoint');
+    return join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'Contrepoint');
+}
+
+/** Touches the version folder's last-used marker. */
+export function markUsed(versionFolder: string): void {
+    try {
+        fs.writeFileSync(path.join(versionFolder, LAST_USED), new Date().toISOString());
+    } catch {
+        // Not writable: the version then goes by the marker's age, and never while its app runs.
+    }
+}
+
+/**
+ * The program of an installed build of `version`: from the shared folder (`roots[0]`), else from an older folder
+ * (`roots[1..]`: the extension's own storage up to 1.0.2), whose build is moved into the shared folder; when it cannot
+ * be moved (in use, another drive) it is used where it is. `builds` are the build folders, best first. The version
+ * folder the program is started from is marked as used.
+ */
+export function findInstalledProgram(roots: string[], version: string, builds: string[], find: (folder: string) => string | null): string | null {
+    const [shared, ...older] = roots;
+    const sharedVersion = path.join(shared, 'app', version);
+    const programIn = (folder: string) => fs.existsSync(folder) ? find(folder) : null;
+    for (const build of builds) {
+        const program = programIn(path.join(sharedVersion, build));
+        if (program) {
+            markUsed(sharedVersion);
+            return program;
+        }
+        for (const root of older) {
+            const olderVersion = path.join(root, 'app', version);
+            const found = programIn(path.join(olderVersion, build));
+            if (!found) continue;
+            const adopted = adopt(path.join(olderVersion, build), path.join(sharedVersion, build));
+            // Moved here, or by another window first: the shared copy.
+            const moved = programIn(path.join(sharedVersion, build));
+            if (moved) {
+                if (adopted && !hasApp(olderVersion)) tryRm(olderVersion);
+                markUsed(sharedVersion);
+                return moved;
+            }
+            markUsed(olderVersion);
+            return found;
+        }
+    }
+    return null;
+}
+
+/** Moves an older folder's build into the shared folder; false when it cannot (its app runs, another drive, already there). */
+function adopt(from: string, to: string): boolean {
+    if (fs.existsSync(to) || hasRunningProgram(from)) return false;
+    try {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.renameSync(from, to);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Removes the versions under each root's app folder, other than `currentVersion`, that no editor started for
+ * REMOVE_UNUSED_AFTER_MS: their last-used marker is older. A version without the marker gets one now, so it goes only
+ * after that time. A version whose app runs stays (hasRunningProgram); the others are renamed aside first, so a deletion
+ * cut short leaves no half version, and then deleted. Returns the versions removed.
+ */
+export function removeOldVersions(roots: string[], currentVersion: string, now: number = Date.now()): string[] {
     const removed: string[] = [];
-    for (const version of versionsToRemove(installed, currentVersion, (v) => hasApp(path.join(appRoot, v)))) {
+    for (const root of roots) {
+        const appRoot = path.join(root, 'app');
+        let entries: fs.Dirent[];
         try {
-            fs.rmSync(path.join(appRoot, version), { recursive: true, force: true });
-            removed.push(version);
+            entries = fs.readdirSync(appRoot, { withFileTypes: true }).filter((e) => e.isDirectory());
         } catch {
-            // In use (a running app of that version): tried again after the next install.
+            continue;
+        }
+        for (const { name } of entries) {
+            const folder = path.join(appRoot, name);
+            if (name.startsWith('.remove-')) {
+                // Left by a removal that could not finish.
+                try { fs.rmSync(folder, { recursive: true, force: true }); } catch { /* next time */ }
+                continue;
+            }
+            if (name === currentVersion || !isVersion(name) || !unusedLongEnough(folder, now) || hasRunningProgram(folder)) continue;
+            const aside = path.join(appRoot, `.remove-${name}-${process.pid}-${now}`);
+            try {
+                fs.renameSync(folder, aside);
+            } catch {
+                continue; // in use: an app of this version runs
+            }
+            try { fs.rmSync(aside, { recursive: true, force: true }); } catch { /* removed on a later clean-up */ }
+            removed.push(name);
         }
     }
     return removed;
 }
 
+/** Whether the version folder's marker is older than REMOVE_UNUSED_AFTER_MS; a missing marker is written now. */
+function unusedLongEnough(versionFolder: string, now: number): boolean {
+    let modified: number;
+    try {
+        modified = fs.statSync(path.join(versionFolder, LAST_USED)).mtimeMs;
+    } catch {
+        markUsed(versionFolder);
+        return false;
+    }
+    return now - modified > REMOVE_UNUSED_AFTER_MS;
+}
+
 /**
- * The highest version below `currentVersion` with a downloaded app in it, or null. A version folder holding no app (a
- * failed download leaves it empty) does not count.
+ * Whether a program in the folder runs: one that cannot be opened for writing, which Windows refuses while it runs (and
+ * Linux: ETXTBSY). Renaming the folder does not tell: Windows renames a running program's folder. Programs are the .exe
+ * files, Linux .x86_64 ones and those of a macOS .app (Contents/MacOS); on macOS a running program can be opened, so
+ * there this never sees one.
  */
-export function previousInstalledVersion(storageRoot: string, currentVersion: string): string | null {
-    const appRoot = path.join(storageRoot, 'app');
-    if (!fs.existsSync(appRoot)) return null;
-    const installed = fs.readdirSync(appRoot, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && hasApp(path.join(appRoot, e.name)))
-        .map((e) => e.name);
+export function hasRunningProgram(folder: string): boolean {
+    const programs: string[] = [];
+    const walk = (dir: string, depth: number) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (depth > 0) walk(full, depth - 1);
+            } else if (/\.exe$/i.test(entry.name) || entry.name.endsWith('.x86_64') || path.basename(dir) === 'MacOS') {
+                programs.push(full);
+            }
+        }
+    };
+    try {
+        if (!fs.existsSync(folder)) return false;
+        walk(folder, 6);
+    } catch {
+        return true; // unreadable: not taken
+    }
+    for (const program of programs) {
+        try {
+            fs.closeSync(fs.openSync(program, 'r+'));
+        } catch {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Marks the version folder `program` lies in as used, when it lies in an installed version: <root>/app/<version>/… of
+ * one of `roots`, or, under the shared root (`roots[0]`), an editor's own folder of before, <shared>/<editor>/app/<version>/….
+ * For an app started from a path in the settings, which findInstalledProgram does not see. True when marked.
+ */
+export function markProgramUsed(program: string, roots: string[]): boolean {
+    for (const [index, root] of roots.entries()) {
+        const relative = path.relative(root, program);
+        if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+        const parts = relative.split(/[\\/]/);
+        const app = parts.length > 2 && parts[0].toLowerCase() === 'app' ? 0
+            : index === 0 && parts.length > 3 && parts[1].toLowerCase() === 'app' ? 1
+            : -1;
+        if (app < 0 || !isVersion(parts[app + 1])) continue;
+        const versionFolder = path.join(root, ...parts.slice(0, app + 2));
+        if (!fs.existsSync(versionFolder)) continue;
+        markUsed(versionFolder);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * The highest version below `currentVersion` with a downloaded app in it, in any of the roots' app folders, or null. A
+ * version folder holding no app (a failed download leaves it empty) does not count.
+ */
+export function previousInstalledVersion(roots: string[], currentVersion: string): string | null {
+    const installed: string[] = [];
+    for (const root of roots) {
+        const appRoot = path.join(root, 'app');
+        if (!fs.existsSync(appRoot)) continue;
+        installed.push(...fs.readdirSync(appRoot, { withFileTypes: true })
+            .filter((e) => e.isDirectory() && hasApp(path.join(appRoot, e.name)))
+            .map((e) => e.name));
+    }
     return highestOlderVersion(installed, currentVersion);
 }
 
+/**
+ * Whether a version folder holds an app: a build folder (<kind>-<platform>, no dot), not a partial unpack or leftover
+ * of any editor (<build>.partial-x, .partial-x, <build>.old…).
+ */
 function hasApp(versionFolder: string): boolean {
     try {
-        return fs.readdirSync(versionFolder, { withFileTypes: true }).some((e) => e.isDirectory() && !e.name.includes('.partial-'));
+        return fs.readdirSync(versionFolder, { withFileTypes: true }).some((e) => e.isDirectory() && !e.name.includes('.'));
     } catch {
         return false;
     }

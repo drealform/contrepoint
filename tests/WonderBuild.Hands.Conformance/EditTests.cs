@@ -107,6 +107,41 @@ public sealed class EditTests(HostUnderTest host)
     }
 
     [ConformanceFact]
+    public async Task ApplyMutation_CreatesAFileOverItsLeftoverTab_WhichShowsTheNewText_Saved()
+    {
+        string path = host.PathOf($"src/leftover-{Guid.NewGuid():N}.ts");
+        const string old = "export const leftover = 'old';\n";
+        const string created = "export const leftover = 'new';\n";
+
+        // Created and shown, then deleted on disk behind the editor's back (as a git reset does): its tab stays.
+        var first = (await host.Hands.CallAsync("editor/applyMutation",
+            Change($"conf-leftover-{Guid.NewGuid():N}", path, "CreateFile", Path.GetFileName(path), null, old, null)))
+            .RequireResult("editor/applyMutation (CreateFile)");
+        Assert.True(first.GetProperty("success").GetBoolean(), first.ToString());
+        File.Delete(path);
+        await Task.Delay(1000); // the editor notices the file is gone, as it had in the e2e run
+
+        var second = (await host.Hands.CallAsync("editor/applyMutation",
+            Change($"conf-leftover-{Guid.NewGuid():N}", path, "CreateFile", Path.GetFileName(path), null, created, null)))
+            .RequireResult("editor/applyMutation (CreateFile over a leftover tab)");
+        Assert.True(second.GetProperty("success").GetBoolean(), second.ToString());
+        Assert.Equal(created, HostUnderTest.Normalize(File.ReadAllText(path)));
+
+        // The editor shows the new text, unmodified: nothing of the old tab is left to be saved over the file. VS Code may
+        // reopen its closed document's model with the old text for a moment, until its file watcher reloads it.
+        string shownText = "";
+        for (var deadline = DateTime.UtcNow.AddSeconds(5); DateTime.UtcNow < deadline; await Task.Delay(100))
+        {
+            var shown = (await host.Hands.CallAsync("workspace/readFile", new { filePath = path })).RequireResult("workspace/readFile");
+            shownText = HostUnderTest.Normalize(shown.GetProperty("content").GetString()!);
+            if (shownText == created) break;
+        }
+        Assert.Equal(created, shownText);
+        var dirty = (await host.Hands.CallAsync("workspace/listDirtyFiles")).RequireResult("workspace/listDirtyFiles");
+        Assert.DoesNotContain(dirty.GetProperty("files").EnumerateArray(), f => ProtocolTests.SamePath(f.GetString(), path));
+    }
+
+    [ConformanceFact]
     public async Task LocateMutation_ArmsTheChange_AndDisarmEndsIt()
     {
         string path = host.PathOf("notes.txt");

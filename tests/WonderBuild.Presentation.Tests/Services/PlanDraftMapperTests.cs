@@ -18,8 +18,8 @@ public sealed class PlanDraftMapperTests
         new[] { new PlanChallengeItem(PlanChallengeCategory.Alternative, "Use MemoryCache.", WonderBuild.Core.Llm.Schemas.ChallengeSeverity.Minor) },
         new[]
         {
-            new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { ".\\src\\Core\\OutlineCache.cs" }, null, PlanLevel.Low),
-            new PlanDraftTask("t2", "Use it", "Read through OutlineCache.", new[] { "src/App/Coordinator.cs" }, new[] { "t1" }, PlanLevel.Moderate)
+            new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { ".\\src\\Core\\OutlineCache.cs" }, null, PlanLevel.Low, null),
+            new PlanDraftTask("t2", "Use it", "Read through OutlineCache.", new[] { "src/App/Coordinator.cs" }, new[] { "t1" }, PlanLevel.Moderate, null)
         });
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class PlanDraftMapperTests
         {
             Tasks = new[]
             {
-                new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { "src/Core/Existing.cs" }, null, PlanLevel.Low,
+                new PlanDraftTask("t1", "Cache store", "Add OutlineCache.", new[] { "src/Core/Existing.cs" }, null, PlanLevel.Low, null,
                     Creates: new[] { ".\\src\\Core\\OutlineCache.cs" })
             }
         };
@@ -38,6 +38,24 @@ public sealed class PlanDraftMapperTests
 
         Assert.Equal(new[] { "src/Core/Existing.cs", "src/Core/OutlineCache.cs" }, task.ExpectedFiles); // named only under creates: still a file of the task
         Assert.Equal(new[] { "src/Core/OutlineCache.cs" }, task.NewFiles);
+    }
+
+    [Fact]
+    public void ToDraft_KeepsTheCheckTrimmed_AndNoneWhenBlank()
+    {
+        var draft = TwoTasks with
+        {
+            Tasks = new[]
+            {
+                TwoTasks.Tasks![0] with { Check = "  Run the app: outlines load once. " },
+                TwoTasks.Tasks[1] with { Check = "  " }
+            }
+        };
+
+        var plan = PlanDraftMapper.ToDraft(Received(draft), Guid.NewGuid(), Now);
+
+        Assert.Equal("Run the app: outlines load once.", plan.Tasks[0].Check);
+        Assert.Null(plan.Tasks[1].Check);
     }
 
     [Fact]
@@ -91,9 +109,9 @@ public sealed class PlanDraftMapperTests
         {
             Tasks = new[]
             {
-                new PlanDraftTask("t1", "[Craft] Topological sort", "Implement DAG sort.", new[] { "src/Core/Sort.cs" }, null, PlanLevel.Moderate),
-                new PlanDraftTask("t2", "Wire into service", "Call DAG sort.", new[] { "src/App/Service.cs" }, new[] { "t1" }, PlanLevel.Low),
-                new PlanDraftTask("t3", "Conflict resolver [craft]", "Resolve overlaps.", new[] { "src/Core/Resolve.cs" }, new[] { "t1" }, PlanLevel.Moderate)
+                new PlanDraftTask("t1", "[Craft] Topological sort", "Implement DAG sort.", new[] { "src/Core/Sort.cs" }, null, PlanLevel.Moderate, null),
+                new PlanDraftTask("t2", "Wire into service", "Call DAG sort.", new[] { "src/App/Service.cs" }, new[] { "t1" }, PlanLevel.Low, null),
+                new PlanDraftTask("t3", "Conflict resolver [craft]", "Resolve overlaps.", new[] { "src/Core/Resolve.cs" }, new[] { "t1" }, PlanLevel.Moderate, null)
             }
         };
 

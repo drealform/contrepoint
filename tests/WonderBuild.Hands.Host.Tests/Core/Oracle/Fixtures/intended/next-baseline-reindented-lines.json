@@ -1,0 +1,11 @@
+{
+  "reason": "When an edit started or ended on a line that differed from the baseline only in its indentation, the TypeScript core could not place that line in the baseline: it replaced nothing there and glued the new text in front of the old line, which stayed in the baseline for the file's next change (a whole-file replace kept the old file's tail). C# pairs such a re-indented line with its baseline line (after the exact match, between its paired neighbours) and maps columns across the indentation, so the old lines are replaced. Files where indentation is meaning keep the exact match.",
+  "test": "DriftValidatorTests.TheNextBaseline_ReplacesAReindentedLine_WithNothingLeftOfIt",
+  "cases": [
+    { "area": "edit", "index": 730 },
+    { "area": "edit", "index": 2092 },
+    { "area": "edit", "index": 2379 },
+    { "area": "edit", "index": 6280 },
+    { "area": "edit", "index": 6650 }
+  ]
+}

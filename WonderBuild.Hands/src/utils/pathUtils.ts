@@ -1,91 +1,54 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { findWorkspaceFiles } from '../commands/workspaceFiles';
-import { escapeGlob } from '../core/glob';
 
-export function normalizeFsPath(filePath: string): string {
-  if (!filePath) return '';
-  return path.normalize(filePath).replace(/\\/g, '/').toLowerCase();
+/**
+ * A path as a key for telling files apart: without case where the file system usually ignores it (Windows, macOS),
+ * as it is on Linux (WSL included), where two names in other case are two files.
+ */
+export function pathKey(filePath: string, platform: NodeJS.Platform = process.platform): string {
+  const normalized = path.normalize(filePath).replace(/\\/g, '/');
+  return platform === 'win32' || platform === 'darwin' ? normalized.toLowerCase() : normalized;
 }
 
-export function arePathsEqual(pathA: string, pathB: string): boolean {
-  return normalizeFsPath(pathA) === normalizeFsPath(pathB);
+/** pathKey, with '' for an empty path (path.normalize gives '.'). */
+export function normalizeFsPath(filePath: string, platform: NodeJS.Platform = process.platform): string {
+  return filePath ? pathKey(filePath, platform) : '';
+}
+
+export function arePathsEqual(pathA: string, pathB: string, platform: NodeJS.Platform = process.platform): boolean {
+  return normalizeFsPath(pathA, platform) === normalizeFsPath(pathB, platform);
 }
 
 /**
  * The file's loaded editor document. Only a `file:` document is the file itself: diff sides, git refs and other
- * virtual documents (e.g. the commit view's `git:` documents) share its fsPath but hold other text.
+ * virtual documents share its fsPath but hold other text.
  */
 export function findOpenFileDocument(fsPath: string): vscode.TextDocument | undefined {
   return vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && arePathsEqual(d.uri.fsPath, fsPath));
 }
 
+/** Files shown in an editor tab: a text, custom-editor or notebook tab, or either side of a text or notebook diff tab. */
+function tabFileUris(tab: vscode.Tab): vscode.Uri[] {
+  const input = tab.input;
+  if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
+    return [input.uri];
+  }
+  if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff) {
+    return [input.original, input.modified];
+  }
+  return [];
+}
+
 /**
- * The file's text as the editor holds it, unsaved edits included, when it is loaded; else as on disk. Edits are
- * applied to that same editor text, so everything shown to the model is read through here.
+ * True when the user has the file open in an editor tab. Only real tabs count: workspace.textDocuments also holds
+ * documents loaded in the background (by language servers, or for the app's diagnostics), which the user never opened.
  */
-export async function readLiveText(uri: vscode.Uri): Promise<string> {
-  const open = findOpenFileDocument(uri.fsPath);
-  return open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+export function isOpenInEditor(fsPath: string): boolean {
+  return vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) =>
+    tabFileUris(tab).some((uri) => uri.scheme === 'file' && arePathsEqual(uri.fsPath, fsPath))));
 }
 
-export async function resolveWorkspaceUri(rawPath: string): Promise<vscode.Uri> {
-  return requireInsideWorkspace(await resolveUnchecked(rawPath));
-}
-
-async function resolveUnchecked(rawPath: string): Promise<vscode.Uri> {
-  if (path.isAbsolute(rawPath)) {
-    return vscode.Uri.file(rawPath);
-  }
-
-  // Exact relative path under any workspace folder wins before basename search, so duplicate filenames never mis-navigate.
-  const folders = vscode.workspace.workspaceFolders;
-  if (folders && folders.length > 0) {
-    for (const folder of folders) {
-      const candidate = path.join(folder.uri.fsPath, rawPath);
-      if (fs.existsSync(candidate)) {
-        return vscode.Uri.file(candidate);
-      }
-    }
-  }
-
-  const fileName = path.basename(rawPath);
-  // The name is matched literally: "[id].tsx" names a file, not a one-letter class.
-  const matches = await findWorkspaceFiles(`**/${escapeGlob(fileName)}`, '**/node_modules/**', 5);
-  if (matches.length > 0) {
-    return matches[0];
-  }
-
-  if (folders && folders.length > 0) {
-    return vscode.Uri.file(path.join(folders[0].uri.fsPath, rawPath));
-  }
-
-  return vscode.Uri.file(rawPath);
-}
-
-export function resolveStrictWorkspacePath(rawPath: string): vscode.Uri {
-  return requireInsideWorkspace(resolveStrictUnchecked(rawPath));
-}
-
-function resolveStrictUnchecked(rawPath: string): vscode.Uri {
-  if (path.isAbsolute(rawPath)) {
-    return vscode.Uri.file(rawPath);
-  }
-
-  const folders = vscode.workspace.workspaceFolders;
-  if (folders && folders.length > 0) {
-    // A relative path is relative to a workspace folder: the one holding the file, else the first (a new file).
-    // No basename search here: a strict path names one file or none.
-    for (const folder of folders) {
-      const candidate = path.join(folder.uri.fsPath, rawPath);
-      if (fs.existsSync(candidate)) return vscode.Uri.file(candidate);
-    }
-    return vscode.Uri.file(path.join(folders[0].uri.fsPath, rawPath));
-  }
-
-  return vscode.Uri.file(rawPath);
-}
 /** Real path (symlinks resolved) of the file, or of its closest existing parent for a file that does not exist yet. */
 function realPathOf(fsPath: string): string {
   let current = path.resolve(fsPath);
@@ -102,48 +65,40 @@ function realPathOf(fsPath: string): string {
   }
 }
 
-/** True when the path lies inside one of the open workspace folders (after resolving '..' and symlinks). */
-export function isInsideWorkspace(fsPath: string): boolean {
-  const folders = vscode.workspace.workspaceFolders ?? [];
-  return folders.some((folder) => isInsideFolder(fsPath, folder.uri.fsPath));
-}
-
 /** True when the path is the folder or lies inside it (after resolving '..' and symlinks on both). */
 export function isInsideFolder(fsPath: string, folderPath: string): boolean {
-  const target = normalizeFsPath(realPathOf(fsPath));
-  const root = normalizeFsPath(realPathOf(folderPath)).replace(/\/+$/, '');
+  const target = pathKey(realPathOf(fsPath));
+  const root = pathKey(realPathOf(folderPath)).replace(/\/+$/, '');
   return target === root || target.startsWith(root + '/');
 }
 
-/** Files shown in an editor tab: a text, custom-editor or notebook tab, or either side of a text or notebook diff tab. */
-function tabFileUris(tab: vscode.Tab): vscode.Uri[] {
-  const input = tab.input;
-  if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
-    return [input.uri];
-  }
-  if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff) {
-    return [input.original, input.modified];
-  }
-  return [];
+/** The window's workspace folders on disk. */
+function workspaceFolderPaths(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+}
+
+/** True when the path lies inside one of the open workspace folders (after resolving '..' and symlinks). */
+export function isInsideWorkspace(fsPath: string): boolean {
+  return workspaceFolderPaths().some((folder) => isInsideFolder(fsPath, folder));
 }
 
 /**
- * A file the user opened in an editor tab is a deliberate target even when it lies outside the workspace folders.
- * Only real tabs count: workspace.textDocuments also holds documents loaded in the background (by language servers or
- * by Hands itself), which the user never chose.
+ * The app reads and changes only files of the open workspace, plus files the user has open in an editor tab: a wrong or
+ * invented path, or a program that took the app's pipe name, must never reach any other file on disk.
  */
-function isOpenInEditor(fsPath: string): boolean {
-  return vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) =>
-    tabFileUris(tab).some((uri) => uri.scheme === 'file' && arePathsEqual(uri.fsPath, fsPath))));
+export function requireInsideWorkspace(fsPath: string): string {
+  if (!path.isAbsolute(fsPath)) throw new Error(`Refused: '${fsPath}' is not an absolute path.`);
+  if (!isInsideWorkspace(fsPath) && !isOpenInEditor(fsPath)) {
+    throw new Error(`Refused: '${fsPath}' is outside the open workspace folders and not open in an editor.`);
+  }
+  return fsPath;
 }
 
 /**
- * Hands only reads and edits files of the open workspace, plus files the user has open in an editor: a wrong or
- * invented path (e.g. from a model) must never reach any other file on disk.
+ * True when the folder holds the git repository a workspace folder is part of (it has `.git` and is that folder or one
+ * of its parents): the only folder the app opens in this window, for its "Open repository root" answer.
  */
-export function requireInsideWorkspace(uri: vscode.Uri): vscode.Uri {
-  if (!isInsideWorkspace(uri.fsPath) && !isOpenInEditor(uri.fsPath)) {
-    throw new Error(`Refused: '${uri.fsPath}' is outside the open workspace folders and not open in an editor.`);
-  }
-  return uri;
+export function isRepositoryRootOfWorkspace(folderPath: string): boolean {
+  if (!fs.existsSync(path.join(folderPath, '.git'))) return false;
+  return workspaceFolderPaths().some((root) => isInsideFolder(root, folderPath));
 }

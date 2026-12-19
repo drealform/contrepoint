@@ -35,7 +35,6 @@ public sealed record BrainControlStatus(
 
 /// <summary>
 /// The Brain's control pipe: one JSON-RPC request per connection, answered with a <see cref="BrainControlStatus"/>.
-/// INVARIANT: the names and methods are also written in WonderBuild.Hands/src/ipc/brainControl.ts; change both.
 /// </summary>
 public static class BrainControlProtocol
 {

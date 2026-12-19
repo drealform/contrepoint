@@ -190,6 +190,87 @@ public sealed class WorkspaceSymbolContextSourceTests
     }
 
     [Fact]
+    public async Task The_lean_outline_lists_path_only_files_and_collapsed_folders_in_scope_and_knows_them_for_the_plan()
+    {
+        var outlines = new List<FileSymbolOutline> { Outline(Ws + "/src/Core/Auth.cs", Sym("AuthService", "class", 1, 10)) };
+        var map = new WorkspaceSymbolMapPayload(outlines, Ws,
+            ListedFiles: new[] { Ws + "/src/Core/appsettings.json", Ws + "/docs/notes.md" },
+            CollapsedFolders: new[]
+            {
+                new CollapsedFolderSummary(Ws + "/src/Core/Images", 600, new[] { new FileExtensionCount(".png", 600) }),
+                new CollapsedFolderSummary(Ws + "/assets", 900, new[] { new FileExtensionCount(".png", 900) })
+            });
+        var source = new WorkspaceSymbolContextSource(new FakeEditorPeripheral
+        {
+            GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(map)
+        });
+
+        var (ast, _, count) = await source.GetPhase0LeanAstAsync(new[] { "src/Core" });
+
+        Assert.Equal(1, count); // listed files are not outlines
+        Assert.Contains(WorkspaceSymbolFormatter.ListedFilesHeading, ast);
+        Assert.Contains("src/Core: appsettings.json", ast);
+        Assert.Contains("src/Core/Images/ · 600 files (.png 600), not listed", ast);
+        Assert.DoesNotContain("notes.md", ast);
+        Assert.DoesNotContain("assets/", ast);
+        Assert.Contains(Ws + "/src/Core/appsettings.json", source.LastLeanOutlineFiles);
+    }
+
+    [Fact]
+    public async Task An_empty_outline_clears_the_previous_workspaces_lean_outline_files()
+    {
+        var full = new WorkspaceSymbolMapPayload(
+            new List<FileSymbolOutline> { Outline(Ws + "/src/Core/Auth.cs", Sym("AuthService", "class", 1, 10)) }, Ws);
+        var empty = new WorkspaceSymbolMapPayload(new List<FileSymbolOutline>(), Ws);
+        var map = full;
+        var peripheral = new FakeEditorPeripheral { GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(map) };
+        var source = new WorkspaceSymbolContextSource(peripheral);
+
+        await source.GetPhase0LeanAstAsync();
+        Assert.NotEmpty(source.LastLeanOutlineFiles);
+
+        map = empty;
+        await source.GetPhase0LeanAstAsync();
+        Assert.Empty(source.LastLeanOutlineFiles);
+
+        map = full;
+        await source.GetPhase0LeanAstAsync();
+        Assert.NotEmpty(source.LastLeanOutlineFiles);
+        peripheral.IsConnected = false;
+        await source.GetPhase0LeanAstAsync();
+        Assert.Empty(source.LastLeanOutlineFiles);
+    }
+
+    [Fact]
+    public async Task The_lean_outline_of_a_workspace_with_only_listed_files_is_not_empty()
+    {
+        var map = new WorkspaceSymbolMapPayload(new List<FileSymbolOutline>(), Ws, ListedFiles: new[] { Ws + "/docs/notes.md" });
+        var source = new WorkspaceSymbolContextSource(new FakeEditorPeripheral
+        {
+            GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(map)
+        });
+
+        var (ast, _, count) = await source.GetPhase0LeanAstAsync();
+
+        Assert.Equal(0, count);
+        Assert.Contains("docs: notes.md", ast);
+    }
+
+    [Theory]
+    [InlineData("Assets/Images/Icons", true)]       // the scope lies inside the collapsed folder: its files are counted there
+    [InlineData("Assets/Images/Icons/**", true)]
+    [InlineData("Assets", true)]                    // the collapsed folder lies inside the scope
+    [InlineData("Assets/Sounds", false)]
+    [InlineData("Assets/ImagesOld", false)]
+    public void A_collapsed_folder_is_kept_for_a_scope_inside_or_around_it(string scope, bool kept)
+    {
+        var folders = WorkspaceSymbolContextSource.FilterPaths(new[] { Ws + "/Assets/Images" }, null, new[] { scope },
+            WorkspaceSymbolFormatter.NormalizeRoots(Ws, null), folder: true);
+
+        Assert.Equal(kept, folders.Count == 1);
+    }
+
+    [Fact]
     public void FormatPhase1TargetedExtendedAst_FiltersToHydratedProjectRoots()
     {
         var outlines = new List<FileSymbolOutline>

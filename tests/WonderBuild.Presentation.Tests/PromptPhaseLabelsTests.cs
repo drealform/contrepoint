@@ -29,6 +29,8 @@ public class PromptPhaseLabelsTests
     [InlineData(PromptType.Ask, null, PromptPhaseLabels.Answering)]
     [InlineData(PromptType.Ask, "Ask", PromptPhaseLabels.Answering)]
     [InlineData(PromptType.Plan, "Plan", PromptPhaseLabels.Planning)]
+    [InlineData(PromptType.Plan, null, PromptPhaseLabels.Planning)]
+    [InlineData(PromptType.Plan, PipelinePhases.Discovery, PromptPhaseLabels.Hydration)]
     public void Consultations_AnswerAndPlansPlan(PromptType type, string? phaseId, string expected)
     {
         Assert.Equal(expected, PromptPhaseLabels.For(type, phaseId));

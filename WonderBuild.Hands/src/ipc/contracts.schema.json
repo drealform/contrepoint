@@ -233,7 +233,8 @@
         "excerpts": {"type":"array","items":{"$ref":"#/$defs/ReferenceExcerpt"}},
         "unresolvedSymbols": {"type":"array","items":{"type":"string"}},
         "skippedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
-        "languageIndex": {"anyOf":[{"$ref":"#/$defs/LanguageIndexStatusPayload"},{"type":"null"}]}
+        "languageIndex": {"anyOf":[{"$ref":"#/$defs/LanguageIndexStatusPayload"},{"type":"null"}]},
+        "notCheckedSymbols": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]}
       },
       "required": ["excerpts", "unresolvedSymbols"],
       "additionalProperties": true
@@ -385,15 +386,48 @@
       "required": ["filePath", "symbols"],
       "additionalProperties": true
     },
+    "WorkspaceSymbolMapRequest": {
+      "type": "object",
+      "properties": {
+        "maxFiles": {"type":"integer"},
+        "customExcludes": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "activeReferenceRuleIds": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "scopePatterns": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "maxListedFilesPerFolder": {"anyOf":[{"type":"integer"},{"type":"null"}]}
+      },
+      "required": ["maxFiles"],
+      "additionalProperties": true
+    },
     "WorkspaceSymbolMapPayload": {
       "type": "object",
       "properties": {
         "outlines": {"type":"array","items":{"$ref":"#/$defs/FileSymbolOutline"}},
         "workspaceRoot": {"anyOf":[{"type":"string"},{"type":"null"}]},
         "workspaceRoots": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
-        "matchedFileCount": {"anyOf":[{"type":"integer"},{"type":"null"}]}
+        "matchedFileCount": {"anyOf":[{"type":"integer"},{"type":"null"}]},
+        "listedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "collapsedFolders": {"anyOf":[{"type":"array","items":{"$ref":"#/$defs/CollapsedFolderSummary"}},{"type":"null"}]}
       },
       "required": ["outlines"],
+      "additionalProperties": true
+    },
+    "CollapsedFolderSummary": {
+      "type": "object",
+      "properties": {
+        "folderPath": {"type":"string"},
+        "fileCount": {"type":"integer"},
+        "extensions": {"anyOf":[{"type":"array","items":{"$ref":"#/$defs/FileExtensionCount"}},{"type":"null"}]}
+      },
+      "required": ["folderPath", "fileCount"],
+      "additionalProperties": true
+    },
+    "FileExtensionCount": {
+      "type": "object",
+      "properties": {
+        "extension": {"type":"string"},
+        "count": {"type":"integer"}
+      },
+      "required": ["extension", "count"],
       "additionalProperties": true
     }
   }

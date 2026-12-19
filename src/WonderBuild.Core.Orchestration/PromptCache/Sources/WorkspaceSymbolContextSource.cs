@@ -18,7 +18,7 @@ namespace WonderBuild.Core.Orchestration.PromptCache.Sources;
 /// Stateless, scope-aware workspace symbol context provider.
 /// Generates LeanPlus AST for Phase 0 and Targeted Extended AST for Phase 1.
 /// </summary>
-public sealed class WorkspaceSymbolContextSource
+public sealed partial class WorkspaceSymbolContextSource
 {
     private readonly IEditorPeripheral? _peripheral;
     private readonly IWorkspaceExclusionRepository? _exclusionRepo;
@@ -32,6 +32,12 @@ public sealed class WorkspaceSymbolContextSource
     public IReadOnlyList<string> LastLeanOutlineFiles { get; private set; } = Array.Empty<string>();
     /// <summary>Workspace AST size that asks for confirmation before a prompt runs (per-workspace setting).</summary>
     public int LargeAstTokenThreshold { get; set; } = WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
+
+    /// <summary>
+    /// The workspace's "fold folders over N path-only files" (per-workspace setting), as last read or saved: a map
+    /// fetched with another number is out of date (<see cref="ScopeOutlineEstimator"/>).
+    /// </summary>
+    public int MaxListedFilesPerFolder { get; set; } = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
 
     /// <summary>Phase 1 outline size above which file detail is reduced; separate from the confirmation threshold.</summary>
     public const int OutlineDetailTokenThreshold = 10_000;
@@ -77,13 +83,14 @@ public sealed class WorkspaceSymbolContextSource
     }
 
     /// <summary>
-    /// Loads the workspace exclusion record once and returns the symbol-map request scope: custom excludes and the
-    /// reference-extraction rule IDs sent to the Hands peripheral. Null rule IDs (or an empty list) mean "apply all rules".
+    /// Loads the workspace exclusion record once and returns the symbol-map request scope: custom excludes, the
+    /// reference-extraction rule IDs and the fold limit sent to the Hands peripheral. Null rule IDs (or an empty list)
+    /// mean "apply all rules"; a null fold limit leaves the editor's own (no workspace record).
     /// </summary>
-    public async Task<(IReadOnlyList<string>? Excludes, IReadOnlyList<string>? ActiveReferenceRuleIds)> ResolveSymbolMapScopeAsync(CancellationToken ct)
+    public async Task<(IReadOnlyList<string>? Excludes, IReadOnlyList<string>? ActiveReferenceRuleIds, int? MaxListedFilesPerFolder)> ResolveSymbolMapScopeAsync(CancellationToken ct)
     {
         var record = await LoadExclusionRecordAsync(ct);
-        if (record == null) return (null, null);
+        if (record == null) return (null, null, null);
 
         if (record.LargeAstTokenThreshold > 0)
         {
@@ -98,7 +105,10 @@ public sealed class WorkspaceSymbolContextSource
             Serilog.Log.Debug("[PromptCache] No ActiveReferenceRuleIds configured; all reference rules will be applied.");
         }
 
-        return (record.Exclusions, record.ActiveReferenceRuleIds);
+        int foldOver = WorkspaceExclusionRecord.ClampMaxListedFilesPerFolder(record.MaxListedFilesPerFolder);
+        MaxListedFilesPerFolder = foldOver;
+
+        return (record.Exclusions, record.ActiveReferenceRuleIds, foldOver);
     }
 
     private async Task<WorkspaceExclusionRecord?> LoadExclusionRecordAsync(CancellationToken ct)
@@ -141,18 +151,36 @@ public sealed class WorkspaceSymbolContextSource
     {
         if (_peripheral == null || !_peripheral.IsConnected)
         {
+            ClearLeanOutlineFiles();
             return (string.Empty, 0, 0, null);
         }
 
-        var (customExcludes, activeReferenceRuleIds) = await ResolveSymbolMapScopeAsync(ct);
-        var symbolMap = await _peripheral.GetWorkspaceSymbolMapAsync(maxFiles, customExcludes, activeReferenceRuleIds, scopeFolderPatterns, ct);
-        if (symbolMap?.Outlines == null || symbolMap.Outlines.Count == 0)
+        // The workspace asked: read before the request, so a switch while it runs does not file the map under the next one.
+        string? workspaceKey = CurrentWorkspaceKey;
+        var (customExcludes, activeReferenceRuleIds, foldOver) = await ResolveSymbolMapScopeAsync(ct);
+        WorkspaceSymbolMapPayload? symbolMap;
+        // The scope picker's estimate waits for this map instead of fetching its own meanwhile (ScopeOutlineEstimator).
+        using (TrackRunSymbolMapFetch())
         {
+            symbolMap = await _peripheral.GetWorkspaceSymbolMapAsync(maxFiles, customExcludes, activeReferenceRuleIds, scopeFolderPatterns, foldOver, ct);
+        }
+        OnSymbolMapFetched(symbolMap, customExcludes, scopeFolderPatterns, maxFiles, workspaceKey, foldOver);
+        // A workspace of listed files alone (documents, data) still has an outline to show.
+        if (symbolMap?.Outlines == null
+            || (symbolMap.Outlines.Count == 0 && symbolMap.ListedFiles is not { Count: > 0 } && symbolMap.CollapsedFolders is not { Count: > 0 }))
+        {
+            ClearLeanOutlineFiles();
             return (string.Empty, 0, 0, symbolMap);
         }
 
         var (content, tokens, fileCount) = FormatPhase0LeanAst(symbolMap, customExcludes, scopeFolderPatterns);
         return (content, tokens, fileCount, symbolMap);
+    }
+
+    /// <summary>An empty list, not the previous workspace's files: the plan check then skips its path check.</summary>
+    private void ClearLeanOutlineFiles()
+    {
+        lock (_lock) LastLeanOutlineFiles = Array.Empty<string>();
     }
 
     private (string AstContent, int Tokens, int FileCount) FormatPhase0LeanAst(
@@ -163,13 +191,18 @@ public sealed class WorkspaceSymbolContextSource
         var roots = WorkspaceSymbolFormatter.NormalizeRoots(symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots);
         var filtered = FilterOutlines(symbolMap.Outlines, customExcludes, scopeFolderPatterns, roots);
         var pruned = PruneDiscoveryOutlines(filtered);
+        // Files known by path alone and collapsed folders, filtered as the outlines are (an older editor sends neither).
+        var listed = FilterPaths(symbolMap.ListedFiles, customExcludes, scopeFolderPatterns, roots, folder: false);
+        var collapsed = FilterCollapsedFolders(symbolMap.CollapsedFolders, customExcludes, scopeFolderPatterns, roots);
 
         string content = WorkspaceSymbolFormatter.FormatOutlines(
             pruned,
             WonderBuild.Core.Llm.PromptCache.RunContextSections.Phase0SymbolOutlineHeader,
             symbolMap.WorkspaceRoot,
             symbolMap.WorkspaceRoots,
-            AstDetailLevel.Discovery
+            AstDetailLevel.Discovery,
+            listed,
+            collapsed
         );
 
         int tokens = TokenEstimator.EstimateTokens(content);
@@ -177,7 +210,7 @@ public sealed class WorkspaceSymbolContextSource
         {
             LastBaseTokens = tokens;
             LastBaseFileCount = filtered.Count;
-            LastLeanOutlineFiles = filtered.Select(o => o.FilePath).ToList();
+            LastLeanOutlineFiles = filtered.Select(o => o.FilePath).Concat(listed).ToList();
             WonderBuild.Core.Telemetry.SystemHealthTelemetryStore.Instance.RecordAstMetrics(LastBaseFileCount, LastBaseTokens);
         }
 
@@ -632,19 +665,73 @@ public sealed class WorkspaceSymbolContextSource
         return result;
     }
 
-    private static readonly HashSet<string> SupportedCodeExtensions = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// <see cref="FilterOutlines"/> for paths known without an outline: listed files, or (<paramref name="folder"/>)
+    /// collapsed folders, asked as the folder path with a trailing '/'. A collapsed folder that holds a scope (scope
+    /// "Assets/Images/Icons" in collapsed "Assets/Images/") is kept too: its line is where that scope's files are counted.
+    /// </summary>
+    internal static List<string> FilterPaths(
+        IReadOnlyList<string>? paths,
+        IReadOnlyList<string>? customExcludes,
+        IReadOnlyList<string>? scopeFolderPatterns,
+        IReadOnlyList<string>? normalizedRoots,
+        bool folder)
     {
-        ".cs", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".go", ".java",
-        ".cpp", ".c", ".h", ".hpp", ".xaml", ".tscn", ".gd", ".fs", ".vb",
-        ".kt", ".kts", ".swift", ".rb", ".php"
-    };
-
-    public static bool HasSupportedCodeExtension(string filePath)
-    {
-        if (string.IsNullOrWhiteSpace(filePath)) return false;
-        string ext = Path.GetExtension(filePath);
-        return !string.IsNullOrEmpty(ext) && SupportedCodeExtensions.Contains(ext);
+        var result = new List<string>();
+        if (paths == null) return result;
+        var patternMatches = scopeFolderPatterns is { Count: > 0 } ? ScopePatterns.MatchAny(scopeFolderPatterns) : null;
+        var scopeBases = folder && scopeFolderPatterns is { Count: > 0 } ? scopeFolderPatterns.Select(ScopeBasePath).ToList() : null;
+        Func<string, bool>? inScope = patternMatches == null
+            ? null
+            : display => patternMatches(display)
+                         || (scopeBases != null && scopeBases.Any(b => b.StartsWith(display, StringComparison.OrdinalIgnoreCase)));
+        foreach (string path in paths)
+        {
+            // A folder is asked with its trailing '/' ("Assets/Images/"); the workspace folder itself ("") is always kept:
+            // its line counts files in every scope.
+            string displayPath = WorkspaceSymbolFormatter.ToDisplayPath(folder ? path.TrimEnd('/', '\\') + "/" : path, normalizedRoots);
+            if (folder && displayPath.Length == 0)
+            {
+                result.Add(path);
+                continue;
+            }
+            if (customExcludes != null && ExclusionPatternMatcher.IsExcluded(displayPath, customExcludes)) continue;
+            if (inScope != null && !inScope(displayPath)) continue;
+            result.Add(path);
+        }
+        return result;
     }
+
+    /// <summary>The collapsed folders <see cref="FilterPaths"/> keeps (asked as folders), in their order; one pass over all.</summary>
+    internal static List<CollapsedFolderSummary> FilterCollapsedFolders(
+        IReadOnlyList<CollapsedFolderSummary>? folders,
+        IReadOnlyList<string>? customExcludes,
+        IReadOnlyList<string>? scopeFolderPatterns,
+        IReadOnlyList<string>? normalizedRoots)
+    {
+        if (folders is not { Count: > 0 }) return new List<CollapsedFolderSummary>();
+        var kept = new HashSet<string>(
+            FilterPaths(folders.Select(f => f.FolderPath).ToList(), customExcludes, scopeFolderPatterns, normalizedRoots, folder: true),
+            StringComparer.Ordinal);
+        return folders.Where(f => kept.Contains(f.FolderPath)).ToList();
+    }
+
+    /// <summary>
+    /// The fixed folder part of a scope pattern, with a trailing '/': "Assets/Images/Icons/**" and "Assets/Images/Icons"
+    /// are "Assets/Images/Icons/", "src/*/Views" is "src/".
+    /// </summary>
+    private static string ScopeBasePath(string pattern)
+    {
+        string p = pattern.Trim().Replace('\\', '/');
+        while (p.StartsWith("./", StringComparison.Ordinal)) p = p[2..];
+        int wildcard = p.IndexOfAny(new[] { '*', '?', '[', '{' });
+        if (wildcard >= 0) p = p[..(p.LastIndexOf('/', Math.Max(0, wildcard - 1)) + 1)];
+        p = p.TrimStart('/');
+        return p.Length == 0 || p.EndsWith('/') ? p : p + "/";
+    }
+
+    /// <summary>Code or markup by the outline's file-kind table (<see cref="WorkspaceFileKinds"/>), not a listed file.</summary>
+    public static bool HasSupportedCodeExtension(string filePath) => WorkspaceFileKinds.IsOutlinedByExtension(filePath);
 
     public static HashSet<string> ResolveOwningProjectRoots(
         IEnumerable<string> filePaths,

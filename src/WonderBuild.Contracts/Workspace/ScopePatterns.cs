@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 namespace WonderBuild.Contracts.Workspace;
 
 /// <summary>
-/// Scope folder patterns, read one way by the Brain's scope filter and by every Hands: VS Code Hands has its own copy
-/// (scopePatternMatcher in workspaceCommands.ts), Visual Studio Hands uses this class. A path is workspace-relative and
+/// Scope folder patterns, read one way by the Brain's scope filter and by the Hands host, which use this class for every
+/// editor. A path is workspace-relative and
 /// matched whole, case-insensitively: a pattern without '*' is a folder (and everything under it) or one file, '**/'
 /// spans any leading folders or none, a trailing '/**' is the folder and everything under it, '*' stays within one
 /// folder. The cases they must all agree on are in tests/Shared/scope-patterns.json.

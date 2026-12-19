@@ -1,0 +1,29 @@
+{
+  "//": "The workspace outline's file kinds: the one table VS Code Hands (fileKinds.ts), the .NET host (through the locator core) and the app (WonderBuild.Core, embedded) read. code: outlined from the editor's symbols. markup: outlined from its text, by format. binary: never read nor listed, only counted in a collapsed folder's line. Every other text file is listed by path. Extensions are lower case, with the dot.",
+  "code": [
+    ".cs", ".vb", ".fs", ".fsi", ".fsx", ".razor", ".cshtml",
+    ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte",
+    ".py", ".rs", ".go", ".java", ".kt", ".kts", ".scala", ".swift", ".m", ".mm",
+    ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx",
+    ".php", ".rb", ".lua", ".dart", ".gd"
+  ],
+  "markup": {
+    ".xaml": "xaml",
+    ".axaml": "xaml",
+    ".xib": "xaml",
+    ".storyboard": "xaml",
+    ".fxml": "xaml",
+    ".ui": "xaml",
+    ".tscn": "tscn"
+  },
+  "binary": [
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".icns", ".webp", ".tif", ".tiff", ".psd",
+    ".pdf", ".zip", ".7z", ".gz", ".tgz", ".tar", ".rar", ".nupkg", ".vsix",
+    ".dll", ".exe", ".pdb", ".so", ".dylib", ".class", ".jar", ".o", ".obj", ".a", ".lib", ".bin", ".dat", ".db", ".sqlite",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".mp3", ".mp4", ".wav", ".ogg", ".flac", ".avi", ".mov", ".webm", ".mkv"
+  ],
+  "maxFileBytes": 204800,
+  "sniffBytes": 8192,
+  "maxListedFilesPerFolder": 500
+}

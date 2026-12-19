@@ -23,6 +23,7 @@ using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.TextManager.Interop;
 using WonderBuild.Hands.Host.Editor;
+using WonderBuild.Hands.Host.Symbols;
 using DiagnosticSeverity = WonderBuild.Hands.Host.Editor.DiagnosticSeverity;
 using WonderBuild.Hands.Host.Workspace;
 using ReferenceSite = WonderBuild.Hands.Host.Workspace.ReferenceSite;
@@ -34,7 +35,7 @@ namespace WonderBuild.Hands.VisualStudio;
 /// Visual Studio as Hands' editor: the solution's folder (or the open folder) is the workspace, documents come from
 /// the running document table, and the editor's text buffers hold the live text. Every call switches to the UI thread.
 /// </summary>
-internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposable
+internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFolder, IEditorCloseDocument, IVsSelectionEvents, IDisposable
 {
     private readonly AsyncPackage _package;
     private readonly HandsLog _log;
@@ -48,6 +49,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     private readonly RunningDocumentTable _documents;
     private readonly InfoBars _infoBars;
     private readonly ConditionalWeakTable<ITextDocument, object> _watched = new();
+    private readonly IVsSolution7? _folders;
     private uint _selectionCookie;
 
     private VsEditorHost(
@@ -65,6 +67,9 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         _textDocuments = components.GetService<ITextDocumentFactoryService>();
         _documents = new RunningDocumentTable(package);
         _infoBars = new InfoBars(package, log);
+        // Asked once here, on the UI thread (CreateAsync): CanOpenFolder is read from the connection's thread.
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _folders = solution as IVsSolution7;
         Identity = identity;
 
         // Every text document's edits, saves and closing, including those already open.
@@ -130,7 +135,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         if (openFolder && string.IsNullOrEmpty(directory)) directory = _dte.Solution?.FullName;
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return EditorWorkspace.None;
 
-        string root = WorkspaceFiles.Normalize(directory!).TrimEnd('\\');
+        string root = FilePaths.Normalize(directory!).TrimEnd('\\');
         string workspaceName = !openFolder && !string.IsNullOrEmpty(file) ? Path.GetFileNameWithoutExtension(file) : Path.GetFileName(root);
         return new EditorWorkspace(new[] { root }, workspaceName);
     }
@@ -333,18 +338,105 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     public System.Threading.Tasks.Task<bool> ConfirmAsync(string question, string confirmLabel, string declineLabel, CancellationToken cancellationToken) =>
         _infoBars.AskAsync(question, confirmLabel, declineLabel, cancellationToken);
 
+    /// <summary>A question with one info-bar button per option; closing the bar answers null.</summary>
+    public System.Threading.Tasks.Task<int?> ChooseAsync(string question, IReadOnlyList<string> options, CancellationToken cancellationToken) =>
+        _infoBars.ChooseAsync(question, options, cancellationToken);
+
+    public bool CanOpenFolder => _folders != null;
+
+    /// <summary>
+    /// Opens the folder in Open Folder mode (<see cref="IVsSolution7.OpenFolder"/>, as File > Open > Folder). The open
+    /// solution or folder is closed first, asking to save unsaved files: false, with nothing changed, when the user
+    /// cancels. Closing it ends this connection, and opening the folder connects again (EditorPluginClient.FollowWorkspaceAsync).
+    /// </summary>
+    public async System.Threading.Tasks.Task<bool> OpenFolderAsync(string folderPath, CancellationToken cancellationToken)
+    {
+        await _package.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        if (_folders == null || !Directory.Exists(folderPath)) return false;
+        int closed = _solution.CloseSolutionElement((uint)__VSSLNSAVEOPTIONS.SLNSAVEOPT_PromptSave, null, 0);
+        if (ErrorHandler.Failed(closed))
+        {
+            _log.Write($"Open folder '{folderPath}': the open solution stayed (0x{closed:X8}).");
+            return false;
+        }
+        try
+        {
+            _folders.OpenFolder(folderPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException)
+        {
+            // The open solution is already closed, and closing it ended the app's connection (FollowWorkspaceAsync): this
+            // false may never reach the app, which then counts the request as done. The user is told here instead.
+            _log.Write($"Opening the folder '{folderPath}' failed after the open solution was closed: {ex.Message}");
+            await _infoBars.ShowAsync($"Contrepoint: Visual Studio could not open the folder '{folderPath}' ({ex.Message}). Open it with File > Open > Folder.", isWarning: true, CancellationToken.None);
+            return false;
+        }
+    }
+
+    public bool CanCloseDocument => true;
+
+    /// <summary>Longest wait for Visual Studio to drop a closed document from its running documents.</summary>
+    private static readonly TimeSpan CloseSettleTime = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Closes the file's windows when it has no unsaved changes. INVARIANT: "closed" means Visual Studio no longer holds
+    /// the document: a frame's close returns before its document leaves the running document table, and a file created
+    /// at once over a deleted file's leftover tab was then shown as no text document ("opened … but not as a text
+    /// document"; the 2026-12-19 e2e). So the answer waits, a short while, until the document is gone.
+    /// </summary>
+    public async System.Threading.Tasks.Task<CloseDocumentOutcome> CloseDocumentIfUnmodifiedAsync(string filePath, CancellationToken cancellationToken)
+    {
+        await _package.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        var outcome = CloseUnmodified(filePath);
+        if (outcome != CloseDocumentOutcome.Closed) return outcome;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (_documents.FindDocument(filePath) != null)
+        {
+            if (waited.Elapsed >= CloseSettleTime)
+            {
+                _log.Write($"'{filePath}' was closed, but Visual Studio still holds it after {CloseSettleTime.TotalSeconds:0} s.");
+                break;
+            }
+            // Off the UI thread for a moment, so Visual Studio can finish the close.
+            await System.Threading.Tasks.Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            await _package.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        }
+        return outcome;
+    }
+
+    /// <summary>The dirty check and the close of every window on the file, in one UI-thread step (the caller is on it).</summary>
+    private CloseDocumentOutcome CloseUnmodified(string filePath)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        // A tab Visual Studio restored for a file deleted since may have no document data yet: nothing in it can be
+        // unsaved, and its window is still closed below (else the new file was shown in it as no text document).
+        object? data = _documents.FindDocument(filePath);
+        bool dirty = data != null && (data is IVsPersistDocData persisted && ErrorHandler.Succeeded(persisted.IsDocDataDirty(out int isDirty)) && isDirty != 0)
+            || (FindBuffer(filePath) is { } buffer && _textDocuments.TryGetTextDocument(buffer, out ITextDocument document) && document.IsDirty);
+        if (dirty) return CloseDocumentOutcome.Unsaved;
+        var outcome = CloseDocumentOutcome.NotOpen;
+        // Every window on it (Window > New Window opens more than one); a few at most.
+        for (int i = 0; i < 8 && VsShellUtilities.IsDocumentOpen(_package, filePath, Guid.Empty, out _, out _, out IVsWindowFrame? frame) && frame != null; i++)
+        {
+            int closed = frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
+            if (ErrorHandler.Failed(closed))
+            {
+                _log.Write($"Could not close '{filePath}' (0x{closed:X8}).");
+                return CloseDocumentOutcome.Failed;
+            }
+            outcome = CloseDocumentOutcome.Closed;
+        }
+        return outcome;
+    }
+
     public async System.Threading.Tasks.Task<bool> MoveToTrashAsync(string filePath, CancellationToken cancellationToken)
     {
         await _package.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
         // Checked in the same UI-thread step as the close: unsaved typing is never closed away unsaved.
-        if (FindBuffer(filePath) is { } buffer && _textDocuments.TryGetTextDocument(buffer, out ITextDocument document) && document.IsDirty)
-        {
-            return false;
-        }
-        if (VsShellUtilities.IsDocumentOpen(_package, filePath, Guid.Empty, out _, out _, out IVsWindowFrame? frame) && frame != null)
-        {
-            frame.CloseFrame((uint)__FRAMECLOSE.FRAMECLOSE_NoSave);
-        }
+        // Closed and let go of before the file goes (the same settle wait as a create over a leftover tab).
+        var outcome = await CloseDocumentIfUnmodifiedAsync(filePath, cancellationToken);
+        if (outcome is CloseDocumentOutcome.Unsaved or CloseDocumentOutcome.Failed) return false;
         Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
             filePath, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
         return true;
@@ -368,19 +460,20 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         if (solution == null) return null;
 
         string head = symbol.Split('(')[0];
-        string member = ReferenceExcerpts.BaseIdentifier(head.Split('.').Last());
+        string member = SymbolPathText.BaseIdentifier(head.Split('.').Last());
         int dot = head.LastIndexOf('.');
-        string? container = dot > 0 ? ReferenceExcerpts.BaseIdentifier(head.Substring(0, dot)) : null;
+        string? container = dot > 0 ? SymbolPathText.BaseIdentifier(head.Substring(0, dot)) : null;
         if (member.Length == 0) return null;
 
         var declarations = new List<ISymbol>();
         foreach (var project in solution.Projects)
         {
             if (project.Language is not (LanguageNames.CSharp or LanguageNames.VisualBasic)) continue;
-            var found = await SymbolFinder.FindSourceDeclarationsAsync(project, name => name == member, SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false);
+            var comparison = project.Language == LanguageNames.VisualBasic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var found = await SymbolFinder.FindSourceDeclarationsAsync(project, name => string.Equals(name, member, comparison), SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false);
             foreach (var declared in found)
             {
-                if (container != null && declared.ContainingType?.Name != container && declared.ContainingSymbol?.Name != container) continue;
+                if (container != null && !string.Equals(declared.ContainingType?.Name, container, comparison) && !string.Equals(declared.ContainingSymbol?.Name, container, comparison)) continue;
                 if (!declarations.Contains(declared, SymbolEqualityComparer.Default)) declarations.Add(declared);
             }
             if (declarations.Count >= 3) break;
@@ -401,13 +494,13 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         var solution = await LoadedSolutionAsync(cancellationToken);
         if (solution == null) return null;
 
-        var wanted = ArchCallEdges.SymbolPathSegments(symbolPath);
+        var wanted = SymbolPathText.Identifiers(symbolPath);
         if (wanted.Count == 0) return null;
         string member = wanted[wanted.Count - 1];
         string? container = wanted.Count > 1 ? wanted[wanted.Count - 2] : null;
 
         // Roslyn matches document paths exactly: "C:/App/../App/Foo.cs" would find no document.
-        filePath = WorkspaceFiles.Normalize(filePath);
+        filePath = FilePaths.Normalize(filePath);
         var declarations = new List<ISymbol>();
         // A multi-targeted project is one Roslyn project (and compilation) per target framework.
         var projects = solution.GetDocumentIdsWithFilePath(filePath).Select(id => id.ProjectId).Distinct();
@@ -425,7 +518,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
                 cancellationToken).ConfigureAwait(false);
             foreach (var declared in found)
             {
-                if (!declared.Locations.Any(l => l.IsInSource && l.SourceTree?.FilePath is { } path && WorkspaceFiles.SamePath(path, filePath))) continue;
+                if (!declared.Locations.Any(l => l.IsInSource && l.SourceTree?.FilePath is { } path && FilePaths.SamePath(path, filePath))) continue;
                 if (!ContainerChainEndsWith(declared, wanted)) continue;
                 if (!declarations.Contains(declared, SymbolEqualityComparer.Default)) declarations.Add(declared);
             }
@@ -447,7 +540,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     /// <summary>The symbol's first declaration offset in <paramref name="filePath"/> (partial declarations elsewhere are not comparable).</summary>
     private static int FirstOffsetIn(ISymbol symbol, string filePath) =>
         symbol.Locations
-            .Where(l => l.IsInSource && l.SourceTree?.FilePath is { } path && WorkspaceFiles.SamePath(path, filePath))
+            .Where(l => l.IsInSource && l.SourceTree?.FilePath is { } path && FilePaths.SamePath(path, filePath))
             .Select(l => l.SourceSpan.Start)
             .DefaultIfEmpty(int.MaxValue)
             .Min();
@@ -519,6 +612,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         }
 
         var sites = new List<ReferenceSite>();
+        if (maxSites <= 0) return sites;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var declared in list)
         {
@@ -526,6 +620,10 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
             {
                 foreach (var location in reference.Locations)
                 {
+                    // INVARIANT: code a source generator wrote (an [ObservableProperty]'s property, a [RelayCommand]'s
+                    // command) is no usage to update, and its path is no file on disk: the host took it for a stale index
+                    // and waited out its deadline on every such lookup (2026-12-19).
+                    if (location.Document is SourceGeneratedDocument) continue;
                     string? path = location.Document.FilePath;
                     if (path == null) continue;
                     int line = location.Location.GetLineSpan().StartLinePosition.Line;
@@ -543,7 +641,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     {
         foreach (var span in spans)
         {
-            if (line >= span.StartLine && line <= span.EndLine && WorkspaceFiles.SamePath(span.FilePath, path))
+            if (line >= span.StartLine && line <= span.EndLine && FilePaths.SamePath(span.FilePath, path))
             {
                 return true;
             }
@@ -558,6 +656,8 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     /// <summary>The Error List's entries, as the user sees them (its own filters, such as "Open Documents", apply).</summary>
     public async System.Threading.Tasks.Task<IReadOnlyList<EditorDiagnostic>> GetProblemsAsync(CancellationToken cancellationToken)
     {
+        // Requests arrive on a thread-pool thread, and the table's entries belong to the UI thread.
+        await _package.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
         var table = await ErrorListAsync(cancellationToken);
         if (table == null) return Array.Empty<EditorDiagnostic>();
         var result = new List<EditorDiagnostic>();
@@ -584,6 +684,8 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
     /// </summary>
     public async System.Threading.Tasks.Task<IReadOnlyList<EditorDiagnostic>> GetFileDiagnosticsAsync(string filePath, CancellationToken cancellationToken)
     {
+        // Roslyn matches document paths exactly: "C:/App/../App/Foo.cs" would find no document.
+        filePath = FilePaths.Normalize(filePath);
         var solution = await LoadedSolutionAsync(cancellationToken);
         if (solution != null)
         {
@@ -607,7 +709,7 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
             if (found != null) return found.Distinct().ToList();
         }
 
-        return (await GetProblemsAsync(cancellationToken)).Where(d => WorkspaceFiles.SamePath(d.FilePath, filePath)).ToList();
+        return (await GetProblemsAsync(cancellationToken)).Where(d => FilePaths.SamePath(d.FilePath, filePath)).ToList();
     }
 
     private static readonly TimeSpan SolutionLoadWait = TimeSpan.FromSeconds(90);
@@ -641,7 +743,8 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         foreach (var project in solution.Projects)
         {
             if (project.Language is not (LanguageNames.CSharp or LanguageNames.VisualBasic)) continue;
-            foreach (var declared in await SymbolFinder.FindSourceDeclarationsAsync(project, n => n == name, SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false))
+            var comparison = project.Language == LanguageNames.VisualBasic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var declared in await SymbolFinder.FindSourceDeclarationsAsync(project, n => string.Equals(n, name, comparison), SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false))
             {
                 files.AddRange(declared.Locations.Where(l => l.IsInSource && l.SourceTree?.FilePath != null).Select(l => l.SourceTree!.FilePath));
             }
@@ -694,6 +797,8 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
         _textDocuments.TextDocumentCreated -= OnTextDocumentCreated;
         _textDocuments.TextDocumentDisposed -= OnTextDocumentDisposed;
         if (_errorTable != null) _errorTable.EntriesChanged -= OnErrorListChanged;
+        // The static highlight holds a tracking span, and so its buffer, past this host.
+        HighlightStore.Clear();
     }
 
     // IVsSelectionEvents: the active document frame changed.
@@ -773,7 +878,9 @@ internal sealed class VsEditorHost : IEditorHost, IVsSelectionEvents, IDisposabl
 
     private static SnapshotPoint PointAt(ITextSnapshot snapshot, TextPosition position)
     {
-        int lineNumber = Math.Max(0, Math.Min(position.Line, snapshot.LineCount - 1));
+        // Past the last line is the end of the text (as VS Code's validatePosition): the range (last, 0)..(last + 1, 0) is a whole last line.
+        if (position.Line >= snapshot.LineCount) return new SnapshotPoint(snapshot, snapshot.Length);
+        int lineNumber = Math.Max(0, position.Line);
         var line = snapshot.GetLineFromLineNumber(lineNumber);
         return line.Start + Math.Max(0, Math.Min(position.Character, line.Length));
     }

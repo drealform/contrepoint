@@ -2,7 +2,7 @@
   <!--
     The .NET version of every project on modern .NET: each one sets
     <TargetFramework>$(ContrepointTargetFramework)</TargetFramework> (or with -windows). src/ and tests/ import this file.
-    INVARIANT: Contracts, Hands.Host, BuildTasks and SourceGenerators (netstandard2.0) and Hands.VisualStudio (net472)
+    INVARIANT: Contracts, Hands.Plugin, BuildTasks and SourceGenerators (netstandard2.0) and Hands.VisualStudio (net472)
     name their own framework: MSBuild, Roslyn and Visual Studio load them in their own processes.
     The Godot Brain names the same version as a literal (the Godot editor rewrites a property there); it must be one its
     Godot.NET.Sdk ships GodotSharp for (Godot 4.8: net10.0).

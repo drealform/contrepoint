@@ -73,6 +73,14 @@ public sealed class ReferenceExcerptPhase
         int outside = kept.Count(e => !e.InScope);
 
         string unresolved = payload.UnresolvedSymbols.Count > 0 ? $"; unresolved: {string.Join(", ", payload.UnresolvedSymbols)}" : string.Empty;
+        // INVARIANT: symbols the editor ran out of time to look up are stated in the prompt, not asked about: the lookup
+        // has a deadline so the task does not wait on a loading language server, and "not looked up" is not "no usages".
+        var notChecked = payload.NotCheckedSymbols ?? Array.Empty<string>();
+        if (notChecked.Count > 0)
+        {
+            Serilog.Log.Warning("[USAGE EXCERPTS] The editor ran out of time looking up the usages of {Symbols}; the prompt says so.", notChecked);
+        }
+        string notCheckedLog = notChecked.Count > 0 ? $"; not looked up in time: {string.Join(", ", notChecked)}" : string.Empty;
         // Files the editor's index named for a usage that no longer exist anywhere: deleted, so they hold nothing to
         // update and stay out of the prompt, but the skip is reported rather than silent.
         var skippedFiles = payload.SkippedFiles ?? Array.Empty<string>();
@@ -86,11 +94,11 @@ public sealed class ReferenceExcerptPhase
         string outsideNote = outside > 0 ? $" ({outside} outside the scope, marked)" : string.Empty;
         var incompleteIndex = payload.LanguageIndex is { UnloadedProjects.Count: > 0 } index ? index : null;
         string indexNote = incompleteIndex == null ? string.Empty : $"; {IndexSummary(incompleteIndex)}, their usages are missing";
-        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s){outsideNote} for {string.Join(", ", symbols)}{unresolved}{skipped}{indexNote}";
+        string log = $"[{DateTime.Now:HH:mm:ss.fff}] [USAGE EXCERPTS] {kept.Count} excerpt(s){outsideNote} for {string.Join(", ", symbols)}{unresolved}{notCheckedLog}{skipped}{indexNote}";
         // INVARIANT: an incomplete index is a gap even when every symbol resolved: their callers and tests may sit in the
         // projects not loaded (a deleted server kept its test file when the test project was not loaded).
         var gap = incompleteIndex == null ? null : new UsageGap(symbols, IndexSummary(incompleteIndex), incompleteIndex.UnloadedProjects);
-        return new Result(Format(kept, workspaceRoots, incompleteIndex), log, new UsageLookup(symbols, payload.Excerpts), gap);
+        return new Result(Format(kept, workspaceRoots, incompleteIndex, notChecked), log, new UsageLookup(LookedUp(symbols, notChecked), payload.Excerpts), gap);
     }
 
     /// <summary>The symbols a lookup asks for: trimmed, distinct, at most <see cref="MaxSymbols"/>.</summary>
@@ -142,13 +150,16 @@ public sealed class ReferenceExcerptPhase
     internal static string Format(
         IReadOnlyList<(ReferenceExcerpt Excerpt, bool InScope)> excerpts,
         IReadOnlyList<string>? workspaceRoots,
-        LanguageIndexStatusPayload? incompleteIndex = null)
+        LanguageIndexStatusPayload? incompleteIndex = null,
+        IReadOnlyList<string>? notChecked = null)
     {
-        if (excerpts.Count == 0 && incompleteIndex == null) return string.Empty;
+        notChecked ??= Array.Empty<string>();
+        if (excerpts.Count == 0 && incompleteIndex == null && notChecked.Count == 0) return string.Empty;
 
         var sb = new StringBuilder();
         sb.AppendLine(WonderBuild.Core.Llm.PromptCache.RunContextSections.UsageExcerptsHeader);
         if (incompleteIndex != null) sb.AppendLine(IndexNotice(incompleteIndex));
+        if (notChecked.Count > 0) sb.AppendLine(NotCheckedNotice(notChecked));
         sb.Append(FormatEntries(excerpts, workspaceRoots));
         return sb.ToString();
     }
@@ -157,6 +168,18 @@ public sealed class ReferenceExcerptPhase
     internal static string IndexNotice(LanguageIndexStatusPayload index) =>
         $"Note: {IndexSummary(index)} ({string.Join(", ", index.UnloadedProjects)}), so usages in them could not be looked up "
         + "and are missing below. Do not conclude that a changed symbol has no callers or tests in those projects.";
+
+    /// <summary>The note the model reads above the excerpts when the editor ran out of time looking some symbols up.</summary>
+    internal static string NotCheckedNotice(IReadOnlyList<string> symbols) =>
+        $"Note: the editor ran out of time looking up the usages of {string.Join(", ", symbols)}, so some of their usages may be "
+        + "missing from what is shown. Do not conclude that they have no other callers or tests.";
+
+    /// <summary>
+    /// The symbols a lookup answered: those the editor ran out of time on were not looked up, so a later step asks again
+    /// (and, timing out again, says so) instead of reading their absence as "no usages".
+    /// </summary>
+    internal static IReadOnlyList<string> LookedUp(IReadOnlyList<string> symbols, IReadOnlyList<string>? notChecked) =>
+        notChecked is not { Count: > 0 } ? symbols : symbols.Where(s => !notChecked.Contains(s, StringComparer.Ordinal)).ToList();
 
     internal static string IndexSummary(LanguageIndexStatusPayload index) =>
         $"the editor has not loaded {index.UnloadedProjects.Count} of {index.ProjectCount} {LanguageName(index.Language)} projects";

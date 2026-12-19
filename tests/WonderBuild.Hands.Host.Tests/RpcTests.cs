@@ -124,40 +124,6 @@ public sealed class RpcTests
         await Assert.ThrowsAsync<TimeoutException>(() => PipeClient.ConnectAsync(pipe, timeoutMs: 300));
     }
 
-    [Fact]
-    public void Pipe_names_follow_the_window_rules()
-    {
-        using (var isolated = PipeNames.Choose("WonderBuildBridge-e2e", "visualstudio", 42, _ => true))
-        {
-            Assert.Equal(("WonderBuildBridge-e2e", PipeScope.Isolated), (isolated.Name, isolated.Scope));
-        }
-
-        using (var taken = PipeNames.Choose(null, "visualstudio", 42, name => name == PipeNames.Default))
-        {
-            Assert.Equal(("WonderBuildBridge-visualstudio-42", PipeScope.Fallback), (taken.Name, taken.Scope));
-        }
-
-        using var mine = PipeNames.Choose(null, "visualstudio", 42, _ => false);
-        Assert.Equal((PipeNames.Default, PipeScope.Default), (mine.Name, mine.Scope));
-        // A second window of the same editor, starting while this one holds the default, takes its own pipe.
-        using var other = PipeNames.Choose(null, "visualstudio", 43, _ => false);
-        Assert.Equal(("WonderBuildBridge-visualstudio-43", PipeScope.Fallback), (other.Name, other.Scope));
-    }
-
-    [Fact]
-    public void A_pipe_counts_as_served_only_while_a_server_holds_it()
-    {
-        // IsServed calls WaitNamedPipe (kernel32): the Visual Studio Hands it serves runs on Windows only.
-        if (!OperatingSystem.IsWindows()) return;
-        string pipe = "wbt-hs-" + Guid.NewGuid().ToString("N")[..12];
-        Assert.False(PipeNames.IsServed(pipe));
-
-        using (new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
-        {
-            Assert.True(PipeNames.IsServed(pipe));
-        }
-    }
-
     private sealed class PipeClient : IAsyncDisposable
     {
         private readonly NamedPipeClientStream _pipe;

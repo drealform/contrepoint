@@ -60,6 +60,7 @@ public sealed class FakeArchPeripheral : IEditorPeripheral
         IReadOnlyList<string>? customExcludes = null,
         IReadOnlyList<string>? activeReferenceRuleIds = null,
         IReadOnlyList<string>? scopePatterns = null,
+        int? maxListedFilesPerFolder = null,
         CancellationToken ct = default)
     {
         int call = Interlocked.Increment(ref _symbolMapCalls);

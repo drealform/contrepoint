@@ -98,7 +98,7 @@ internal sealed class HighlightTagger : ITagger<TextMarkerTag>, IDisposable
         if (highlight == null) yield break;
         var (span, kind) = highlight.Value;
         if (span.IsEmpty) span = new SnapshotSpan(span.Start.GetContainingLine().Start, span.Start.GetContainingLine().End);
-        if (spans.IntersectsWith(new NormalizedSnapshotSpanCollection(span)))
+        if (spans.IntersectsWith(span))
         {
             yield return new TagSpan<TextMarkerTag>(span, kind == HighlightKind.Delete ? DeleteTag : ChangeTag);
         }

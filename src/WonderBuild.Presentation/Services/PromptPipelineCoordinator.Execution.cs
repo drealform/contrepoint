@@ -35,23 +35,30 @@ public sealed partial class PromptPipelineCoordinator
         IReadOnlyList<PromptAttachment>? attachments = null,
         AttachmentPhases attachmentPhases = AttachmentPhases.Default)
     {
-        if (RefusedWhileConnectionLost(_agentConfig.SelectedPromptType)) return false;
+        if (RefusedWithoutEditor(_agentConfig.SelectedPromptType)) return false;
         if (!await WaitForSessionSwitchAsync() || IsGenerating) return false;
         await RunContextAsync(BeginExecution(promptText, attachments, attachmentPhases));
         return true;
     }
 
     /// <summary>
-    /// After a lost editor connection Task, Bug and Plan runs need an editor to stage and apply into, so they are refused
-    /// (with an error status) until one is linked again; Ask still runs.
+    /// After a lost editor connection, or after the editor left (closed its folder or window), Task, Bug and Plan runs
+    /// need an editor to stage and apply into, so they are refused (with an error status) until one is linked again;
+    /// Ask still runs.
     /// </summary>
-    private bool RefusedWhileConnectionLost(PromptType type)
+    private bool RefusedWithoutEditor(PromptType type)
     {
-        if (!_peripheralSync.IsConnectionLost || type == PromptType.Ask) return false;
-        StatusUpdated?.Invoke($"Error: {HostAttachPolicy.NotConnectedReason}");
-        _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] [Peripheral] {type} run refused: {HostAttachPolicy.NotConnectedReason}");
+        if (type == PromptType.Ask || NoEditorReason() is not { } reason) return false;
+        StatusUpdated?.Invoke($"Error: {reason}");
+        _diagnostics.AppendLog($"[{DateTime.Now:HH:mm:ss}] [Peripheral] {type} run refused: {reason}");
         return true;
     }
+
+    /// <summary>Why runs that need an editor are refused now; null while they may start.</summary>
+    private string? NoEditorReason() =>
+        _peripheralSync.IsConnectionLost ? HostAttachPolicy.NotConnectedReason
+        : _peripheralSync.HasEditorLeft ? HostAttachPolicy.EditorLeftReason
+        : null;
 
     /// <summary>
     /// A run started while the session is being switched (e.g. following the editor to another workspace) waits for the
@@ -111,7 +118,7 @@ public sealed partial class PromptPipelineCoordinator
 
     async Task<bool> ICorrectionPipeline.ExecuteAsync(string promptText, PromptType promptType)
     {
-        if (RefusedWhileConnectionLost(promptType)) return false;
+        if (RefusedWithoutEditor(promptType)) return false;
         if (!await WaitForSessionSwitchAsync() || IsGenerating) return false;
         // Never a Craft run; explicit false so it does not take the prompt bar's one-shot Craft stub tick.
         await RunContextAsync(BeginExecution(promptText, null, AttachmentPhases.Default, promptType: promptType, explicitUseCraftStub: false));
@@ -129,7 +136,7 @@ public sealed partial class PromptPipelineCoordinator
             throw new ArgumentOutOfRangeException(nameof(promptType), promptType, "Only Task and Bug runs produce a change set.");
         }
 
-        if (RefusedWhileConnectionLost(promptType)) return;
+        if (RefusedWithoutEditor(promptType)) return;
         if (!await WaitForSessionSwitchAsync() || IsGenerating) return;
         await RunContextAsync(BeginExecution(prompt, null, AttachmentPhases.Default, promptType: promptType, explicitUseCraftStub: useCraftStub));
     }
@@ -179,7 +186,12 @@ public sealed partial class PromptPipelineCoordinator
         ArgumentNullException.ThrowIfNull(run);
         ct.ThrowIfCancellationRequested();
         // The plan records the task as failed with this reason; it can be retried once an editor is linked.
-        if (RefusedWhileConnectionLost(PromptType.Task)) throw new InvalidOperationException(HostAttachPolicy.NotConnectedReason);
+        if (RefusedWithoutEditor(PromptType.Task)) throw new InvalidOperationException(NoEditorReason() ?? HostAttachPolicy.NotConnectedReason);
+        if (IsGenerating) return null;
+        // Decision 36: armed after the plan decided to start it. Not run (the plan asks why and holds) rather than
+        // clearing the selected session from under the armed change.
+        if (await HeldReasonAsync(run.InOwnSession) != null) return null;
+        // The hold check yields to the UI thread: a prompt the user started meanwhile is running now.
         if (IsGenerating) return null;
 
         var context = BeginExecution(run.Prompt, null, AttachmentPhases.Default, run, ct: ct);
@@ -192,6 +204,31 @@ public sealed partial class PromptPipelineCoordinator
         return outcome with { Status = context.Status, ErrorMessage = context.ErrorMessage };
     }
 
+    // 1 while a plan task was held by an armed change and the release is not announced yet.
+    private int _planTaskHeld;
+
+    private event Action? PlanTaskHoldReleased;
+
+    event Action? IPlanTaskExecutor.HoldReleased
+    {
+        add => PlanTaskHoldReleased += value;
+        remove => PlanTaskHoldReleased -= value;
+    }
+
+    /// <summary>
+    /// A plan task that would take the selected session over waits while a change is armed there (decision 36); one
+    /// in its own session never does. The staging state is read on the UI thread, which changes it.
+    /// </summary>
+    public async Task<string?> HeldReasonAsync(bool inOwnSession)
+    {
+        if (inOwnSession) return null;
+        // INVARIANT: marked before the read, so a disarm right after the read still announces the release.
+        Volatile.Write(ref _planTaskHeld, 1);
+        if (await _dispatcher.InvokeAsync(() => _staging.HasArmedMutations)) return PlanCoordinator.ArmedChangeHoldReason;
+        Volatile.Write(ref _planTaskHeld, 0);
+        return null;
+    }
+
     /// <summary>
     /// Re-plans with the user's notes: a Plan run whose tail carries the current plan, the pinned tasks and the notes.
     /// False when another task is already running. The answer arrives through <see cref="PlanDrafted"/> with the run.
@@ -199,7 +236,7 @@ public sealed partial class PromptPipelineCoordinator
     public async Task<bool> RunRevisionAsync(PlanRevisionRun run)
     {
         ArgumentNullException.ThrowIfNull(run);
-        if (RefusedWhileConnectionLost(PromptType.Plan)) return false;
+        if (RefusedWithoutEditor(PromptType.Plan)) return false;
         if (IsGenerating) return false;
 
         await RunContextAsync(BeginExecution(run.Goal, null, AttachmentPhases.Default, revision: run));

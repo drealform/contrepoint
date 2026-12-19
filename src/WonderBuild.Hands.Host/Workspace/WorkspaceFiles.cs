@@ -37,9 +37,16 @@ public sealed class WorkspaceFiles
     /// <summary>The absolute path, or -32603 when it is outside the workspace and not open in an editor.</summary>
     public async Task<string> RequireAllowedAsync(string rawPath, CancellationToken cancellationToken)
     {
+        // INVARIANT: no control character reaches an editor. A path is the model's to choose (a file it edits or creates),
+        // and an editor may put it into a command line: in Neovim a newline started a second Ex line ("!cmd" ran a shell
+        // command). No real file needs one.
+        if (rawPath.Any(char.IsControl))
+        {
+            throw new RpcException(RpcException.InvalidParams, "Refused: a file path contains a control character (such as a line break).");
+        }
         string fullPath = await ResolveAsync(rawPath, cancellationToken).ConfigureAwait(false);
         var workspace = await _editor.GetWorkspaceAsync(cancellationToken).ConfigureAwait(false);
-        if (IsInside(fullPath, workspace.Roots) || await _editor.IsOpenInEditorAsync(fullPath, cancellationToken).ConfigureAwait(false))
+        if (IsInsideResolved(fullPath, workspace.Roots) || await _editor.IsOpenInEditorAsync(fullPath, cancellationToken).ConfigureAwait(false))
         {
             return fullPath;
         }
@@ -92,6 +99,107 @@ public sealed class WorkspaceFiles
         return Normalize(workspace.Roots.Count > 0 ? Path.Combine(workspace.Roots[0], rawPath) : rawPath);
     }
 
+    /// <summary>
+    /// The workspace boundary: true when the file (or the nearest folder of it that exists, for a new file) lies in a
+    /// root once symbolic links and junctions are followed on both, as VS Code Hands checks it (isInsideFolder).
+    /// INVARIANT: a link inside the workspace whose target is outside it is outside: without this a link from a cloned
+    /// repository, or an <c>npm link</c>ed package, let the model read and change any file on disk. A link to a folder
+    /// inside stays inside, and a root reached through a link (macOS /var -> /private/var) holds its files. Only this
+    /// check uses the followed paths: callers keep the path as given.
+    /// </summary>
+    public static bool IsInsideResolved(string fullPath, IEnumerable<string> roots)
+    {
+        // A path whose links cannot be followed (a loop) is inside no root.
+        if (RealPath(fullPath) is not { } target) return false;
+        return roots.Any(root => IsInside(target, new[] { RealRoot(root) }));
+    }
+
+    /// <summary>A root's followed path, worked out once per root (it is asked for on every file command).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> RealRoots = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string RealRoot(string root)
+    {
+        string full = Normalize(root);
+        if (RealRoots.TryGetValue(full, out string? known)) return known;
+        string real = RealPath(full) ?? full;
+        // A folder not there yet is not remembered: once it is, it may be a link.
+        if (Directory.Exists(full)) RealRoots[full] = real;
+        return real;
+    }
+
+    /// <summary>Links followed one after another before the path counts as a loop (Linux's own limit).</summary>
+    private const int MaxLinkHops = 40;
+
+    /// <summary>
+    /// The path with every symbolic link and junction on it followed, as realpath gives it; the part that does not exist
+    /// yet is kept as given. Null for a loop of links.
+    /// </summary>
+    internal static string? RealPath(string path) => Follow(Normalize(path), 0);
+
+    private static string? Follow(string full, int hops)
+    {
+        string? root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root)) return full;
+        string[] parts = full.Substring(root!.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        string current = root;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string next = Path.Combine(current, parts[i]);
+            string? target = LinkTargetOf(next);
+            if (ReferenceEquals(target, Unresolvable)) return null;
+            if (target == null)
+            {
+                // Not a link. A missing part ends the walk: nothing below it exists, so nothing below it is a link.
+                if (!Directory.Exists(next) && !File.Exists(next)) return Path.Combine(new[] { next }.Concat(parts.Skip(i + 1)).ToArray());
+                current = next;
+                continue;
+            }
+            if (++hops > MaxLinkHops) return null;
+            // The target may itself lie under links (or be one): followed from its own root. A dangling link counts as
+            // its target too, so a new file written through it is judged where it would land.
+            string? followed = Follow(Normalize(Path.Combine(current, target)), hops);
+            if (followed == null) return null;
+            current = followed;
+        }
+        return current;
+    }
+
+    /// <summary>Where a symbolic link or junction points (relative to its folder when relative); null for anything else.</summary>
+    private static string? LinkTargetOf(string path)
+    {
+        try
+        {
+            FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+            string? target = info.LinkTarget;
+            return string.IsNullOrEmpty(target) ? null : FromNtForm(target!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // Unreadable: nothing can be opened through it either.
+            return null;
+        }
+    }
+
+    // A link target the host cannot place (a volume GUID path, a device): the path counts as inside no root.
+    internal static readonly string Unresolvable = new('?', 1);
+
+    /// <summary>
+    /// A target in NT form as a Win32 path: "\\??\C:\x" and "\\?\C:\x" become "C:\x", "\\??\UNC\server\share" becomes
+    /// "\\server\share". INVARIANT: any other NT form (Volume{guid}, a device) is <see cref="Unresolvable"/>: with its
+    /// prefix cut it would read as a relative path and be judged inside the folder of the link.
+    /// </summary>
+    internal static string FromNtForm(string target)
+    {
+        string? rest = target.StartsWith(@"\??\", StringComparison.Ordinal) || target.StartsWith(@"\\?\", StringComparison.Ordinal)
+            ? target.Substring(4)
+            : null;
+        if (rest == null) return target;
+        if (rest.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + rest.Substring(4);
+        if (rest.Length >= 2 && char.IsLetter(rest[0]) && rest[1] == ':') return rest;
+        return Unresolvable;
+    }
+
+    /// <summary>True when the path is a root or lies in one, compared as written (no link is followed).</summary>
     public static bool IsInside(string fullPath, IEnumerable<string> roots)
     {
         string target = Normalize(fullPath).TrimEnd('\\', '/');
@@ -103,10 +211,9 @@ public sealed class WorkspaceFiles
         });
     }
 
-    public static bool SamePath(string a, string b) =>
-        string.Equals(Normalize(a).TrimEnd('\\', '/'), Normalize(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+    public static bool SamePath(string a, string b) => FilePaths.SamePath(a, b);
 
-    public static string Normalize(string path) => Path.GetFullPath(path.Replace('/', Path.DirectorySeparatorChar));
+    public static string Normalize(string path) => FilePaths.Normalize(path);
 
     private static string ReadDisk(string fullPath) => File.ReadAllText(fullPath, Utf8);
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -33,6 +34,9 @@ public sealed class HandsCommands : IDisposable
     private readonly HostCapabilities _capabilities;
     private readonly EditorKeys? _keys;
     private readonly EditCommands _edits;
+
+    /// <summary>The change commands; tests shorten their waits.</summary>
+    internal EditCommands Edits => _edits;
     private readonly SymbolMap _symbolMap;
     private readonly ReferenceExcerpts _references;
     private readonly ArchCallEdges _archCallEdges;
@@ -41,7 +45,7 @@ public sealed class HandsCommands : IDisposable
     private readonly DirtyFilesWatch _dirtyFiles;
     private readonly Action<string> _log;
 
-    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null, TimeSpan? dirtyFilesDebounce = null, EditorKeys? keys = null)
+    public HandsCommands(IEditorHost editor, CoreLocator locator, HostCapabilities capabilities, Action<string>? log = null, EditQueue? editQueue = null, SettleTiming? diagnosticsSettle = null, TimeSpan? problemsPushDebounce = null, HostClock? time = null, TimeSpan? dirtyFilesDebounce = null, EditorKeys? keys = null, ReferenceExcerptTiming? referenceTiming = null)
     {
         _editor = editor;
         _keys = keys;
@@ -51,7 +55,7 @@ public sealed class HandsCommands : IDisposable
         var write = log ?? (_ => { });
         _log = write;
         _symbolMap = new SymbolMap(editor, locator, write);
-        _references = new ReferenceExcerpts(editor, write);
+        _references = new ReferenceExcerpts(editor, write, referenceTiming, outline: _symbolMap);
         _archCallEdges = new ArchCallEdges(editor, write, time);
         _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
@@ -78,9 +82,11 @@ public sealed class HandsCommands : IDisposable
 
     public void Dispose()
     {
+        StopSymbolMapWarmup();
         Tracker.Dispose();
         _problems.Dispose();
         _dirtyFiles.Dispose();
+        LanguageIndex?.Dispose();
     }
 
     /// <summary>
@@ -100,6 +106,72 @@ public sealed class HandsCommands : IDisposable
         if (_capabilities.ProblemsPush) await _problems.PushNowAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The shape of the last symbol-map request per workspace folder (its scopes and exclusions), kept for the app's life:
+    /// a background build after the editor reconnects (a window reload) outlines the same files, the scopes first.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, (IReadOnlyList<string>? Excludes, IReadOnlyList<string>? Scopes)> LastSymbolMapRequest = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly object _warmupLock = new();
+    private CancellationTokenSource? _warmup;
+
+    /// <summary>
+    /// Builds the workspace outline in the background, as a request builds it (the last request's scopes and exclusions
+    /// in this workspace, if any), so the app's first task finds it cached: what VS Code Hands' startup warm-up did, now
+    /// that the outline cache is in this host. One at a time; a symbol-map request stops it and outlines the rest itself,
+    /// the files already built from the cache. Ends with <paramref name="ct"/> (the editor session). Never throws.
+    /// </summary>
+    public Task WarmSymbolMapAsync(CancellationToken ct)
+    {
+        CancellationTokenSource cts;
+        lock (_warmupLock)
+        {
+            if (_warmup != null) return Task.CompletedTask;
+            cts = _warmup = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        }
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var workspace = await _editor.GetWorkspaceAsync(cts.Token).ConfigureAwait(false);
+                if (workspace.Roots.Count == 0) return;
+                LastSymbolMapRequest.TryGetValue(workspace.Roots[0], out var last);
+                _log("Building the workspace outline in the background.");
+                await _symbolMap.BuildAsync(SymbolMap.DefaultMaxFiles, last.Excludes, last.Scopes, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                _log("Background outline build stopped (a request took over, or the editor left).");
+            }
+            catch (Exception ex)
+            {
+                _log($"Background outline build failed: {ex.Message}");
+            }
+            finally
+            {
+                lock (_warmupLock)
+                {
+                    if (ReferenceEquals(_warmup, cts)) _warmup = null;
+                }
+                cts.Dispose();
+            }
+        });
+    }
+
+    private void StopSymbolMapWarmup()
+    {
+        CancellationTokenSource? running;
+        lock (_warmupLock) running = _warmup;
+        try
+        {
+            running?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It finished meanwhile.
+        }
+    }
+
     public CommandRouter CreateRouter()
     {
         var router = CreateWorkspaceRouter();
@@ -113,6 +185,7 @@ public sealed class HandsCommands : IDisposable
                 return await reveal.RevealAsync(deadline, ct).ConfigureAwait(false);
             });
         }
+        if (_editor is IEditorWindowActivation activation) WindowActivationCommands.Register(router, activation);
         if (ReloadWindow is { } reload)
         {
             router.Register("window/reload", async (p, ct) => await reload(p.OptionalBool("discardUnsaved"), ct).ConfigureAwait(false));
@@ -161,6 +234,18 @@ public sealed class HandsCommands : IDisposable
     /// <summary>Told the agent-harness file that stands in as workspace knowledge (the editor may tell the user once).</summary>
     public Action<string>? HarnessKnowledgeUsed { get; set; }
 
+    /// <summary>
+    /// Knowledge files from the root of the repository the workspace folder is part of, when the user opted in
+    /// (<see cref="RepositoryContext"/>); sent after the folder's own.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<KnowledgeFile>>>? RepositoryKnowledge { get; set; }
+
+    /// <summary>
+    /// The language-index check (<see cref="LanguageIndexWatch"/>): a reference lookup that leaves symbols unresolved asks
+    /// it to check again, and its answer carries the last status while projects are not loaded. Disposed with this.
+    /// </summary>
+    public LanguageIndexWatch? LanguageIndex { get; set; }
+
     /// <summary>Extra knowledge files from the editor's settings (VS Code's wb.knowledgeFiles), relative to the workspace.</summary>
     public Func<IReadOnlyList<string>>? KnowledgeFiles { get; set; }
 
@@ -170,18 +255,18 @@ public sealed class HandsCommands : IDisposable
     /// </summary>
     public Func<bool, CancellationToken, Task<object>>? ReloadWindow { get; set; }
 
-    // The reference-rules notice is logged once per editor connection, not on every symbol map.
-    private int _referenceRulesNoted;
-
     private async Task<object?> GetSymbolMapAsync(RpcParams p, CancellationToken ct)
     {
         int maxFiles = p.Get("maxFiles") is { ValueKind: JsonValueKind.Number } m && m.TryGetInt32(out int n) && n > 0 ? n : SymbolMap.DefaultMaxFiles;
-        if (p.Get("activeReferenceRuleIds") is { ValueKind: JsonValueKind.Array } rules && rules.GetArrayLength() > 0
-            && Interlocked.Exchange(ref _referenceRulesNoted, 1) == 0)
-        {
-            _log("Reference rules (.contrepoint/references.json) are not applied by this Hands yet; outlines carry no reference hints.");
-        }
-        return await Task.Run(() => _symbolMap.BuildAsync(maxFiles, Strings(p, "customExcludes"), Strings(p, "scopePatterns"), ct), ct).ConfigureAwait(false);
+        // No maxListedFilesPerFolder (an older app, or not a positive number): the file-kind table's limit.
+        int? foldOver = p.Get("maxListedFilesPerFolder") is { ValueKind: JsonValueKind.Number } f && f.TryGetInt32(out int fold) && fold > 0 ? fold : null;
+        // The request takes over from a background build: what that built is reused from the cache.
+        StopSymbolMapWarmup();
+        var excludes = Strings(p, "customExcludes");
+        var scopes = Strings(p, "scopePatterns");
+        if ((await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false)).Roots is { Count: > 0 } roots) LastSymbolMapRequest[roots[0]] = (excludes, scopes);
+        // No activeReferenceRuleIds (or none): every rule of .contrepoint/references.json applies, as in VS Code Hands.
+        return await Task.Run(() => _symbolMap.BuildAsync(maxFiles, excludes, scopes, Strings(p, "activeReferenceRuleIds"), foldOver, ct), ct).ConfigureAwait(false);
     }
 
     private async Task<object?> FindReferenceExcerptsAsync(RpcParams p, CancellationToken ct)
@@ -189,7 +274,12 @@ public sealed class HandsCommands : IDisposable
         var symbols = p.RequireStringArray("symbols");
         int contextLines = RequireInt(p, "contextLines");
         int maxPerSymbol = RequireInt(p, "maxPerSymbol");
-        return await _references.FindAsync(symbols, contextLines, maxPerSymbol, ct).ConfigureAwait(false);
+        var found = await _references.FindAsync(symbols, contextLines, maxPerSymbol, ct).ConfigureAwait(false);
+        // A symbol the index does not know, or did not answer for in time, may mean projects stopped loading or are still
+        // loading: the status the answer carries is checked again.
+        if (LanguageIndex is not { } index) return found;
+        if (found.UnresolvedSymbols.Count > 0 || found.NotCheckedSymbols is { Count: > 0 }) index.RecheckSoon();
+        return index.Incomplete is { } incomplete ? found with { LanguageIndex = incomplete } : found;
     }
 
     private async Task<object?> GetSymbolCallEdgesAsync(RpcParams p, CancellationToken ct)
@@ -225,7 +315,8 @@ public sealed class HandsCommands : IDisposable
     private async Task<object?> GetKnowledgeAsync(RpcParams p, CancellationToken ct)
     {
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
-        var files = WorkspaceKnowledge.Read(workspace.Roots.FirstOrDefault(), _log, HarnessKnowledgeUsed, KnowledgeFiles?.Invoke());
+        IEnumerable<KnowledgeFile> files = WorkspaceKnowledge.Read(workspace.Roots.FirstOrDefault(), _log, HarnessKnowledgeUsed, KnowledgeFiles?.Invoke());
+        if (RepositoryKnowledge is { } repository) files = files.Concat(await repository(ct).ConfigureAwait(false));
         return new { files = files.Select(f => new { relativePath = f.RelativePath, content = f.Content }) };
     }
 
@@ -399,17 +490,8 @@ public sealed class HandsCommands : IDisposable
     {
         try
         {
-            var result = _locator.Call("locator/locateAndPlan", new
-            {
-                document = CoreLocator.Wire(document),
-                symbols = Array.Empty<object>(),
-                payload = new { mutationId = "peek", filePath = path, action, targetSymbol = symbol, anchor = anchor ?? "" },
-                mode = "arm",
-            });
-            var plan = result.GetProperty("plan");
-            return plan.GetProperty("ok").GetBoolean() && plan.TryGetProperty("locatedRange", out var range) && range.ValueKind == JsonValueKind.Object
-                ? CoreLocator.ReadRange(range)
-                : null;
+            var result = _locator.LocateAndPlan(document, null, new Core.LocateMutationPayload("peek", path, action, TargetSymbol: symbol, Anchor: anchor ?? ""), Core.PlanMode.Arm);
+            return result.Plan is Core.EditPlan plan ? CoreLocator.ToTextRange(plan.LocatedRange) : null;
         }
         catch (RpcException)
         {

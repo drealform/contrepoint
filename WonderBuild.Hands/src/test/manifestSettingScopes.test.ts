@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { USER_ONLY_SETTING_KEYS } from '../utils/legacySettings';
+import { USER_ONLY_SETTING_KEYS } from '../utils/settings';
 
 // out/test → the extension folder.
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {

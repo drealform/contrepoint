@@ -15,6 +15,8 @@ public sealed class CurrentUserPipeTests
     private static string NewName() => "wbt-cu-" + Guid.NewGuid().ToString("N")[..12];
 
     [Fact]
+    // Windows-only calls inside the lambdas below: the early return does not reach into them for the analyzer.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void Only_this_user_and_system_have_access()
     {
         if (!OperatingSystem.IsWindows()) return;
