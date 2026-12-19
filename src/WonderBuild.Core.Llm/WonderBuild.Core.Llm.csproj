@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Anthropic" Version="13.20.0" />
+    <PackageReference Include="Anthropic" Version="13.23.0" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
     <!-- Brings OpenAI at the version it was built against: a newer OpenAI can break it (2.15.0 did). -->
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
