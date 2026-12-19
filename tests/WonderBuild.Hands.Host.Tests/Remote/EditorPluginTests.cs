@@ -895,10 +895,16 @@ public sealed class EditorPluginTests : IAsyncDisposable
                 Assert.Subset(allowed, sids);
             }
 
-            // A reader that does not share delete (Neovim's io.open) holds the rename up for a moment only.
+            // A reader that does not share delete (Neovim's io.open) holds the rename up for a moment only. The write is
+            // tried again once, as the app tries again in the background: on a CI runner something else (an antivirus
+            // scan of the new file, say) can hold it past the write's own second of retries (2026-12-19, Windows runner).
             using (var reading = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                var writing = Task.Run(() => EditorPipeToken.Write(file));
+                var writing = Task.Run(() =>
+                {
+                    try { return EditorPipeToken.Write(file); }
+                    catch (IOException) { Thread.Sleep(1000); return EditorPipeToken.Write(file); }
+                });
                 await Task.Delay(200);
                 reading.Dispose();
                 Assert.Equal(await writing.WaitAsync(TimeSpan.FromSeconds(5)), EditorPipeToken.Read(file));

@@ -332,7 +332,8 @@ public sealed class EditorSession
                 return null;
             }
         }
-        if (Path.IsPathRooted(setting) || setting.Contains(':'))
+        // A leading backslash too: a UNC path (\\server\share) is not rooted for .NET on Linux and macOS.
+        if (Path.IsPathRooted(setting) || setting.Contains(':') || setting.StartsWith('\\'))
         {
             log($"The editor's defaultSolution '{setting}' is not a path of the {paths} editor; ignored.");
             return null;

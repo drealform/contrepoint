@@ -306,7 +306,9 @@ public sealed class ReferenceExcerptsTests : IDisposable
     [Fact]
     public async Task Three_stale_declarations_share_one_budget_and_none_is_lost()
     {
-        var timing = Settled with { StaleMaxWait = TimeSpan.FromMilliseconds(500), StaleFirstPause = TimeSpan.FromMilliseconds(10), StaleMaxPause = TimeSpan.FromMilliseconds(20) };
+        // A 2 s budget: one per symbol would take 6 s, so a slow runner's file reads (3 s on a Windows runner with a 500 ms
+        // budget, 2026-12-19) still leave the two apart.
+        var timing = Settled with { StaleMaxWait = TimeSpan.FromSeconds(2), StaleFirstPause = TimeSpan.FromMilliseconds(10), StaleMaxPause = TimeSpan.FromMilliseconds(20) };
         string old = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
         string moved = _editor.Write("src/Core/Ipc/IpcModels.cs",
             "public class A\n{\n    public void GetExcerpts() { }\n}\npublic class B\n{\n    public void GetExcerpts() { }\n}\npublic class C\n{\n    public void GetExcerpts() { }\n}\n");
@@ -322,8 +324,8 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var watch = Stopwatch.StartNew();
         var result = await Excerpts(timing).FindAsync(new[] { "A.GetExcerpts", "B.GetExcerpts", "C.GetExcerpts" }, 0, 5, default);
 
-        // One budget per symbol would take three (1.5 s); the margin up to that bound is for a slow machine.
-        Assert.True(watch.ElapsedMilliseconds < 3 * 500, $"the three lookups shared one 500 ms budget (took {watch.ElapsedMilliseconds} ms)");
+        // One budget per symbol would take three (6 s); the margin up to that bound is for a slow machine.
+        Assert.True(watch.ElapsedMilliseconds < 3 * 2000, $"the three lookups shared one 2 s budget (took {watch.ElapsedMilliseconds} ms)");
         Assert.Empty(result.UnresolvedSymbols);
         Assert.Equal(new[] { ("A.GetExcerpts", 12), ("B.GetExcerpts", 14), ("C.GetExcerpts", 31) },
             result.Excerpts.Select(e => (e.Symbol, e.StartLine)));
