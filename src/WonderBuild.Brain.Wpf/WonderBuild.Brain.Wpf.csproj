@@ -11,7 +11,7 @@
     <RootNamespace>WonderBuild.Brain.Wpf</RootNamespace>
     <Product>Contrepoint</Product>
     <AssemblyTitle>Contrepoint</AssemblyTitle>
-    <ApplicationIcon>..\Assets\wb.ico</ApplicationIcon>
+    <ApplicationIcon>..\Assets\WB.ico</ApplicationIcon>
     <!-- The small (framework-dependent) build runs on the .NET it targets when installed, else on the lowest newer
          runtime. No effect when that .NET is present or the runtime is bundled. -->
     <RollForward>Major</RollForward>
@@ -53,7 +53,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="..\Assets\wb.ico">
+    <Resource Include="..\Assets\WB.ico">
       <Link>Assets\wb.ico</Link>
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>

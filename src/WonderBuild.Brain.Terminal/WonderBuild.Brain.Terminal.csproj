@@ -10,7 +10,7 @@
     <RootNamespace>WonderBuild.Brain.Terminal</RootNamespace>
     <Product>Contrepoint</Product>
     <AssemblyTitle>Contrepoint</AssemblyTitle>
-    <ApplicationIcon>..\Assets\wb.ico</ApplicationIcon>
+    <ApplicationIcon>..\Assets\WB.ico</ApplicationIcon>
     <!-- Beside the small WPF build it runs on the .NET that build needs, or a later one. -->
     <RollForward>Major</RollForward>
     <!-- The compiler messages in other languages would be a tenth of the published program. -->

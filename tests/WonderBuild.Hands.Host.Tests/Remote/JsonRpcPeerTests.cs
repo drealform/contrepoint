@@ -7,33 +7,6 @@ namespace WonderBuild.Hands.Host.Tests.Remote;
 public sealed class JsonRpcPeerTests
 {
     /// <summary>
-    /// Seen live: a connection that closed during the handshake left the hello request failed by Close() after nobody
-    /// awaited it any more, and the app logged an unobserved task exception.
-    /// </summary>
-    [Fact]
-    public async Task A_request_on_a_connection_that_drops_leaves_no_unobserved_exception()
-    {
-        int unobserved = 0;
-        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
-        {
-            if (e.Exception.InnerExceptions.Any(x => x is IOException)) Interlocked.Increment(ref unobserved);
-        };
-        TaskScheduler.UnobservedTaskException += handler;
-        try
-        {
-            for (int i = 0; i < 5; i++) await FailOneRequestAsync();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            Assert.Equal(0, Volatile.Read(ref unobserved));
-        }
-        finally
-        {
-            TaskScheduler.UnobservedTaskException -= handler;
-        }
-    }
-
-    /// <summary>
     /// A side that stops reading used to hold the write lock for good: every later write, and every request (its timeout
     /// starts after the write), hung with it.
     /// </summary>
@@ -211,6 +184,51 @@ public sealed class JsonRpcPeerTests
 
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
             Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+}
+
+/// <summary>
+/// .NET reports unobserved task exceptions for the whole process, so this test runs after the others, alone: beside them
+/// it counted theirs and failed now and then in CI.
+/// </summary>
+[Collection(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class JsonRpcPeerUnobservedTests
+{
+    public const string Name = "UnobservedTaskExceptions";
+
+    /// <summary>
+    /// Seen live: a connection that closed during the handshake left the hello request failed by Close() after nobody
+    /// awaited it any more, and the app logged an unobserved task exception.
+    /// </summary>
+    [Fact]
+    public async Task A_request_on_a_connection_that_drops_leaves_no_unobserved_exception()
+    {
+        // What earlier tests left behind is reported before the handler listens.
+        CollectGarbage();
+        var unobserved = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.InnerExceptions.Any(x => x is IOException)) unobserved.Enqueue(e.Exception);
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            for (int i = 0; i < 5; i++) await FailOneRequestAsync();
+            CollectGarbage();
+            Assert.True(unobserved.IsEmpty, string.Join(Environment.NewLine, unobserved));
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+    }
+
+    private static void CollectGarbage()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
     }
 
     private static async Task FailOneRequestAsync()
