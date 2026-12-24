@@ -20,9 +20,10 @@ namespace WonderBuild.Core.Orchestration.Tests.Pipelines;
 /// </summary>
 public sealed class QuestionContextDiscoveryTests : IDisposable
 {
-    private const string Root = "C:/Workspace";
-    private const string Alpha = Root + "/Src/AlphaService.cs";
-    private const string Beta = Root + "/Src/BetaRepository.cs";
+    // A path of this system: the outline walks up its folders to find the project.
+    private static readonly string Root = OperatingSystem.IsWindows() ? "C:/Workspace" : "/Workspace";
+    private static readonly string Alpha = Root + "/Src/AlphaService.cs";
+    private static readonly string Beta = Root + "/Src/BetaRepository.cs";
     private const string AskScopeMarker = "Workspace file discovery for a question.";
     private const string TaskScopeMarker = "select every file the change must read";
 
@@ -438,7 +439,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     [InlineData("plan")] // on top of the plan's own files
     public async Task A_document_the_knowledge_names_is_loaded_as_rules_when_the_model_picks_it(string mode)
     {
-        const string billing = Root + "/docs/billing.md";
+        string billing = Root + "/docs/billing.md";
         const string knowledge = "[File: CONTREPOINT.md]\n```\n- docs/billing.md — read for invoice rules\n```";
         var client = new ScriptedClient("{\"intent\":\"x\",\"required_files\":[\"docs/billing.md\",\"CONTREPOINT.md\",\"" + Beta + "\"]}");
         var peripheral = Peripheral(new WorkspaceSymbolMapPayload(
@@ -673,7 +674,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
     private static WorkspaceSymbolMapPayload EmptyMap(int? matchedFileCount) =>
         new(Array.Empty<FileSymbolOutline>(), Root, MatchedFileCount: matchedFileCount);
 
-    private const string Readme = Root + "/Docs/readme.md";
+    private static readonly string Readme = Root + "/Docs/readme.md";
 
     private static WorkspaceSymbolMapPayload ListedOnlyMap() => EmptyMap(0) with { ListedFiles = new[] { Readme } };
 

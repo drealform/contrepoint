@@ -155,9 +155,15 @@ public sealed class EditorSessionTests : IAsyncDisposable
         string b = _editor.Write("b.txt", "b\n");
         _editor.NoSourceFiles.UnionWith(new[] { a, b });
 
-        var took = await TimeDiagnosticsAsync(remote, a, b);
+        // The usual wait would never end here, so an answer at all means the short one was taken, however slow the
+        // machine. The limit only ends a test that would hang.
+        var never = new SettleTiming(TimeSpan.FromHours(1), TimeSpan.FromHours(1), TimeSpan.FromHours(1));
+        using var problems = new Problems(remote, (_, _) => { }, never);
+        using var hang = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await problems.GetDiagnosticsAsync(new[] { a, b }, hang.Token);
 
-        Assert.InRange(took, Problems.NoSourceSettle.Minimum - TimeSpan.FromMilliseconds(20), SlowSettle.Minimum - TimeSpan.FromMilliseconds(300));
+        Assert.True(clock.Elapsed >= Problems.NoSourceSettle.Minimum - TimeSpan.FromMilliseconds(20), $"waited only {clock.Elapsed}");
     }
 
     [Fact]
