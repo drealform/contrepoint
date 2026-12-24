@@ -164,6 +164,23 @@ public sealed class WorkspaceFiles
         return current;
     }
 
+    /// <summary>
+    /// Whether a folder is a symbolic link or junction. The walks outside git skip these, as git's own list does: one to a
+    /// parent folder loops, and one to an outside folder leaves the workspace. A cloud folder (OneDrive) is no link.
+    /// </summary>
+    internal static bool IsLinkedFolder(string folder)
+    {
+        try
+        {
+            // The attribute first: asking every folder for a target would open each of them.
+            return (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 && LinkTargetOf(folder) != null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Where a symbolic link or junction points (relative to its folder when relative); null for anything else.</summary>
     private static string? LinkTargetOf(string path)
     {
@@ -269,7 +286,7 @@ public sealed class WorkspaceFiles
             Array.Sort(folders, StringComparer.OrdinalIgnoreCase);
             for (int i = folders.Length - 1; i >= 0; i--)
             {
-                if (!SkippedFolders.Contains(Path.GetFileName(folders[i]))) pending.Push(folders[i]);
+                if (!SkippedFolders.Contains(Path.GetFileName(folders[i])) && !IsLinkedFolder(folders[i])) pending.Push(folders[i]);
             }
         }
     }

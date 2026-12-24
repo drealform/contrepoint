@@ -11,7 +11,7 @@ namespace WonderBuild.Brain.Godot.Views;
 /// <summary>View-model change handlers and population of the Profiles and About tabs.</summary>
 public partial class SettingsModalViewNode : Control
 {
-    /// <summary>Shows why Save could not keep an API key (SettingsViewModel.SaveError); the modal stays open.</summary>
+    /// <summary>Shows what Save could not store (an API key, exclusions and scopes: SettingsViewModel.SaveError); the modal stays open.</summary>
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(SettingsViewModel.SaveError)) return;
@@ -53,6 +53,9 @@ public partial class SettingsModalViewNode : Control
             case nameof(WorkspaceSettingsSectionViewModel.HasUsageGapChoice):
                 if (_viewModel != null && IsInsideTree()) PopulateRepositoryChoice(_viewModel.WorkspaceSection);
                 break;
+            case nameof(WorkspaceSettingsSectionViewModel.KnowledgeFiles):
+                if (_viewModel != null && IsInsideTree()) PopulateKnowledgeFiles(_viewModel.WorkspaceSection);
+                break;
             case nameof(WorkspaceSettingsSectionViewModel.AstTokenEstimateText):
                 if (_viewModel != null) _astTokenEstimateLabel.Text = _viewModel.WorkspaceSection.AstTokenEstimateText;
                 break;
@@ -77,6 +80,7 @@ public partial class SettingsModalViewNode : Control
             ClearDynamicSectionSubscriptions();
             RenderDynamicSectionProperties(_generalStack, _viewModel.GeneralSection.SectionTitle, _viewModel.GeneralSection.PropertyItems);
             _generalStack.AddChild(CreatePropertyCard(_viewModel.GeneralSection.GlobalFontSizeSetting));
+            if (_viewModel.HistorySection is { } history) _generalStack.AddChild(CreateHistoryCard(history));
             RenderDynamicSectionProperties(_pipelineStack, null, _viewModel.PipelineSection.PropertyItems);
             _pipelineStack.AddChild(CreatePromptsCard(_viewModel.PromptsSection));
             RenderDynamicSectionProperties(_audioStack, null, _viewModel.AudioSection.PropertyItems);
@@ -300,6 +304,11 @@ public partial class SettingsModalViewNode : Control
         BindAboutDocumentLink(_aboutManualLink, about.OpenManual);
         BindAboutDocumentLink(_aboutReferenceLink, about.OpenReference);
 
+        _tabs.SetTabHidden(_whatsNewPage.GetIndex(), !about.HasWhatsNew);
+        _whatsNewTitle.Text = about.WhatsNewTitle;
+        _whatsNewText.Text = about.WhatsNewText;
+        BindAboutDocumentLink(_changelogLink, about.OpenChangelog);
+
         _aboutLibrariesStack.AddChild(CreateLibraryCard(GodotEngineLibrary(), about));
         for (int i = 0; i < about.Libraries.Count; i++)
         {
@@ -307,7 +316,7 @@ public partial class SettingsModalViewNode : Control
         }
     }
 
-    /// <summary>A link to a document shipped in Docs\ (manifesto, manual, reference); unbound again with the library cards.</summary>
+    /// <summary>A link to a document shipped in Docs\ (manifesto, manual, reference, changelog); unbound again with the library cards.</summary>
     private void BindAboutDocumentLink(LinkButton link, Action open)
     {
         Color accent = GodotStyleFactory.ParseHex(_palette.PrimaryAccentHex);

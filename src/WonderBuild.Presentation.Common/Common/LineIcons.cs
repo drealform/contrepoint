@@ -36,6 +36,18 @@ public static class LineIcons
         "M5.5,13.5 L10.5,13.5 M3.4,4.3 L12.6,4.3 " +
         "M6.5,4.3 L6.5,13.5 M8,4.3 L8,13.5 M9.5,4.3 L9.5,13.5";
 
+    /// <summary>Pause reading: two bars.</summary>
+    public const string Pause = "M5.5,3 L5.5,13 M10.5,3 L10.5,13";
+
+    /// <summary>Resume reading: a triangle pointing right.</summary>
+    public const string Play = "M5,2.8 L12.5,8 L5,13.2 Z";
+
+    /// <summary>Stop reading: a square.</summary>
+    public const string Stop = "M4,4 L12,4 L12,12 L4,12 Z";
+
+    /// <summary>Collapse the reading pill: a chevron pointing left.</summary>
+    public const string ChevronLeft = "M10,3 L5,8 L10,13";
+
     /// <summary>Copy: two folio leaves, the copy lying over the original.</summary>
     public const string Folios =
         "M5.2,4.8 L5.2,1.8 L11.2,1.8 L13.2,3.8 L13.2,11.2 L10.8,11.2 M11.2,1.8 L11.2,3.8 L13.2,3.8 " +

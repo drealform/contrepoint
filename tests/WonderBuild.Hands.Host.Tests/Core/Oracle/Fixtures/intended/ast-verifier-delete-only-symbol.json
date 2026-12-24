@@ -1,8 +1,0 @@
-{
-  "reason": "TypeScript rejected a DeleteSymbol of a file's only symbol (here its file-scoped namespace with its class) as a collapsed symbol tree; C# accepts an empty tree when the deleted target held every symbol.",
-  "test": "CoreFixesTests.Deleting_the_files_only_symbol_with_its_members_is_no_collapse",
-  "cases": [
-    { "area": "edit", "index": 2484 },
-    { "area": "edit", "index": 2485 }
-  ]
-}

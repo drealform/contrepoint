@@ -40,7 +40,7 @@ public sealed partial class PipelineSettingsSectionViewModel : AutoSettingsSecti
     [GenProp]
     private bool _limitFileInventoryToScope = true;
 
-    [SettingProperty("Start the next plan task before the previous one is applied", Description = "On: a task starts as soon as the tasks it needs have generated their changes, and gets those changes in its prompt. Off: a task waits until the tasks it needs are applied.", Order = 6)]
+    [SettingProperty("Start the next plan task before the previous one is applied", Description = "On: a task starts as soon as the tasks it depends on have generated their changes, and gets those changes in its prompt. Off: a task waits until the tasks it depends on are applied.", Order = 6)]
     [GenProp]
     private bool _startPlanTasksBeforeApply = true;
 

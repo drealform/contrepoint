@@ -493,13 +493,11 @@ public sealed partial class SystemHealthViewModel : ViewModelBase, IDisposable
     public async Task PingIpcAsync(CancellationToken ct = default)
     {
         if (_disposed || ct.IsCancellationRequested) return;
+        // Without a linked editor there is nothing to dial: editors since 1.0.3 connect to the app's editor pipe, and the
+        // old Hands pipe only answers 1.0.2 extensions (a 2.5 s wait for nothing). The snapshot shows the state as it is.
         if (_peripheralSync.IsConnected)
         {
             await _peripheralSync.RefreshWorkspaceInfoAsync(ct);
-        }
-        else
-        {
-            await _peripheralSync.StartAsync(ct: ct);
         }
         await _dispatcher.InvokeAsync(() =>
         {

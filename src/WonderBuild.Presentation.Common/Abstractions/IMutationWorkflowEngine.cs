@@ -18,6 +18,9 @@ public interface IMutationWorkflowEngine
     /// <summary>A locate is in the editor: its change is about to be the armed one, but is not yet.</summary>
     bool IsArming => false;
 
+    /// <summary>A direct apply is in the editor and its outcome is not recorded yet; false again before that outcome is announced.</summary>
+    bool IsApplying => false;
+
     /// <summary>
     /// Ordered list of all staged mutations in the active task/plan.
     /// </summary>
@@ -88,6 +91,12 @@ public interface IMutationWorkflowEngine
     /// Loads a set of mutations into the workflow engine from a materialized plan.
     /// </summary>
     void InitializeChangeSet(IEnumerable<MutationItemState> items);
+
+    /// <summary>
+    /// Another run takes the engine over: the outcome of a direct apply still in the editor, or unconfirmed, is no longer
+    /// written here. Change ids recur across runs, so the new run's change of the same id would get it.
+    /// </summary>
+    void ForgetApplies() { }
 
     /// <summary>
     /// Processes incoming passive status/disarm events from the IDE peripheral.

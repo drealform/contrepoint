@@ -13,7 +13,7 @@ public sealed class HandsBridgeClientReferenceExcerptsTests
     [Fact]
     public async Task AnEditorWithoutTheRequest_IsNotSupported_NotAFailure()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, id) =>
             "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}");
         await using var client = new HandsBridgeClient(pipe);
@@ -25,7 +25,7 @@ public sealed class HandsBridgeClientReferenceExcerptsTests
     [Fact]
     public async Task AnErrorAnswer_IsAFailure()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (_, id) =>
             "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"reference provider crashed\"}}");
         await using var client = new HandsBridgeClient(pipe);

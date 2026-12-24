@@ -22,4 +22,10 @@ public interface IWorkspaceProblemsSource
 
     /// <summary>Raised on the IPC thread when the editor reports a new check, and with null on a disconnect.</summary>
     event Action<LanguageIndexStatusPayload?>? LanguageIndexChanged;
+
+    /// <summary>The editor side stopped looking usages up: they kept running out of time. False again after a disconnect.</summary>
+    bool UsagesOff { get; }
+
+    /// <summary>Raised on the IPC thread when <see cref="UsagesOff"/> changes.</summary>
+    event Action<bool>? UsagesOffChanged;
 }

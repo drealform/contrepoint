@@ -9,7 +9,7 @@ public sealed class PromptVersionCheckTests : IDisposable
 {
     private const string RoleOld = "ROLE: Plan design.";
     private const string RoleNew = "ROLE: Plan design, shipped in a newer version.";
-    private const string RulesOld = "Break the user's goal into a plan of small tasks; write no code. Files shown in full are the design to fit, not code to change.";
+    private const string RulesOld = "Break the user's goal into a plan of small tasks; write no code. The key files' outlines, and any file shown in full, are the design to fit, not code to change.";
     private const string QuickOld = "MODE: QUICK.";
 
     private static readonly DateTime Now = new(2026, 11, 18, 10, 0, 0);

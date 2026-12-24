@@ -19,7 +19,7 @@ ROLE: Plan design.
 MODE: QUICK. Keep 'notes' and titles short; in 'risks' report ONLY Major or Critical severity, except Alternative and Clarification risks. Brevity never means fewer needed tasks.
 
 [----- plan.rules -----]
-Break the user's goal into a plan of small tasks; write no code. Files shown in full are the design to fit, not code to change.
+Break the user's goal into a plan of small tasks; write no code. The key files' outlines, and any file shown in full, are the design to fit, not code to change.
 RULES:
 1. VERTICAL SLICES: each task delivers one working step that builds on its own, a feature end to end rather than a layer. Size tasks like the phases you would split a medium feature into: each one a meaningful step. Usually 1-3 files, at most {max_files_per_task}; split anything larger.
 2. ORDER: list tasks in run order; new ids are t1, t2, ... 'needs' never lists later tasks.
@@ -34,7 +34,8 @@ RULES:
 
 [----- plan.discovery.scope -----]
 ROLE: Workspace file discovery for a plan.
-From the outline above, select the few files whose design the plan must fit: the main state holder or service the goal changes, and one existing example of the pattern it extends. Usually 1 to 3, never more than 4; prefer none over loosely related ones. The plan is drawn on the whole outline plus these files, so skip files the outline already explains. Leave 'usage_symbols' empty unless the goal renames, removes or changes the signature of an existing member.
+From the outline above, select the few files whose design the plan must fit: the main state holder or service the goal changes, and one existing example of the pattern it extends. Usually 1 to 3, never more than 4; prefer none over loosely related ones. The plan is drawn on the whole outline plus the signatures of these files' members, never their code, so skip files whose names in the outline say enough. Leave 'usage_symbols' empty.
+Documents the workspace knowledge names (a path with when to use it) can be selected too, on top of those files: select one only when its description fits the goal.
 
 [----- plan.craft -----]
 CRAFT RADAR: Prefix 'title' with '[Craft] ' on at most 2 tasks, and only where the core is a self-contained algorithm or domain rule (~10-50 lines of non-trivial logic behind a clear input/output boundary), never a helper, mapper, I/O, UI or glue. Still write that task's 'prompt' for a full implementation: whether its core is left to the developer is decided when it runs.

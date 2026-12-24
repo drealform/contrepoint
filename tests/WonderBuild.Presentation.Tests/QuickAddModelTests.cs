@@ -208,6 +208,7 @@ public sealed class QuickAddModelTests : IDisposable
         Assert.Equal("ChatGPT", _manager.Current.ActiveProfileName);
         Assert.Equal("openai-key", _manager.GetStoredProfileApiKey("ChatGPT"));
         Assert.Null(firstStart.KeyError);
+        Assert.Equal("ChatGPT", firstStart.AddedProfileName);
         Assert.NotNull(factory.Current);
 
         // Saved to the file, without the key.

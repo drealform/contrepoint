@@ -110,6 +110,20 @@ public interface IEditorCloseDocument
     Task<CloseDocumentOutcome> CloseDocumentIfUnmodifiedAsync(string filePath, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// An editor that can show a file and a place in it while the app keeps the keyboard, when the app runs in a terminal of
+/// that editor. A direct apply uses it: the next key belongs to the app, not to the code. Arming does not (the user
+/// pastes in the code), so it goes through <see cref="IEditorHost.ShowDocumentAsync"/>.
+/// </summary>
+public interface IEditorKeepFocus
+{
+    /// <summary><see cref="IEditorHost.ShowDocumentAsync"/>, with the keyboard left in the app's terminal.</summary>
+    Task<OpenDocument> ShowDocumentKeepingFocusAsync(string filePath, CancellationToken cancellationToken);
+
+    /// <summary><see cref="IEditorHost.SelectAsync"/>, with the keyboard left in the app's terminal.</summary>
+    Task SelectKeepingFocusAsync(string filePath, TextRange range, CancellationToken cancellationToken);
+}
+
 /// <summary>What <see cref="IEditorCloseDocument.CloseDocumentIfUnmodifiedAsync"/> did.</summary>
 public enum CloseDocumentOutcome
 {

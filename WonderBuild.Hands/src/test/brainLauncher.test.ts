@@ -161,6 +161,21 @@ describe('resolveBrainLaunch Godot host', () => {
     assert.equal(usesUserSetApp(with_({ appExecutablePath: '  ' }), 'win32'), false);
   });
 
+  it('starts the terminal beside the app set by path, else the repo build, on every system', () => {
+    const name = process.platform === 'win32' ? 'Contrepoint.Terminal.exe' : 'Contrepoint.Terminal';
+    assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'terminal' }, { GODOT: editor })), null);
+
+    const built = path.join(root, 'src', 'WonderBuild.Brain.Terminal', 'bin', 'Debug', name);
+    const beside = path.join(root, 'own', name);
+    for (const file of [built, beside]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '');
+    }
+    assert.deepEqual(resolveBrainLaunch(context(), noop, source({ appKind: 'terminal' })), { host: 'terminal', exe: built, args: [], cwd: path.dirname(built) });
+    const app = path.join(root, 'own', 'Contrepoint.Wpf.exe');
+    assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'terminal', appExecutablePath: app }))?.exe, beside);
+  });
+
   it('finds nothing without an editor or an export', () => {
     assert.equal(resolveBrainLaunch(context(), noop, source({ appKind: 'godot' })), null);
   });

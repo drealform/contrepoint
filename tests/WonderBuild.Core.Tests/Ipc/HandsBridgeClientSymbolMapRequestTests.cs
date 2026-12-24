@@ -11,7 +11,7 @@ public sealed class HandsBridgeClientSymbolMapRequestTests
     [Fact]
     public async Task The_fold_limit_is_sent_and_absent_when_not_set()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var received = new List<JsonElement>();
         _ = ServeAsync(pipe, received);
         await using var client = new HandsBridgeClient(pipe);

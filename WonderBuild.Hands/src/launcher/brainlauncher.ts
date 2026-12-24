@@ -4,10 +4,12 @@ import * as fs from 'fs';
 import { ChildProcess, spawn } from 'child_process';
 import { BrainScope, brainScopeArgs, resolveBrainScope } from '../ipc/brainScope';
 import { InspectableConfiguration, readSetting } from '../utils/settings';
-import { downloadedProgram, markStartedProgramUsed, offerAppDownload } from './appDownload';
-import { currentPlatform, findProgram } from './appRelease';
+import { downloadedProgram, offerAppDownload } from './appDownload';
+import { AppHost, currentPlatform, findProgram, terminalName } from './appRelease';
 
 let brainProcess: ChildProcess | null = null;
+/** The VS Code terminal the terminal front end runs in, while it is open. */
+let brainTerminal: vscode.Terminal | null = null;
 let brainEverConnected = false;
 
 export function markBrainConnected(): void {
@@ -39,7 +41,7 @@ export const GRACEFUL_CLOSE_TIMEOUT_MS = 5000;
  */
 export async function waitForGracefulClose(isConnected: () => boolean, timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
-    while (isConnected() || (brainProcess !== null && isProcessAlive(brainProcess.pid))) {
+    while (isConnected() || brainTerminal !== null || (brainProcess !== null && isProcessAlive(brainProcess.pid))) {
         if (Date.now() >= deadline) return false;
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -64,7 +66,23 @@ export async function waitForProcessExit(
     return true;
 }
 
+/** Brings the terminal front end's terminal forward; false when it is not the app this window started. */
+export function showBrainTerminal(): boolean {
+    brainTerminal?.show();
+    return brainTerminal !== null;
+}
+
+/** Whether the app runs in a terminal of this window. */
+export function runsInTerminal(): boolean {
+    return brainTerminal !== null;
+}
+
 export function killBrainProcess(): void {
+    if (brainTerminal) {
+        brainTerminal.dispose();
+        brainTerminal = null;
+        brainEverConnected = false;
+    }
     if (brainProcess && !brainProcess.killed) {
         brainProcess.kill();
         brainProcess = null;
@@ -87,7 +105,7 @@ export const GODOT_ENV = 'GODOT';
  */
 export const GODOT_BRAIN_ARG = '--wb-brain';
 
-export type BrainHost = 'wpf' | 'godot';
+export type BrainHost = AppHost;
 
 /** How to start the Brain: the exe, the arguments before the scope switches, and the working folder. */
 export interface BrainLaunch {
@@ -108,6 +126,12 @@ function workspaceLaunchSource(): BrainLaunchSource {
     return { get: key => readSetting<string>(config, key), env: process.env };
 }
 
+/** The app the settings choose; the terminal runs on every system. */
+export function brainHostOf(source: BrainLaunchSource, platform: NodeJS.Platform = process.platform): BrainHost {
+    if ((source.get('appKind') ?? '').trim().toLowerCase() === 'terminal') return 'terminal';
+    return isGodotHost(source, platform) ? 'godot' : 'wpf';
+}
+
 /** The Godot app: when `wb.appKind` says so, and always off Windows, where the WPF app does not exist. */
 export function isGodotHost(source: BrainLaunchSource, platform: NodeJS.Platform = process.platform): boolean {
     if (platform !== 'win32') return true;
@@ -120,6 +144,7 @@ export function isGodotHost(source: BrainLaunchSource, platform: NodeJS.Platform
  */
 export function usesUserSetApp(source: BrainLaunchSource = workspaceLaunchSource(), platform: NodeJS.Platform = process.platform): boolean {
     const set = (key: string) => (source.get(key) ?? '').trim().length > 0;
+    if (brainHostOf(source, platform) === 'terminal') return set('appExecutablePath') || set('godotAppExecutablePath');
     return isGodotHost(source, platform) ? set('godotAppExecutablePath') || set('godotEditorPath') : set('appExecutablePath');
 }
 
@@ -132,12 +157,36 @@ export function resolveBrainLaunch(
     log: (msg: string) => void,
     source: BrainLaunchSource = workspaceLaunchSource()
 ): BrainLaunch | null {
-    if (isGodotHost(source)) {
-        return resolveGodotLaunch(context, log, source);
-    }
+    const host = brainHostOf(source);
+    if (host === 'godot') return resolveGodotLaunch(context, log, source);
+    if (host === 'terminal') return resolveTerminalLaunch(context, log, source);
 
     const exe = resolveBrainPath(context, log);
     return exe ? { host: 'wpf', exe, args: [], cwd: path.dirname(exe) } : null;
+}
+
+/** The terminal front end: beside the app set by path, else the repository's Debug build (a development install). */
+export function resolveTerminalLaunch(
+    context: vscode.ExtensionContext,
+    log: (msg: string) => void,
+    source: BrainLaunchSource,
+    platform: NodeJS.Platform = process.platform
+): BrainLaunch | null {
+    const name = terminalName(platform === 'win32' ? 'win-x64' : 'linux-x64');
+    const folders = ['appExecutablePath', 'godotAppExecutablePath']
+        .map((key) => source.get(key)?.trim())
+        .filter((app): app is string => !!app)
+        .map((app) => path.dirname(path.resolve(app)));
+    const marker = path.join(context.extensionPath, DEBUG_PATH_MARKER);
+    const repositories = [path.resolve(context.extensionPath, '..')];
+    // <repo>/src/WonderBuild.Brain.Wpf/bin/Debug/Contrepoint.Wpf.exe
+    if (fs.existsSync(marker)) repositories.unshift(path.resolve(fs.readFileSync(marker, 'utf8').trim(), '..', '..', '..', '..', '..'));
+    folders.push(...repositories.map((repository) => path.join(repository, 'src', 'WonderBuild.Brain.Terminal', 'bin', 'Debug')));
+
+    const exe = folders.map((folder) => path.join(folder, name)).find((candidate) => fs.existsSync(candidate));
+    if (!exe) return null;
+    log(`Using the terminal: ${exe}`);
+    return appLaunch('terminal', exe);
 }
 
 /**
@@ -280,6 +329,11 @@ export async function launchBrainApp(
     log: (msg: string) => void,
     scope: BrainScope = resolveBrainScope()
 ): Promise<boolean> {
+    if (brainTerminal) {
+        log('The terminal is already open.');
+        brainTerminal.show();
+        return true;
+    }
     if (brainProcess) {
         if (isProcessAlive(brainProcess.pid)) {
             log(`Brain process is already running (PID: ${brainProcess.pid}).`);
@@ -290,7 +344,7 @@ export async function launchBrainApp(
     }
 
     const source = workspaceLaunchSource();
-    const host: BrainHost = isGodotHost(source) ? 'godot' : 'wpf';
+    const host = brainHostOf(source);
     // Settings and development builds first; then an app downloaded for this version; only then the download question.
     let launch = resolveBrainLaunch(context, log, source);
     if (!launch || !fs.existsSync(launch.exe)) {
@@ -305,7 +359,9 @@ export async function launchBrainApp(
         }
     }
     if (!launch || !fs.existsSync(launch.exe)) {
-        const errorMsg = isGodotHost(source)
+        const errorMsg = host === 'terminal'
+            ? 'The Contrepoint terminal was not found. It comes with the app: build src/WonderBuild.Brain.Terminal, or set wb.appExecutablePath to an app that has it beside it.'
+            : host === 'godot'
             ? `The cross-platform app (Godot) was not found. Set wb.godotEditorPath or the ${GODOT_ENV} environment variable (and build the Godot project), or wb.godotAppExecutablePath.`
             : 'The Windows app (WPF) was not found. Build the WPF project or set wb.appExecutablePath.';
         log(`ERROR: ${errorMsg}`);
@@ -314,16 +370,23 @@ export async function launchBrainApp(
     }
 
     log(`Spawning ${launch.host} Brain from: ${launch.exe} ${launch.args.join(' ')}`);
-    markStartedProgramUsed(context, launch.exe);
     try {
-        const child = spawn(launch.exe, [...launch.args, ...brainScopeArgs(scope)], {
+        const args = [...launch.args, ...brainScopeArgs(scope)];
+        const windowEnv = {
+            WB_HOST_PID: String(process.pid),
+            WB_WORKSPACE_NAME: vscode.workspace.name ?? '',
+            WB_WORKSPACE_ROOT: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '',
+        };
+        if (launch.host === 'terminal') {
+            openInTerminal(launch, args, windowEnv, log);
+            return true;
+        }
+        const child = spawn(launch.exe, args, {
             detached: true,
             stdio: 'ignore',
             cwd: launch.cwd,
             env: buildBrainSpawnEnv(process.env, {
-                WB_HOST_PID: String(process.pid),
-                WB_WORKSPACE_NAME: vscode.workspace.name ?? '',
-                WB_WORKSPACE_ROOT: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '',
+                ...windowEnv,
                 ...resolveAutomationEnv(vscode.workspace.getConfiguration('wb'), log)
             })
         });
@@ -353,6 +416,25 @@ export async function launchBrainApp(
         brainProcess = null;
         return false;
     }
+}
+
+function openInTerminal(launch: BrainLaunch, args: string[], env: Record<string, string>, log: (msg: string) => void): void {
+    const terminal = vscode.window.createTerminal({
+        name: 'Contrepoint', shellPath: launch.exe, shellArgs: args, cwd: launch.cwd, env,
+        // Not brought back by the next VS Code start: that would be an app nobody asked for.
+        isTransient: true
+    });
+    const closed = vscode.window.onDidCloseTerminal((other) => {
+        if (other !== terminal) return;
+        closed.dispose();
+        log(`The terminal closed with code: ${terminal.exitStatus?.code}`);
+        if (brainTerminal !== terminal) return;
+        brainTerminal = null;
+        brainEverConnected = false;
+    });
+    brainTerminal = terminal;
+    brainEverConnected = false;
+    terminal.show();
 }
 
 function appLaunch(host: BrainHost, program: string): BrainLaunch {

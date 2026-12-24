@@ -186,35 +186,36 @@ internal sealed class PlanGraphOverlay
             graph.AddVertex(vertex);
         }
 
-        // A need already reached through another need is implied: hidden until a task it joins is pointed at, so a
-        // plan whose tasks each need every earlier one reads as a chain.
-        var implied = new List<StagingEdge>();
+        // A need already reached through another need is implied, and above three needs left into a task only the one
+        // last in the plan's order is drawn (the rest fold into its "depends on N more" chip): both hidden until a task they join
+        // is pointed at, so a plan whose tasks each need every earlier one reads as a chain (NeedLines).
+        var needLines = new List<StagingEdge>();
         var needsOf = vertices.ToDictionary(v => v.Key, v => v.Value.Task.NeedIds.Where(vertices.ContainsKey).Distinct().ToList());
-        var reachedFrom = new Dictionary<Guid, HashSet<Guid>>();
+        var reach = new NeedLines.Reach<Guid>(needsOf);
+        var planOrder = new Dictionary<Guid, int>();
+        foreach (var vertex in _taskVertices) planOrder.TryAdd(vertex.Task.Id, planOrder.Count);
         foreach (var vertex in _taskVertices)
         {
             var needs = needsOf[vertex.Task.Id];
             bool quiet = vertex.Task.HasSettledRun && !vertex.Task.IsActive;
             if (needs.Count == 0) graph.AddEdge(new StagingEdge(root, vertex) { AccentColor = PlanEdgeColor, IsQuiet = quiet });
-            foreach (var need in needs)
+            var lines = NeedLines.Classify(needs, needs, reach, need => planOrder[need]);
+            foreach (var line in lines)
             {
-                bool isImplied = needs.Any(other => other != need && Reached(other, needsOf, reachedFrom).Contains(need));
-                var edge = new StagingEdge(vertices[need], vertex)
+                var edge = new StagingEdge(vertices[line.Need], vertex)
                 {
-                    AccentColor = PlanEdgeColor, Kind = StagingEdgeKind.PlanNeed, IsImpliedNeed = isImplied, IsHidden = isImplied, IsQuiet = quiet
+                    AccentColor = PlanEdgeColor, Kind = StagingEdgeKind.PlanNeed, IsImpliedNeed = line.IsImplied, IsFoldedNeed = line.IsFolded,
+                    IsHidden = line.IsHoverOnly, IsQuiet = quiet
                 };
                 graph.AddEdge(edge);
-                if (isImplied) implied.Add(edge);
+                needLines.Add(edge);
             }
+            vertex.FoldedNeedCount = lines.Count(l => l.IsFolded);
         }
 
         foreach (var vertex in _taskVertices)
         {
-            var own = implied.Where(e => ReferenceEquals(e.Source, vertex) || ReferenceEquals(e.Target, vertex)).ToList();
-            vertex.HoverCommand = own.Count == 0 ? null : new RelayCommand<bool>(pointed =>
-            {
-                foreach (var edge in own) edge.IsHidden = !pointed;
-            });
+            vertex.HoverCommand = NeedLines.HoverCommand(needLines.Where(e => ReferenceEquals(e.Source, vertex) || ReferenceEquals(e.Target, vertex)));
         }
 
         foreach (var vertex in _taskVertices.Where(v => v.IsExpanded))
@@ -316,19 +317,6 @@ internal sealed class PlanGraphOverlay
     /// Copies a change set's nodes and edges under <paramref name="parent"/>; the loading spinner stays out (its orbit
     /// layout would take over the whole graph). False when there is no change set to show.
     /// </summary>
-    /// <summary>Every task <paramref name="task"/> builds on, directly or through other needs (memoised; a cycle stops).</summary>
-    private static HashSet<Guid> Reached(Guid task, IReadOnlyDictionary<Guid, List<Guid>> needsOf, Dictionary<Guid, HashSet<Guid>> reachedFrom)
-    {
-        if (reachedFrom.TryGetValue(task, out var known)) return known;
-        var reached = new HashSet<Guid>();
-        reachedFrom[task] = reached; // a cycle meets this set while it is filled, never loops
-        foreach (var need in needsOf[task])
-        {
-            if (reached.Add(need)) reached.UnionWith(Reached(need, needsOf, reachedFrom));
-        }
-        return reached;
-    }
-
     private static bool Nest(StagingGraph graph, PlanTaskVertex parent, StagingGraph changes)
     {
         var roots = changes.Vertices.OfType<ChangeSetRootVertex>().ToList();

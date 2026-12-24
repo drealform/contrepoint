@@ -24,6 +24,8 @@ export interface VsCodeEditorOptions {
   highlights: Highlights;
   armed: ArmedChange;
   events: EditorEvents;
+  /** Whether the app runs in a terminal of this window: a direct apply then leaves it the keyboard. */
+  appInTerminal(): boolean;
   log(message: string): void;
   /**
    * Folders besides the workspace whose files a diff may show: where the app writes the two sides of a commit's diff
@@ -42,6 +44,12 @@ const RESTART_DELAY_MS = 250;
 
 /** At most this many declarations of one name are asked for references. */
 const MAX_DECLARATIONS = 10;
+
+/**
+ * The C# extension's scheme for a file a source generator wrote (seen in 11.10.7). It can be asked for references, but
+ * it is no file on disk: never an answer itself.
+ */
+const GENERATED_SCHEME = 'roslyn-source-generated';
 
 type Doc = { filePath: string; text: string; version: number; languageId: string; isDirty: boolean };
 
@@ -150,8 +158,10 @@ async function sitesOf(declarations: readonly vscode.Location[], max: number): P
   const sites: { filePath: string; line: number }[] = [];
   const seen = new Set<string>();
   const isDeclaration = (l: vscode.Location) => declarations.some((d) => arePathsEqual(d.uri.fsPath, l.uri.fsPath) && d.range.start.isEqual(l.range.start));
-  for (const declaration of declarations) {
-    for (const reference of await references(declaration.uri, declaration.range.start)) {
+  // At once: each request of the C# extension takes half a second or more, and a method has one per overload.
+  const answers = await Promise.all(declarations.map((d) => references(d.uri, d.range.start)));
+  for (const answer of answers) {
+    for (const reference of answer) {
       if (!reference?.uri || !reference.range || reference.uri.scheme !== 'file' || isDeclaration(reference)) continue;
       const key = `${pathKey(reference.uri.fsPath)}:${reference.range.start.line}`;
       if (seen.has(key)) continue;
@@ -190,12 +200,12 @@ async function workspaceSymbols(query: string): Promise<vscode.SymbolInformation
   }
 }
 
-/** The file's editor: the visible one brought forward, else the file opened and shown. */
-async function editorFor(filePath: string): Promise<vscode.TextEditor> {
+/** The file's editor: the visible one brought forward, else the file opened and shown; it takes the keyboard unless told not to. */
+async function editorFor(filePath: string, preserveFocus: boolean): Promise<vscode.TextEditor> {
   const visible = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'file' && arePathsEqual(e.document.uri.fsPath, filePath));
-  if (visible) return vscode.window.showTextDocument(visible.document, { viewColumn: visible.viewColumn, preview: false, preserveFocus: false });
+  if (visible) return vscode.window.showTextDocument(visible.document, { viewColumn: visible.viewColumn, preview: false, preserveFocus });
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
-  return vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
+  return vscode.window.showTextDocument(document, { preview: false, preserveFocus });
 }
 
 /**
@@ -299,7 +309,6 @@ export class VsCodeEditor implements EditorSide {
   public async hello(app: AppInfo): Promise<HelloAnswer> {
     const appName = vscode.env.appName || 'Visual Studio Code';
     const wb = vscode.workspace.getConfiguration('wb');
-    const knowledgeFiles = (wb.get<unknown[]>('knowledgeFiles') ?? []).filter((f): f is string => typeof f === 'string' && f.trim().length > 0);
     const defaultSolution = vscode.workspace.getConfiguration('dotnet').get<string>('defaultSolution', '')?.trim() ?? '';
     const automation = this.options.automationWindow;
     this.options.log(`The app ${app.appVersion || '(no version)'} (pid ${app.appPid}) says hello.`);
@@ -328,7 +337,6 @@ export class VsCodeEditor implements EditorSide {
       // The app raises VS Code's window by its process; there is no tab or pane to bring forward.
       reveal: false,
       keys: hintKeys(),
-      ...(knowledgeFiles.length > 0 ? { knowledgeFiles } : {}),
       settings: {
         advanceOnSave: wb.get<boolean>('advanceOnSave', true) !== false,
         formatOnPasteLanguages: await formatOnPasteLanguages(),
@@ -338,7 +346,9 @@ export class VsCodeEditor implements EditorSide {
   }
 
   private createHandlers(): Record<string, RpcHandler> {
-    const { highlights, events, automationWindow, log } = this.options;
+    const { highlights, events, automationWindow, appInTerminal, log } = this.options;
+    /** A direct apply asks the editor not to take the keyboard; the app only has it here when it runs in a terminal of this window. */
+    const keepsFocus = (p: unknown) => (p as { keepFocus?: unknown } | undefined)?.keepFocus === true && appInTerminal();
     const handlers: Record<string, RpcHandler> = {
       'editor/getWorkspace': () => currentWorkspace(),
 
@@ -363,12 +373,12 @@ export class VsCodeEditor implements EditorSide {
         };
       },
 
-      'editor/showDocument': async (p) => documentOf((await editorFor(requireWorkspaceFile(p, 'filePath'))).document),
+      'editor/showDocument': async (p) => documentOf((await editorFor(requireWorkspaceFile(p, 'filePath'), keepsFocus(p))).document),
 
       'editor/select': async (p) => {
         const filePath = requireWorkspaceFile(p, 'filePath');
         const target = requireRange(p, 'range');
-        const editor = await editorFor(filePath);
+        const editor = await editorFor(filePath, keepsFocus(p));
         const r = editor.document.validateRange(target);
         editor.selection = new vscode.Selection(r.start, r.end);
         editor.revealRange(r, vscode.TextEditorRevealType.InCenter);
@@ -517,10 +527,13 @@ export class VsCodeEditor implements EditorSide {
       'editor/findReferences': async (p) => {
         const { memberQuery, memberId, containerId } = parseSymbol(requireString(p, 'symbol'));
         if (!memberId) return null;
-        const matches = (await workspaceSymbols(memberQuery))
+        const named = (await workspaceSymbols(memberQuery))
           // As the index has them, files that no longer exist included: the app finds a moved declaration again itself.
-          .filter((info) => info.location.uri.scheme === 'file' && isDeclarationOf(info.name, info.containerName, memberId, containerId))
-          .slice(0, MAX_DECLARATIONS);
+          .filter((info) => (info.location.uri.scheme === 'file' || info.location.uri.scheme === GENERATED_SCHEME)
+            && isDeclarationOf(info.name, info.containerName, memberId, containerId));
+        // The name in its own case first: a generated property (Title) differs from its field (title) only in case.
+        const exact = named.filter((info) => parseSymbol(info.name).memberQuery === memberQuery);
+        const matches = (exact.length > 0 ? exact : named).slice(0, MAX_DECLARATIONS);
         if (matches.length === 0) return null;
         const declarations = await Promise.all(matches.map((info) => nameLocation(info.location, memberId)));
         return await sitesOf(declarations, maxSites(p));

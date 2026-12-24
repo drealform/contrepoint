@@ -16,6 +16,12 @@ namespace WonderBuild.Hands.Host.Workspace;
 /// <param name="HarnessNoticeDismissed">The user asked not to be told again that a harness file stands in for CONTREPOINT.md.</param>
 public sealed record WorkspaceChoices(bool UseRepositoryKnowledge = false, bool RepositoryWarningOff = false, bool HarnessNoticeDismissed = false)
 {
+    /// <summary>
+    /// The core knowledge files listed in the app's settings, relative to the workspace. Only read here: the settings
+    /// write them, and saving the answers leaves them as they are.
+    /// </summary>
+    public IReadOnlyList<string> CoreKnowledgeFiles { get; init; } = Array.Empty<string>();
+
     public static WorkspaceChoices None { get; } = new();
 }
 

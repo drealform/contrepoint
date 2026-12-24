@@ -63,8 +63,13 @@ public sealed class ExpansionHydrationReportTests
             new WorkspaceSymbolContextSource(peripheral), promptLedger: null);
 
         Assert.True(await expander.ExpandAsync(run, new[] { Alpha, Beta }, CancellationToken.None));
-        Assert.Equal(new[] { Beta }, RunContextExpander.HydrationReport(run).HydrationFiles);
+        var report = RunContextExpander.HydrationReport(run);
+        Assert.Equal(new[] { Beta }, report.HydrationFiles);
+        Assert.Contains("could not be read", report.LogMessage);
+        Assert.Contains(Alpha, report.LogMessage);
+        Assert.Null(RunContextExpander.HydrationReport(run).LogMessage); // said once
         Assert.Contains("beta source", run.HydratedContent);
+        Assert.Matches("AlphaService.cs could not be read", run.HydratedContent);
     }
 
     [Fact]

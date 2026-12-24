@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\WonderBuild.Presentation.Staging\WonderBuild.Presentation.Staging.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Presentation.Architecture\WonderBuild.Presentation.Architecture.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Presentation\WonderBuild.Presentation.csproj" />
+    <ProjectReference Include="..\..\src\WonderBuild.Brain.Terminal\WonderBuild.Brain.Terminal.csproj" />
   </ItemGroup>
 
 </Project>

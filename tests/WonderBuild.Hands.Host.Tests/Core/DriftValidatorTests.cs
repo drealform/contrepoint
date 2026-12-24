@@ -162,8 +162,7 @@ public sealed class DriftValidatorTests
     }
 
     /// <summary>
-    /// Expected values: the TypeScript core's driftValidator.ts coveredLines, read from it before it was removed; it was
-    /// not a locator method, so the oracle fixtures do not hold it.
+    /// Expected values: the TypeScript core's driftValidator.ts coveredLines, read from it before it was removed.
     /// </summary>
     [Theory]
     [InlineData(2, 0, 2, 0, 2)]

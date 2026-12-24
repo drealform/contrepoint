@@ -19,7 +19,7 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
     private readonly LiteDatabase _db;
     private readonly string _databasePath;
     private readonly ContextBlobStore _blobStore;
-    private readonly SemaphoreSlim _dbLock = new(1, 1);
+    private readonly DatabaseGate _gate = new();
     private bool _isDisposed;
 
     private readonly ILiteCollection<SessionRecord> _sessions;
@@ -89,7 +89,7 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
         _contexts = _db.GetCollection<TaskContextSnapshot>("task_context");
         _meta = _db.GetCollection<BsonDocument>("meta");
         _workspaceExclusions = _db.GetCollection<WorkspaceExclusionRecord>("workspace_exclusions");
-        _architectureRepo = new LiteDbWorkspaceArchitectureRepository(_db, _dbLock);
+        _architectureRepo = new LiteDbWorkspaceArchitectureRepository(_db, _gate);
 
         EnsureIndexes();
         CompactIfDue(DateTime.UtcNow);
@@ -122,6 +122,8 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
             }
             Log.Information("[History] Database compacted: {Before:N1} MB to {After:N1} MB in {Elapsed} ms.",
                 before / 1048576.0, FileLength() / 1048576.0, watch.ElapsedMilliseconds);
+            // The rebuild left the old file beside the new one; without this, one more full copy stays every week.
+            new HistoryBackups(_databasePath).DeleteExpired(nowUtc);
         }
         catch (Exception ex) when (ex is LiteException or IOException or UnauthorizedAccessException)
         {
@@ -192,7 +194,7 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
         catch (Exception ex)
         {
             Log.Error(ex, "[History] Failed to initialize LiteDB at '{Path}'. Falling back to ephemeral repository.", databasePath);
-            return new EphemeralInMemorySessionRepository($"Failed to open database: {ex.Message}");
+            return new EphemeralInMemorySessionRepository(ex.Message, isUnreadable: true);
         }
     }
 
@@ -263,7 +265,7 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
     public void Dispose()
     {
         if (_isDisposed) return;
-        if (!_dbLock.Wait(DisposeLockTimeout))
+        if (!_gate.TryClose(DisposeLockTimeout))
         {
             Log.Warning("[LiteDbSessionRepository] An operation was still running at exit; the database is left open for it.");
             return;
@@ -271,6 +273,6 @@ public sealed partial class LiteDbSessionRepository : ISessionRepository
 
         _isDisposed = true;
         _db.Dispose();
-        _dbLock.Dispose();
+        _gate.Dispose();
     }
 }

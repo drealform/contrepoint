@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using WonderBuild.Core.History;
 using Microsoft.Extensions.DependencyInjection;
 using WonderBuild.Core.Models;
@@ -739,6 +739,91 @@ public sealed class InspectionFocusModalViewModelTests
         Assert.False(modal.CopyCodeCommand.CanExecute(null)); // a delete has no code to paste
     }
 
+    [Fact]
+    public async Task CopyCode_LeavingInspectionFocusClearsTheHint()
+    {
+        var (_, modal, clipboard, change, _) = CreateCopyContext();
+        using var disposeModal = modal;
+
+        clipboard.Release(); // a copy that finishes at once
+        modal.EnterFocusModeFor(change);
+        await ((AsyncRelayCommand)modal.CopyCodeCommand).ExecuteAsync();
+        Assert.Equal(InspectionFocusModalViewModel.CopiedHint, modal.CopyCodeHint);
+
+        modal.ExitFocusMode();
+
+        Assert.Null(modal.CopyCodeHint);
+        Assert.False(modal.CanCopyCode);
+    }
+
+    [Fact]
+    public async Task CopyCode_MovingOnToAnotherChangeDuringTheCopyLeavesNoHint()
+    {
+        var (_, modal, clipboard, change, other) = CreateCopyContext();
+        using var disposeModal = modal;
+
+        modal.EnterFocusModeFor(change);
+        var copying = ((AsyncRelayCommand)modal.CopyCodeCommand).ExecuteAsync();
+        modal.EnterFocusModeFor(other);
+        clipboard.Release();
+        await copying;
+
+        Assert.Null(modal.CopyCodeHint); // the copy finished for the change left behind
+    }
+
+    [Fact]
+    public async Task CanCopyCode_StaysTrueWhileACopyRuns_ThoughTheCommandIsDisabled()
+    {
+        var (_, modal, clipboard, change, _) = CreateCopyContext();
+        using var disposeModal = modal;
+
+        modal.EnterFocusModeFor(change);
+        Assert.True(modal.CanCopyCode);
+        var copying = ((AsyncRelayCommand)modal.CopyCodeCommand).ExecuteAsync();
+
+        Assert.False(modal.CopyCodeCommand.CanExecute(null));
+        Assert.True(modal.CanCopyCode); // the button stays shown
+
+        clipboard.Release();
+        await copying;
+        Assert.True(modal.CanCopyCode);
+    }
+
+    private static (StagingAreaCoordinatorViewModel Coord, InspectionFocusModalViewModel Modal, GatedClipboard Clipboard, MutationVertex Change, MutationVertex Other) CreateCopyContext()
+    {
+        var sp = PresentationHost.Create();
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var clipboard = new GatedClipboard();
+        var coord = new StagingAreaCoordinatorViewModel(
+            sp.GetRequiredService<IUiDispatcher>(),
+            new StagingSessions(new TaskStagingSessionFactory(dispatcher)),
+            sp.GetRequiredService<IStagingGraphBuilder>(),
+            sp.GetRequiredService<IStagingBranchSynthesisService>(),
+            sp.GetRequiredService<IAgentProfileProvider>(),
+            clipboard,
+            sp.GetRequiredService<ICodeHighlightingService>(),
+            sp.GetRequiredService<WonderBuild.Core.Configuration.IUserSettingsSource>(),
+            stagingDispatcher: dispatcher);
+        var modal = new InspectionFocusModalViewModel(coord, sp.GetRequiredService<IUiDispatcher>());
+        var change = new MutationVertex { Id = "m1", FilePath = "Views/BoardPage.xaml", TargetSymbol = "MenuFlyout", Action = MutationAction.InsertBefore, SearchAnchor = "<MenuFlyoutSeparator />", ReplacementCode = "<MenuFlyoutItem Text=\"Move\" />" };
+        var other = new MutationVertex { Id = "m2", FilePath = "Views/BoardPage.xaml", TargetSymbol = "Other", Action = MutationAction.InsertBefore, SearchAnchor = "<Other />", ReplacementCode = "<Other2 />" };
+        Enqueue(coord, change);
+        Enqueue(coord, other);
+        return (coord, modal, clipboard, change, other);
+    }
+
+    /// <summary>A clipboard whose copy finishes only when the test says so: a copy that is still running.</summary>
+    private sealed class GatedClipboard : IClipboardService
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _gate.TrySetResult();
+
+        public Task SetTextAsync(string text) => _gate.Task;
+
+        public Task<string> GetTextAsync() => Task.FromResult(string.Empty);
+    }
+
     private static (StagingAreaCoordinatorViewModel Coord, InspectionFocusModalViewModel Modal, FakeMutationStagingDispatcher Dispatcher) CreateApplyContext(
         params MutationVertex[] vertices)
     {
@@ -778,7 +863,7 @@ public sealed class InspectionFocusModalViewModelTests
         var first = PendingChange("m1", "Foo");
         var second = PendingChange("m2", "Bar");
         var (coord, modal, dispatcher) = CreateApplyContext(first, second);
-        using var _ = modal;
+        using var disposeModal = modal;
 
         modal.EnterFocusModeFor(first);
         Assert.False(modal.ShowLastAppliedCommand.CanExecute(null));
@@ -804,7 +889,7 @@ public sealed class InspectionFocusModalViewModelTests
         var oneClick = PendingChange("m1", "Foo");
         var held = PendingChange("m2", "Bar", challengeLevel: "moderate");
         var (_, modal, dispatcher) = CreateApplyContext(oneClick, held);
-        using var _ = modal;
+        using var disposeModal = modal;
 
         modal.EnterFocusModeFor(held);
         Assert.True(modal.DirectApplyCommand.CanExecute(null));
@@ -824,7 +909,7 @@ public sealed class InspectionFocusModalViewModelTests
     {
         var held = PendingChange("m2", "Bar", challengeLevel: "moderate");
         var (_, modal, dispatcher) = CreateApplyContext(held);
-        using var _ = modal;
+        using var disposeModal = modal;
 
         modal.EnterFocusModeFor(held);
         Assert.False(modal.DirectApplyAndShowCommand.CanExecute(null));

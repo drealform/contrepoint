@@ -18,7 +18,7 @@ namespace WonderBuild.Hands.Host.Remote;
 /// </summary>
 public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditorReveal, IDiagnosticSourceCheck,
     IEditorWindowActivation, IDocumentSaveDetails, IArmedChangeSink, IEditorChoice, IEditorMultiDiff, IDocumentSymbolReadiness,
-    IEditorOpenFolder, IEditorCloseDocument
+    IEditorOpenFolder, IEditorCloseDocument, IEditorKeepFocus
 {
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Language = TimeSpan.FromSeconds(30);
@@ -87,14 +87,24 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
         return new ActiveEditor(document, cursor, String(result, "selectedText") ?? "", Int(result, "lineCount") ?? 0);
     }
 
-    public async Task<OpenDocument> ShowDocumentAsync(string filePath, CancellationToken cancellationToken)
+    public Task<OpenDocument> ShowDocumentAsync(string filePath, CancellationToken cancellationToken) =>
+        ShowAsync(new { filePath = ToEditor(filePath) }, filePath, cancellationToken);
+
+    // A plugin that does not know keepFocus ignores it, and takes the keyboard as before.
+    public Task<OpenDocument> ShowDocumentKeepingFocusAsync(string filePath, CancellationToken cancellationToken) =>
+        ShowAsync(new { filePath = ToEditor(filePath), keepFocus = true }, filePath, cancellationToken);
+
+    private async Task<OpenDocument> ShowAsync(object request, string filePath, CancellationToken cancellationToken)
     {
-        var result = await RequestAsync(EditorProtocol.ShowDocument, new { filePath = ToEditor(filePath) }, Quick, cancellationToken).ConfigureAwait(false);
+        var result = await RequestAsync(EditorProtocol.ShowDocument, request, Quick, cancellationToken).ConfigureAwait(false);
         return ReadDocument(result) ?? throw new IOException($"The editor could not open {Path.GetFileName(filePath)}.");
     }
 
     public Task SelectAsync(string filePath, TextRange range, CancellationToken cancellationToken) =>
         RequestAsync(EditorProtocol.Select, new { filePath = ToEditor(filePath), range = WriteRange(range) }, Quick, cancellationToken);
+
+    public Task SelectKeepingFocusAsync(string filePath, TextRange range, CancellationToken cancellationToken) =>
+        RequestAsync(EditorProtocol.Select, new { filePath = ToEditor(filePath), range = WriteRange(range), keepFocus = true }, Quick, cancellationToken);
 
     public async Task<IReadOnlyList<string>> GetDirtyFilesAsync(CancellationToken cancellationToken) =>
         ReadPaths(await RequestAsync(EditorProtocol.GetDirtyFiles, null, Quick, cancellationToken).ConfigureAwait(false)) ?? Array.Empty<string>();

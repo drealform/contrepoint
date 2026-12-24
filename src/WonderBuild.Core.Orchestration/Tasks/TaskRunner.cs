@@ -59,6 +59,9 @@ public sealed record TaskRequest(
     // See PromptExecutionOptions.ResolveUsageGap. Null goes on without the usages.
     UsageGapPolicy? ResolveUsageGap = null,
 
+    // See PromptExecutionOptions.ConfirmLargeContext. Null goes on without asking.
+    LargeContextPolicy? ConfirmLargeContext = null,
+
     // See PromptExecutionOptions.PlanTaskPromptStyle (Plan runs only).
     PlanTaskPromptStyle PlanTaskPromptStyle = PlanTaskPromptStyle.Direction);
 
@@ -145,6 +148,7 @@ public sealed class TaskRunner
             ArchSelection: request.ArchSelection,
             UseCraftStub: request.UseCraftStub,
             ResolveUsageGap: request.ResolveUsageGap,
+            ConfirmLargeContext: request.ConfirmLargeContext,
             RunId: request.TaskId,
             PlanTaskPromptStyle: request.PlanTaskPromptStyle);
 

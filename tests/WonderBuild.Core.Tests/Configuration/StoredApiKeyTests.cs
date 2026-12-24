@@ -36,6 +36,27 @@ public sealed class StoredApiKeyTests : IDisposable
         public void Delete(string name) => throw new SecretStoreException("The keyring is locked.");
     }
 
+    /// <summary>A system without a keyring: nothing is stored, and saving says which variable to set instead.</summary>
+    private sealed class NoKeyring : ISecretStore
+    {
+        public string? Get(string name) => null;
+        public void Set(string name, string value) => throw new SecretStoreException($"No keyring. Set the {name} environment variable instead.");
+        public void Delete(string name) { }
+    }
+
+    [Fact]
+    public void A_key_that_cannot_be_saved_names_the_variable_the_profile_reads()
+    {
+        var manager = new UserSettingsManager(_root, new NoKeyring());
+        string variable = ProfileApiKeyNames.Stored(_profile);
+
+        var error = Assert.Throws<SecretStoreException>(() => manager.SetProfileApiKey(_profile, "key"));
+
+        Assert.Equal($"No keyring. Set the {variable} environment variable instead.", error.Message);
+        Environment.SetEnvironmentVariable(variable, "from-variable");
+        Assert.Equal("from-variable", manager.GetProfileApiKey(_profile));
+    }
+
     [Fact]
     public void A_key_stored_only_under_the_legacy_name_is_read_and_moved_to_the_keyring_account()
     {

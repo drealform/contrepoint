@@ -14,9 +14,9 @@ namespace WonderBuild.Core.Orchestration.Tests.Llm;
 
 /// <summary>
 /// Plan runs end to end through <see cref="PromptExecutionEngine"/> with a fake editor and a scripted model (1.0.3 items
-/// 10 and 13): the planner reads a few key files first (an Ask's own hydration with the plan's scope, at most
-/// <see cref="PromptExecutionEngine.PlanDiscoveryMaxFiles"/>), plans on the lean outline plus those files, falls back to
-/// the outline alone when that fails, and writes task prompts in the run's style.
+/// 10 and 13, 1.1.0 item 3): the planner picks a few key files first (an Ask's own hydration with the plan's scope, at
+/// most <see cref="PromptExecutionEngine.PlanDiscoveryMaxFiles"/>), plans on the lean outline plus the extended outlines of
+/// those files, never their code, falls back to the outline alone when that fails, and writes task prompts in the run's style.
 /// </summary>
 public sealed class PlanDiscoveryTests
 {
@@ -44,7 +44,7 @@ public sealed class PlanDiscoveryTests
     };
 
     [Fact]
-    public async Task Plan_ReadsKeyFilesFirst_ThenPlansOnTheWholeOutlineAndThem()
+    public async Task Plan_PicksKeyFilesFirst_ThenPlansOnTheWholeOutlineAndTheirSignatures_NotTheirCode()
     {
         var client = new ScriptedClient($$"""{"intent":"plan","required_files":["{{File(1)}}"]}""");
 
@@ -54,8 +54,10 @@ public sealed class PlanDiscoveryTests
         Assert.Contains(PlanScopeMarker, Prompt(client.Requests.First()));
         string planPrompt = Prompt(client.Requests.Last());
         Assert.DoesNotContain(PlanScopeMarker, planPrompt);
-        Assert.Contains("class F1 { /* body 1 */ }", planPrompt);
-        Assert.DoesNotContain("body 0", planPrompt);
+        Assert.Contains(RunContextSections.DesignFilesOutlineHeader, planPrompt);
+        Assert.Contains("Read1(string) : int", planPrompt);
+        Assert.DoesNotContain("Read0(string) : int", planPrompt); // not picked: its names only
+        Assert.DoesNotContain("body", planPrompt);
         // The lean outline of the whole workspace, not the targeted outline of the file read.
         Assert.Contains("F0.cs", planPrompt);
         Assert.Contains("F2.cs", planPrompt);
@@ -77,8 +79,44 @@ public sealed class PlanDiscoveryTests
         string cap = Assert.Single(progress, p => p.LogMessage?.Contains("[DISCOVERY CAP]") == true).LogMessage!;
         Assert.Contains($"dropped: {File(4)}, {File(5)}", cap);
         string planPrompt = Prompt(client.Requests.Last());
-        Assert.Contains("body 3", planPrompt);
-        Assert.DoesNotContain("body 4", planPrompt);
+        Assert.Contains("Read3(string) : int", planPrompt);
+        Assert.DoesNotContain("Read4(string) : int", planPrompt);
+    }
+
+    [Fact]
+    public async Task Plan_ReadsAFileWithoutAnOutlineInFull()
+    {
+        const string note = Root + "/docs/cache-design.md";
+        var peripheral = Peripheral(files: 2, (note, "The cache is per workspace."));
+        var client = new ScriptedClient($$"""{"intent":"plan","required_files":["{{File(1)}}","{{note}}"]}""");
+
+        var progress = await RunAsync(peripheral, client);
+
+        string planPrompt = Prompt(client.Requests.Last());
+        Assert.Contains("The cache is per workspace.", planPrompt);
+        Assert.Contains("Read1(string) : int", planPrompt);
+        Assert.DoesNotContain("body 1", planPrompt);
+        Assert.Equal(new[] { File(1), note }, Assert.Single(progress, p => p.HydrationFiles != null).HydrationFiles!);
+        Assert.Contains(progress, p => p.LogMessage?.Contains($"[KEY FILES] as outlines: {File(1)}; as text: {note}") == true);
+    }
+
+    [Fact]
+    public async Task Plan_NeverReadsCodeOrMarkupWithoutAnOutline_AndCutsALongTextFile()
+    {
+        const string view = Root + "/Src/Broken.xaml", script = Root + "/Src/tool.py", data = Root + "/data/prices.json";
+        var peripheral = Peripheral(files: 1, (view, "<Grid Marker='view'/>"), (script, "marker = 'script'"), (data, "start" + new string('x', 50_000) + "tail"));
+        var client = new ScriptedClient($$"""{"intent":"plan","required_files":["{{view}}","{{script}}","{{data}}"]}""");
+
+        var progress = await RunAsync(peripheral, client);
+
+        string planPrompt = Prompt(client.Requests.Last());
+        Assert.DoesNotContain("Marker='view'", planPrompt);
+        Assert.DoesNotContain("marker = 'script'", planPrompt);
+        Assert.Contains("startxxx", planPrompt);
+        Assert.DoesNotContain("xxxtail", planPrompt);
+        Assert.Contains($"[cut: the first {QuestionContextDiscovery.DesignTextMaxChars} of 50009 characters]", planPrompt);
+        Assert.Equal(new[] { data }, Assert.Single(progress, p => p.HydrationFiles != null).HydrationFiles!);
+        Assert.Contains(progress, p => p.LogMessage?.Contains($"as text: {data}; by name only (code without an outline): {view}, {script}") == true);
     }
 
     [Fact]
@@ -141,17 +179,18 @@ public sealed class PlanDiscoveryTests
 
     private static string Prompt(LlmRequest request) => string.Join("\n", request.Messages.Select(m => m.Content));
 
-    private static FakeEditorPeripheral Peripheral(int files)
+    private static FakeEditorPeripheral Peripheral(int files, params (string Path, string Text)[] listed)
     {
         var outlines = Enumerable.Range(0, files)
-            .Select(i => new FileSymbolOutline(File(i), new List<OutlineSymbol> { new($"F{i}", "Class", 1, 3) }))
+            .Select(i => new FileSymbolOutline(File(i), new List<OutlineSymbol> { new($"F{i}", "Class", 1, 3, new[] { new OutlineSymbol($"Read{i}(string) : int", "method", 2, 2) }) }))
             .ToList();
         var contents = Enumerable.Range(0, files).ToDictionary(File, i => $"class F{i} {{ /* body {i} */ }}", StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, text) in listed) contents[path] = text;
 
         return new FakeEditorPeripheral
         {
             IsConnected = true,
-            GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(new(outlines, Root)),
+            GetWorkspaceSymbolMapHandler = (_, _) => Task.FromResult<WorkspaceSymbolMapPayload?>(new(outlines, Root, ListedFiles: listed.Select(l => l.Path).ToList())),
             ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
                 paths.Where(contents.ContainsKey).Select(p => (p, contents[p])).ToList()),
         };

@@ -497,17 +497,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         {
             await Task.Run(async () =>
             {
-                try
+                // Only the simulated editor still serves the Hands pipe itself (the 1.0.2 way): editors since 1.0.3 connect to
+                // the editor pipe below, so no start waits 2.5 s for an editor that is not coming, and the editor that
+                // started the app connects before the history loads (fixes-1.1.0, item 17).
+                if (simulateHands)
                 {
-                    await PeripheralSync.StartAsync(timeoutMs: 2500);
+                    try
+                    {
+                        await PeripheralSync.StartAsync(timeoutMs: 2500);
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Warning(ex, "[MainWindowViewModel] PeripheralSync startup warning.");
+                    }
+                    StartupTimeline.Mark("PeripheralSync.StartAsync");
                 }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Warning(ex, "[MainWindowViewModel] PeripheralSync startup warning.");
-                }
-                StartupTimeline.Mark("PeripheralSync.StartAsync");
 
-                // After the first connect attempt: from here an editor window can find this Brain and ask for it.
+                // From here an editor window can find this Brain and ask for it.
                 var launch = WonderBuild.Core.Configuration.BrainLaunchOptions.Current;
                 _hostAttach?.Start(WonderBuild.Core.Ipc.BrainControlProtocol.ControlPipeName(launch.ProfileRoot, launch.HandsPipeName));
                 // Thin editor plugins (Neovim) connect to the Hands host inside the app; their sessions go through the
@@ -574,7 +580,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
             if (History.IsEphemeralFallback)
             {
-                Status = $"Database locked ({History.FallbackReason ?? "another instance running"}). Running in ephemeral mode.";
+                Status = History.IsUnreadable
+                    ? "The history could not be opened; nothing from this run is kept."
+                    : $"Database locked ({History.FallbackReason ?? "another instance running"}). Running in ephemeral mode.";
             }
 
             _startupPrompt = UserPrompt ?? string.Empty;

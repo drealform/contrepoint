@@ -203,7 +203,7 @@ public static class LanguageIndex
     }
 
     /// <summary>The workspace's files (absolute), as git lists them or else the disk holds them, build output and dependencies left out.</summary>
-    private static IReadOnlyList<string> ListFiles(IReadOnlyList<string> roots, CancellationToken ct)
+    internal static IReadOnlyList<string> ListFiles(IReadOnlyList<string> roots, CancellationToken ct)
     {
         var files = new List<string>();
         foreach (string root in roots)
@@ -239,7 +239,7 @@ public static class LanguageIndex
                 files.AddRange(Directory.GetFiles(folder));
                 foreach (string sub in Directory.GetDirectories(folder))
                 {
-                    if (!ExcludedFolders.Contains(Path.GetFileName(sub))) pending.Push(sub);
+                    if (!ExcludedFolders.Contains(Path.GetFileName(sub)) && !WorkspaceFiles.IsLinkedFolder(sub)) pending.Push(sub);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

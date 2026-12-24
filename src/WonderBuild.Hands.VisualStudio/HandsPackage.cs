@@ -78,12 +78,6 @@ public sealed class HandsPackage : AsyncPackage
 
     private HandsOptions Options => (HandsOptions)GetDialogPage(typeof(HandsOptions));
 
-    /// <summary>
-    /// The knowledge files option, read on the UI thread (at start and when the options are saved): each connection's
-    /// hello reads it on a pool thread, where the options page must not be touched.
-    /// </summary>
-    private System.Collections.Generic.IReadOnlyList<string> _knowledgeFiles = Array.Empty<string>();
-
     protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
     {
         await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
@@ -95,10 +89,6 @@ public sealed class HandsPackage : AsyncPackage
         _brain = new BrainLauncher(() => Options.ToBrainSettings(), ExtensionDirectory, RepositoryRoot, _log.Write, downloadedApp: apps == null ? null : host => apps.FindInstalled(host));
         string? profileRoot = Environment.GetEnvironmentVariable(ProfileRootEnv)?.Trim() is { Length: > 0 } root ? root : null;
 
-        var options = Options;
-        _knowledgeFiles = options.KnowledgeFileList();
-        options.Saved += OnOptionsSaved;
-        _options = options;
         StartClient(_editor, _log, profileRoot);
         await _editor.WatchProblemsAsync(cancellationToken);
 
@@ -150,8 +140,6 @@ public sealed class HandsPackage : AsyncPackage
         }
         _client = new EditorPluginClient(pipe, editor, Capabilities, log.Write, profileRoot: _scope.ProfileRoot)
         {
-            // Read for each connection: a change of the option applies when Visual Studio next connects.
-            KnowledgeFiles = () => Volatile.Read(ref _knowledgeFiles),
             ReloadWindow = IsAutomationWindow ? RestartAsync : null,
             // The open solution (hello settings.defaultSolution): the app checks that solution's projects, not every
             // solution in the folder. None in Open Folder mode.
@@ -186,12 +174,6 @@ public sealed class HandsPackage : AsyncPackage
         _client.Start();
         log.Write($"Contrepoint for Visual Studio {editor.Identity.HandsVersion}: connecting to the app's editor pipe '{pipe}' ({_scope.Kind}).");
     }
-
-    /// <summary>The options were saved (UI thread): a changed knowledge files option applies when Visual Studio next connects.</summary>
-    // The options page subscribed to, unsubscribed at Close.
-    private HandsOptions? _options;
-
-    private void OnOptionsSaved(object? sender, EventArgs e) => Volatile.Write(ref _knowledgeFiles, Options.KnowledgeFileList());
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => FollowWorkspace();
 
@@ -516,7 +498,6 @@ public sealed class HandsPackage : AsyncPackage
         Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterOpenFolder -= OnWorkspaceChanged;
         Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseSolution -= OnWorkspaceChanged;
         Microsoft.VisualStudio.Shell.Events.SolutionEvents.OnAfterCloseFolder -= OnWorkspaceChanged;
-        if (_options != null) _options.Saved -= OnOptionsSaved;
         if (_client is { } client)
         {
             try

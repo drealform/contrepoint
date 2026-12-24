@@ -23,7 +23,7 @@ public sealed class SessionInteractionGate : ISessionInteractionGate, IDisposabl
 
     public bool CanSwitchSession => CheckCanOperate(out _);
     public bool CanSwitchTask => CheckCanOperate(out _);
-    public bool CanSelectLiveSession => CheckCanOperate(out _, generatingBlocks: false);
+    public bool CanSelectLiveSession => CheckCanOperate(out _, takesSessionOver: false);
     public bool CanCreateSession => CheckCanOperate(out _);
     public bool CanDeleteSession => CheckCanOperate(out _);
 
@@ -74,7 +74,7 @@ public sealed class SessionInteractionGate : ISessionInteractionGate, IDisposabl
         }
     }
 
-    private bool CheckCanOperate(out string? reason, bool generatingBlocks = true)
+    private bool CheckCanOperate(out string? reason, bool takesSessionOver = true)
     {
         if (_isExecutingSwitch)
         {
@@ -88,7 +88,7 @@ public sealed class SessionInteractionGate : ISessionInteractionGate, IDisposabl
             return false;
         }
 
-        if (generatingBlocks && _promptExecution.IsGenerating)
+        if (takesSessionOver && _promptExecution.IsGenerating)
         {
             reason = "Prompt execution is currently streaming.";
             return false;
@@ -109,6 +109,13 @@ public sealed class SessionInteractionGate : ISessionInteractionGate, IDisposabl
         if (_coordinator.HasArmedMutations)
         {
             reason = "A mutation is currently armed in the editor.";
+            return false;
+        }
+
+        // Not when only a live session is shown: each has its own engine, and the editor's answers find it by their token.
+        if (takesSessionOver && _coordinator.IsEditorBusy)
+        {
+            reason = "A change is being applied or armed in the editor.";
             return false;
         }
 

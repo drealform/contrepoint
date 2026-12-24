@@ -106,6 +106,26 @@ public sealed class HostRobustnessTests : IDisposable
     }
 
     [Fact]
+    public async Task Outside_git_the_folder_walks_do_not_follow_links()
+    {
+        // As git's own list: a link to an outside folder is not read, and one to a parent does not loop.
+        File.WriteAllText(Path.Combine(_outside, "secret.cs"), "class Secret { } // needle");
+        _editor.Write("src/A.cs", "class A { } // needle");
+        if (!TryLinkFolder(_editor.PathOf("src/outside"), _outside) || !TryLinkFolder(_editor.PathOf("src/loop"), _editor.Root)) return;
+
+        var match = Assert.Single(await new WorkspaceFiles(_editor).GrepAsync("needle", CancellationToken.None));
+        Assert.EndsWith("A.cs", match.File);
+
+        var map = await new SymbolMap(_editor, new WonderBuild.Hands.Host.Locator.CoreLocator(), _ => { }).BuildAsync(50, null, null, default);
+        string outline = System.Text.Json.JsonSerializer.Serialize(map);
+        Assert.Contains("A.cs", outline);
+        Assert.DoesNotContain("secret.cs", outline);
+        Assert.DoesNotContain("loop", outline);
+
+        Assert.EndsWith("A.cs", Assert.Single(LanguageIndex.ListFiles(new[] { _editor.Root }, CancellationToken.None)));
+    }
+
+    [Fact]
     public void A_workspace_root_reached_through_a_link_holds_its_files()
     {
         string file = _editor.Write("src/A.cs", "class A { }");
@@ -129,7 +149,7 @@ public sealed class HostRobustnessTests : IDisposable
         if (!TryLinkFolder(_editor.PathOf("shared"), sharedFolder)) return;
 
         var log = new List<string>();
-        var files = WorkspaceKnowledge.Read(_editor.Root, log.Add, settingFiles: new[] { "shared/notes.md" });
+        var files = WorkspaceKnowledge.Read(_editor.Root, log.Add, coreFiles: new[] { "shared/notes.md" });
 
         Assert.Equal(new[] { "AGENTS.md" }, files.Select(f => f.RelativePath));
         Assert.Contains(log, l => l.Contains("outside the workspace", StringComparison.Ordinal));

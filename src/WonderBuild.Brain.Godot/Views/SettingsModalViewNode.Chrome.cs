@@ -17,6 +17,7 @@ public partial class SettingsModalViewNode : Control
         SetTabTitle("Workspace AST", "Workspace", "Settings.WorkspaceTab", SettingsTabIcons.Workspace);
         SetTabTitle("Appearance", "Appearance", "Settings.AppearanceTab", SettingsTabIcons.Appearance);
         SetTabTitle("Licence", "Licence", "Settings.LicenceTab", SettingsTabIcons.Licence);
+        SetTabTitle("WhatsNew", "What's new", "Settings.WhatsNewTab", SettingsTabIcons.WhatsNew);
         SetTabTitle("About", "About", "Settings.AboutTab", SettingsTabIcons.About);
     }
 
@@ -107,6 +108,7 @@ public partial class SettingsModalViewNode : Control
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/TaglineLabel", accent);
 
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/BrandTitleLabel", WpfColors.TextBright);
+        _whatsNewTitle.AddThemeColorOverride("font_color", WpfColors.TextBright);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoTitleLabel", WpfColors.TextBright);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/LibsHeader", WpfColors.TextBright);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow/TitleLabel", WpfColors.TextBright);
@@ -114,6 +116,7 @@ public partial class SettingsModalViewNode : Control
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow/ScopesTitleVBox/ScopesTitleLabel", WpfColors.TextBright);
 
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/Body", WpfColors.TextPrimary);
+        _whatsNewText.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoSummaryLabel", WpfColors.TextPrimary);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow/Label", WpfColors.TextPrimary);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow/Label", WpfColors.TextPrimary);
@@ -132,6 +135,7 @@ public partial class SettingsModalViewNode : Control
         if (_foldFoldersLabel != null && GodotObject.IsInstanceValid(_foldFoldersLabel)) _foldFoldersLabel.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         if (_foldFoldersHint != null && GodotObject.IsInstanceValid(_foldFoldersHint)) _foldFoldersHint.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         if (_repositoryChoiceLabel != null && GodotObject.IsInstanceValid(_repositoryChoiceLabel)) _repositoryChoiceLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
+        StyleKnowledgeSection();
         if (_usageGapChoiceLabel != null && GodotObject.IsInstanceValid(_usageGapChoiceLabel)) _usageGapChoiceLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
 
         if (GetNodeOrNull<TextureRect>("OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot/AudioSectionLabelRow") is null &&

@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using WonderBuild.Hands.Host.Rpc;
+using WonderBuild.Tests.Shared;
 
 namespace WonderBuild.Hands.Host.Tests;
 
@@ -68,7 +69,7 @@ public sealed class RpcTests
     [Fact]
     public async Task The_newest_brain_wins_and_gets_the_notifications()
     {
-        string pipe = "wbt-h-" + Guid.NewGuid().ToString("N")[..12];
+        string pipe = TestPipeNames.New("wbt-h");
         using var server = new HandsPipeServer(pipe, Router(), _ => { });
         server.Start();
 
@@ -89,7 +90,7 @@ public sealed class RpcTests
     [Fact]
     public async Task Detach_tells_the_connected_brain_the_window_is_leaving_then_closes_and_stops_listening()
     {
-        string pipe = "wbt-hd-" + Guid.NewGuid().ToString("N")[..12];
+        string pipe = TestPipeNames.New("wbt-hd");
         using var server = new HandsPipeServer(pipe, Router(), _ => { });
         server.Start();
         await using var brain = await PipeClient.ConnectAsync(pipe);
@@ -112,7 +113,7 @@ public sealed class RpcTests
     [Fact]
     public async Task Detach_with_no_brain_sends_nothing_and_returns_at_once()
     {
-        string pipe = "wbt-hn-" + Guid.NewGuid().ToString("N")[..12];
+        string pipe = TestPipeNames.New("wbt-hn");
         var log = new List<string>();
         using var server = new HandsPipeServer(pipe, Router(), line => { lock (log) log.Add(line); });
         server.Start();

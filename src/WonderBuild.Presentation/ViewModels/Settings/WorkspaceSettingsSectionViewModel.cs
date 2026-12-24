@@ -9,8 +9,10 @@ using System.Windows.Input;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
+using WonderBuild.Core.Llm;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Orchestration.PromptCache.Sources;
+using WonderBuild.Hands.Host.Workspace;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Common.Abstractions;
@@ -54,6 +56,16 @@ public sealed class ScopeItemViewModel : ViewModelBase
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+}
+
+/// <summary>One core knowledge file as Settings shows it: its path, its size or why it is not sent, and where it comes from.</summary>
+/// <param name="RemoveCommand">Takes it off the list; null for a file the app's list does not hold.</param>
+public sealed record CoreKnowledgeFileItem(string Path, string Detail, bool IsProblem, ICommand? RemoveCommand)
+{
+    public bool CanRemove => RemoveCommand != null;
+
+    /// <summary>What a screen reader says for the row.</summary>
+    public override string ToString() => $"{Path}, {Detail}";
 }
 
 [GenViewModel]
@@ -181,6 +193,139 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
     {
         get => _largeAstTokenThreshold;
         set => SetProperty(ref _largeAstTokenThreshold, Math.Max(1_000, value));
+    }
+
+    // The files the user listed; KnowledgeFiles shows them with those found by themselves.
+    private readonly List<string> _coreKnowledgeFiles = new();
+    private int _knowledgeVersion;
+
+    private IReadOnlyList<CoreKnowledgeFileItem> _knowledgeFiles = Array.Empty<CoreKnowledgeFileItem>();
+
+    /// <summary>The files sent in full with every request, and those listed that cannot be sent. Saved with the rest on Save.</summary>
+    public IReadOnlyList<CoreKnowledgeFileItem> KnowledgeFiles
+    {
+        get => _knowledgeFiles;
+        private set => SetProperty(ref _knowledgeFiles, value);
+    }
+
+    private string _knowledgeTotalText = string.Empty;
+    public string KnowledgeTotalText
+    {
+        get => _knowledgeTotalText;
+        private set => SetProperty(ref _knowledgeTotalText, value);
+    }
+
+    private string _newKnowledgeFileText = string.Empty;
+    public string NewKnowledgeFileText
+    {
+        get => _newKnowledgeFileText;
+        set => SetProperty(ref _newKnowledgeFileText, value);
+    }
+
+    /// <summary>The last reading of the files' sizes (<see cref="KnowledgeFiles"/> shows it once it is done).</summary>
+    internal Task KnowledgeRefresh { get; private set; } = Task.CompletedTask;
+
+    [GenCommand(Name = "AddKnowledgeFileCommand")]
+    public void AddKnowledgeFile()
+    {
+        string path = RelativeKnowledgePath(NewKnowledgeFileText);
+        if (path.Length == 0) return;
+
+        NewKnowledgeFileText = string.Empty;
+        // Already sent (found by itself, or in package.json): listed twice it would only be harder to remove.
+        if (KnowledgeFiles.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))
+            || _coreKnowledgeFiles.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
+        _coreKnowledgeFiles.Add(path);
+        RefreshKnowledgeFiles();
+    }
+
+    [GenCommand(Name = "PickKnowledgeFileCommand")]
+    public async Task PickKnowledgeFileAsync()
+    {
+        if (_fileFolderPicker == null) return;
+        string? picked = await _fileFolderPicker.PickFileAsync(CurrentWorkspacePath, "Select a Core Knowledge File");
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        NewKnowledgeFileText = picked;
+        AddKnowledgeFile();
+    }
+
+    public void RemoveKnowledgeFile(string path)
+    {
+        if (_coreKnowledgeFiles.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) > 0) RefreshKnowledgeFiles();
+    }
+
+    /// <summary>Relative to the workspace; a path outside it stays whole, so the list says it is not sent.</summary>
+    private string RelativeKnowledgePath(string text)
+    {
+        string path = text.Trim().Trim('"').Replace('\\', '/');
+        string root = (CurrentWorkspacePath ?? string.Empty).Replace('\\', '/').TrimEnd('/') + "/";
+        if (root.Length > 1 && path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) path = path[root.Length..];
+        return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
+    }
+
+    private void SetCoreKnowledgeFiles(IEnumerable<string>? files)
+    {
+        _coreKnowledgeFiles.Clear();
+        if (files != null) _coreKnowledgeFiles.AddRange(files);
+        RefreshKnowledgeFiles();
+    }
+
+    private void RefreshKnowledgeFiles() => KnowledgeRefresh = RefreshKnowledgeFilesAsync();
+
+    private async Task RefreshKnowledgeFilesAsync()
+    {
+        int version = ++_knowledgeVersion;
+        string? root = CurrentWorkspacePath;
+        var listed = _coreKnowledgeFiles.ToList();
+        try
+        {
+            // Off the UI thread: a WSL or network folder can be slow.
+            var (items, total) = await Task.Run(() => DescribeKnowledge(root, listed));
+            if (version != _knowledgeVersion) return;
+            KnowledgeTotalText = items.Count == 0 ? "None yet. Add a CONTREPOINT.md at the workspace root, or a file below."
+                : $"Total: about {total:N0} tokens in every request.";
+            KnowledgeFiles = items;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "[WorkspaceSettings] Listing the core knowledge files failed.");
+        }
+    }
+
+    private (IReadOnlyList<CoreKnowledgeFileItem> Items, int Total) DescribeKnowledge(string? root, IReadOnlyList<string> listed)
+    {
+        int total = 0;
+        var items = new List<CoreKnowledgeFileItem>();
+        foreach (var entry in WorkspaceKnowledge.List(root, listed))
+        {
+            string? problem = entry.Problem;
+            string size = string.Empty;
+            if (problem == null)
+            {
+                try
+                {
+                    int tokens = TokenEstimator.EstimateTokens(WorkspaceKnowledge.ReadFile(entry.FullPath, entry.RelativePath, _ => { }).Content);
+                    total += tokens;
+                    size = $"{tokens:N0} tokens" + (new FileInfo(entry.FullPath).Length > WorkspaceKnowledge.MaxFileBytes ? ", only its first 64 KB" : string.Empty);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    problem = "cannot be read";
+                }
+            }
+            string origin = entry.Origin switch
+            {
+                KnowledgeOrigin.Automatic => " · automatic",
+                KnowledgeOrigin.PackageJson => " · from package.json",
+                KnowledgeOrigin.Harness => " · stands in until there is a CONTREPOINT.md",
+                _ => string.Empty,
+            };
+            // The list's own spelling of the path: what Remove looks for.
+            string path = listed.FirstOrDefault(f => string.Equals(f.Replace('\\', '/'), entry.RelativePath, StringComparison.OrdinalIgnoreCase)) ?? entry.RelativePath;
+            items.Add(new CoreKnowledgeFileItem(entry.RelativePath, (problem != null ? $"Not sent: {problem}" : size) + origin, problem != null,
+                entry.Origin == KnowledgeOrigin.App ? new RelayCommand(() => RemoveKnowledgeFile(path)) : null));
+        }
+        return (items, total);
     }
 
     private int _maxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
@@ -379,6 +524,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             MaxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
             RepositoryChoiceText = null;
             UsageGapChoiceText = null;
+            SetCoreKnowledgeFiles(null);
             return;
         }
 
@@ -393,6 +539,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             _selectedScopeNames = record.SelectedScopeNames != null ? new List<string>(record.SelectedScopeNames) : new List<string>();
             RepositoryChoiceText = DescribeRepositoryChoice(record);
             UsageGapChoiceText = DescribeUsageGapChoice(record);
+            SetCoreKnowledgeFiles(record.CoreKnowledgeFiles);
 
             Scopes.Clear();
             if (record.Scopes != null)
@@ -421,6 +568,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             MaxListedFilesPerFolder = WorkspaceExclusionRecord.DefaultMaxListedFilesPerFolder;
             RepositoryChoiceText = null;
             UsageGapChoiceText = null;
+            SetCoreKnowledgeFiles(null);
         }
     }
 
@@ -467,6 +615,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
             var exclusions = Exclusions.ToList();
             int threshold = LargeAstTokenThreshold > 0 ? LargeAstTokenThreshold : WorkspaceExclusionRecord.DefaultLargeAstTokenThreshold;
             int maxListed = MaxListedFilesPerFolder;
+            var coreKnowledge = _coreKnowledgeFiles.ToList();
             var record = (await _exclusionRepo.UpdateExclusionsAsync(key, root, stored => stored with
             {
                 Id = key,
@@ -476,6 +625,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
                 SelectedScopeNames = retainedSelections,
                 LargeAstTokenThreshold = threshold,
                 MaxListedFilesPerFolder = maxListed,
+                CoreKnowledgeFiles = coreKnowledge,
                 UpdatedAtUtc = DateTime.UtcNow
             }))!;
             if (_astSource != null)
@@ -490,6 +640,7 @@ public sealed partial class WorkspaceSettingsSectionViewModel : ViewModelBase, I
         catch (Exception ex)
         {
             Serilog.Log.Error(ex, "[WorkspaceSettings] Failed to save workspace exclusions to LiteDB.");
+            throw new SettingsSaveException($"this workspace's exclusions and scopes were not: {ex.Message}", ex);
         }
     }
 

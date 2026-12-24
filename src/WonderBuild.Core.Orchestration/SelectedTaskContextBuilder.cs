@@ -47,7 +47,8 @@ internal sealed class SelectedTaskContextBuilder
         IReadOnlyList<string>? scopePatterns,
         bool limitInventoryToScope,
         CancellationToken ct,
-        WorkspaceSymbolMapPayload? precomputedSymbolMap = null)
+        WorkspaceSymbolMapPayload? precomputedSymbolMap = null,
+        string? knowledge = null)
     {
         ArgumentNullException.ThrowIfNull(runSegment);
         ArgumentNullException.ThrowIfNull(files);
@@ -58,8 +59,9 @@ internal sealed class SelectedTaskContextBuilder
         var (resolved, gone) = MatchExactly(files, symbolMap);
         if (resolved.Count == 0) return SelectedTaskContext.Failed(NoneLeftError);
 
+        var roots = RunContextExpander.WorkspaceRoots(symbolMap);
         string loaded = await new WorkspaceHydrationPhase(_peripheral)
-            .HydrateFilesAsync(resolved, RunContextExpander.WorkspaceRoots(symbolMap), ct);
+            .HydrateFilesAsync(resolved, roots, ct, KnowledgeDocuments.In(knowledge, roots));
         if (string.IsNullOrWhiteSpace(loaded))
         {
             return SelectedTaskContext.Failed(UnreadableError);

@@ -28,7 +28,7 @@ function sym(name: string, line: number, children: any[] = [], endLine = line + 
   };
 }
 
-function editor(options: { automationWindow?: boolean } = {}) {
+function editor(options: { automationWindow?: boolean; appInTerminal?: boolean } = {}) {
   // The tests' files are under /w: the window's workspace folder.
   stub(mockVscode.workspace, 'workspaceFolders', [{ uri: vscode.Uri.file('/w'), name: 'w', index: 0 }]);
   const sent: [string, unknown][] = [];
@@ -39,6 +39,7 @@ function editor(options: { automationWindow?: boolean } = {}) {
     highlights: {} as Highlights,
     armed,
     events,
+    appInTerminal: () => options.appInTerminal ?? false,
     log: () => {}
   });
   const call = (method: string, params: unknown) => side.handler(method)!(params);
@@ -172,6 +173,27 @@ describe('path keys', () => {
   it('tell paths apart by case on Linux only', () => {
     assert.equal(pathKey('/w/A.cs', 'linux') === pathKey('/w/a.cs', 'linux'), false);
     assert.equal(pathKey('C:\\W\\A.cs', 'win32'), pathKey('c:/w/a.cs', 'win32'));
+  });
+});
+
+describe('VS Code editor side: the keyboard', () => {
+  it('stays in the terminal for a request that keeps it, only when the app runs in one', async () => {
+    const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+    stub(mockVscode.workspace, 'openTextDocument', async (uri: any) => createMockDocument('x', uri.fsPath));
+    stub(mockVscode.window, 'visibleTextEditors' as any, []);
+    const kept: boolean[] = [];
+    stub(mockVscode.window, 'showTextDocument', async (doc: any, options: any) => {
+      kept.push(options.preserveFocus);
+      return { document: { ...doc, validateRange: (r: any) => r }, selection: null, revealRange: () => {} };
+    });
+    for (const appInTerminal of [true, false]) {
+      const { call } = editor({ appInTerminal });
+      for (const keepFocus of [true, undefined]) {
+        await call('editor/showDocument', { filePath: '/w/a.ts', keepFocus });
+        await call('editor/select', { filePath: '/w/a.ts', range, keepFocus });
+      }
+    }
+    assert.deepEqual(kept, [true, true, false, false, false, false, false, false]);
   });
 });
 
@@ -311,6 +333,55 @@ describe('VS Code editor side', () => {
     const sites = await call('editor/findReferencesInFile', { filePath: file.fsPath, symbolPath: 'OrderService.Place', maxSites: 10 });
     assert.deepEqual(sites, [{ filePath: other.fsPath, line: 42 }, { filePath: other.fsPath, line: 46 }]);
     assert.equal(await call('editor/findReferencesInFile', { filePath: file.fsPath, symbolPath: 'Nope.Place', maxSites: 10 }), null);
+  });
+
+  it('finds the uses of a member only a source generator declares, not those of the field it is named after', async () => {
+    const { call } = editor();
+    const field = vscode.Uri.file('/w/BoardViewModel.cs');
+    const usage = vscode.Uri.file('/w/Usage.cs');
+    // As the C# extension names it (checked live, 11.10.7): its own scheme, the name's range, "in Type (project ...)".
+    const generated = { ...vscode.Uri.file('/Demo.BoardViewModel.g.cs'), scheme: 'roslyn-source-generated' } as vscode.Uri;
+    const container = 'in BoardViewModel (project app (net8.0))';
+    const symbols = [
+      { name: 'title', containerName: container, location: new vscode.Location(field, new vscode.Position(8, 40)) },
+      { name: 'Title', containerName: container, location: new vscode.Location(generated, new vscode.Position(3, 18)) },
+      { name: 'SaveCommand', containerName: container, location: new vscode.Location(generated, new vscode.Position(8, 25)) }
+    ];
+    stubCommands((command, arg, at) => {
+      if (command === 'vscode.executeWorkspaceSymbolProvider') return symbols.filter((s) => s.name.toLowerCase() === String(arg).toLowerCase());
+      if (command === 'vscode.executeDocumentSymbolProvider') return [];
+      if (command === 'vscode.executeReferenceProvider') {
+        return arg.scheme === 'file'
+          ? [new vscode.Location(field, new vscode.Position(11, 27))]
+          : [new vscode.Location(usage, new vscode.Position(at.line + 2, 11)), new vscode.Location(generated, at)];
+      }
+      return undefined;
+    });
+    const find = (symbol: string) => call('editor/findReferences', { symbol, maxSites: 10 });
+    assert.deepEqual(await find('BoardViewModel.SaveCommand'), [{ filePath: usage.fsPath, line: 10 }]);
+    assert.deepEqual(await find('BoardViewModel.Title'), [{ filePath: usage.fsPath, line: 5 }]);
+    assert.deepEqual(await find('BoardViewModel.title'), [{ filePath: field.fsPath, line: 11 }], 'the field itself');
+    assert.deepEqual(await find('boardviewmodel.TITLE'), [{ filePath: field.fsPath, line: 11 }, { filePath: usage.fsPath, line: 5 }], 'no exact match: any case');
+    assert.equal(await call('editor/findDeclarationFiles', { name: 'SaveCommand' }), null, 'no file on disk to name');
+  });
+
+  it('asks for every overload\'s references at once, and keeps their order', async () => {
+    const { call } = editor();
+    const file = vscode.Uri.file('/w/OrderService.cs');
+    const other = vscode.Uri.file('/w/Caller.cs');
+    let asked = 0;
+    let bothAsked: () => void;
+    const both = new Promise<void>((r) => { bothAsked = r; });
+    stubCommands(async (command, _uri, at) => {
+      if (command === 'vscode.executeDocumentSymbolProvider') return [sym('OrderService', 0, [sym('Place(int)', 2), sym('Place(string)', 6)], 20)];
+      if (command !== 'vscode.executeReferenceProvider') return undefined;
+      if (++asked === 2) bothAsked();
+      await Promise.race([both, wait(1000)]);
+      assert.equal(asked, 2, 'the second overload is asked before the first is answered');
+      return [new vscode.Location(other, new vscode.Position(at.line + 40, 3))];
+    });
+    const find = (maxSites: number) => call('editor/findReferencesInFile', { filePath: file.fsPath, symbolPath: 'OrderService.Place', maxSites });
+    assert.deepEqual(await find(10), [{ filePath: other.fsPath, line: 42 }, { filePath: other.fsPath, line: 46 }]);
   });
 
   it('gives the index\'s declaration files as they are, a file no longer on disk included, and null for an unknown name', async () => {

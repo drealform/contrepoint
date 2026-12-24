@@ -23,8 +23,7 @@ public sealed record EditorHello(
     bool CanReveal,
     string Reason,
     string? TitleMarker,
-    EditorKeys? Keys = null,
-    IReadOnlyList<string>? KnowledgeFiles = null)
+    EditorKeys? Keys = null)
 {
     private static readonly IReadOnlyDictionary<string, JsonElement> NoSettings = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
 
@@ -225,8 +224,6 @@ public sealed class EditorSession
 
     private void ServeWith(HandsCommands commands, HandsPipeServer server, EditorPathMapper paths)
     {
-        // The plugin's own setting, as VS Code's wb.knowledgeFiles: read once, from the hello.
-        if (Hello.KnowledgeFiles is { Count: > 0 } knowledgeFiles) commands.KnowledgeFiles = () => knowledgeFiles;
         // The editor's advance-on-save setting (hello's settings.advanceOnSave, true when absent).
         commands.Tracker.AdvanceOnSave = () => Hello.AdvanceOnSave;
         var formatOnPaste = Hello.FormatOnPasteLanguages;
@@ -426,8 +423,7 @@ public sealed class EditorSession
             RemoteEditorHost.Property(answer, "reveal").ValueKind == JsonValueKind.True,
             reason,
             RemoteEditorHost.String(answer, "titleMarker"),
-            ReadKeys(RemoteEditorHost.Property(answer, "keys")),
-            ReadKnowledgeFiles(RemoteEditorHost.Property(answer, "knowledgeFiles")))
+            ReadKeys(RemoteEditorHost.Property(answer, "keys")))
         {
             Settings = ReadSettings(RemoteEditorHost.Property(answer, "settings")),
             Features = new EditorFeatures(
@@ -447,22 +443,6 @@ public sealed class EditorSession
         if (settings.ValueKind != JsonValueKind.Object) return read;
         foreach (var setting in settings.EnumerateObject()) read[setting.Name] = setting.Value.Clone();
         return read;
-    }
-
-    /// <summary>
-    /// More knowledge files, relative to the workspace folder; null when the plugin sends none. A path that leads out of
-    /// the folder is refused when the files are read (WorkspaceKnowledge).
-    /// </summary>
-    internal static IReadOnlyList<string>? ReadKnowledgeFiles(JsonElement files)
-    {
-        if (files.ValueKind != JsonValueKind.Array) return null;
-        var list = files.EnumerateArray()
-            .Where(f => f.ValueKind == JsonValueKind.String)
-            .Select(f => f.GetString()!.Trim())
-            .Where(f => f.Length > 0)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-        return list.Count > 0 ? list : null;
     }
 
     /// <summary>The editor's keys for the app's hints; null for anything but an object, and a key of the wrong kind left out.</summary>

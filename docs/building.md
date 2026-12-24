@@ -26,6 +26,8 @@ Then press **Ctrl+Alt+D** in VS Code.
 For the cross-platform app on Windows, export it with `.\scripts\export-godot.ps1` (needs the Godot editor in the
 `GODOT` environment variable and its export templates) and set `wb.appKind` to `godot`.
 
+For the terminal, `dotnet build src/WonderBuild.Brain.Terminal` and set `wb.appKind` to `terminal`.
+
 ## On Linux and macOS
 
 Only the cross-platform app (Godot) runs here. Needs the .NET 10 SDK, Node.js 18 or later with npm, VS Code, and the
@@ -62,13 +64,14 @@ Then press **Ctrl+Alt+Shift+D** (Linux) or **Cmd+Alt+D** (macOS) in VS Code.
 ## Release builds
 
 ```powershell
-dotnet publish src/WonderBuild.Brain.Wpf -p:PublishProfile=win-x64-small
-dotnet publish src/WonderBuild.Brain.Wpf -p:PublishProfile=win-x64-standalone
+.\scripts\publish-wpf.ps1 small -SelfTest
+.\scripts\publish-wpf.ps1 standalone -SelfTest
 .\scripts\export-godot.ps1 -Release
 node scripts/third-party-notices.js
 ```
 
-The first two write the Windows app without and with .NET to `artifacts/publish/`; the third exports the
+The first two write the Windows app without and with .NET, each with the terminal, to `artifacts/publish/` as the release
+does; the third exports the
 cross-platform app for Windows to `artifacts/godot/`; the last regenerates
 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) from the restore output (CI fails when it is out of date). The
 published releases are built by GitHub Actions (`.github/workflows/release.yml`), not by hand.

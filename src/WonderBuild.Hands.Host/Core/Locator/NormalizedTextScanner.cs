@@ -71,7 +71,10 @@ public static class NormalizedTextScanner
     /// Safely extracts the core method/symbol name even if the LLM passes "public async Task&lt;List&lt;int&gt;&gt; MyMethod&lt;T&gt;(int a) {",
     /// "Namespace.ClassName.MyMethod" or "MyMethod, OtherMethod" (compound hallucination). Lower case.
     /// </summary>
-    public static string ExtractBaseIdentifier(string? raw)
+    public static string ExtractBaseIdentifier(string? raw) => JsText.ToLower(BaseIdentifier(raw));
+
+    /// <summary><see cref="ExtractBaseIdentifier"/> as written: "Name" and "name" are two members of one C# class.</summary>
+    public static string BaseIdentifier(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return "";
         try
@@ -103,22 +106,30 @@ public static class NormalizedTextScanner
             var tokens = IdentifierTokens(cleaned);
             if (tokens.Count == 0)
             {
-                return JsText.ToLower(cleaned);
+                return cleaned;
             }
+
+            // INVARIANT: the one word after the last dot, or right before the parameters, is the name even when it reads as a
+            // keyword: "Log.Record" and "MyType Record(string s)" name Record, not Log or MyType.
+            int dot = cleaned.LastIndexOf('.');
+            if (dot > 0 && JsText.Trim(cleaned.Substring(dot + 1)) == tokens[^1]) return tokens[^1];
+            if (parenIdx != -1 && !IdentifierKeywords.Contains(tokens[^1])) return tokens[^1];
 
             // Filter out common language modifiers/keywords in case the LLM passed "public class" or similar
             var meaningful = tokens.Where(t => !IdentifierKeywords.Contains(JsText.ToLower(t))).ToList();
-            string chosen = meaningful.Count > 0 ? meaningful[^1] : tokens[^1];
-            return JsText.ToLower(chosen);
+            return meaningful.Count > 0 ? meaningful[^1] : tokens[^1];
         }
         catch (Exception err)
         {
             Logger.Warn("normalizedTextScanner", $"Could not read the identifier of '{raw}': {err.Message}");
-            return JsText.ToLower(JsText.Trim(raw));
+            return JsText.Trim(raw);
         }
     }
 
-    public static string? ExtractParentQualifier(string? raw)
+    public static string? ExtractParentQualifier(string? raw) => ParentQualifier(raw) is { } qualifier ? JsText.ToLower(qualifier) : null;
+
+    /// <summary>The type a dotted name gives its member ("OrderService.Process" -> "OrderService"), as written; null without one.</summary>
+    public static string? ParentQualifier(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return null;
         try
@@ -136,7 +147,7 @@ public static class NormalizedTextScanner
             if (parts.Count >= 2)
             {
                 var parentTokens = IdentifierTokens(parts[^2]);
-                return parentTokens.Count > 0 ? JsText.ToLower(parentTokens[^1]) : null;
+                return parentTokens.Count > 0 ? parentTokens[^1] : null;
             }
         }
         catch (Exception err)
@@ -216,11 +227,11 @@ public static class NormalizedTextScanner
 
     /// <summary>
     /// The lines (0-based) where the anchor matches between <paramref name="startLine"/> and <paramref name="endLine"/>, in
-    /// order, at most <paramref name="max"/>: for the message that refuses an anchor matching more than one place. The
+    /// order, at most <paramref name="max"/>: for the messages about an anchor matching more than one place. The
     /// caller passes the count its own search found as <paramref name="max"/> (or less), so a looser match the search falls
-    /// back to once the counted ones are passed is never listed. Partial matches are not counted.
+    /// back to once the counted ones are passed is never listed.
     /// </summary>
-    public static List<int> AnchorMatchLines(TextSnapshot document, string anchorText, AnchorSearchOptions? options = null, int max = 8,
+    public static List<int> AnchorMatchLines(TextSnapshot document, string anchorText, int max = 8,
         int startLine = 0, int? endLine = null)
     {
         var lines = new List<int>();
@@ -228,36 +239,53 @@ public static class NormalizedTextScanner
         int from = Math.Max(0, startLine);
         while (lines.Count < max && from <= last)
         {
-            var span = FindNormalizedAnchorRange(document, anchorText, from, last, options);
-            if (span == null || span.IsPartialFallback == true) break;
+            var span = FindNormalizedAnchorRange(document, anchorText, from, last);
+            if (span == null) break;
             lines.Add(span.StartPos.Line);
             from = span.StartPos.Line + 1;
         }
         return lines;
     }
 
+    /// <summary>The places the anchor matches between the lines after the first of its <paramref name="count"/> matches; null when there is one.</summary>
+    public static OtherPlaces? OtherMatches(TextSnapshot document, string anchorText, int count, int startLine = 0, int? endLine = null) =>
+        count > 1
+            ? new OtherPlaces(count - 1, AnchorMatchLines(document, anchorText, Math.Min(count, OtherPlaces.MaxNamed + 1), startLine, endLine).Skip(1).ToList())
+            : null;
+
     /// <summary>
-    /// The refusal for an anchor that matches more than one place: the change does not say which one, and taking the first
-    /// put code in the wrong place (2026-12-19: a task-menu item landed in the column menu, the first of five matches).
+    /// What Arm &amp; Locate tells when the change fits several places and it selected the first. The count comes first, so
+    /// the message still says so when the editor cuts it short (Neovim shows one line).
     /// </summary>
-    public static string AmbiguousAnchorMessage(TextSnapshot document, string anchorText, int count, string where, AnchorSearchOptions? options = null,
+    public static string SelectedFirstMessage(int selectedLine, OtherPlaces others) =>
+        $"{others.Count + 1} places match. Selected line {selectedLine + 1}; also fits line{(others.Count > 1 ? "s" : "")} " +
+        $"{string.Join(", ", others.Lines.Select(l => l + 1))}{(others.Count > others.Lines.Count ? ", ..." : ".")}";
+
+    /// <summary>
+    /// Direct apply's refusal for an anchor that matches more than one place: the change does not say which one, and nobody
+    /// looks at the place before it is written.
+    /// </summary>
+    public static string AmbiguousAnchorMessage(TextSnapshot document, string anchorText, int count, string where,
         int startLine = 0, int? endLine = null)
     {
-        var lines = AnchorMatchLines(document, anchorText, options, Math.Min(count, 8), startLine, endLine);
+        var lines = AnchorMatchLines(document, anchorText, Math.Min(count, 8), startLine, endLine);
         string at = lines.Count > 1 ? $" (lines {string.Join(", ", lines.Select(l => l + 1))}{(count > lines.Count ? ", ..." : "")})" : "";
         return $"Ambiguous anchor: it matches {count} places in '{where}'{at}, so the change does not say where it goes. " +
                "Copy its code, paste it at the right place and Mark Done, or regenerate it.";
     }
 
+    /// <summary>
+    /// The anchor's first match between the lines, with how many there are; null when it has none. A line-by-line match
+    /// first, then (unless <paramref name="exactOnly"/>) one that ignores punctuation spacing and the ends of lines.
+    /// </summary>
     public static MatchSpan? FindNormalizedAnchorRange(
         TextSnapshot document,
         string anchorText,
         int startLine = 0,
         int? endLine = null,
-        AnchorSearchOptions? options = null)
+        bool exactOnly = false)
     {
         int lastLine = endLine ?? document.LineCount - 1;
-        bool strict = options?.Strict == true;
         string cleaned = SanitizeLlmSnippet(anchorText);
         var normalizedAnchorLines = cleaned.Split('\n').Select(NormalizeLine).Where(l => l.Length > 0).ToList();
 
@@ -304,7 +332,7 @@ public static class NormalizedTextScanner
 
             if (matches && anchorIdx == anchorLen)
             {
-                exactMatches.Add(new MatchSpan(new Position(currentLine, 0), document.LineAt(matchedDocEndLine).Range.End, false));
+                exactMatches.Add(new MatchSpan(new Position(currentLine, 0), document.LineAt(matchedDocEndLine).Range.End));
             }
         }
 
@@ -312,12 +340,12 @@ public static class NormalizedTextScanner
         {
             return exactMatches[0] with { MatchCount = exactMatches.Count };
         }
-        if (options?.ExactOnly == true)
+        if (exactOnly)
         {
             return null;
         }
 
-        // 2. Resilient Fallback: Punctuation-agnostic & substring match (handles trailing '{' omissions or slight LLM drift)
+        // 2. Punctuation-agnostic & substring match, line by line (handles trailing '{' omissions or slight LLM drift)
         var tokenAnchorLines = normalizedAnchorLines.Select(NormalizeSignatureTokens).Where(l => l.Length > 2).ToList(); // Ignore solitary '{' or '}' lines
 
         if (tokenAnchorLines.Count == 0)
@@ -325,108 +353,60 @@ public static class NormalizedTextScanner
             return null;
         }
 
-        if (strict)
+        // INVARIANT: every token line matches, one after another: nothing is guessed from part of an anchor, and every match
+        // is counted: direct apply refuses one found in several places, Arm & Locate selects the first and names the others.
+        var tokenMatches = new List<MatchSpan>();
+        for (int currentLine = safeStart; currentLine <= safeEnd; currentLine++)
         {
-            // In strict mode (Direct Apply), require all token lines to match consecutively without guessing or partial line drops
-            var strictTokenMatches = new List<MatchSpan>();
-            for (int currentLine = safeStart; currentLine <= safeEnd; currentLine++)
+            string firstDocToken = lines.Tokens(currentLine);
+            if (firstDocToken.Length <= 2) continue;
+            if (!firstDocToken.Contains(tokenAnchorLines[0], StringComparison.Ordinal) && !tokenAnchorLines[0].Contains(firstDocToken, StringComparison.Ordinal))
             {
-                string firstDocToken = lines.Tokens(currentLine);
-                if (firstDocToken.Length <= 2) continue;
-                if (!firstDocToken.Contains(tokenAnchorLines[0], StringComparison.Ordinal) && !tokenAnchorLines[0].Contains(firstDocToken, StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                bool allTokenLinesMatched = true;
-                int lastMatchedDocLine = currentLine;
-                int docScanLine = currentLine + 1;
-                int maxScanLimit = Math.Min(safeEnd, currentLine + Math.Max(normalizedAnchorLines.Count * 3, 30));
+            bool allTokenLinesMatched = true;
+            int lastMatchedDocLine = currentLine;
+            int docScanLine = currentLine + 1;
+            int maxScanLimit = Math.Min(safeEnd, currentLine + Math.Max(normalizedAnchorLines.Count * 3, 30));
 
-                for (int aIdx = 1; aIdx < tokenAnchorLines.Count; aIdx++)
+            for (int aIdx = 1; aIdx < tokenAnchorLines.Count; aIdx++)
+            {
+                string aToken = tokenAnchorLines[aIdx];
+                bool foundNext = false;
+                for (int d = docScanLine; d <= maxScanLimit; d++)
                 {
-                    string aToken = tokenAnchorLines[aIdx];
-                    bool foundNext = false;
-                    for (int d = docScanLine; d <= maxScanLimit; d++)
+                    string docToken = lines.Tokens(d);
+                    if (docToken.Length <= 2) continue;
+                    if (docToken.Contains(aToken, StringComparison.Ordinal) || aToken.Contains(docToken, StringComparison.Ordinal))
                     {
-                        string docToken = lines.Tokens(d);
-                        if (docToken.Length <= 2) continue;
-                        if (docToken.Contains(aToken, StringComparison.Ordinal) || aToken.Contains(docToken, StringComparison.Ordinal))
-                        {
-                            lastMatchedDocLine = d;
-                            docScanLine = d + 1;
-                            foundNext = true;
-                            break;
-                        }
+                        lastMatchedDocLine = d;
+                        docScanLine = d + 1;
+                        foundNext = true;
                         break;
                     }
-                    if (!foundNext)
-                    {
-                        allTokenLinesMatched = false;
-                        break;
-                    }
+                    break;
                 }
-
-                if (allTokenLinesMatched)
+                if (!foundNext)
                 {
-                    int matchEnd = ExtendOverClosingLines(lines, normalizedAnchorLines, lastMatchedDocLine, safeEnd);
-                    strictTokenMatches.Add(new MatchSpan(new Position(currentLine, 0), document.LineAt(matchEnd).Range.End, false));
+                    allTokenLinesMatched = false;
+                    break;
                 }
             }
 
-            if (strictTokenMatches.Count == 0)
+            if (allTokenLinesMatched)
             {
-                return null;
-            }
-
-            return strictTokenMatches[0] with { MatchCount = strictTokenMatches.Count };
-        }
-
-        for (int candidateIdx = 0; candidateIdx < tokenAnchorLines.Count; candidateIdx++)
-        {
-            string anchorTokenLine = tokenAnchorLines[candidateIdx];
-            for (int currentLine = safeStart; currentLine <= safeEnd; currentLine++)
-            {
-                string docTokenLine = lines.Tokens(currentLine);
-                if (docTokenLine.Length <= 2) continue;
-
-                if (docTokenLine.Contains(anchorTokenLine, StringComparison.Ordinal) || anchorTokenLine.Contains(docTokenLine, StringComparison.Ordinal))
-                {
-                    int matchedStart = Math.Max(safeStart, currentLine - candidateIdx);
-
-                    // Advance through document to track subsequence of anchor tokens, accounting for multiline expansion
-                    int lastMatchedDocLine = matchedStart;
-                    int docScanLine = matchedStart;
-                    int matchedLineCount = 0;
-                    int maxScanLimit = Math.Min(safeEnd, matchedStart + Math.Max(normalizedAnchorLines.Count * 4, 100));
-
-                    for (int aIdx = candidateIdx; aIdx < tokenAnchorLines.Count; aIdx++)
-                    {
-                        string aToken = tokenAnchorLines[aIdx];
-                        for (int d = docScanLine; d <= maxScanLimit; d++)
-                        {
-                            string docToken = lines.Tokens(d);
-                            if (docToken.Length > 2 && (docToken.Contains(aToken, StringComparison.Ordinal) || aToken.Contains(docToken, StringComparison.Ordinal)))
-                            {
-                                lastMatchedDocLine = d;
-                                docScanLine = d;
-                                matchedLineCount++;
-                                break;
-                            }
-                        }
-                    }
-
-                    bool isPartial = candidateIdx > 0 || matchedLineCount < tokenAnchorLines.Count;
-                    int resolvedEnd = lastMatchedDocLine > matchedStart
-                        ? ExtendOverClosingLines(lines, normalizedAnchorLines, lastMatchedDocLine, safeEnd)
-                        : Math.Min(safeEnd, matchedStart + normalizedAnchorLines.Count - 1);
-
-                    return new MatchSpan(new Position(matchedStart, 0), document.LineAt(resolvedEnd).Range.End, isPartial, 1);
-                }
+                int matchEnd = ExtendOverClosingLines(lines, normalizedAnchorLines, lastMatchedDocLine, safeEnd);
+                tokenMatches.Add(new MatchSpan(new Position(currentLine, 0), document.LineAt(matchEnd).Range.End));
             }
         }
 
-        return null;
+        if (tokenMatches.Count == 0)
+        {
+            return null;
+        }
+
+        return tokenMatches[0] with { MatchCount = tokenMatches.Count };
     }
 
     /// <summary>
@@ -450,12 +430,12 @@ public static class NormalizedTextScanner
         return end;
     }
 
-    /// <summary>Lines of the anchor when it matches the document exactly once (strict whitespace-normalized match).</summary>
-    public static LineSpan? FindUniqueAnchorLines(TextSnapshot document, string? anchor)
+    /// <summary>Lines of the anchor when it matches the document exactly once, or its first match with <paramref name="firstOfSeveral"/>.</summary>
+    public static LineSpan? FindUniqueAnchorLines(TextSnapshot document, string? anchor, bool firstOfSeveral = false)
     {
         if (anchor == null || JsText.IsBlank(anchor)) return null;
-        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1, new AnchorSearchOptions(Strict: true));
-        return span != null && (span.MatchCount ?? 1) == 1 ? new LineSpan(span.StartPos.Line, span.EndPos.Line) : null;
+        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1);
+        return span != null && (firstOfSeveral || (span.MatchCount ?? 1) == 1) ? new LineSpan(span.StartPos.Line, span.EndPos.Line) : null;
     }
 
     /// <summary>

@@ -87,6 +87,37 @@ public sealed class ConversationJournalCoordinatorTests
     }
 
     [Fact]
+    public async Task The_changes_of_an_alternative_not_chosen_are_left_out_unless_they_were_applied()
+    {
+        static MutationTarget Target(string id, string file) => new(id, file, "d", "Run", MutationAction.ReplaceBlock, "void Run()");
+        static MutationOverlay Overlay(string scope, string id, MutationState state) => new(scope, id, state, MutationAction.ReplaceBlock, "void Run()", $"code of {scope} {id}", false, null);
+        var snapshot = new TaskGraphSnapshot() with
+        {
+            ChangeSet = new ChangeSet("Low", "Pick one.", true, "None", Array.Empty<PlanChallenge>(), new[]
+            {
+                new PlanAlternative("alt-a", "A", "d", true, new[] { Target("c1", "src/A1.cs"), Target("c2", "src/A2.cs") }),
+                new PlanAlternative("alt-b", "B", "d", false, new[] { Target("c1", "src/B1.cs") })
+            }, Array.Empty<MutationTarget>()),
+            SelectedAlternativeId = "alt-b",
+            Mutations = new[]
+            {
+                Overlay("alt-a", "c1", MutationState.Applied), // applied before the user changed their mind: it is in the file
+                Overlay("alt-a", "c2", MutationState.Pending),
+                Overlay("alt-b", "c1", MutationState.Applied)
+            },
+            ActiveQueue = new[] { new ScopedMutationId("alt-b", "c1") }
+        };
+
+        string journal = await JournalOf(id => CodeTask(id, 1, "Pick", "x") with { GraphJson = TaskSnapshotSerializer.Serialize(snapshot) });
+
+        Assert.Contains("src/A1.cs", journal);
+        Assert.Contains("src/B1.cs", journal);
+        Assert.DoesNotContain("src/A2.cs", journal);
+        Assert.DoesNotContain("code of alt-a c2", journal);
+        Assert.Equal(new TaskMutationSummary(2, 2, 0, 0), SessionHistoryService.CalculateMutationSummary(snapshot));
+    }
+
+    [Fact]
     public async Task A_change_marked_done_says_so_and_does_not_claim_its_generated_code()
     {
         string journal = await JournalOf(id =>

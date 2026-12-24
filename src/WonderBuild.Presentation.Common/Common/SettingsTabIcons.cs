@@ -53,6 +53,10 @@ public static class SettingsTabIcons
         "M11,2.8 A6,6 0 1,0 13.2,11 A4.8,4.8 0 0,1 11,2.8 Z " +
         "M13,4.9 L13,7.5 M11.7,6.2 L14.3,6.2";
 
+    /// <summary>What's new: a nova, a star that was not there before.</summary>
+    public const string WhatsNew =
+        "M8,1.4 L9.5,6.5 L14.6,8 L9.5,9.5 L8,14.6 L6.5,9.5 L1.4,8 L6.5,6.5 Z";
+
     /// <summary>About: an inscribed "i".</summary>
     public const string About =
         "M2,8 A6,6 0 1,1 14,8 A6,6 0 1,1 2,8 Z " +

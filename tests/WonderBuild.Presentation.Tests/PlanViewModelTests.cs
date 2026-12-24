@@ -213,8 +213,8 @@ public sealed class PlanViewModelTests : IDisposable
 
         Assert.Equal(new[] { "▲ Run earlier", "▼ Run later", "✕ Remove task" }, store.DraftActions.Select(a => a.Label));
         Assert.Equal("Runs this task earlier in the plan.\nNot now: it is the first task.", store.MoveUpHint);
-        Assert.Equal("Runs this task later in the plan.\nNot now: task 2 needs this task.", store.MoveDownHint);
-        Assert.Equal("Runs this task earlier in the plan.\nNot now: it needs task 1.", useIt.MoveUpHint);
+        Assert.Equal("Runs this task later in the plan.\nNot now: task 2 depends on this task.", store.MoveDownHint);
+        Assert.Equal("Runs this task earlier in the plan.\nNot now: it depends on task 1.", useIt.MoveUpHint);
         Assert.Equal("Runs this task later in the plan.", useIt.MoveDownHint);
         Assert.Equal("Runs this task later in the plan.\nNot now: it is the last task.", tests.MoveDownHint);
         Assert.Equal(new[] { store.MoveUpHint, store.MoveDownHint }, store.DraftActions.Take(2).Select(a => a.Hint));

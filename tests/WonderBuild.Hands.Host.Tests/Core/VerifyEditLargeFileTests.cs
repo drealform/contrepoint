@@ -12,8 +12,7 @@ namespace WonderBuild.Hands.Host.Tests.Core;
 /// <summary>
 /// verifyEdit on a 5,000-line C# file (716 symbols): a one-method replace is valid, and the check takes milliseconds.
 /// The expected answer is the TypeScript core's (locator/verifyEdit gave <c>{"valid":true}</c> for this edit, read from
-/// it before it was removed). The random plans and checks the differential test compared with the core are frozen in
-/// Fixtures/edit.json.gz (groups locateAndPlan, verifyEdit, checkIndentation, alignIndentation).
+/// it before it was removed).
 /// </summary>
 public sealed class VerifyEditLargeFileTests(ITestOutputHelper output)
 {

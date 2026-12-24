@@ -402,38 +402,6 @@ public sealed class WorkspaceRulesTests : IDisposable
         Assert.Equal(1, Volatile.Read(ref checks));
     }
 
-    [Fact]
-    public async Task A_recheck_asked_for_while_a_check_runs_comes_soon_after_it()
-    {
-        int checks = 0;
-        var firstRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var watch = new LanguageIndexWatch(
-            async _ =>
-            {
-                if (Interlocked.Increment(ref checks) == 1)
-                {
-                    firstRunning.TrySetResult();
-                    await releaseFirst.Task;
-                }
-                else
-                {
-                    second.TrySetResult();
-                }
-                return Complete;
-            },
-            _ => { }, (_, _) => Task.CompletedTask, _ => { },
-            new LanguageIndexTiming(TimeSpan.Zero, TimeSpan.FromHours(1), TimeSpan.FromHours(1)));
-        watch.Start();
-        await firstRunning.Task.WaitAsync(TimeSpan.FromSeconds(10));
-
-        watch.RecheckSoon(); // a lookup found nothing while the check runs
-        releaseFirst.TrySetResult();
-
-        await second.Task.WaitAsync(TimeSpan.FromSeconds(10)); // soon, not after the hour
-    }
-
     // --- Repository around the workspace folder ---
 
     private static string? NoGit(string arguments, string folder) => null;
@@ -590,6 +558,45 @@ public sealed class WorkspaceRulesTests : IDisposable
             Assert.Equal(new[] { RepositoryContext.UseChoice, RepositoryContext.OffChoice }, question.Options);
             Assert.Empty(await KnowledgeAsync(hands));
         }
+    }
+
+    [Fact]
+    public async Task The_core_knowledge_files_listed_in_the_app_are_sent_and_a_changed_list_applies_at_the_next_request()
+    {
+        using var repo = new RepoLayout();
+        Directory.CreateDirectory(Path.Combine(repo.Sub, "docs"));
+        File.WriteAllText(Path.Combine(repo.Sub, "CONTREPOINT.md"), "rules");
+        File.WriteAllText(Path.Combine(repo.Sub, "docs", "style.md"), "style");
+        var store = new InMemoryWorkspaceChoiceStore();
+        var (hands, _, _) = Session(repo, store);
+        using (hands)
+        {
+            Assert.Equal(new[] { "CONTREPOINT.md" }, await KnowledgeAsync(hands));
+
+            await store.SaveAsync(repo.Sub, new WorkspaceChoices { CoreKnowledgeFiles = new[] { "docs/style.md", "docs/gone.md" } }, CancellationToken.None);
+            Assert.Equal(new[] { "CONTREPOINT.md", "docs/style.md" }, await KnowledgeAsync(hands));
+        }
+    }
+
+    [Fact]
+    public void The_list_says_where_each_file_comes_from_and_why_one_is_not_sent()
+    {
+        using var repo = new RepoLayout();
+        Directory.CreateDirectory(Path.Combine(repo.Sub, "docs"));
+        foreach (string file in new[] { "agents.md", "docs/style.md", "docs/team.md", "CLAUDE.md" }) File.WriteAllText(Path.Combine(repo.Sub, file), "x");
+        File.WriteAllText(Path.Combine(repo.Sub, "package.json"), """{ "wb": { "knowledgeFiles": ["docs/team.md", "docs/style.md"] } }""");
+
+        var list = WorkspaceKnowledge.List(repo.Sub, new[] { "docs/style.md", "../outside.md", "docs", "gone.md", "AGENTS.md" });
+
+        Assert.Equal(new[]
+        {
+            ("../outside.md", KnowledgeOrigin.App, "outside the workspace"),
+            ("agents.md", KnowledgeOrigin.Automatic, null),
+            ("docs", KnowledgeOrigin.App, "a folder, not a file"),
+            ("docs/style.md", KnowledgeOrigin.App, null),
+            ("docs/team.md", KnowledgeOrigin.PackageJson, null),
+            ("gone.md", KnowledgeOrigin.App, "not found"),
+        }, list.Select(e => (e.RelativePath, e.Origin, e.Problem)));
     }
 
     [Fact]

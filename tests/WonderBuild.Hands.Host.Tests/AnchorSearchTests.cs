@@ -9,9 +9,7 @@ namespace WonderBuild.Hands.Host.Tests;
 /// <summary>
 /// The host's anchor search (CoreLocator.FindAnchor and HasAnchor, the C# core's findNormalizedAnchorRange) on fixed
 /// cases at the edges (line endings, fences, quotes, non-ASCII whitespace and case). Each expected range is the one the
-/// TypeScript core gave (locator/findAnchor, read from it before it was removed). The seeded random documents and
-/// anchors this file also checked against the core are frozen in the oracle fixtures: Fixtures/locator.json.gz, the
-/// "anchor" probes, which <see cref="Core.Oracle.OracleReplayTests"/> asks of CoreLocator.FindAnchor too.
+/// TypeScript core gave (locator/findAnchor, read from it before it was removed).
 /// </summary>
 public sealed class AnchorSearchTests
 {

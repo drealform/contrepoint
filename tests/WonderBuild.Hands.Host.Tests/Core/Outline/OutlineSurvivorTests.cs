@@ -6,10 +6,9 @@ using static WonderBuild.Hands.Host.Tests.Core.Outline.SymbolOutlineTests;
 namespace WonderBuild.Hands.Host.Tests.Core.Outline;
 
 /// <summary>
-/// Outline, file-kind and glob entry points the oracle fixtures cannot reach (no locator method took them), written
-/// for mutants that survived the Stryker pass. Every expected value is the TypeScript core's answer, obtained by running
+/// Outline, file-kind and glob entry points, written for mutants that survived the Stryker pass. Every expected value is the TypeScript core's answer, obtained by running
 /// the compiled core (WonderBuild.Hands/out/core/outline/*.js, before the core was removed) under Node on
-/// these inputs; the rest of the survivors' inputs are in the oracle fixture survivors-outline.json.gz.
+/// these inputs.
 /// </summary>
 public sealed class OutlineSurvivorTests
 {

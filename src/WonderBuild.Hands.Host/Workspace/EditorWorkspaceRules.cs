@@ -61,6 +61,19 @@ public sealed class EditorWorkspaceRules
         commands.LanguageIndex = watch;
         commands.RepositoryKnowledge = rules.Repository.KnowledgeAsync;
         commands.HarnessKnowledgeUsed = rules.OnHarnessKnowledgeUsed;
+        // Read from the store each time: a list changed in the app applies at the next request.
+        commands.CoreKnowledgeFiles = async (root, ct) =>
+        {
+            try
+            {
+                return (await Store().LoadAsync(root, ct).ConfigureAwait(false)).CoreKnowledgeFiles;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"Reading the list of core knowledge files failed: {ex.Message}");
+                return Array.Empty<string>();
+            }
+        };
         return rules;
     }
 

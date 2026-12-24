@@ -55,6 +55,9 @@ internal sealed class PipelineRun
     /// <summary>Asked when usages the task needs could not be looked up; null goes on without them.</summary>
     public UsageGapPolicy? ResolveUsageGap { get; init; }
 
+    /// <summary>Asked before a very large context is sent (<see cref="LargeContextCheck"/>); null goes on.</summary>
+    public LargeContextPolicy? ConfirmLargeContext { get; init; }
+
     /// <summary>Why usages the task asked for are missing when it went on without them ("the editor has not loaded 3 of 24 C# projects"); null: none missing.</summary>
     public string? MissingUsages { get; set; }
 
@@ -67,10 +70,14 @@ internal sealed class PipelineRun
     /// <summary>Every usage those lookups returned, before any prompt filter or cap: the planned-caller check evaluates them all.</summary>
     public List<ReferenceExcerpt> UsageExcerpts { get; } = new();
 
+    /// <summary>The usages those lookups found but gave no excerpt for, by file.</summary>
+    public List<MoreUsages> MoreUsages { get; } = new();
+
     public void RecordUsageLookup(WonderBuild.Core.Orchestration.Pipelines.Phases.ReferenceExcerptPhase.UsageLookup lookup)
     {
         LookedUpUsageSymbols.AddRange(lookup.Symbols);
         UsageExcerpts.AddRange(lookup.Excerpts);
+        MoreUsages.AddRange(lookup.More ?? Array.Empty<MoreUsages>());
     }
     public string? ReasoningEffort { get; }
     public IReadOnlyList<string>? ScopePatterns { get; }
@@ -103,6 +110,12 @@ internal sealed class PipelineRun
 
     /// <summary>Paths whose full source is in the run context.</summary>
     public List<string> HydratedFiles { get; } = new();
+
+    /// <summary>Those of <see cref="HydratedFiles"/> the model saw only the start of (<see cref="KnowledgeDocuments.MaxChars"/>).</summary>
+    public HashSet<string> CutDocuments { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Files asked for that the editor could not read, not logged yet (<see cref="RunContextExpander.HydrationReport"/>).</summary>
+    public List<string> UnreadFiles { get; } = new();
 
     /// <summary>Loaded files already logged as read outside the folder scope (each is logged once).</summary>
     public HashSet<string> LoggedOutOfScopeReads { get; } = new(StringComparer.OrdinalIgnoreCase);

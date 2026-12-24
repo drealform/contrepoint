@@ -92,10 +92,20 @@ public sealed partial class PlanTaskVertex : StagingVertexBase, IArchDimmable
     public ICommand? OpenCommand { get; set; }
 
     /// <summary>
-    /// The card is pointed at (<c>true</c>) or no longer (<c>false</c>): its implied needs show while it is
-    /// (<see cref="StagingEdge.IsImpliedNeed"/>). Shells that track the hover themselves draw them without it.
+    /// The card is pointed at (<c>true</c>) or no longer (<c>false</c>): its implied and folded needs show while it is
+    /// (<see cref="StagingEdge.IsHoverOnlyNeed"/>). Shells that track the hover themselves draw them without it.
     /// </summary>
     public ICommand? HoverCommand { get; set; }
+
+    /// <summary>How many need lines into this card are folded into its "depends on N more" chip; set when the plan graph is built.</summary>
+    public int FoldedNeedCount { get; set; }
+
+    public bool HasFoldedNeeds => FoldedNeedCount > 0;
+
+    /// <summary>The chip's text, "depends on 4 more"; null when nothing is folded.</summary>
+    public string? FoldedNeedsText => WonderBuild.Presentation.Staging.Services.NeedLines.FoldedText(FoldedNeedCount);
+
+    public string? FoldedNeedsToolTip => WonderBuild.Presentation.Staging.Services.NeedLines.FoldedToolTip(FoldedNeedCount);
 
     /// <summary>Clickable <c>▣ Subsystem ▸ Step</c> chips populated only when Architecture DAG is enabled.</summary>
     public ObservableCollection<ArchContextChipViewModel> ArchContextChips { get; } = new();

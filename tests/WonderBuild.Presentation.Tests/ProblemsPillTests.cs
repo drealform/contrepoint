@@ -265,6 +265,25 @@ public class ProblemsPillViewModelTests
     }
 
     [Fact]
+    public void UsagesOff_ShowsANeutralNote_UntilTheyAreOnAgain()
+    {
+        var (vm, source, _, _) = Create();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        source.PushUsagesOff(true);
+        Assert.True(vm.HasIndexWarning);
+        Assert.True(vm.IsIndexWarningMinor);
+        Assert.Equal("Usages off: too slow", vm.IndexWarningText);
+        Assert.Contains("reconnect the editor", vm.IndexWarningToolTip);
+        Assert.Contains(nameof(ProblemsPillViewModel.HasIndexWarning), changed);
+        Assert.Contains(nameof(ProblemsPillViewModel.IndexWarningText), changed);
+
+        source.PushUsagesOff(false);
+        Assert.False(vm.HasIndexWarning);
+    }
+
+    [Fact]
     public void Shortcut_CtrlShiftE_RunsTheCopy_OnlyWhileThePillShows()
     {
         var source = new FakeProblemsSource();
@@ -328,6 +347,15 @@ public class ProblemsPillViewModelTests
         {
             LanguageIndex = status;
             LanguageIndexChanged?.Invoke(status);
+        }
+
+        public bool UsagesOff { get; private set; }
+        public event Action<bool>? UsagesOffChanged;
+
+        public void PushUsagesOff(bool off)
+        {
+            UsagesOff = off;
+            UsagesOffChanged?.Invoke(off);
         }
 
         public Task<ProblemsPayload> GetProblemsAsync(ProblemsRequest request, CancellationToken ct = default)

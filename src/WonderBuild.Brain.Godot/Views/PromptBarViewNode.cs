@@ -342,8 +342,6 @@ public partial class PromptBarViewNode : PanelContainer
         _bugModeBtn.Pressed += OnBugModePressed;
         _askModeBtn.Pressed += OnAskModePressed;
         _planModeBtn.Pressed += OnPlanModePressed;
-        _scopeButtonContent.Lead.MinimumSizeChanged += _scopeButtonContent.RecalculateMinimumWidth;
-        _scopeButtonContent.Main.MinimumSizeChanged += _scopeButtonContent.RecalculateMinimumWidth;
         _attachBtn.Pressed += OnAttachPressed;
         _openFileBtn.Pressed += OnOpenFilePressed;
         _phase0CheckBox.Toggled += OnPhase0Toggled;
@@ -381,8 +379,6 @@ public partial class PromptBarViewNode : PanelContainer
         _bugModeBtn.Pressed -= OnBugModePressed;
         _askModeBtn.Pressed -= OnAskModePressed;
         _planModeBtn.Pressed -= OnPlanModePressed;
-        _scopeButtonContent.Lead.MinimumSizeChanged -= _scopeButtonContent.RecalculateMinimumWidth;
-        _scopeButtonContent.Main.MinimumSizeChanged -= _scopeButtonContent.RecalculateMinimumWidth;
         _attachBtn.Pressed -= OnAttachPressed;
         _openFileBtn.Pressed -= OnOpenFilePressed;
         _phase0CheckBox.Toggled -= OnPhase0Toggled;

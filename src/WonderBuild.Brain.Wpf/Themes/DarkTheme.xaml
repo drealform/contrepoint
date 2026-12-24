@@ -418,7 +418,7 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="0,3,3,3"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter ContentSource="SelectedContent"
+                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
                                               Margin="{TemplateBinding Padding}"
                                               SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
                         </Border>
@@ -439,8 +439,9 @@
         <Setter Property="Padding" Value="14,6"/>
         <Setter Property="Margin" Value="0,0,2,0"/>
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <!-- The shown tab's content gets these from the TabControl, not only the header: it has to fill the view. -->
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type TabItem}">
@@ -452,8 +453,8 @@
                                 CornerRadius="3,3,0,0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter x:Name="ContentSite"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Center"
                                               ContentSource="Header"
                                               RecognizesAccessKey="True"/>
                         </Border>

@@ -255,9 +255,10 @@ public sealed class BenchmarkJudgeRunner
         new(@"\\([\\""rnt])", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
-    /// A Pass must quote, in backticks, a snippet that appears in the candidate's answer. A lenient judge otherwise
-    /// passes anything that sounds right; a Pass it cannot back with the answer's own text counts as Partial, and the
-    /// reason says so (the judge's verdict is kept visible, not rewritten silently).
+    /// A Pass must quote a snippet that appears in the candidate's answer: in backticks, as the prompt asks, or in
+    /// double quotes (straight or curly), which judges also use. A lenient judge otherwise passes anything that sounds
+    /// right; a Pass it cannot back with the answer's own text counts as Partial, and the reason says so (the judge's
+    /// verdict is kept visible, not rewritten silently).
     /// </summary>
     internal static (RubricVerdict Verdict, string Reason) RequireEvidence(RubricVerdict verdict, string? reason, string candidateAnswer)
     {
@@ -265,24 +266,38 @@ public sealed class BenchmarkJudgeRunner
         if (verdict != RubricVerdict.Pass) return (verdict, text);
 
         string haystack = NormalizeForQuote(candidateAnswer, unescapeJson: true);
-        // Every span is matched, short ones too: skipping a short span like `c6` would pair its closing backtick with
-        // the next span's opening one and test the prose between them. Judges shorten long quotes with "...", so each
-        // elided piece is checked on its own.
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "`([^`]+)`"))
+        // Every backtick span is matched, short ones too: skipping a short span like `c6` would pair its closing
+        // backtick with the next span's opening one and test the prose between them. A double-quoted span must be long
+        // enough to identify the answer: prose puts short words in quotes ("reason") that any answer contains.
+        if (QuotesFromAnswer(text, "`([^`]+)`", 3, haystack)
+            || QuotesFromAnswer(text, "\"([^\"]+)\"", 12, haystack)
+            || QuotesFromAnswer(text, "\u201C([^\u201D]+)\u201D", 12, haystack))
+        {
+            return (verdict, text);
+        }
+        return (RubricVerdict.Partial, $"{text} {UnsupportedPassNote}".Trim());
+    }
+
+    /// <summary>
+    /// Whether a span the pattern finds in the reason appears in the answer. Judges shorten long quotes with "...", so
+    /// each elided piece is checked on its own, and must be at least 12 characters: a piece can be a bare word ("and").
+    /// </summary>
+    private static bool QuotesFromAnswer(string reason, string pattern, int minWholeLength, string haystack)
+    {
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(reason, pattern))
         {
             string[] pieces = m.Groups[1].Value.Split(QuoteElisions, StringSplitOptions.None);
-            // A piece of an elided quote can be a bare word ("and"), so it must be long enough to identify the answer.
-            int minLength = pieces.Length > 1 ? 12 : 3;
+            int minLength = pieces.Length > 1 ? Math.Max(12, minWholeLength) : minWholeLength;
             foreach (string piece in pieces)
             {
                 string quote = NormalizeForQuote(piece, unescapeJson: false).Trim();
                 if (quote.Length >= minLength && haystack.Contains(quote, StringComparison.Ordinal))
                 {
-                    return (verdict, text);
+                    return true;
                 }
             }
         }
-        return (RubricVerdict.Partial, $"{text} {UnsupportedPassNote}".Trim());
+        return false;
     }
 
     private static string NormalizeForQuote(string? value, bool unescapeJson)

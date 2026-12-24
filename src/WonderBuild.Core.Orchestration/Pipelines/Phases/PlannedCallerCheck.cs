@@ -68,11 +68,13 @@ public static class PlannedCallerCheck
     /// The usages in <paramref name="excerpts"/> of a symbol the plan replaces or deletes that lie in no file a target
     /// of <paramref name="targets"/> edits or creates, formatted for the code step, and a warning for each target whose
     /// symbol they use. Usages of other symbols (Phase 0 asks for more than the plan changes) are left out.
+    /// <paramref name="more"/>: the usages found without an excerpt, named by file.
     /// </summary>
     public static Result Evaluate(
         IReadOnlyList<ReferenceExcerpt> excerpts,
         IReadOnlyList<TargetChangeItem> targets,
-        IReadOnlyList<string>? workspaceRoots)
+        IReadOnlyList<string>? workspaceRoots,
+        IReadOnlyList<MoreUsages>? more = null)
     {
         var changed = ChangedSymbols(targets);
         var planned = targets.Select(t => Normalize(t.FilePath)).Where(p => p.Length > 0).ToList();
@@ -81,7 +83,13 @@ public static class PlannedCallerCheck
             .GroupBy(e => (Normalize(e.FilePath).ToLowerInvariant(), e.StartLine, e.Symbol)) // asked in Phase 0 and again
             .Select(g => g.First())
             .ToList();
-        if (uncovered.Count == 0) return new Result(null, new Dictionary<string, string>(), 0);
+        var uncoveredMore = (more ?? Array.Empty<MoreUsages>())
+            .Where(m => changed.Any(s => SameSymbol(m.Symbol, s)))
+            .Select(m => m with { Files = m.Files.Where(f => !IsPlannedFile(Normalize(f.FilePath), planned)).ToList() })
+            .Where(m => m.Files.Count > 0)
+            .DistinctBy(m => m.Symbol, StringComparer.Ordinal) // asked in Phase 0 and again
+            .ToList();
+        if (uncovered.Count == 0 && uncoveredMore.Count == 0) return new Result(null, new Dictionary<string, string>(), 0);
 
         var warnings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var target in targets.Where(IsSymbolChange))
@@ -89,17 +97,20 @@ public static class PlannedCallerCheck
             string symbol = PromptNamedSymbols.PlainName(target.TargetSymbol);
             var files = uncovered
                 .Where(e => SameSymbol(e.Symbol, symbol))
-                .Select(e => WorkspaceSymbolFormatter.ToDisplayPath(e.FilePath, workspaceRoots))
+                .Select(e => e.FilePath)
+                .Concat(uncoveredMore.Where(m => SameSymbol(m.Symbol, symbol)).SelectMany(m => m.Files).Select(f => f.FilePath))
+                .Select(path => WorkspaceSymbolFormatter.ToDisplayPath(path, workspaceRoots))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (files.Count == 0) continue;
 
-            string more = files.Count > MaxNamedFiles ? $" (+{files.Count - MaxNamedFiles} more)" : string.Empty;
-            warnings[target.Id] = $"callers of {symbol} outside the plan: {string.Join(", ", files.Take(MaxNamedFiles))}{more}";
+            string moreFiles = files.Count > MaxNamedFiles ? $" (+{files.Count - MaxNamedFiles} more)" : string.Empty;
+            warnings[target.Id] = $"callers of {symbol} outside the plan: {string.Join(", ", files.Take(MaxNamedFiles))}{moreFiles}";
         }
 
-        string callers = ReferenceExcerptPhase.FormatEntries(uncovered.Select(e => (e, true)).ToList(), workspaceRoots).TrimEnd();
-        return new Result(callers, warnings, uncovered.Count);
+        string callers = (ReferenceExcerptPhase.FormatEntries(uncovered.Select(e => (e, true)).ToList(), workspaceRoots)
+            + string.Join(Environment.NewLine, uncoveredMore.Select(m => ReferenceExcerptPhase.MoreLine(m, workspaceRoots)))).TrimEnd();
+        return new Result(callers, warnings, uncovered.Count + uncoveredMore.Sum(m => m.Files.Sum(f => f.Count)));
     }
 
     /// <summary>

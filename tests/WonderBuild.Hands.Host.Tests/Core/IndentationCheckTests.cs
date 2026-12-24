@@ -92,7 +92,7 @@ public sealed class IndentationCheckTests
 
     /// <summary>
     /// The TypeScript core refused it with "Missing or invalid required parameter: 'startLine'" (read from it before it
-    /// was removed). Not in the oracle fixture: the C# exception's message adds
+    /// was removed). The C# exception's message adds
     /// " (Parameter 'startLine')".
     /// </summary>
     [Fact]

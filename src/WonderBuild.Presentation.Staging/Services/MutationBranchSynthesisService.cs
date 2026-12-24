@@ -15,6 +15,7 @@ using WonderBuild.Core.Llm.Schemas;
 using WonderBuild.Core.Models;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Orchestration;
+using WonderBuild.Core.Orchestration.PromptCache.Sources;
 using WonderBuild.Core.Orchestration.Schemas;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Staging.Abstractions;
@@ -132,63 +133,62 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             vertex.IsSynthesizing = true;
             vertex.ErrorMessage = null;
 
-            var target = await ReadRetryTargetAsync(vertex.FilePath, ct);
-            var context = target?.Text ?? string.Empty;
-            if (string.IsNullOrEmpty(context) && _peripheral is { IsConnected: true })
-            {
-                var activeDoc = await _peripheral.GetActiveEditorContextAsync(ct);
-                context = activeDoc?.Content ?? string.Empty;
-            }
-
-            var action = vertex.Action;
-
-            var retryTarget = new TargetChangeItem(
-                Id: vertex.Id,
-                FilePath: vertex.FilePath,
-                Description: vertex.Description,
-                TargetSymbol: vertex.TargetSymbol,
-                Action: action,
-                SearchAnchor: vertex.SearchAnchor,
-                Kind: vertex.Kind
-            );
-
-            var retryOutline = new TaskOutlineSchema(
-                ChallengeLevel.Moderate,
-                "Targeted mutation retry",
-                null,
-                null,
-                new[] { retryTarget }
-            );
-
-            // The design run's context while it is this change set's, else its files read again (ResolveContextAsync).
-            LedgerSnapshot ledger;
-            RunSegment runSegment;
-            FileBaseline? generatedFrom = null;
-
-            if (await ResolveContextAsync(contextFiles, new[] { vertex.FilePath }, ct, useCachedRun: !readFilesAgain) is { } resolved)
-            {
-                ledger = resolved.Ledger;
-                runSegment = resolved.Run;
-                // INVARIANT: a change's own baseline is the text it was generated from: the file as read again.
-                if (resolved.ReadFiles.TryGetValue(vertex.FilePath, out var own)) generatedFrom = own with { MutationId = FileBaselineStore.Key(targetId) };
-            }
-            else
-            {
-                ledger = new LedgerSnapshot(
-                    L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
-                    L1_WorkspaceKnowledge: string.Empty
-                );
-                runSegment = new RunSegment(R0_BaseContext: context);
-                // INVARIANT: a change's own baseline is the text it was generated from. With the cached run context that
-                // is the run's text, which the file-level baseline already holds.
-                if (target != null && ReferenceEquals(context, target.Text)) generatedFrom = target with { MutationId = FileBaselineStore.Key(targetId) };
-            }
-
-            var synthesisPhase = new MutationSynthesisPhase(JsonOptions, _prompts, promptSet: TaskPromptSet.ForChanges(new[] { vertex.Description }));
-            var snippetLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
+            // INVARIANT: everything from here on is in the try: a retry that fails while it reads its files would stay
+            // marked as generating, and every later retry of the change would be refused.
             try
             {
+                var target = await ReadRetryTargetAsync(vertex.FilePath, ct);
+                var context = target?.Text ?? string.Empty;
+                if (string.IsNullOrEmpty(context) && _peripheral is { IsConnected: true })
+                {
+                    var activeDoc = await _peripheral.GetActiveEditorContextAsync(ct);
+                    context = activeDoc?.Content ?? string.Empty;
+                }
+
+                var action = vertex.Action;
+
+                var retryTarget = new TargetChangeItem(
+                    Id: vertex.Id,
+                    FilePath: vertex.FilePath,
+                    Description: vertex.Description,
+                    TargetSymbol: vertex.TargetSymbol,
+                    Action: action,
+                    SearchAnchor: vertex.SearchAnchor,
+                    Kind: vertex.Kind
+                );
+
+                var retryOutline = new TaskOutlineSchema(
+                    ChallengeLevel.Moderate,
+                    "Targeted mutation retry",
+                    null,
+                    null,
+                    new[] { retryTarget }
+                );
+
+                // The design run's context while it is this change set's, else its files read again (ResolveContextAsync).
+                LedgerSnapshot ledger;
+                RunSegment runSegment;
+                FileBaseline? generatedFrom = null;
+
+                if (await ResolveContextAsync(contextFiles, new[] { vertex.FilePath }, ct, useCachedRun: !readFilesAgain) is { } resolved)
+                {
+                    ledger = resolved.Ledger;
+                    runSegment = resolved.Run;
+                    // INVARIANT: a change's own baseline is the text it was generated from: the file as read again.
+                    if (resolved.ReadFiles.TryGetValue(vertex.FilePath, out var own)) generatedFrom = own with { MutationId = FileBaselineStore.Key(targetId) };
+                }
+                else
+                {
+                    ledger = await BuildLedgerAsync(ct);
+                    runSegment = new RunSegment(R0_BaseContext: context);
+                    // INVARIANT: a change's own baseline is the text it was generated from. With the cached run context that
+                    // is the run's text, which the file-level baseline already holds.
+                    if (target != null && ReferenceEquals(context, target.Text)) generatedFrom = target with { MutationId = FileBaselineStore.Key(targetId) };
+                }
+
+                var synthesisPhase = new MutationSynthesisPhase(JsonOptions, _prompts, promptSet: TaskPromptSet.ForChanges(new[] { vertex.Description }));
+                var snippetLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
                 _logSink?.AppendLog($"[{DateTime.Now:HH:mm:ss}] Retrying synthesis for '{vertex.TargetSymbol}' ({vertex.Id})...");
 
                 await foreach (var progress in synthesisPhase.ExecuteAsync(
@@ -329,10 +329,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             }
             else
             {
-                ledger = new LedgerSnapshot(
-                    L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
-                    L1_WorkspaceKnowledge: string.Empty
-                );
+                ledger = await BuildLedgerAsync(ct);
                 runSegment = new RunSegment(R0_BaseContext: context);
             }
 
@@ -484,10 +481,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             else
             {
                 var activeDoc = _peripheral != null ? await _peripheral.GetActiveEditorContextAsync(ct) : null;
-                ledger = new LedgerSnapshot(
-                    L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
-                    L1_WorkspaceKnowledge: string.Empty
-                );
+                ledger = await BuildLedgerAsync(ct);
                 runSegment = new RunSegment(R0_BaseContext: activeDoc?.Content ?? string.Empty);
             }
 
@@ -599,19 +593,28 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             return new SynthesisContext(cachedLedger, cachedRun, new Dictionary<string, FileBaseline>());
         }
 
+        // The run's files have full paths, the changes' files workspace ones: a file named both ways is sent once, under
+        // the name its change uses.
         var read = new Dictionary<string, FileBaseline>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in wanted)
+        var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in targetFiles.Where(f => !string.IsNullOrWhiteSpace(f)).Concat(wanted).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (await ReadRetryTargetAsync(path, ct) is { } file) read[path] = file;
+            if (await ReadRetryTargetAsync(path, ct) is { } file && onDisk.Add(file.FilePath.Replace('\\', '/'))) read[path] = file;
         }
         if (read.Count == 0) return null;
 
-        var ledger = new LedgerSnapshot(
-            L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
-            L1_WorkspaceKnowledge: string.Empty);
-        string files = WorkspaceHydrationPhase.Compose(read.Select(f => (f.Key, f.Value.Text)).ToList(), null);
+        var ledger = await BuildLedgerAsync(ct);
+        // The files the changes edit are sent whole, also when they are project documents.
+        var targets = targetFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var documents = KnowledgeDocuments.In(ledger.L1_WorkspaceKnowledge, null).Except(targets);
+        string files = WorkspaceHydrationPhase.Compose(read.Select(f => (f.Key, f.Value.Text)).ToList(), null, documents);
         return new SynthesisContext(ledger, new RunSegment(R0_BaseContext: files), read);
     }
+
+    /// <summary>The instructions and the workspace's knowledge files, for code made without the run's own context.</summary>
+    private async Task<LedgerSnapshot> BuildLedgerAsync(CancellationToken ct) => new(
+        L0_SystemInstruction: PromptPayloadBuilder.BuildInvariantSystemInstruction(_prompts),
+        L1_WorkspaceKnowledge: await WorkspaceKnowledgeSource.ReadOrEmptyAsync(_peripheral, ct));
 
     /// <summary>Whether the run's context names every one of <paramref name="files"/> (as its file headers show them).</summary>
     internal static bool HoldsAll(RunSegment run, IEnumerable<string> files)

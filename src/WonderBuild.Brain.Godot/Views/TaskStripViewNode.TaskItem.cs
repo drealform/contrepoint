@@ -220,7 +220,7 @@ public partial class TaskStripViewNode
 
             TooltipText = $"#{_sequenceText} {_tab.Title}\nStatus: {_tab.StateBadgeText} ({_tab.MutationProgressText})"
                 + (_tab.IsPlanMember ? "\nPart of a plan: ⬢ opens the plan" : string.Empty)
-                + (_tab.IsStale ? "\nStale: a task it needs changed after it ran\n" + _tab.StaleReason : string.Empty)
+                + (_tab.IsStale ? "\nStale: a task it depends on changed after it ran\n" + _tab.StaleReason : string.Empty)
                 + (_tab.IsReplacedRun ? "\nReplaced: no longer its plan task's current run; its changes were dropped" : string.Empty)
                 + (_tab.IsCommitReverted ? $"\nReverted: the commit holding its changes was undone by {_tab.RevertedByCommit}" : string.Empty);
 

@@ -15,7 +15,7 @@ public sealed record MutationToolTipCode(string Heading, string Lines, string? M
 
 /// <summary>
 /// A change card's hover summary, laid out the same in both shells: the target with its action beside it, a few facts
-/// (file, kind, complexity, status, order), the first lines of the anchor and of the new code, and a hint. WPF draws it
+/// (file, kind, complexity, status, order, one line per need), the first lines of the anchor and of the new code, and a hint. WPF draws it
 /// with a DataTemplate (MutationNodeTemplates.xaml); Godot builds it as the card's custom tooltip. <see cref="ToString"/>
 /// is the plain text (accessibility, and the Godot tooltip text that makes Godot ask for the custom one).
 /// </summary>
@@ -55,7 +55,8 @@ public sealed record MutationCardToolTip(
         Add("Complexity", Capitalize(mut.ChallengeLevel));
         Add("Status", mut.StatusDisplay);
         Add("Apply order", mut.HasQueuePosition ? mut.QueuePosition.ToString() : null);
-        Add("Depends on", mut.DependsOn.Count switch { 0 => null, 1 => "1 earlier change", var n => $"{n} earlier changes" });
+        // Every need, drawn as a line or not (implied, folded, same-file): "Depends on 2 ColumnOperationsService.cs: IColumnOperationsService".
+        foreach (var need in mut.Needs) Add("Depends on", NeedText(need));
 
         var anchor = mut.HasSearchAnchor ? Preview("Anchor", mut.SearchAnchor) : null;
         var code = mut.IsDeleteAction || string.IsNullOrWhiteSpace(mut.ReplacementCode)
@@ -63,6 +64,14 @@ public sealed record MutationCardToolTip(
             : Preview(CodeHeading(mut), mut.ReplacementCode!);
 
         return new MutationCardToolTip(title, mut.SymbolScopeBadge, facts, anchor, code, "Double-click to inspect the whole change.");
+    }
+
+    /// <summary>The need's place in apply order (when it has one), its file and what is used of it.</summary>
+    private static string NeedText(MutationNeed need)
+    {
+        string order = need.Change.HasQueuePosition ? $"{need.Change.QueuePosition} " : string.Empty;
+        string file = System.IO.Path.GetFileName(need.Change.FilePath);
+        return string.IsNullOrWhiteSpace(need.Symbols) ? $"{order}{file}" : $"{order}{file}: {need.Symbols}";
     }
 
     private static string CodeHeading(MutationVertex mut)

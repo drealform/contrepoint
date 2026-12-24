@@ -19,23 +19,17 @@ public sealed partial class LiteDbSessionRepository
 {
     // --- Session Operations ---
 
-    public async Task<SessionRecord?> GetSessionAsync(Guid id, CancellationToken ct = default)
+    public Task<SessionRecord?> GetSessionAsync(Guid id, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<SessionRecord?>(() =>
         {
             return _sessions.FindById(id);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<SessionRecord>> ListSessionsAsync(string? workspaceKey = null, CancellationToken ct = default)
+    public Task<IReadOnlyList<SessionRecord>> ListSessionsAsync(string? workspaceKey = null, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<SessionRecord>>(() =>
         {
             var query = _sessions.Query();
             if (!string.IsNullOrEmpty(workspaceKey))
@@ -44,32 +38,22 @@ public sealed partial class LiteDbSessionRepository
             }
 
             return query.OrderByDescending(s => s.UpdatedAtUtc).ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveSessionAsync(SessionRecord session, CancellationToken ct = default)
+    public Task SaveSessionAsync(SessionRecord session, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _sessions.Upsert(session);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task DeleteSessionAsync(Guid sessionId, CancellationToken ct = default)
+    public Task DeleteSessionAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             var tasks = _tasks.Find(t => t.SessionId == sessionId).ToList();
             _db.BeginTrans();
@@ -90,64 +74,44 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     // --- Plan Operations ---
 
-    public async Task<PlanRecord?> GetPlanAsync(Guid id, CancellationToken ct = default)
+    public Task<PlanRecord?> GetPlanAsync(Guid id, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<PlanRecord?>(() =>
         {
             return _plans.FindById(id);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<PlanRecord>> ListPlansAsync(Guid sessionId, CancellationToken ct = default)
+    public Task<IReadOnlyList<PlanRecord>> ListPlansAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<PlanRecord>>(() =>
         {
             return _plans.Find(p => p.SessionId == sessionId)
                 .OrderByDescending(p => p.CreatedAtUtc)
                 .ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SavePlanAsync(PlanRecord plan, CancellationToken ct = default)
+    public Task SavePlanAsync(PlanRecord plan, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _plans.Upsert(plan);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SavePlansAsync(IReadOnlyList<PlanRecord> plans, CancellationToken ct = default)
+    public Task SavePlansAsync(IReadOnlyList<PlanRecord> plans, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(plans);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _db.BeginTrans();
             try
@@ -164,17 +128,12 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task DeletePlanAsync(Guid planId, CancellationToken ct = default)
+    public Task DeletePlanAsync(Guid planId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             var tasks = _tasks.Find(t => t.PlanId == planId).ToList();
             _db.BeginTrans();
@@ -193,51 +152,36 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     // --- Workspace Commit Operations ---
 
-    public async Task<IReadOnlyList<WorkspaceCommitRecord>> ListCommitsAsync(Guid sessionId, CancellationToken ct = default)
+    public Task<IReadOnlyList<WorkspaceCommitRecord>> ListCommitsAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<WorkspaceCommitRecord>>(() =>
         {
             return _commits.Find(c => c.SessionId == sessionId)
                 .OrderBy(c => c.CreatedAtUtc)
                 .ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveCommitAsync(WorkspaceCommitRecord commit, CancellationToken ct = default)
+    public Task SaveCommitAsync(WorkspaceCommitRecord commit, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(commit);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _commits.Upsert(commit);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveCommitsAsync(IReadOnlyList<WorkspaceCommitRecord> commits, CancellationToken ct = default)
+    public Task SaveCommitsAsync(IReadOnlyList<WorkspaceCommitRecord> commits, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(commits);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _db.BeginTrans();
             try
@@ -254,26 +198,17 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<TaskRecord>> ListPlanTasksAsync(Guid planId, CancellationToken ct = default)
+    public Task<IReadOnlyList<TaskRecord>> ListPlanTasksAsync(Guid planId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<TaskRecord>>(() =>
         {
             return _tasks.Find(t => t.PlanId == planId)
                 .Where(t => !PlanTaskRecords.IsPlanningCall(t))
                 .OrderBy(t => t.Sequence)
                 .ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 }

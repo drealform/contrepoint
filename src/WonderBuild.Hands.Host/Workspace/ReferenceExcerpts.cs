@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Ipc;
@@ -16,19 +14,12 @@ namespace WonderBuild.Hands.Host.Workspace;
 /// Usages of symbols with lines around them (<c>workspace/findReferenceExcerpts</c>), as VS Code Hands builds them
 /// (referenceExcerpts.ts): the editor's language service finds the references; overlapping windows are merged and
 /// each excerpt names its enclosing member. Uses outside the workspace folders (library or decompiled sources) are left
-/// out. A symbol neither the language service nor the app's outline knows is reported as unresolved; nothing is guessed
-/// from text, except where its index names a file that is no longer there (see <see cref="ReferenceExcerptTiming"/>), or
-/// names no declaration the outline has (<see cref="SymbolMap.FilesDeclaring"/>).
+/// out. INVARIANT: only usages the language service confirms are given, never lines found by name (1.1.0 item 4): a symbol
+/// whose answer still names files that are gone, or that only the app's outline knows, is reported as not looked up.
 /// </summary>
 public sealed class ReferenceExcerpts
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
-
-    /// <summary>Folders never searched for a moved file (RELOCATE_EXCLUDE in VS Code Hands).</summary>
-    private static readonly HashSet<string> RelocateSkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", ".git" };
-
-    /// <summary>Files of one name read in place of a stale one: more is a common name (index.ts), searched in the first ones only.</summary>
-    private const int RelocateMaxFiles = 10;
 
     private readonly IEditorHost _editor;
     private readonly Action<string> _log;
@@ -36,10 +27,24 @@ public sealed class ReferenceExcerpts
     private readonly HostClock _clock;
     private readonly TimeSpan _activatedAt;
     private readonly SymbolMap? _outline;
+    private readonly Func<bool>? _projectsMissing;
+
+    /// <summary>
+    /// Usages asked of the language service per symbol: past the excerpts asked for they are only counted by file. It
+    /// finds them all whatever is asked, so 50 took as long as 8 (1.1.0 item 19).
+    /// </summary>
+    private const int MaxSites = 50;
+
+    private readonly object _offLock = new();
+    private TimeSpan? _slowSince; // the first request out of time since one that was not
+    private bool _off;
 
     /// <param name="outline">The app's own outline, asked for a symbol the language service names no declaration for.</param>
-    public ReferenceExcerpts(IEditorHost editor, Action<string> log, ReferenceExcerptTiming? timing = null, HostClock? clock = null, SymbolMap? outline = null)
+    /// <param name="projectsMissing">Whether the editor has projects it has not loaded: running out of time then says
+    /// nothing about the solution's size.</param>
+    public ReferenceExcerpts(IEditorHost editor, Action<string> log, ReferenceExcerptTiming? timing = null, HostClock? clock = null, SymbolMap? outline = null, Func<bool>? projectsMissing = null)
     {
+        _projectsMissing = projectsMissing;
         _editor = editor;
         _log = log;
         _outline = outline;
@@ -55,63 +60,83 @@ public sealed class ReferenceExcerpts
         var unresolved = new List<string>();
         var notChecked = new List<string>();
         var startedAt = _clock.Now;
+        lock (_offLock)
+        {
+            if (_off) return new ReferenceExcerptsPayload(excerpts, unresolved, NotCheckedSymbols: symbols, UsagesOff: true);
+        }
+        var more = new List<MoreUsages>();
+        var capped = new HashSet<string>(StringComparer.Ordinal);
         var files = new FileCheck(_editor, _clock, startedAt + _timing.StaleMaxWait, startedAt + _timing.RequestMaxTime, _log);
 
-        var (sitesBySymbol, staleDeclarations) = await FindAllSitesAsync(symbols, maxPerSymbol, files, ct).ConfigureAwait(false);
-        var relocatedBySymbol = new Dictionary<string, IReadOnlyList<ReferenceSite>?>(StringComparer.Ordinal);
+        var (sitesBySymbol, staleDeclarations) = await FindAllSitesAsync(symbols, maxPerSymbol, capped, files, ct).ConfigureAwait(false);
+        var skipped = new List<string>();
         foreach (string symbol in symbols)
         {
             if (!sitesBySymbol.TryGetValue(symbol, out var found))
             {
-                // The language service names no declaration: the app's outline may still know the file (one moved since
-                // its index loaded).
-                var outlined = files.OutOfTime ? null : await FromOutlineAsync(symbol, maxPerSymbol, files, ct).ConfigureAwait(false);
+                // The language service names no declaration: it may still answer at the one the app's outline has (a file
+                // moved since its index loaded).
+                var outlined = files.OutOfTime ? null : await AtOutlineDeclarationAsync(symbol, maxPerSymbol, files, ct).ConfigureAwait(false);
                 if (outlined == null)
                 {
-                    // Out of time with a symbol the outline declares: not looked up, which is not "no usages".
-                    (files.OutOfTime && DeclaredInOutline(symbol) ? notChecked : unresolved).Add(symbol);
+                    // Declared, but the language service does not know it: not looked up, which is not "no usages".
+                    bool declared = DeclaredInOutline(symbol) && (files.OutOfTime || _outline is { HasOutline: true });
+                    (declared ? notChecked : unresolved).Add(symbol);
                     continue;
                 }
                 found = outlined;
             }
 
-            // The index still names the declaration only in a file that is no longer there: its references are asked
-            // at the declaration found again in the existing files of that name (relocateDeclarations in VS Code Hands).
-            bool declarationGone = false;
-            if (staleDeclarations.TryGetValue(symbol, out var missingDeclarations) && files.OutOfTime)
+            // The wait for the index to catch up is over: what it still names in files that are gone is not looked up.
+            var gone = found.Take(maxPerSymbol).Select(s => s.FilePath).Where(p => !files.Exists(p))
+                .Concat(staleDeclarations.GetValueOrDefault(symbol) ?? Array.Empty<string>()).ToList();
+            if (gone.Count > 0)
             {
-                // No time left to find the declaration again: its references in existing files, if any, are all it has.
                 notChecked.Add(symbol);
-                found = found.Where(s => files.Exists(s.FilePath)).ToList();
+                skipped.AddRange(gone.Except(skipped, StringComparer.OrdinalIgnoreCase));
             }
-            else if (missingDeclarations != null)
-            {
-                if (!relocatedBySymbol.TryGetValue(symbol, out var relocated))
-                {
-                    relocated = await RelocateDeclarationAsync(symbol, missingDeclarations, maxPerSymbol, files, ct).ConfigureAwait(false);
-                    relocatedBySymbol[symbol] = relocated;
-                }
-                if (relocated != null) found = relocated;
-                else declarationGone = true;
-            }
+            var existing = found.Where(s => files.Exists(s.FilePath)).ToList();
 
-            var (sites, stopped) = await RelocateStaleSitesAsync(symbol, found, maxPerSymbol, files, ct).ConfigureAwait(false);
-            if (stopped && !notChecked.Contains(symbol)) notChecked.Add(symbol);
-            if (declarationGone && sites.Count == 0)
-            {
-                // Declared only in a file that is gone, and found nowhere else: as VS Code Hands, the symbol is unresolved.
-                unresolved.Add(symbol);
-                continue;
-            }
-            excerpts.AddRange(await BuildAsync(symbol, sites, contextLines, files, ct).ConfigureAwait(false));
+            // The rest is counted, not read: the time goes into the excerpts.
+            var rest = existing.Skip(maxPerSymbol)
+                .GroupBy(s => s.FilePath, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new UsageFile(g.Key, g.Count())).ToList();
+            if (rest.Count > 0) more.Add(new MoreUsages(symbol, rest, capped.Contains(symbol)));
+
+            excerpts.AddRange(await BuildAsync(symbol, existing.Take(maxPerSymbol).ToList(), contextLines, files, ct).ConfigureAwait(false));
         }
 
-        var skipped = files.Skipped();
         _log($"Resolved {excerpts.Count} excerpt(s); unresolved: [{string.Join(", ", unresolved)}]"
-            + (skipped.Count > 0 ? $"; not found anywhere: [{string.Join(", ", skipped)}]" : "")
-            + (notChecked.Count > 0 ? $"; not looked up in time ({(long)_timing.RequestMaxTime.TotalMilliseconds} ms): [{string.Join(", ", notChecked)}]" : "")
+            + (skipped.Count > 0 ? $"; named by the index but gone: [{string.Join(", ", skipped)}]" : "")
+            + (notChecked.Count > 0 ? $"; not looked up{(files.OutOfTime ? $" in time ({(long)_timing.RequestMaxTime.TotalMilliseconds} ms)" : "")}: [{string.Join(", ", notChecked)}]" : "")
             + $" in {(long)(_clock.Now - startedAt).TotalMilliseconds} ms.");
-        return new ReferenceExcerptsPayload(excerpts, unresolved, skipped, NotCheckedSymbols: notChecked.Count > 0 ? notChecked : null);
+        bool off = TurnedOffBy(files.OutOfTime);
+        return new ReferenceExcerptsPayload(excerpts, unresolved, skipped, NotCheckedSymbols: notChecked.Count > 0 ? notChecked : null,
+            MoreUsages: more.Count > 0 ? more : null, UsagesOff: off);
+    }
+
+    /// <summary>
+    /// Whether lookups are off after this one. INVARIANT: one slow spell never turns them off (a task may ask three times
+    /// within it): a request must run out of time again <see cref="ReferenceExcerptTiming.OffAfter"/> or more after the
+    /// first, with none in time between; and not while the editor has just connected or still misses projects. Off lasts
+    /// for this connection, so a solution too large for the language service costs a few waits, not one per task.
+    /// </summary>
+    private bool TurnedOffBy(bool outOfTime)
+    {
+        lock (_offLock)
+        {
+            if (_off) return true;
+            var now = _clock.Now;
+            if (!outOfTime) _slowSince = null;
+            else if (now - _activatedAt < _timing.SettlingWindow || _projectsMissing?.Invoke() == true) return false;
+            else if (_slowSince is not { } since) _slowSince = now;
+            else if (now - since >= _timing.OffAfter)
+            {
+                _off = true;
+                _log($"Usage lookups keep running out of time ({(long)_timing.RequestMaxTime.TotalMilliseconds} ms): off until the editor connects again.");
+            }
+            return _off;
+        }
     }
 
     /// <summary>
@@ -122,8 +147,9 @@ public sealed class ReferenceExcerpts
     /// still named only in missing files when the wait ends, with those files.
     /// </summary>
     private async Task<(Dictionary<string, IReadOnlyList<ReferenceSite>> Found, Dictionary<string, IReadOnlyList<string>> StaleDeclarations)> FindAllSitesAsync(
-        IReadOnlyList<string> symbols, int maxPerSymbol, FileCheck files, CancellationToken ct)
+        IReadOnlyList<string> symbols, int maxPerSymbol, HashSet<string> capped, FileCheck files, CancellationToken ct)
     {
+        int maxSites = Math.Max(maxPerSymbol, MaxSites);
         var found = new Dictionary<string, IReadOnlyList<ReferenceSite>>(StringComparer.Ordinal);
         var staleDeclarations = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         var pending = symbols.Distinct(StringComparer.Ordinal).ToList();
@@ -135,9 +161,12 @@ public sealed class ReferenceExcerpts
             var unknown = new List<string>();
             var stale = new List<string>();
             var resolvedNow = new List<string>();
-            foreach (string symbol in pending)
+            // Asked at once (the app sends at most five): each request of the C# extension takes half a second or more
+            // whatever it finds, so five took 4.8 s one after another and 2.6 s together (1.1.0 item 19).
+            var answers = await Task.WhenAll(pending.Select(symbol =>
+                files.BeforeDeadlineAsync(t => _editor.FindReferencesAsync(symbol, maxSites, t), ct))).ConfigureAwait(false);
+            foreach (var (symbol, answered) in pending.Zip(answers))
             {
-                var answered = await files.BeforeDeadlineAsync(t => _editor.FindReferencesAsync(symbol, maxPerSymbol, t), ct).ConfigureAwait(false);
                 if (answered == null)
                 {
                     unknown.Add(symbol);
@@ -145,6 +174,7 @@ public sealed class ReferenceExcerpts
                 }
                 var sites = await files.InWorkspaceAsync(symbol, answered, ct).ConfigureAwait(false);
                 found[symbol] = sites;
+                if (answered.Count >= maxSites) capped.Add(symbol);
                 if (wasUnknown.Remove(symbol)) resolvedNow.Add(symbol);
 
                 // No site in an existing file: the editor may have asked for references at a declaration the index
@@ -155,7 +185,8 @@ public sealed class ReferenceExcerpts
                 if (missingDeclarations.Count > 0) staleDeclarations[symbol] = missingDeclarations;
                 else staleDeclarations.Remove(symbol);
 
-                if (missingDeclarations.Count > 0 || sites.Any(s => !files.Exists(s.FilePath))) stale.Add(symbol);
+                // Only the usages shown are worth waiting for; a missing file among the rest is left out of the count.
+                if (missingDeclarations.Count > 0 || sites.Take(maxPerSymbol).Any(s => !files.Exists(s.FilePath))) stale.Add(symbol);
             }
             wasUnknown.UnionWith(unknown);
 
@@ -190,57 +221,6 @@ public sealed class ReferenceExcerpts
     }
 
     /// <summary>
-    /// The symbol's sites in existing files, then its uses in the existing files of each stale file's name (the lines
-    /// where the member's name appears as a word), at most <paramref name="maxPerSymbol"/>. A file of no existing name
-    /// was deleted: its sites are dropped and it is reported in skippedFiles.
-    /// </summary>
-    private async Task<(IReadOnlyList<ReferenceSite> Sites, bool Stopped)> RelocateStaleSitesAsync(string symbol, IReadOnlyList<ReferenceSite> sites, int maxPerSymbol, FileCheck files, CancellationToken ct)
-    {
-        if (sites.All(s => files.Exists(s.FilePath))) return (sites, false);
-
-        var result = new List<ReferenceSite>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool Add(ReferenceSite site)
-        {
-            if (seen.Add($"{site.FilePath}:{site.Line}")) result.Add(site);
-            return result.Count >= maxPerSymbol;
-        }
-
-        foreach (var site in sites.Where(s => files.Exists(s.FilePath)))
-        {
-            if (Add(site)) return (result, false);
-        }
-
-        string memberName = MemberName(symbol);
-        if (memberName.Length == 0) return (result, false);
-        var word = WholeIdentifier(memberName);
-        foreach (string staleFile in sites.Select(s => s.FilePath).Where(p => !files.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            // Out of time: the uses in the moved files are not read, and the symbol is reported as not looked up.
-            if (files.OutOfTime) return (result, true);
-            foreach (string candidate in await files.RelocateAsync(staleFile, ct).ConfigureAwait(false))
-            {
-                string? text = (await _editor.GetOpenDocumentAsync(candidate, ct).ConfigureAwait(false))?.Text;
-                if (text == null)
-                {
-                    try { text = File.ReadAllText(candidate, Utf8); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-                }
-                string[] lines = text.Replace("\r\n", "\n").Split('\n');
-                int before = result.Count;
-                bool full = false;
-                for (int line = 0; line < lines.Length && !full; line++)
-                {
-                    if (word.IsMatch(lines[line])) full = Add(new ReferenceSite(candidate, line));
-                }
-                _log($"{memberName}: references in {staleFile}, which is no longer there, read by text from {candidate} ({result.Count - before} line(s)).");
-                if (full) return (result, false);
-            }
-        }
-        return (result, false);
-    }
-
-    /// <summary>
     /// The files no longer there that the language service names for the member's declarations, when it names them only
     /// there; none when it names one in an existing file. For "Type.Member", only the files that declare the type too:
     /// the search takes a bare name, and an unrelated member of that name in a missing file must not make an unused
@@ -270,39 +250,18 @@ public sealed class ReferenceExcerpts
     }
 
     /// <summary>
-    /// The references of a declaration the index still names only at its old path, asked at the declaration found again
-    /// in the existing files of that name (by the editor's symbols, in the named type when given as "Type.Member"). Null
-    /// when no existing file declares it, or the language service does not know the file it was found in.
+    /// The references the language service gives at the declaration the app's outline has
+    /// (<see cref="SymbolMap.FilesDeclaring"/>), for a symbol it names no declaration for (a file moved since its index
+    /// loaded): at most three declarations. Null when the outline declares it nowhere, or the language service gives none.
     /// </summary>
-    private Task<IReadOnlyList<ReferenceSite>?> RelocateDeclarationAsync(string symbol, IReadOnlyList<string> missingFiles, int maxPerSymbol, FileCheck files, CancellationToken ct) =>
-        ReferencesAtDeclarationsAsync(symbol, RelocatedCandidatesAsync(missingFiles, files, ct), maxPerSymbol, files, ct);
-
-    /// <summary>The existing files of each missing file's name, each with how it was found; looked up only as far as read.</summary>
-    private static async IAsyncEnumerable<(string File, string Found)> RelocatedCandidatesAsync(IReadOnlyList<string> missingFiles, FileCheck files, [EnumeratorCancellation] CancellationToken ct)
+    private async Task<IReadOnlyList<ReferenceSite>?> AtOutlineDeclarationAsync(string symbol, int maxPerSymbol, FileCheck files, CancellationToken ct)
     {
-        foreach (string missing in missingFiles)
-        {
-            foreach (string candidate in await files.RelocateAsync(missing, ct).ConfigureAwait(false))
-            {
-                yield return (candidate, $"the index still names {missing}; found it in {candidate} instead");
-            }
-        }
-    }
-
-    /// <summary>
-    /// The references asked at the symbol's declaration in each candidate file (found by the editor's symbols, in the
-    /// named type when given as "Type.Member"), at most three declarations. Null when no candidate declares it, or the
-    /// language service does not know the files it was found in.
-    /// </summary>
-    private async Task<IReadOnlyList<ReferenceSite>?> ReferencesAtDeclarationsAsync(string symbol, IAsyncEnumerable<(string File, string Found)> candidates, int maxPerSymbol, FileCheck files, CancellationToken ct)
-    {
+        if (_outline == null) return null;
         var (memberId, containerId) = Identifiers(symbol);
-        if (memberId.Length == 0) return null;
-
-        List<ReferenceSite>? result = null;
+        var result = new List<ReferenceSite>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int declarations = 0;
-        await foreach (var (candidate, found) in candidates.ConfigureAwait(false))
+        foreach (string candidate in _outline.FilesDeclaring(memberId, containerId))
         {
             if (files.OutOfTime) break;
             string? text = (await _editor.GetOpenDocumentAsync(candidate, ct).ConfigureAwait(false))?.Text;
@@ -324,97 +283,16 @@ public sealed class ReferenceExcerpts
             string symbolPath = path.Length > 1 ? $"{path[path.Length - 2]}.{path[path.Length - 1]}" : path[0];
             var answered = await files.BeforeDeadlineAsync(t => _editor.FindReferencesInFileAsync(candidate, symbolPath, maxPerSymbol, t), ct).ConfigureAwait(false);
             var sites = answered == null ? null : await files.InWorkspaceAsync(symbol, answered, ct).ConfigureAwait(false);
-            _log($"{symbol}: {found}"
+            _log($"{symbol}: the language service names no declaration; the outline has it in {candidate}"
                 + (sites == null ? ", which the language service does not know yet." : $" ({sites.Count} reference(s))."));
             if (sites == null) continue;
-            result ??= new List<ReferenceSite>();
             foreach (var site in sites)
             {
                 if (result.Count < maxPerSymbol && seen.Add($"{site.FilePath}:{site.Line}")) result.Add(site);
             }
-            // As VS Code Hands: at most three declarations of one symbol.
-            if (++declarations >= 3 || result.Count >= maxPerSymbol) return result;
+            if (++declarations >= 3 || result.Count >= maxPerSymbol) break;
         }
-        return result;
-    }
-
-    /// <summary>
-    /// The uses of a symbol the language service names no declaration for (a file moved since its index loaded, the
-    /// 2026-12-19 e2e), found from the declaring files the app's own outline names (<see cref="SymbolMap.FilesDeclaring"/>):
-    /// first the references the language service gives at that declaration; when it gives none, the lines of the
-    /// outline's code files where the member's name appears as a word (for "Type.Member", only in the declaring files and
-    /// the files that mention Type), at most <paramref name="maxPerSymbol"/>, within the request's text-search allowance.
-    /// Null when the outline does not declare it either, or nothing is found: the symbol stays unresolved.
-    /// </summary>
-    private async Task<IReadOnlyList<ReferenceSite>?> FromOutlineAsync(string symbol, int maxPerSymbol, FileCheck files, CancellationToken ct)
-    {
-        if (_outline == null) return null;
-        var (memberId, containerId) = Identifiers(symbol);
-        if (memberId.Length == 0) return null;
-        var declaring = _outline.FilesDeclaring(memberId, containerId).Where(files.Exists).ToList();
-        if (declaring.Count == 0) return null;
-
-        var atDeclaration = await ReferencesAtDeclarationsAsync(symbol, ToAsync(declaring.Select(f => (f, $"the language service names no declaration; the outline has it in {f}"))), maxPerSymbol, files, ct).ConfigureAwait(false);
-        if (atDeclaration is { Count: > 0 }) return atDeclaration;
-
-        var byText = await SearchOutlineByTextAsync(symbol, containerId, declaring, maxPerSymbol, files, ct).ConfigureAwait(false);
-        return byText.Count > 0 ? byText : null;
-    }
-
-    /// <summary>
-    /// The lines of the outline's code files (the declaring files first) where the member's name appears as a word, read
-    /// as the editor holds them (unsaved edits included), else from disk; for "Type.Member" only in the declaring files
-    /// and the files that mention Type as a word. Stops at <paramref name="maxPerSymbol"/> lines, or when the request's
-    /// text-search allowance (<see cref="ReferenceExcerptTiming.TextSearchMaxTime"/>) is spent. INVARIANT: not the
-    /// stale-index budget, which waiting on the language service has mostly spent by now (the 2026-12-19 e2e).
-    /// </summary>
-    private async Task<IReadOnlyList<ReferenceSite>> SearchOutlineByTextAsync(string symbol, string containerId, IReadOnlyList<string> declaring, int maxPerSymbol, FileCheck files, CancellationToken ct)
-    {
-        string memberName = MemberName(symbol);
-        var result = new List<ReferenceSite>();
-        if (memberName.Length == 0) return result;
-        var word = WholeIdentifier(memberName);
-        var type = containerId.Length > 0 ? WholeIdentifier(containerId) : null;
-        var declaringSet = new HashSet<string>(declaring, StringComparer.OrdinalIgnoreCase);
-        int searched = 0, withUses = 0;
-        bool outOfTime = false;
-        foreach (string file in declaring.Concat(_outline!.CodeFiles().Where(f => !declaringSet.Contains(f))))
-        {
-            if (result.Count >= maxPerSymbol) break;
-            if (files.TextSearchLeft(_timing.TextSearchMaxTime) <= TimeSpan.Zero)
-            {
-                outOfTime = true;
-                break;
-            }
-            ct.ThrowIfCancellationRequested();
-            string? text = (await _editor.GetOpenDocumentAsync(file, ct).ConfigureAwait(false))?.Text;
-            if (text == null)
-            {
-                try { text = File.ReadAllText(file, Utf8); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-            }
-            searched++;
-            if (type != null && !declaringSet.Contains(file) && !type.IsMatch(text)) continue;
-
-            string[] lines = text.Replace("\r\n", "\n").Split('\n');
-            int before = result.Count;
-            for (int line = 0; line < lines.Length && result.Count < maxPerSymbol; line++)
-            {
-                if (word.IsMatch(lines[line])) result.Add(new ReferenceSite(file, line));
-            }
-            if (result.Count > before) withUses++;
-        }
-        _log($"{symbol}: the language service gives no references at the outline's declaration; searched {searched} code file(s) by text for {memberName}"
-            + (type != null ? $" (in files that mention {containerId})" : "")
-            + $": {result.Count} line(s) in {withUses} file(s)"
-            + (outOfTime ? $"; stopped, the request's text-search allowance ({(long)_timing.TextSearchMaxTime.TotalMilliseconds} ms) is spent." : "."));
-        return result;
-    }
-
-    private static async IAsyncEnumerable<T> ToAsync<T>(IEnumerable<T> items)
-    {
-        foreach (var item in items) yield return item;
-        await Task.CompletedTask.ConfigureAwait(false);
+        return result.Count > 0 ? result : null;
     }
 
     /// <summary>The member's and its container's identifiers: "Ns.Type.Member(int)" gives (Member, Type); "Run" gives (Run, "").</summary>
@@ -433,13 +311,6 @@ public sealed class ReferenceExcerpts
         string member = (dot >= 0 ? head.Substring(dot + 1) : head).Trim();
         return member.Split('<')[0].Trim();
     }
-
-    /// <summary>
-    /// The name as a whole identifier: not part of a longer one on either side. Identifier characters are letters, digits,
-    /// '_' and '$' (as the locator's brace scanner reads them), so "$store" and "~Dtor" are found where \b would miss them.
-    /// </summary>
-    internal static Regex WholeIdentifier(string name) =>
-        new($@"(?<![\p{{L}}\p{{N}}_$]){Regex.Escape(name)}(?![\p{{L}}\p{{N}}_$])", RegexOptions.CultureInvariant);
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
@@ -537,8 +408,7 @@ public sealed class ReferenceExcerpts
         symbols.LastOrDefault(s => s.Symbol.Range.Start.Line <= line && line <= s.Symbol.Range.End.Line).Path;
 
     /// <summary>
-    /// One request's view of the files: existence and relocation, each file looked at once; the files found nowhere; and
-    /// the request's one budget for waiting on a stale index (FileCheck in VS Code Hands).
+    /// One request's view of the files: which exist, each looked at once; and the request's one budget for waiting on a stale index (FileCheck in VS Code Hands).
     /// </summary>
     private sealed class FileCheck
     {
@@ -548,12 +418,9 @@ public sealed class ReferenceExcerpts
         private readonly TimeSpan _requestDeadline;
         private readonly Action<string> _log;
         private readonly HashSet<string> _existing = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, IReadOnlyList<string>> _moved = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<string> _notFound = new();
         private readonly HashSet<string> _droppedLogged = new(StringComparer.Ordinal);
         private IReadOnlyList<string>? _roots;
-        private TimeSpan? _textSearchDeadline;
-        private bool _cutOff;
+        private int _cutOff; // 1 once a call was cut off; set from calls running at once
 
         public FileCheck(IEditorHost editor, HostClock clock, TimeSpan staleDeadline, TimeSpan requestDeadline, Action<string> log)
         {
@@ -581,7 +448,7 @@ public sealed class ReferenceExcerpts
         }
 
         /// <summary>Whether the request's deadline has passed, or a language-service call was cut off at it.</summary>
-        public bool OutOfTime => _cutOff || TimeLeft() <= TimeSpan.Zero;
+        public bool OutOfTime => Volatile.Read(ref _cutOff) != 0 || TimeLeft() <= TimeSpan.Zero;
 
         /// <summary>
         /// A language-service call, cut off at the request's deadline: null when it was (or no time was left), as for a
@@ -601,8 +468,7 @@ public sealed class ReferenceExcerpts
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                if (!_cutOff) _log("A language-service call was still running at the request's deadline; cut off, the answer has what was found.");
-                _cutOff = true;
+                if (Interlocked.Exchange(ref _cutOff, 1) == 0) _log("A language-service call was still running at the request's deadline; cut off, the answer has what was found.");
                 return null;
             }
         }
@@ -647,20 +513,6 @@ public sealed class ReferenceExcerpts
             }
         }
 
-        /// <summary>
-        /// The time this request's text search of the outline may still take: one allowance for the whole request,
-        /// counted from the first search, shared by every symbol (zero once spent).
-        /// </summary>
-        public TimeSpan TextSearchLeft(TimeSpan allowance)
-        {
-            _textSearchDeadline ??= Min(_clock.Now + allowance, _requestDeadline);
-            var left = _textSearchDeadline.Value - _clock.Now;
-            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
-        }
-
-        /// <summary>The stale paths no file of that name could replace: deleted files, whose uses are gone with them.</summary>
-        public IReadOnlyList<string> Skipped() => _notFound.ToList();
-
         /// <summary>Whether the file is there. Only "there" is kept: a file missing now may arrive while the request waits (a checkout).</summary>
         public bool Exists(string path)
         {
@@ -668,79 +520,6 @@ public sealed class ReferenceExcerpts
             if (!File.Exists(path)) return false;
             _existing.Add(path);
             return true;
-        }
-
-        /// <summary>The existing files with the stale file's name (at most <see cref="RelocateMaxFiles"/>); none for a deleted file.</summary>
-        public async Task<IReadOnlyList<string>> RelocateAsync(string stale, CancellationToken ct)
-        {
-            if (_moved.TryGetValue(stale, out var known)) return known;
-            string name = Path.GetFileName(stale);
-            var candidates = new List<string>();
-            if (name.Length > 0)
-            {
-                var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
-                foreach (string file in workspace.Roots.SelectMany(root => FilesNamed(root, name)))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (!File.Exists(file) || candidates.Contains(file, StringComparer.OrdinalIgnoreCase)) continue;
-                    candidates.Add(file);
-                    if (candidates.Count >= RelocateMaxFiles) break;
-                }
-            }
-            if (candidates.Count == 0)
-            {
-                _notFound.Add(stale);
-                _log($"{stale} is no longer there and no file of that name exists; its locations are skipped.");
-            }
-            _moved[stale] = candidates;
-            return candidates;
-        }
-
-        /// <summary>
-        /// The files of exactly this name under the workspace folder: git's list in a git workspace (untracked files
-        /// included), else the disk; dependencies and build output left out.
-        /// </summary>
-        private static IEnumerable<string> FilesNamed(string root, string name)
-        {
-            string rootFull = WorkspaceFiles.Normalize(root).TrimEnd('\\', '/');
-            if (GitFileList.For(rootFull) is { } listed)
-            {
-                foreach (string relative in listed)
-                {
-                    string[] parts = relative.Split('/');
-                    if (parts[parts.Length - 1] != name || parts.Take(parts.Length - 1).Any(RelocateSkippedFolders.Contains)) continue;
-                    yield return Path.Combine(rootFull, relative.Replace('/', Path.DirectorySeparatorChar));
-                }
-                yield break;
-            }
-
-            var pending = new Stack<string>();
-            pending.Push(rootFull);
-            while (pending.Count > 0)
-            {
-                string folder = pending.Pop();
-                string[] files, folders;
-                try
-                {
-                    files = Directory.GetFiles(folder);
-                    folders = Directory.GetDirectories(folder);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-                foreach (string file in files)
-                {
-                    if (Path.GetFileName(file) == name) yield return file;
-                }
-                Array.Sort(folders, StringComparer.OrdinalIgnoreCase);
-                for (int i = folders.Length - 1; i >= 0; i--)
-                {
-                    if (!RelocateSkippedFolders.Contains(Path.GetFileName(folders[i]))) pending.Push(folders[i]);
-                }
-            }
         }
     }
 }
@@ -760,11 +539,8 @@ public sealed class ReferenceExcerpts
 /// a while, naming files that are no longer there. While a reference names a missing file, or no reference is in an
 /// existing file and the declaration search (<see cref="IEditorHost.FindDeclarationFilesAsync"/>) names a missing file,
 /// the lookup is asked again after pauses growing from <see cref="StaleFirstPause"/> to <see cref="StaleMaxPause"/>,
-/// within one <see cref="StaleMaxWait"/> budget per request. A declaration still named only in a missing file is then
-/// found again in the existing files of that name by their symbols, and its references are asked there
-/// (<see cref="IEditorHost.FindReferencesInFileAsync"/>); if none declares it and no use is found, the symbol is
-/// unresolved. A reference file still missing is read again in every existing file of that name, by the member's name as
-/// a word; a file of no existing name was deleted and is reported in skippedFiles.
+/// within one <see cref="StaleMaxWait"/> budget per request. A symbol whose answer still names a missing file then keeps
+/// its usages in existing files and is reported as not looked up, and the missing files go back in skippedFiles.
 /// </para>
 /// </summary>
 public sealed record ReferenceExcerptTiming(
@@ -776,16 +552,12 @@ public sealed record ReferenceExcerptTiming(
         TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2));
 
     /// <summary>
-    /// How long one request may read the outline's code files by text for symbols the language service names no
-    /// declaration for, counted from the first such search and shared by every symbol. Its own allowance: the stale-index
-    /// budget is mostly spent waiting on the language service by then.
-    /// </summary>
-    public TimeSpan TextSearchMaxTime { get; init; } = TimeSpan.FromSeconds(3);
-
-    /// <summary>
-    /// The one deadline of a request: every wait above and every search is cut to it. The task waits on the lookup, so
+    /// The one deadline of a request: every wait above is cut to it. The task waits on the lookup, so
     /// past it the excerpts found so far are returned and the symbols still open go back as not looked up
     /// (notCheckedSymbols), which the prompt states. Well within the Brain's 30 s limit.
     /// </summary>
     public TimeSpan RequestMaxTime { get; init; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>How long after a request ran out of time another one turns lookups off (none in time between).</summary>
+    public TimeSpan OffAfter { get; init; } = TimeSpan.FromMinutes(2);
 }

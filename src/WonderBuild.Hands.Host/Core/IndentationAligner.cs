@@ -15,9 +15,10 @@ public static class IndentationAligner
     /// <summary>
     /// The code moved to <paramref name="targetIndent"/>, its lines keeping their indentation relative to each other.
     /// Line endings become \n; lines inside a multi-line string literal keep their exact text; <paramref name="isNew"/>
-    /// ends the result with a line break.
+    /// ends the result with a line break. <paramref name="replaced"/> is the text the code replaces, if any: whether it steps
+    /// out of its first line's block tells a real step in the code from a first line whose indentation the model got wrong.
     /// </summary>
-    public static string AlignIndentation(string? code, string targetIndent, bool isNew, string? languageId = null)
+    public static string AlignIndentation(string? code, string targetIndent, bool isNew, string? languageId = null, string? replaced = null)
     {
         if (string.IsNullOrEmpty(code)) return isNew ? "\n" : "";
 
@@ -48,6 +49,12 @@ public static class IndentationAligner
         int minRest = alignableRest.Count > 0 ? alignableRest.Min(l => l.LeadingSpaces) : first.LeadingSpaces;
 
         int effectiveFirstIndent = first.LeadingSpaces;
+        int targetColumns = Columns(targetIndent, targetIndent.Length);
+        int? replacedRest = LaterIndent(replaced, targetColumns);
+        // The columns every line but the first moves by, and the first line's target, when the code steps out of its block.
+        int? shift = first.LeadingSpaces > minRest && StepsOut(first, alignableRest, minRest, targetColumns, replacedRest, languageId)
+            ? targetColumns - first.LeadingSpaces
+            : null;
 
         // INVARIANT: a first line that continues onto the next is never re-indented: the lines after it are its continuation,
         // and their offset from it is the code's own. Only a complete first line can have lost its indent.
@@ -69,9 +76,11 @@ public static class IndentationAligner
             if ((first.LeadingSpaces == 0 && !isLegitimateOpener) || isStatementTerminator || isAttributeOrDecorator || isSecondLineBrace || isLargeGap)
             {
                 effectiveFirstIndent = minRest;
+                // The first line lost its indent, but the later ones have the file's own: they step out as the replaced ones do.
+                if (minRest < targetColumns && replacedRest == minRest) shift = 0;
             }
         }
-        else if (first.LeadingSpaces > minRest)
+        else if (first.LeadingSpaces > minRest && shift == null)
         {
             string trimmedFirst = JsText.Trim(first.Content);
             bool isStatementTerminator = trimmedFirst.EndsWith(';');
@@ -79,7 +88,11 @@ public static class IndentationAligner
             if (isStatementTerminator || isLargeGap) effectiveFirstIndent = minRest;
         }
 
-        if (effectiveFirstIndent != first.LeadingSpaces)
+        if (shift != null)
+        {
+            Logger.Info("indentationAligner", $"Moved the lines after the first by {shift} columns: they step out of its block.");
+        }
+        else if (effectiveFirstIndent != first.LeadingSpaces)
         {
             // The one guess the aligner makes; the log shows how often model output needs it.
             Logger.Info("indentationAligner", $"Re-indented the first line from {first.LeadingSpaces} to {effectiveFirstIndent} columns " +
@@ -127,7 +140,20 @@ public static class IndentationAligner
                 content = JsText.TrimEnd(raw.Substring(wsLength));
             }
 
-            int relativeIndent = Math.Max(0, lineIndent - baseIndent);
+            if (shift is { } columns)
+            {
+                int column = idx == first.Index ? targetColumns : lineIndent + columns;
+                if (column < targetColumns)
+                {
+                    if (useTabs) result.Append('\t', column / 4).Append(' ', column % 4);
+                    else result.Append(' ', column);
+                    result.Append(content);
+                    continue;
+                }
+                lineIndent = column;
+            }
+
+            int relativeIndent = Math.Max(0, lineIndent - (shift != null ? targetColumns : baseIndent));
             result.Append(targetIndent);
             if (relativeIndent > 0)
             {
@@ -145,6 +171,30 @@ public static class IndentationAligner
 
         if (isNew) result.Append('\n');
         return result.ToString();
+    }
+
+    /// <summary>The smallest indent of the replaced lines after the first, when it is less than the first's (the target's); else null.</summary>
+    private static int? LaterIndent(string? replaced, int targetColumns)
+    {
+        if (replaced == null) return null;
+        var later = replaced.Replace("\r\n", "\n").Split('\n').Where(l => !JsText.IsBlank(l)).Skip(1).Select(l => Columns(l, LeadingSpacesAndTabs(l))).ToList();
+        return later.Count > 0 && later.Min() < targetColumns ? later.Min() : null;
+    }
+
+    /// <summary>
+    /// True when lines less indented than the first really leave its block, so every line moves by the same amount. INVARIANT:
+    /// otherwise the first line's indentation is the model's mistake and is brought to theirs, as before 1.1.0 item 21.
+    /// A step is real when the replaced text has one too, or the code closes a block there. Where blocks have no closing sign
+    /// (Python, YAML), the code is taken at its word, unless its later lines sit exactly where a level block would.
+    /// </summary>
+    private static bool StepsOut(LineInfo first, List<LineInfo> rest, int minRest, int targetColumns, int? replacedRest, string? languageId)
+    {
+        if (minRest + targetColumns - first.LeadingSpaces < 0) return false;
+        if (replacedRest != null) return true;
+        string content = rest.First(l => l.LeadingSpaces < first.LeadingSpaces).Content;
+        if (content[0] is '}' or ')' or ']' || content.StartsWith("</", StringComparison.Ordinal) || content.StartsWith("/>", StringComparison.Ordinal)) return true;
+        bool closesBlocks = languageId == null || BraceScanner.BraceLanguages.Contains(languageId) || MarkupLocator.MarkupLanguages.Contains(languageId);
+        return !closesBlocks && minRest != targetColumns && !(minRest == 0 && first.LeadingSpaces == targetColumns);
     }
 
     private static string Head(string s, int length) => s.Length <= length ? s : s.Substring(0, length);

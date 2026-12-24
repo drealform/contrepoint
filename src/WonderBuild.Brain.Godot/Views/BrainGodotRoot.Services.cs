@@ -53,6 +53,25 @@ public partial class BrainGodotRoot
         return godotRecorder;
     }
 
+    /// <summary>
+    /// INVARIANT: on Windows Godot runs without audio of its own (<c>audio/driver/driver.windows="Dummy"</c> in
+    /// project.godot): its output stream stays open while the app runs, and Windows does not sleep while a stream is
+    /// open. Every sound there goes through Windows (<see cref="WonderBuild.Core.Audio.Windows.WindowsSoundPlayback"/>); one played
+    /// through a Godot node is silent. GNOME and KDE do not stay awake for a stream, so elsewhere Godot plays.
+    /// </summary>
+    private IAudioPlayer CreateAudioPlayer() =>
+        OperatingSystem.IsWindows() ? new WonderBuild.Core.Audio.Windows.WindowsAudioPlayer() : _audioPlayerNode;
+
+    /// <inheritdoc cref="CreateAudioPlayer"/>
+    private ICueSoundPlayer CreateCueSoundPlayer()
+    {
+        if (OperatingSystem.IsWindows()) return new WindowsCueSoundPlayer();
+
+        var player = new GodotCueSoundPlayer();
+        AddChild(player);
+        return player;
+    }
+
     private void InitializeDependencyInjection()
     {
         try
@@ -75,10 +94,9 @@ public partial class BrainGodotRoot
             services.AddSingleton<ITextViewerService>(new GodotTextViewerService(dispatcher, this));
             services.AddSingleton<IMicrophoneRecorder>(CreateMicrophoneRecorder());
             services.AddPromptDictation();
-            var cueSoundPlayer = new GodotCueSoundPlayer();
-            AddChild(cueSoundPlayer);
-            services.AddSingleton<ICueSoundPlayer>(cueSoundPlayer);
-            services.AddSingleton<ICueSoundPreviewer>(cueSoundPlayer);
+            var cueSoundPlayer = CreateCueSoundPlayer();
+            services.AddSingleton(cueSoundPlayer);
+            services.AddSingleton((ICueSoundPreviewer)cueSoundPlayer);
             services.AddSingleton<ITaskbarAttention>(new GodotTaskbarAttention());
             services.AddSingleton<IDesktopNotificationService>(_ => new GodotDesktopNotificationService(() => IsInstanceValid(this) ? GetWindow() : null));
             services.AddSingleton<IHydrationFilesDialogService>(hydrationDialogService);
@@ -107,7 +125,7 @@ public partial class BrainGodotRoot
             var sessionManagerService = new GodotSessionManagerDialogService(dispatcher);
             sessionManagerService.RegisterModalHost(vm => EnsureSessionManagerModal().OpenModal(vm));
             services.AddSingleton<ISessionManagerDialogService>(sessionManagerService);
-            services.AddSingleton<IAudioPlayer>(_audioPlayerNode);
+            services.AddSingleton(CreateAudioPlayer());
             services.AddSingleton<INarratorVoiceProvider>(sp =>
             {
                 var uiDisp = sp.GetRequiredService<IUiDispatcher>();

@@ -344,6 +344,15 @@ export class PipeEditorClient implements EditorLink {
   }
 
   public async followWorkspace(): Promise<boolean> {
+    let connected = await this.followOnce();
+    // A hello answered just before this change announced the old folders, and the connection it made was taken as it is:
+    // followed once more, so the app learns the folders the window has now (as EditorPluginClient does).
+    const announced = this.connection?.announcedRoots;
+    if (announced && !sameRoots(this.options.roots(), announced)) connected = await this.followOnce();
+    return connected;
+  }
+
+  private async followOnce(): Promise<boolean> {
     const roots = this.options.roots();
     const current = this.connection;
     if (!current || !current.announcedRoots) {

@@ -200,7 +200,7 @@ public sealed partial class ArchLevel1ExtractionService
         var validated = ArchAnchorValidator.ValidateAndBuild(
             subsystem.Id, draft, symbolMap, matchedFiles, syncedCommitSha, syncedBranch, fileTextProvider);
 
-        return new ArchLevel1ExtractionResult(validated.Graph, validated.RejectedAnchors, usage);
+        return OwnAnchorsOnly(validated, usage);
     }
 
     /// <summary>
@@ -240,7 +240,26 @@ public sealed partial class ArchLevel1ExtractionService
         var validated = ArchAnchorValidator.ValidateAndBuild(
             subsystem.Id, draft, symbolMap, allSubsystemFiles, syncedCommitSha, syncedBranch, fileTextProvider);
 
-        return new ArchLevel1ExtractionResult(validated.Graph, validated.RejectedAnchors, usage);
+        return OwnAnchorsOnly(validated, usage);
+    }
+
+    /// <summary>
+    /// A project's flow shows its own code: an anchor in a file outside the mapped ones (<see cref="ArchLevel1Graph.MappedFiles"/>)
+    /// is dropped, and counts as rejected. Its step stays, with the anchors left: it is behavior of this project that calls
+    /// into the other one.
+    /// </summary>
+    private static ArchLevel1ExtractionResult OwnAnchorsOnly(ArchAnchorValidationResult validated, TokenUsageInfo? usage)
+    {
+        var own = new HashSet<string>(validated.Graph.MappedFiles ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        var rejected = validated.RejectedAnchors.ToList();
+        var steps = validated.Graph.Steps.Select(step =>
+        {
+            var outside = step.SafeAnchors.Where(a => !own.Contains(a.RelativeFilePath)).ToList();
+            if (outside.Count == 0) return step;
+            rejected.AddRange(outside.Select(a => new ArchRejectedAnchor(step.Id, a.RelativeFilePath, a.SymbolPath, $"'{a.RelativeFilePath}' belongs to another project.")));
+            return step with { Anchors = step.SafeAnchors.Except(outside).ToList() };
+        }).ToList();
+        return new ArchLevel1ExtractionResult(validated.Graph with { Steps = steps }, rejected, usage);
     }
 
     /// <summary>

@@ -79,7 +79,7 @@ public sealed class StagingDagLayoutOrientationTests
         var fileB = ThreadedFile(graph, root, "B.cs", b1);
 
         var before = StagingDagLayoutCalculator.CalculateLayout(graph, null, orientation);
-        graph.AddEdge(new StagingEdge(a2, b1, "#E5C07B") { Kind = StagingEdgeKind.Dependency, Reason = "needs a2" });
+        graph.AddEdge(new StagingEdge(a2, b1, "#E5C07B") { Kind = StagingEdgeKind.Dependency, Reason = "depends on a2" });
         var after = StagingDagLayoutCalculator.CalculateLayout(graph, null, orientation);
 
         Assert.True(after.Slots[b1].Layer > after.Slots[a2].Layer);

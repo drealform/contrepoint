@@ -133,8 +133,9 @@ Windows and from WSL, checked by CI only on Linux and macOS.
    which app it will download (version, size, source, SHA-256) and asks. It then downloads the app of its own version
    from the Releases page, checks the hash and starts it. On Windows it takes the small app when the .NET Desktop
    Runtime 10 or later is installed; on Linux and macOS, the cross-platform app.
-   Prefer the cross-platform app on Windows too? It is a bigger download (86 MB) but has the visual effects: set
-   `wb.appKind` to `godot` (Visual Studio: Tools › Options › Contrepoint › App).
+   Prefer the cross-platform app on Windows too? It is a bigger download (about 92 MB) but has the visual effects: set
+   `wb.appKind` to `godot` (Visual Studio: Tools › Options › Contrepoint › App). Rather stay in a terminal? Every
+   download has a small terminal program too: set it to `terminal`.
 3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
 
 **Neovim:** install the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin with your plugin
@@ -269,6 +270,7 @@ Bugs and ideas are best as issues; security problems go privately, as [SECURITY.
 
 - [Manual](docs/manual.md): how to work with Contrepoint day to day.
 - [Reference](docs/reference.md): every setting, shortcut and screen.
+- [Changelog](CHANGELOG.md): what's new in each version; the app shows its own version's part in Settings → What's new.
 - [Manifesto](docs/manifesto.md): why it is built this way.
 - [Vocabulary](docs/ubiquitous_language_dictionary.md): the domain words and the code that carries each.
 - [Prompt catalog](docs/prompt-catalog.md): the prompt files you can read and edit.

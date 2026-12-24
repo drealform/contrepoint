@@ -293,7 +293,8 @@ public static class ChangeSetSoftValidator
     /// declared in the target's own file (<paramref name="targetFileContent"/>, its current text). The index is the
     /// lean outline, which leaves out private `_` fields, so the file text is what confirms those. Framework names
     /// (System.*, Microsoft.*, Xunit.*, C# built-in types, xUnit's test attributes) are never in the workspace and are
-    /// not checked. Unresolved names produce a single warning.
+    /// not checked. In a file of another language the framework's names are not known here, so only a missing member of a
+    /// type the workspace has is reported. Unresolved names produce a single warning.
     /// </summary>
     public static string? EvaluateConsumesWarning(
         TargetChangeItem target,
@@ -307,6 +308,7 @@ public static class ChangeSetSoftValidator
 
         if (target.Consumes is not { Count: > 0 }) return null;
 
+        bool isCSharp = target.FilePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
         StringBuilder? unresolved = null;
         foreach (var symbol in target.Consumes)
         {
@@ -314,6 +316,7 @@ public static class ChangeSetSoftValidator
             var name = symbol.Trim();
             if (IsKnownSymbol(name, symbolNames) || IsKnownSymbol(name, providedSymbols) || IsMemberOfProvided(name, providedSymbols)) continue;
             if (IsFrameworkName(name) || IsInFileText(name, targetFileContent)) continue;
+            if (!isCSharp && !IsMemberOfWorkspaceType(name, symbolNames)) continue;
 
             unresolved ??= new StringBuilder(64);
             if (unresolved.Length > 0) unresolved.Append(", ");
@@ -387,6 +390,19 @@ public static class ChangeSetSoftValidator
         var path = parameters >= 0 ? name[..parameters] : name;
         int dot = path.LastIndexOf('.');
         return dot > 0 && IsKnownSymbol(path[..dot], providedSymbols);
+    }
+
+    /// <summary>
+    /// `Type.Member` of a type the workspace declares. A lower-case or longer qualifier (`path.join`, `os.path.join`) is a
+    /// module in most languages, and the index ignores case, so the type's name has to match exactly.
+    /// </summary>
+    private static bool IsMemberOfWorkspaceType(string name, HashSet<string> symbolNames)
+    {
+        int parameters = name.IndexOf('(');
+        var path = parameters >= 0 ? name[..parameters] : name;
+        int dot = path.IndexOf('.');
+        return dot > 0 && dot == path.LastIndexOf('.') && char.IsUpper(path[0])
+            && symbolNames.TryGetValue(ToBareName(path[..dot]), out var declared) && path.StartsWith(declared, StringComparison.Ordinal);
     }
 
     private static bool IsKnownSymbol(string name, HashSet<string> symbols)

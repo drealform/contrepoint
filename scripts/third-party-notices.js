@@ -1,6 +1,6 @@
 // Writes THIRD-PARTY-NOTICES.md: every NuGet package whose files ship in a Brain build, plus the components that are
 // not NuGet packages (Godot, the .NET runtime, whisper.cpp, the Whisper model), with licence, copyright and the full
-// licence texts. Run after a restore of both Brains:  node scripts/third-party-notices.js
+// licence texts. Run after a restore of the two Brains and the terminal:  node scripts/third-party-notices.js
 // INVARIANT: the package list comes from the restore output (project.assets.json), never typed by hand, so a new
 // dependency cannot ship without a notice.
 const fs = require('fs');
@@ -11,6 +11,7 @@ const repo = path.resolve(__dirname, '..');
 const assetsFiles = [
   'src/WonderBuild.Brain.Wpf/obj/project.assets.json',
   'src/WonderBuild.Brain.Godot/.godot/mono/temp/obj/project.assets.json',
+  'src/WonderBuild.Brain.Terminal/obj/project.assets.json',
 ];
 const packagesRoot = process.env.NUGET_PACKAGES || path.join(os.homedir(), '.nuget', 'packages');
 const licenceTexts = path.join(__dirname, 'licenses');

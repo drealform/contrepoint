@@ -26,9 +26,12 @@ public sealed class EphemeralInMemorySessionRepository : ISessionRepository
     public bool IsEphemeralFallback => true;
     public string? FallbackReason { get; }
 
-    public EphemeralInMemorySessionRepository(string? fallbackReason = null)
+    public bool IsUnreadable { get; }
+
+    public EphemeralInMemorySessionRepository(string? fallbackReason = null, bool isUnreadable = false)
     {
         FallbackReason = fallbackReason;
+        IsUnreadable = isUnreadable;
     }
 
     public Task<SessionRecord?> GetSessionAsync(Guid id, CancellationToken ct = default) =>

@@ -53,10 +53,11 @@ public sealed class NormalizedTextScannerTests
             ["namespace App;", "", "public class Worker", "{", "    public void ExecuteJob(int jobId)", "    {", "        LogJob(jobId);", "    }", "}"],
             "public void ExecuteJob(int jobId)", 4, null
         },
+        { "one anchor line that is not in the document", ["void Run() {", "    stepOne();", "    stepTwo();", "}"], "stepOne();\nstepThree();\nstepTwo();", null, null },
         {
-            "expanded multi-line attributes vs a compact anchor (full span)",
+            "a compact anchor for attributes on several lines is not guessed (1.1.0 item 4)",
             ["<!-- Start block -->", "<Widget Height=\"100\"", "        Width=\"200\"", "        IsEnabled=\"True\"", "        Title=\"Test\">", "    <Child Tag=\"One\"/>", "    <Child Tag=\"Two\"/>", "</Widget>", "<!-- Other stuff -->"],
-            "<!-- Start block -->\n<Widget Height=\"100\" IsEnabled=\"True\" Title=\"Test\" Width=\"200\">\n</Widget>", 0, 7
+            "<!-- Start block -->\n<Widget Height=\"100\" IsEnabled=\"True\" Title=\"Test\" Width=\"200\">\n</Widget>", null, null
         },
     };
 
@@ -77,6 +78,13 @@ public sealed class NormalizedTextScannerTests
         if (end != null) Assert.Equal(end, match.EndPos.Line);
     }
 
+    [Fact]
+    public void ALooseMatchCountsEveryPlace()
+    {
+        var doc = Mock("function a() {\n    log(1); // a\n}\nfunction b() {\n    log(1); // b\n}");
+        Assert.Equal(2, NormalizedTextScanner.FindNormalizedAnchorRange(doc, "log(1);")!.MatchCount); // refused by the caller, never the first
+    }
+
     // anchorClosingLines.test.ts: one anchor line no longer matches exactly, so the token fallback matches the anchor; the
     // anchor's closing '}' must still be part of the range, or replacing the range leaves an extra '}' behind.
     private static readonly string[] ConvertLines =
@@ -94,13 +102,11 @@ public sealed class NormalizedTextScannerTests
 
     private static readonly string ConvertAnchor = string.Join('\n', "if (value is bool boolValue)", "{", "    return boolValue ? Visibility.Collapsed : Visibility.Visible;", "}");
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TakesTheAnchorsClosingBraceAfterTheLastMatchedLine(bool strict)
+    [Fact]
+    public void TakesTheAnchorsClosingBraceAfterTheLastMatchedLine()
     {
         var doc = Mock(string.Join('\n', ConvertLines));
-        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, ConvertAnchor, 0, ConvertLines.Length - 1, new AnchorSearchOptions(Strict: strict));
+        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, ConvertAnchor, 0, ConvertLines.Length - 1);
         Assert.Equal((2, 5), (span!.StartPos.Line, span.EndPos.Line));
     }
 
@@ -109,7 +115,7 @@ public sealed class NormalizedTextScannerTests
     {
         var doc = Mock(string.Join('\n', ConvertLines));
         string withoutBrace = string.Join('\n', ConvertAnchor.Split('\n').Take(3));
-        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, withoutBrace, 0, ConvertLines.Length - 1, new AnchorSearchOptions(Strict: true));
+        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, withoutBrace, 0, ConvertLines.Length - 1);
         Assert.Equal(4, span?.EndPos.Line);
     }
 
@@ -117,9 +123,9 @@ public sealed class NormalizedTextScannerTests
     public void TakesSeveralClosingLinesInOrderAcrossBlankLines()
     {
         var doc = Mock(string.Join('\n', "call(a, () => {", "  run(x); // edited", "", "});", "}", "next();"));
-        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, "call(a, () => {\n  run(x);\n});\n}", 0, 5, new AnchorSearchOptions(Strict: true));
+        var span = NormalizedTextScanner.FindNormalizedAnchorRange(doc, "call(a, () => {\n  run(x);\n});\n}", 0, 5);
         Assert.Equal(4, span?.EndPos.Line);
-        var partial = NormalizedTextScanner.FindNormalizedAnchorRange(doc, "call(a, () => {\n  run(x);\n});\n)", 0, 5, new AnchorSearchOptions(Strict: true));
+        var partial = NormalizedTextScanner.FindNormalizedAnchorRange(doc, "call(a, () => {\n  run(x);\n});\n)", 0, 5);
         Assert.Equal(3, partial?.EndPos.Line);
     }
 

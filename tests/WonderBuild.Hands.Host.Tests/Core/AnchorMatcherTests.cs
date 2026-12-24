@@ -55,7 +55,7 @@ public sealed class AnchorMatcherTests
         var payload = new LocateMutationPayload("m", filePath, action, targetSymbol, anchor, expectedReplacement);
         var request = AnchorMatcher.SymbolLookupFor(payload, document.FileName);
         var symbolResult = request != null ? LocateSymbol(document, lsp ?? [], request) : null;
-        return AnchorMatcher.ResolveTargetRange(document, payload, new AnchorSearchOptions(Strict: strict), symbolResult);
+        return AnchorMatcher.ResolveTargetRange(document, payload, strict, symbolResult);
     }
 
     private static (int?, int?) Lines(TargetRangeResolution r) => (r.Range?.Start.Line, r.Range?.End.Line);
@@ -181,7 +181,18 @@ public sealed class AnchorMatcherTests
         Assert.Contains("Ambiguous", error.Message);
     }
 
-    private static readonly string UsingsSource = string.Join('\n', "using System;", "", "namespace Demo;", "", "public sealed class Options", "{", "    public int X { get; }", "}");
+    [Fact]
+    public void AnInsertAnchorAmbiguousFileWideNamesTheFileNotTheSymbol()
+    {
+        string source = string.Join('\n', "using System;", "using System;", "", "namespace Demo;", "public sealed class Options", "{", "    public int X { get; }", "}");
+        SymbolNode[] tree = [Sym("Options", SymbolKind.Class, (4, 0, 7, 1), [Sym("X", SymbolKind.Property, (6, 4, 6, 25), [], (6, 15, 6, 16))], (4, 20, 4, 27))];
+        var error = Assert.Throws<InvalidOperationException>(() => Resolve(source, tree, action: "InsertBefore", targetSymbol: "X", anchor: "using System;"));
+        Assert.Contains("Ambiguous", error.Message);
+        Assert.Contains("'Options.cs'", error.Message);
+        Assert.DoesNotContain("'X'", error.Message);
+    }
+
+    private static readonly string UsingsSource =string.Join('\n', "using System;", "", "namespace Demo;", "", "public sealed class Options", "{", "    public int X { get; }", "}");
 
     private static SymbolNode[] UsingsTree() =>
         [Sym("Options", SymbolKind.Class, (4, 0, 7, 1), [Sym("X", SymbolKind.Property, (6, 4, 6, 25), [], (6, 15, 6, 16))], (4, 20, 4, 27))];
@@ -296,19 +307,18 @@ public sealed class AnchorMatcherTests
         false));
 
     [Fact]
-    public void ArmAndLocateRefusesAnAnchorMatchingSeveralPlaces_NamingThem()
+    public void ArmAndLocateSelectsTheFirstOfSeveralPlaces_NamingTheOthers()
     {
-        // It used to select the first match with a warning; on 2026-12-19 that put a task-menu item in the column menu.
-        var refusal = Assert.IsType<EditPlanRefusal>(Pick("return null;", PlanMode.Arm).Plan);
-        Assert.Contains("matches 2 places", refusal.Reason);
-        Assert.Contains("(lines 3, ", refusal.Reason);
-        Assert.Contains("Mark Done", refusal.Reason);
+        // The developer decides (the user, 2026-12-22): 1.0.3 refused here.
+        var plan = Assert.IsType<EditPlan>(Pick("return null;", PlanMode.Arm).Plan);
+        Assert.Equal(2, plan.EditRange.Start.Line);
+        Assert.Equal(["Contrepoint: 2 places match. Selected line 3; also fits line 6."], plan.Resolution.Warnings);
     }
 
     [Fact]
-    public void TheLocatorRefusesAMarkupAnchorFoundInSeveralPlaces_InsteadOfTakingTheFirst()
+    public void AMarkupAnchorFoundInSeveralPlacesTakesTheFirstsElementOnlyInArm()
     {
-        // 2026-12-19: "<MenuFlyoutSeparator />" matched five separators; the first, in the column menu, was armed.
+        // 2026-12-19: "<MenuFlyoutSeparator />" matched five separators; the first, in the column menu, was the wrong one.
         var document = EditPlanTests.Mock(string.Join("\n",
             "<Page>",
             "  <MenuFlyout x:Name=\"ColumnMenu\">",
@@ -321,11 +331,22 @@ public sealed class AnchorMatcherTests
             "  </MenuFlyout>",
             "</Page>"), "/Views/BoardPage.xaml", "xml");
 
-        var result = LocateSymbol(document, [], new SymbolLookupRequest("MenuFlyout", "<MenuFlyoutSeparator />"));
+        LocateAndPlanResult Run(string action, string code, PlanMode mode) => LocateAndPlan.Run(new LocateAndPlanInput(
+            document, null, new LocateMutationPayload("m", "/Views/BoardPage.xaml", action, "MenuFlyout", "<MenuFlyoutSeparator />", code), mode, false));
 
-        Assert.Null(result.Range);
-        Assert.Contains("matches 2 places", result.Reason);
-        Assert.Contains("(lines 4, 8)", result.Reason);
+        var refusal = Assert.IsType<EditPlanRefusal>(Run("ReplaceBlock", "<Sep />", PlanMode.Direct).Plan);
+        Assert.Contains("matches 2 places", refusal.Reason);
+        Assert.Contains("(lines 4, 8)", refusal.Reason);
+        Assert.IsType<EditPlanRefusal>(Run("ReplaceSymbol", "<MenuFlyout>\n  <MenuFlyoutItem Text=\"Rename\" />\n</MenuFlyout>", PlanMode.Direct).Plan);
+
+        var block = Assert.IsType<EditPlan>(Run("ReplaceBlock", "<Sep />", PlanMode.Arm).Plan);
+        Assert.Equal((3, 3), (block.EditRange.Start.Line, block.EditRange.End.Line));
+        Assert.Equal(["Contrepoint: 2 places match. Selected line 4; also fits line 8."], block.Resolution.Warnings);
+
+        // A whole element: the one around the first match, not only the anchor's line.
+        var element = Assert.IsType<EditPlan>(Run("ReplaceSymbol", "<MenuFlyout>\n  <MenuFlyoutItem Text=\"Rename\" />\n</MenuFlyout>", PlanMode.Arm).Plan);
+        Assert.Equal((1, 4), (element.EditRange.Start.Line, element.EditRange.End.Line));
+        Assert.Equal(["Contrepoint: 2 places match. Selected line 2; also fits line 8."], element.Resolution.Warnings);
     }
 
     [Fact]
@@ -334,7 +355,7 @@ public sealed class AnchorMatcherTests
         // Three separators; a search of lines 3-6 found two. The message names those two, not the one before.
         var document = EditPlanTests.Mock("a\n<Sep />\nb\n<Sep />\nc\n<Sep />\nd", "/P.xaml", "xml");
 
-        string message = NormalizedTextScanner.AmbiguousAnchorMessage(document, "<Sep />", 2, "Menu", null, 2, 6);
+        string message = NormalizedTextScanner.AmbiguousAnchorMessage(document, "<Sep />", 2, "Menu", 2, 6);
 
         Assert.Contains("matches 2 places in 'Menu' (lines 4, 6)", message);
     }

@@ -37,6 +37,29 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     /// <summary>The cross-file Dependency edges (incoming and outgoing) the builder made for this change.</summary>
     public List<StagingEdge> DependencyEdges { get; } = new();
 
+    /// <summary>
+    /// Every change this one needs, same-file ones included (they get no line), each with why: the card's tooltip lists
+    /// them all, drawn or not. Set by the builder.
+    /// </summary>
+    public IReadOnlyList<MutationNeed> Needs { get; set; } = Array.Empty<MutationNeed>();
+
+    /// <summary>How many of the lines into this card are folded into its "depends on N more" chip; set by the builder.</summary>
+    public int FoldedNeedCount { get; set; }
+
+    public bool HasFoldedNeeds => FoldedNeedCount > 0;
+
+    /// <summary>The chip's text, "depends on 4 more"; null when nothing is folded.</summary>
+    public string? FoldedNeedsText => WonderBuild.Presentation.Staging.Services.NeedLines.FoldedText(FoldedNeedCount);
+
+    public string? FoldedNeedsToolTip => WonderBuild.Presentation.Staging.Services.NeedLines.FoldedToolTip(FoldedNeedCount);
+
+    /// <summary>
+    /// The card is pointed at (<c>true</c>) or no longer (<c>false</c>): its implied and folded need lines show while it
+    /// is (<see cref="StagingEdge.IsHoverOnlyNeed"/>). Null when it has none. Shells that track the hover themselves draw
+    /// them without it.
+    /// </summary>
+    public ICommand? HoverCommand { get; set; }
+
     public MutationVertex()
     {
         ToggleDetailCommand = new RelayCommand(() => IsDetailExpanded = !IsDetailExpanded);
@@ -704,3 +727,6 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
         CancelDirectApply();
     }
 }
+
+/// <summary>A change another one needs, and what it uses of it ("ICache"): one line of the needing change's tooltip.</summary>
+public sealed record MutationNeed(MutationVertex Change, string Symbols);

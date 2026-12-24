@@ -3,8 +3,8 @@
   On-demand mutation testing of the editor host's C# core (src/WonderBuild.Hands.Host/Core) with Stryker.NET.
 
 .DESCRIPTION
-  Mutates only the Core folder and runs only the fast Core tests for each mutant (per-test coverage, Category=Slow and
-  Category=Git left out), so a full pass takes minutes, not hours. Not part of CI. Reports land in
+  Mutates only the Core folder and runs only the fast Core tests for each mutant (per-test coverage, Category=Git left
+  out), so a full pass takes minutes, not hours. Not part of CI. Reports land in
   tests/WonderBuild.Hands.Host.Tests/StrykerOutput/<timestamp>/reports (mutation-report.html, .json).
   -Since limits the pass to Core files changed against a git ref.
 #>

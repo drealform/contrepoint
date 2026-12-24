@@ -18,6 +18,7 @@
     <Project Path="src/WonderBuild.Brain.Wpf/WonderBuild.Brain.Wpf.csproj" />
     <Project Path="src/WonderBuild.Brain.Wpf.Health/WonderBuild.Brain.Wpf.Health.csproj" />
     <Project Path="src/WonderBuild.Brain.Godot/WonderBuild.Brain.Godot.csproj" />
+    <Project Path="src/WonderBuild.Brain.Terminal/WonderBuild.Brain.Terminal.csproj" />
     <Project Path="src/WonderBuild.SourceGenerators/WonderBuild.SourceGenerators.csproj" />
     <Project Path="src/WonderBuild.BuildTasks/WonderBuild.BuildTasks.csproj" />
   </Folder>

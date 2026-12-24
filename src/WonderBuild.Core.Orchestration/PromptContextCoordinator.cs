@@ -63,25 +63,9 @@ public sealed class PromptContextCoordinator
         string baseSystemInstruction,
         CancellationToken ct = default)
     {
-        string workspaceKnowledge = string.Empty;
-
-        if (_peripheral != null && _peripheral.IsConnected)
-        {
-            try
-            {
-                var knowledgeSource = new WorkspaceKnowledgeSource(_peripheral);
-                var snapshot = await knowledgeSource.CaptureAsync(ct);
-                workspaceKnowledge = snapshot.Content;
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                Serilog.Log.Warning(ex, "[PromptCache] Failed to capture workspace knowledge.");
-            }
-        }
-
         return new LedgerSnapshot(
             L0_SystemInstruction: baseSystemInstruction,
-            L1_WorkspaceKnowledge: workspaceKnowledge
+            L1_WorkspaceKnowledge: await WorkspaceKnowledgeSource.ReadOrEmptyAsync(_peripheral, ct)
         );
     }
 

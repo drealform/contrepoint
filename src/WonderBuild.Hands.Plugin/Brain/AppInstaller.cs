@@ -62,9 +62,8 @@ public sealed record AppOffer(AppManifest Manifest, AppReleaseFile File, string 
 /// final folder and moves it into place. Apps live in the folder every editor shares,
 /// <c>&lt;shared&gt;\app\&lt;version&gt;\&lt;kind&gt;-&lt;platform&gt;\</c>; an app this editor downloaded into its own
 /// <c>&lt;storage&gt;\app</c> before (up to 1.0.2) is still used, and moved into the shared folder when it can be. The
-/// remembered answers stay in <c>&lt;storage&gt;\app-choices.json</c>. Starting an app touches its version's
-/// <see cref="LastUsedMarker"/>; after an install, a version whose marker is older than <see cref="RemoveUnusedAfter"/>
-/// goes, unless an app of it runs.
+/// remembered answers stay in <c>&lt;storage&gt;\app-choices.json</c>. After an install, this version and the newest
+/// older one stay, in the shared folder and every editor's own old one; older versions go (<see cref="RemoveOldVersions"/>).
 /// </summary>
 public sealed class AppInstaller : IDisposable
 {
@@ -73,17 +72,12 @@ public sealed class AppInstaller : IDisposable
     private const string ChoiceDownload = "download";
     private const string ChoiceOwn = "own";
 
-    /// <summary>The file in a version folder whose time says when an editor last started that version.</summary>
-    public const string LastUsedMarker = "last-used";
-
-    /// <summary>A version no editor started for this long is removed after the next install.</summary>
-    public static readonly TimeSpan RemoveUnusedAfter = TimeSpan.FromDays(30);
-
     /// <summary>What to tell the user after a failure.</summary>
     public const string OwnAppHint = "To use an app you have, choose Use an app I have, or set its path in Tools > Options > Contrepoint.";
 
     private readonly string _storageRoot;
     private readonly string? _legacyAppsRoot;
+    private readonly string[] _otherEditorsAppsRoots;
     private readonly string _baseUrl;
     private readonly Action<string> _log;
     private readonly Func<bool> _hasDesktopRuntime;
@@ -97,13 +91,18 @@ public sealed class AppInstaller : IDisposable
     /// The folder every editor keeps the app in (<see cref="SharedRoot"/>); null keeps the apps under <paramref name="storageRoot"/>.
     /// With it, <paramref name="storageRoot"/>'s own app folder is only read (and emptied into the shared one).
     /// </param>
-    public AppInstaller(string version, string storageRoot, string baseUrl, Action<string> log, Func<bool>? hasDesktopRuntime = null, HttpMessageHandler? handler = null, string? sharedRoot = null)
+    /// <param name="otherEditorRoots">
+    /// The other editors' own folders of 1.0.2 and before, each holding an app folder (<see cref="OtherEditorRoots"/>):
+    /// their old versions are removed with the shared ones, as those editors may never install again.
+    /// </param>
+    public AppInstaller(string version, string storageRoot, string baseUrl, Action<string> log, Func<bool>? hasDesktopRuntime = null, HttpMessageHandler? handler = null, string? sharedRoot = null, IEnumerable<string>? otherEditorRoots = null)
     {
         Version = version;
         _storageRoot = storageRoot;
         AppsRoot = Path.Combine(sharedRoot ?? storageRoot, "app");
         string ownApps = Path.Combine(storageRoot, "app");
         _legacyAppsRoot = string.Equals(Path.GetFullPath(ownApps), Path.GetFullPath(AppsRoot), StringComparison.OrdinalIgnoreCase) ? null : ownApps;
+        _otherEditorsAppsRoots = (otherEditorRoots ?? Array.Empty<string>()).Select(root => Path.Combine(root, "app")).ToArray();
         _baseUrl = baseUrl.TrimEnd('/');
         _log = log;
         _hasDesktopRuntime = hasDesktopRuntime ?? AppRelease.HasDesktopRuntime;
@@ -120,7 +119,18 @@ public sealed class AppInstaller : IDisposable
         Path.Combine(SharedRoot(), "VisualStudio"),
         AppRelease.BaseUrl(Environment.GetEnvironmentVariable),
         log,
-        sharedRoot: SharedRoot());
+        sharedRoot: SharedRoot(),
+        otherEditorRoots: OtherEditorRoots(SharedRoot(), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
+
+    /// <summary>
+    /// Where the other editors kept the app up to 1.0.2, each holding an app folder: Neovim's
+    /// <c>&lt;shared&gt;\Neovim</c> and the VS Code extension's storage, <c>%APPDATA%\Code\User\globalStorage\drealform.contrepoint</c>.
+    /// </summary>
+    public static string[] OtherEditorRoots(string sharedRoot, string appData) => new[]
+    {
+        Path.Combine(sharedRoot, "Neovim"),
+        Path.Combine(appData, "Code", "User", "globalStorage", "drealform.contrepoint"),
+    };
 
     /// <summary>
     /// The folder every editor keeps the app in (under <c>app\&lt;version&gt;</c>): %LOCALAPPDATA%\Contrepoint on Windows,
@@ -140,29 +150,20 @@ public sealed class AppInstaller : IDisposable
     /// <summary>
     /// The program of an app already downloaded for this version, or null: from the shared folder, else from this
     /// editor's own folder of 1.0.2 and before, whose copy is moved into the shared folder (used where it is when it
-    /// cannot be moved: in use, or on another drive). Marks the version folder it is started from as used.
+    /// cannot be moved: in use, or on another drive).
     /// </summary>
     public string? FindInstalled(string host)
     {
         string name = AppRelease.ProgramName(host);
         foreach (string folder in AppRelease.InstalledFolders(host, _hasDesktopRuntime()))
         {
-            if (AppRelease.FindProgram(Path.Combine(VersionFolder, folder), name) is { } program)
-            {
-                MarkUsed(VersionFolder);
-                return program;
-            }
+            if (AppRelease.FindProgram(Path.Combine(VersionFolder, folder), name) is { } program) return program;
             if (_legacyAppsRoot == null) continue;
             string legacyVersion = Path.Combine(_legacyAppsRoot, Version);
             if (AppRelease.FindProgram(Path.Combine(legacyVersion, folder), name) is not { } legacy) continue;
             Adopt(legacyVersion, folder);
             // Moved here, or by another window first: the shared copy.
-            if (AppRelease.FindProgram(Path.Combine(VersionFolder, folder), name) is { } moved)
-            {
-                MarkUsed(VersionFolder);
-                return moved;
-            }
-            MarkUsed(legacyVersion);
+            if (AppRelease.FindProgram(Path.Combine(VersionFolder, folder), name) is { } moved) return moved;
             return legacy;
         }
         return null;
@@ -191,52 +192,6 @@ public sealed class AppInstaller : IDisposable
         }
         if (!HasApp(legacyVersion)) TryDeleteFolder(legacyVersion);
         return true;
-    }
-
-    /// <summary>Touches the version folder's <see cref="LastUsedMarker"/>.</summary>
-    private void MarkUsed(string versionFolder)
-    {
-        if (TryMarkUsed(versionFolder) is { } error) _log($"Could not mark {versionFolder} as used: {error}");
-    }
-
-    private static string? TryMarkUsed(string versionFolder)
-    {
-        try
-        {
-            File.WriteAllText(Path.Combine(versionFolder, LastUsedMarker), DateTime.UtcNow.ToString("o"));
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return ex.Message;
-        }
-    }
-
-    /// <summary>
-    /// Marks the version folder <paramref name="program"/> lies in as used, when it lies in an installed version:
-    /// <c>&lt;shared&gt;\app\&lt;version&gt;\…</c> or an editor's own folder of before, <c>&lt;shared&gt;\&lt;editor&gt;\app\&lt;version&gt;\…</c>.
-    /// For an app started from a path in the settings, which <see cref="FindInstalled"/> does not see. True when marked.
-    /// </summary>
-    public static bool MarkUsedIfInstalled(string program, string sharedRoot)
-    {
-        string root = Path.GetFullPath(sharedRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        string full;
-        try
-        {
-            full = Path.GetFullPath(program);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
-        string[] parts = full.Substring(root.Length).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
-        int app = parts.Length > 2 && parts[0].Equals("app", StringComparison.OrdinalIgnoreCase) ? 0
-            : parts.Length > 3 && parts[1].Equals("app", StringComparison.OrdinalIgnoreCase) ? 1
-            : -1;
-        if (app < 0 || !AppRelease.IsVersion(parts[app + 1])) return false;
-        string versionFolder = root + string.Join(Path.DirectorySeparatorChar.ToString(), parts, 0, app + 2);
-        return TryMarkUsed(versionFolder) == null;
     }
 
     /// <summary>
@@ -348,7 +303,6 @@ public sealed class AppInstaller : IDisposable
         {
             var (program, downloaded) = await InstallCoreAsync(offer, ct).ConfigureAwait(false);
             if (remembered != ChoiceDownload) SetChoice(ChoiceDownload);
-            MarkUsed(VersionFolder);
             RemoveOldVersions();
             return new AppProvisionResult(AppProvision.Installed, program, Downloaded: downloaded);
         }
@@ -457,8 +411,6 @@ public sealed class AppInstaller : IDisposable
         {
             throw new AppInstallException($"The app folder {VersionFolder} could not be created: {ex.Message}", ex);
         }
-        // Marked from the start, so another editor's clean-up does not take the folder while this download runs.
-        MarkUsed(VersionFolder);
         string token = Guid.NewGuid().ToString("N").Substring(0, 8);
         string download = Path.Combine(VersionFolder, $".download-{token}.zip");
         string partial = Path.Combine(VersionFolder, $".partial-{token}");
@@ -500,8 +452,6 @@ public sealed class AppInstaller : IDisposable
         {
             TryDelete(download);
             TryDeleteFolder(partial);
-            // A failed install leaves no marked version without an app.
-            if (!HasApp(VersionFolder)) TryDelete(Path.Combine(VersionFolder, LastUsedMarker));
             if (createdVersionFolder) TryDeleteEmptyFolder(VersionFolder);
         }
     }
@@ -510,72 +460,58 @@ public sealed class AppInstaller : IDisposable
     private IEnumerable<string> AppRoots() => _legacyAppsRoot == null ? new[] { AppsRoot } : new[] { AppsRoot, _legacyAppsRoot };
 
     /// <summary>
-    /// Removes the versions (shared, and in this editor's own folder) other than this one that no editor started for
-    /// <see cref="RemoveUnusedAfter"/>: their <see cref="LastUsedMarker"/> is older. A version without the marker gets
-    /// one now, so it goes only after that time. A version whose app runs stays (<see cref="HasRunningProgram"/>); the
-    /// others are renamed aside first, so a deletion cut short leaves no half version, and then deleted. Returns the
+    /// Removes the versions older than this one, but the newest older one holding an app, from the shared folder and
+    /// every editor's own folder of 1.0.2 and before (that newest one is looked for across all of them). Newer versions
+    /// stay: a rollback keeps them for the next upgrade. A version whose app runs stays (<see cref="HasRunningProgram"/>);
+    /// the others are renamed aside first, so a deletion cut short leaves no half version, and then deleted. Returns the
     /// versions removed.
     /// </summary>
     public IReadOnlyList<string> RemoveOldVersions()
     {
-        var removed = new List<string>();
-        foreach (string root in AppRoots())
+        var folders = new List<string>();
+        foreach (string root in AppRoots().Concat(_otherEditorsAppsRoots))
         {
-            string[] folders;
             try
             {
-                if (!Directory.Exists(root)) continue;
-                folders = Directory.GetDirectories(root);
+                if (Directory.Exists(root)) folders.AddRange(Directory.GetDirectories(root));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _log($"Could not look for old apps in {root}: {ex.Message}");
+            }
+        }
+        string? previous = AppRelease.HighestOlderVersion(folders.Where(HasApp).Select(Path.GetFileName)!, Version);
+        var removed = new List<string>();
+        foreach (string folder in folders)
+        {
+            string root = Path.GetDirectoryName(folder)!;
+            string version = Path.GetFileName(folder);
+            if (version.StartsWith(".remove-", StringComparison.Ordinal))
+            {
+                TryDeleteFolder(folder); // left by a removal that could not finish
                 continue;
             }
-            foreach (string folder in folders)
+            if (!AppRelease.IsVersion(version) || version == previous || AppRelease.CompareVersions(version, Version) >= 0) continue;
+            if (HasRunningProgram(folder))
             {
-                string version = Path.GetFileName(folder);
-                if (version.StartsWith(".remove-", StringComparison.Ordinal))
-                {
-                    TryDeleteFolder(folder); // left by a removal that could not finish
-                    continue;
-                }
-                if (version == Version || !AppRelease.IsVersion(version) || !UnusedLongEnough(folder)) continue;
-                if (HasRunningProgram(folder))
-                {
-                    _log($"Kept the app of Contrepoint {version} in {root}: it is running.");
-                    continue;
-                }
-                string aside = Path.Combine(root, $".remove-{version}-{Guid.NewGuid().ToString("N").Substring(0, 8)}");
-                try
-                {
-                    Directory.Move(folder, aside);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    _log($"Kept the app of Contrepoint {version} in {root}: it is in use ({ex.Message}).");
-                    continue;
-                }
-                _log($"Removing the app of Contrepoint {version} from {root}: not started for {RemoveUnusedAfter.TotalDays:0} days.");
-                TryDeleteFolder(aside);
-                removed.Add(version);
+                _log($"Kept the app of Contrepoint {version} in {root}: it is running.");
+                continue;
             }
+            string aside = Path.Combine(root, $".remove-{version}-{Guid.NewGuid().ToString("N").Substring(0, 8)}");
+            try
+            {
+                Directory.Move(folder, aside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log($"Kept the app of Contrepoint {version} in {root}: it is in use ({ex.Message}).");
+                continue;
+            }
+            _log($"Removing the app of Contrepoint {version} from {root}: {previous ?? "no version"} is the older one kept.");
+            TryDeleteFolder(aside);
+            if (!removed.Contains(version)) removed.Add(version);
         }
         return removed;
-    }
-
-    /// <summary>Whether the version folder's marker is older than <see cref="RemoveUnusedAfter"/>; a missing one is written.</summary>
-    private bool UnusedLongEnough(string versionFolder)
-    {
-        // One read of the marker: its existence and time come together, so a marker removed meanwhile never reads as the
-        // time .NET gives a missing file (1601), which would look long unused.
-        var marker = new FileInfo(Path.Combine(versionFolder, LastUsedMarker));
-        if (!marker.Exists)
-        {
-            MarkUsed(versionFolder);
-            return false;
-        }
-        return DateTime.UtcNow - marker.LastWriteTimeUtc > RemoveUnusedAfter;
     }
 
     public void Dispose()

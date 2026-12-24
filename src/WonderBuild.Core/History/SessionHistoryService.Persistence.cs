@@ -193,16 +193,34 @@ public sealed partial class SessionHistoryService
         }
     }
 
+    /// <summary>Every save of a task or session goes through here, so the first one that fails is told to the user.</summary>
+    private async Task SaveLockedAsync(Func<Task> save)
+    {
+        try
+        {
+            await save();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (!_saveFailedRaised)
+            {
+                _saveFailedRaised = true;
+                SaveFailed?.Invoke(ex);
+            }
+            throw;
+        }
+    }
+
     private async Task SaveTaskLockedAsync(TaskRecord task, CancellationToken ct)
     {
-        await _repository.SaveTaskAsync(task, ct);
+        await SaveLockedAsync(() => _repository.SaveTaskAsync(task, ct));
         if (_parkedTasks.Remove(task.Id)) UpdateParkedCount();
     }
 
     /// <summary>Saves a task and its session as one write (<see cref="ISessionRepository.SaveTaskAndSessionAsync"/>).</summary>
     private async Task SaveTaskAndSessionLockedAsync(TaskRecord task, SessionRecord session, CancellationToken ct)
     {
-        await _repository.SaveTaskAndSessionAsync(task, session, ct);
+        await SaveLockedAsync(() => _repository.SaveTaskAndSessionAsync(task, session, ct));
         bool unparked = _parkedTasks.Remove(task.Id);
         unparked |= _parkedSessions.Remove(session.Id);
         if (unparked) UpdateParkedCount();
@@ -216,7 +234,7 @@ public sealed partial class SessionHistoryService
 
     private async Task SaveSessionLockedAsync(SessionRecord session, CancellationToken ct)
     {
-        await _repository.SaveSessionAsync(session, ct);
+        await SaveLockedAsync(() => _repository.SaveSessionAsync(session, ct));
         if (_parkedSessions.Remove(session.Id)) UpdateParkedCount();
     }
 
@@ -356,18 +374,18 @@ public sealed partial class SessionHistoryService
         return firstLine.Length <= maxLength ? firstLine : firstLine[..maxLength] + "...";
     }
 
-    private static TaskMutationSummary CalculateMutationSummary(TaskGraphSnapshot? snapshot)
+    internal static TaskMutationSummary CalculateMutationSummary(TaskGraphSnapshot? snapshot)
     {
         if (snapshot?.Mutations == null || snapshot.Mutations.Count == 0)
         {
             return TaskMutationSummary.Empty;
         }
 
-        int total = snapshot.Mutations.Count;
-        int applied = 0, skipped = 0, failed = 0;
+        int total = 0, applied = 0, skipped = 0, failed = 0;
 
-        foreach (var m in snapshot.Mutations)
+        foreach (var m in snapshot.ChosenMutations())
         {
+            total++;
             if (m.State == MutationState.Applied) applied++;
             else if (m.State == MutationState.Skipped) skipped++;
             else if (m.State == MutationState.Error || m.State == MutationState.Conflict) failed++;

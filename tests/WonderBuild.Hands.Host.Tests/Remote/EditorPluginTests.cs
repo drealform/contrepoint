@@ -10,6 +10,7 @@ using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Remote;
 using WonderBuild.Hands.Host.Rpc;
 using WonderBuild.Hands.Host.Workspace;
+using WonderBuild.Tests.Shared;
 using HandsClient = WonderBuild.Hands.Host.Tests.Remote.EditorSessionTests.HandsClient;
 
 namespace WonderBuild.Hands.Host.Tests.Remote;
@@ -63,7 +64,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var plugin = EditorPluginConnection.Start(editorSide, host ?? _editor, Caps, reason, quietInterval: TimeSpan.FromMilliseconds(quietMs));
         _cleanup.Add(() => { plugin.Dispose(); return Task.CompletedTask; });
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"));
         _cleanup.Add(session.CloseAsync);
         await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(5));
         return (plugin, session);
@@ -398,7 +399,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task The_client_finds_the_app_on_its_pipe_and_a_command_while_connected_asks_for_it_again()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         using var client = new EditorPluginClient(pipe, _editor, Caps, retryInterval: TimeSpan.FromMilliseconds(100), profileRoot: PipeProfile(pipe, out string? pipeToken));
         _cleanup.Add(() => { client.Dispose(); return Task.CompletedTask; });
 
@@ -431,7 +432,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task Closing_the_folder_leaves_the_app_and_opening_one_connects_again_at_once()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         // A slow background loop: the reconnect below must come from the folder opening, not from the loop.
         using var client = new EditorPluginClient(pipe, _editor, Caps, retryInterval: TimeSpan.FromMinutes(5), profileRoot: PipeProfile(pipe, out string? pipeToken));
         _cleanup.Add(() => { client.Dispose(); return Task.CompletedTask; });
@@ -442,6 +443,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await serving.WaitAsync(TimeSpan.FromSeconds(10));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
+        var firstEnded = EndedAsync(first);
 
         // The same folder again (a solution of the same folder reopened): nothing changes.
         Assert.False(await client.FollowWorkspaceAsync(default));
@@ -451,7 +453,8 @@ public sealed class EditorPluginTests : IAsyncDisposable
         _editor.NoFolder = true;
         Assert.False(await client.FollowWorkspaceAsync(default));
         Assert.Null(client.Connection);
-        await WaitUntilAsync(() => Task.FromResult(first.HasEnded));
+        // Ended, not HasEnded: the test server below takes the pipe's one instance, which the session lets go last.
+        await firstEnded.WaitAsync(TimeSpan.FromSeconds(10));
         // On purpose: the app hears the editor left, not that it was lost.
         Assert.Equal(EditorProtocol.LeavingFolderClosed, first.LeavingReason);
         Assert.False(await client.FollowWorkspaceAsync(default));
@@ -490,7 +493,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task Another_folder_opening_reconnects_with_the_new_folder()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         using var editor = new SwitchingEditor();
         editor.Folder = Path.Combine(editor.Root, "A");
         using var client = new EditorPluginClient(pipe, editor, Caps, retryInterval: TimeSpan.FromMinutes(5), profileRoot: PipeProfile(pipe, out string? pipeToken));
@@ -521,7 +524,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task Closing_the_editor_says_it_is_leaving_and_a_dropped_connection_says_nothing()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
         string profile = PipeProfile(pipe, out string? pipeToken);
 
@@ -533,9 +536,11 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await serving.WaitAsync(TimeSpan.FromSeconds(10));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
+        var firstEnded = EndedAsync(first);
         await closing.LeaveAsync(EditorProtocol.LeavingWindowClosing);
         Assert.Null(closing.Connection);
-        await WaitUntilAsync(() => Task.FromResult(first.HasEnded));
+        // Ended, not HasEnded: the test server below takes the pipe's one instance, which the session lets go last.
+        await firstEnded.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(EditorProtocol.LeavingWindowClosing, first.LeavingReason);
 
         // A connection that just drops (a crash, or a client disposed without leaving) says nothing: the app sees a loss.
@@ -554,7 +559,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task A_folder_change_during_a_hello_of_the_old_folder_reconnects_with_the_new_one()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         using var editor = new SwitchingEditor();
         string a = Path.Combine(editor.Root, "A"), b = Path.Combine(editor.Root, "B");
         editor.Folder = a;
@@ -594,7 +599,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     [Fact]
     public async Task The_editors_settings_go_in_the_hello_and_reach_the_session()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string solution = Path.Combine(_editor.Root, "App.sln");
         using var client = new EditorPluginClient(pipe, _editor, Caps, retryInterval: TimeSpan.FromMinutes(5), profileRoot: PipeProfile(pipe, out string? pipeToken))
         {
@@ -620,7 +625,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             settings: _ => throw new InvalidOperationException("no solution service"));
         _cleanup.Add(() => { plugin.Dispose(); return Task.CompletedTask; });
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"));
         _cleanup.Add(session.CloseAsync);
 
         Assert.Empty(session.Hello.Settings);
@@ -663,7 +668,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             var refused = EditorPluginConnection.Start(editorSide, _editor, Caps, EditorProtocol.ReasonStartup, pipeToken: token);
             _cleanup.Add(() => { refused.Dispose(); return Task.CompletedTask; });
             await Assert.ThrowsAnyAsync<IOException>(() => EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-                pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: sent));
+                pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: sent));
             var why = await Assert.ThrowsAsync<EditorPipeTokenException>(() => refused.Ready.WaitAsync(TimeSpan.FromSeconds(5)));
             // No token at all is an app older than the plugin: its user hears so (EditorPluginClient.AppTooOld).
             Assert.Equal(sent == null, why.AppTooOld);
@@ -740,7 +745,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var plugin = EditorPluginConnection.Start(editorSide, _editor, Caps, EditorProtocol.ReasonStartup, pipeToken: expected);
         _cleanup.Add(() => { plugin.Dispose(); return Task.CompletedTask; });
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: sent);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: sent);
         _cleanup.Add(session.CloseAsync);
         await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(5));
         return (plugin, session);
@@ -750,7 +755,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     public async Task On_Windows_the_client_checks_the_pipe_token_file_of_its_profile_on_each_connection()
     {
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-token-").FullName;
         _cleanup.Add(() => { Directory.Delete(profile, recursive: true); return Task.CompletedTask; });
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -819,7 +824,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     public async Task On_Windows_a_refusal_for_the_token_is_quiet_until_attempts_meet_it_for_the_grace_time()
     {
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-grace-").FullName;
         _cleanup.Add(() => { Directory.Delete(profile, recursive: true); return Task.CompletedTask; });
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -938,7 +943,20 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await server.WaitForConnectionAsync();
         sessions.Enqueue(await EditorSession.StartAsync(server, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: pipeToken));
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: pipeToken));
+    }
+
+    /// <summary>
+    /// Completes once <paramref name="session"/> has ended and let its pipe instance go (<see cref="EditorSession.Ended"/>).
+    /// <see cref="EditorSession.HasEnded"/> turns true as the session starts ending, before its pipe stream is
+    /// disposed: a <see cref="ServeOneAsync"/> for the same pipe made then finds its one instance busy, and the next
+    /// connect fails (macOS CI, 2026-12-19). Call it before the session can end.
+    /// </summary>
+    private static Task EndedAsync(EditorSession session)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Ended += _ => ended.TrySetResult();
+        return ended.Task;
     }
 
     /// <summary>Serves <paramref name="count"/> connections; the next pipe instance waits before a session starts, so a reconnect always finds one.</summary>
@@ -965,7 +983,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             var connected = next;
             if (i + 1 < count) next = Listen();
             sessions.Enqueue(await EditorSession.StartAsync(connected, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-                pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: pipeToken));
+                pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: pipeToken));
         }
     }
 

@@ -337,7 +337,6 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
         ArchFlowDeclutter.MinSteps = _settingsManager.Current.ArchitectureDeclutterMinSteps;
         ArchMapTuning.MapTokenBudget = _settingsManager.Current.ArchitectureMapTokenBudget;
         ArchMapTuning.RoomTokenBudget = _settingsManager.Current.ArchitectureRoomTokenBudget;
-        ArchMapTuning.ReferenceRankedOutline = _settingsManager.Current.ArchitectureReferenceRankedOutline;
         ArchCardHeights.FontOffset = _settingsManager.Current.GetGlobalFontSizeOffset();
         RefreshShellState();
     }
@@ -515,14 +514,13 @@ public sealed partial class ArchTabViewModel : ViewModelBase, IArchTabCoordinato
     {
         // Any of these moves what the map shows or a paid button's estimate: redraw once when one changed.
         // The setters clamp, so the values are compared as set, not as saved.
-        var before = (ArchMapTuning.MapTokenBudget, ArchMapTuning.RoomTokenBudget, ArchMapTuning.ReferenceRankedOutline, ArchFlowDeclutter.MinSteps, ArchCardHeights.FontOffset);
+        var before = (ArchMapTuning.MapTokenBudget, ArchMapTuning.RoomTokenBudget, ArchFlowDeclutter.MinSteps, ArchCardHeights.FontOffset);
         ArchMapTuning.MapTokenBudget = settings.ArchitectureMapTokenBudget;
         ArchMapTuning.RoomTokenBudget = settings.ArchitectureRoomTokenBudget;
-        ArchMapTuning.ReferenceRankedOutline = settings.ArchitectureReferenceRankedOutline;
         ArchFlowDeclutter.MinSteps = settings.ArchitectureDeclutterMinSteps;
         // The font size moves the room cards, ghosts and jumps (their reserved height).
         ArchCardHeights.FontOffset = settings.GetGlobalFontSizeOffset();
-        if (before != (ArchMapTuning.MapTokenBudget, ArchMapTuning.RoomTokenBudget, ArchMapTuning.ReferenceRankedOutline, ArchFlowDeclutter.MinSteps, ArchCardHeights.FontOffset) &&
+        if (before != (ArchMapTuning.MapTokenBudget, ArchMapTuning.RoomTokenBudget, ArchFlowDeclutter.MinSteps, ArchCardHeights.FontOffset) &&
             settings.EnableArchitectureDag && !_disposed)
         {
             _dispatcher.Invoke(() => _projector.RequestReproject());

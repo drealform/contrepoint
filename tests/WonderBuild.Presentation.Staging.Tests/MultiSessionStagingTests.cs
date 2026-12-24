@@ -241,6 +241,13 @@ public sealed class MultiSessionStagingTests
         Assert.Contains(other, sessions.All);
         Assert.NotNull(staging.ForRun(next));
 
+        // Shown, then cleared for an empty history session before the user left it: nobody needs it, so it goes.
+        staging.RemoveRun(third.RunId!.Value);
+        staging.ClearAndReleaseRun();
+        Assert.Null(third.RunId);
+        Assert.True(staging.SelectRun(next));
+        Assert.DoesNotContain(third, sessions.All);
+
         staging.RemoveRun(Guid.NewGuid()); // no live session: nothing happens
     }
 

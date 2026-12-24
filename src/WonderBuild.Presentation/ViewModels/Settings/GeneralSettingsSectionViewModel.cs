@@ -73,17 +73,13 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
     [GenProp]
     private int _architectureDeclutterMinSteps = 12;
 
-    [SettingProperty("Map Budget (tokens)", Description = "How much code outline one Map flow, Map the rest, Map called files or Update call sends to the model. A bigger project's outline is cut to fit; more keeps more of its code and costs more.", Order = 5, Min = 5000, Max = 40000, Step = 1000)]
+    [SettingProperty("Map Budget (tokens)", Description = "How much code outline one Map flow, Map the rest, Map called files or Update call sends to the model. A bigger project's outline is cut to fit; more keeps more of its code and costs more.", Order = 5, Min = 5000, Max = 50000, Step = 1000)]
     [GenProp]
-    private int _architectureMapTokenBudget = 15000;
+    private int _architectureMapTokenBudget = 20000;
 
     [SettingProperty("Room Budget (tokens)", Description = "How much code outline one Expand into a room or Remap this room call sends to the model. More shows more of the room's code and costs more.", Order = 6, Min = 2000, Max = 15000, Step = 500)]
     [GenProp]
     private int _architectureRoomTokenBudget = 8000;
-
-    [SettingProperty("Rank Map Outline by References", Description = "Experimental: when a project's outline must be cut, files used by many that use little (shared types, helpers) lose detail first and files that drive others keep it. Changes what new maps look like.", Order = 7)]
-    [GenProp]
-    private bool _architectureReferenceRankedOutline;
 
     [SettingProperty("Craft Mode", Description = "Flags algorithmic slices with [Craft] in Plan mode and offers a Craft stub toggle in Task mode and on planned tasks to scaffold types and wiring while stubbing the core algorithm.", Order = 8)]
     [GenProp]
@@ -108,7 +104,6 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         ArchitectureDeclutterMinSteps = settings.ArchitectureDeclutterMinSteps;
         ArchitectureMapTokenBudget = settings.ArchitectureMapTokenBudget;
         ArchitectureRoomTokenBudget = settings.ArchitectureRoomTokenBudget;
-        ArchitectureReferenceRankedOutline = settings.ArchitectureReferenceRankedOutline;
         MinimizeToShowEditor = settings.MinimizeToShowEditor;
         ArmNextChangeAtOnce = settings.ArmNextChangeAtOnce;
     }
@@ -121,9 +116,8 @@ public sealed partial class GeneralSettingsSectionViewModel : AutoSettingsSectio
         settings.EnableCraftMode = EnableCraftMode;
         settings.EnableArchitectureDag = EnableArchitectureDag;
         settings.ArchitectureDeclutterMinSteps = Math.Clamp(ArchitectureDeclutterMinSteps, 0, 500);
-        settings.ArchitectureMapTokenBudget = Math.Clamp(ArchitectureMapTokenBudget, 5000, 40000);
+        settings.ArchitectureMapTokenBudget = Math.Clamp(ArchitectureMapTokenBudget, 5000, 50000);
         settings.ArchitectureRoomTokenBudget = Math.Clamp(ArchitectureRoomTokenBudget, 2000, 15000);
-        settings.ArchitectureReferenceRankedOutline = ArchitectureReferenceRankedOutline;
         settings.MinimizeToShowEditor = MinimizeToShowEditor;
         settings.ArmNextChangeAtOnce = ArmNextChangeAtOnce;
     }

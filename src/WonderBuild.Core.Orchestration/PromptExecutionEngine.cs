@@ -278,6 +278,7 @@ public sealed class PromptExecutionEngine
             predecessorSymbols: options.PredecessorSymbols,
             archSelection: settings.EnableArchitectureDag ? options.ArchSelection : null,
             resolveUsageGap: options.ResolveUsageGap,
+            confirmLargeContext: options.ConfirmLargeContext,
             ct: ct).WithCancellation(ct))
         {
             yield return progress;
@@ -359,6 +360,12 @@ public sealed class PromptExecutionEngine
             runSegment = await WithLeanOutlineAsync(resolvedContext, options, ct);
         }
 
+        if (await LargeContextCheck.StopAsync(options.ConfirmLargeContext, resolvedContext.Ledger, runSegment, options.UserPrompt, ct) is { } stopped)
+        {
+            yield return stopped;
+            yield break;
+        }
+
         // The profile may plan on another thinking level than the one selected; the tasks keep the selected one.
         string? reasoningEffort = PhaseProfileResolver.ResolvePlanReasoningEffort(profile, options.ReasoningEffort);
         bool forcedToolChoice = profile.UsesForcedToolChoice(reasoningEffort);
@@ -386,7 +393,7 @@ public sealed class PromptExecutionEngine
     /// <summary>
     /// The plan's own hydration: an Ask's (<see cref="QuestionContextDiscovery"/>) with the goal as the question (a
     /// re-plan's notes added), <see cref="PromptIds.PlanDiscoveryScope"/> as its role, at most
-    /// <see cref="PlanDiscoveryMaxFiles"/> files, and the lean outline kept. A re-plan reads too; Quick mode reads nothing
+    /// <see cref="PlanDiscoveryMaxFiles"/> files as extended outlines (no code, no usages), and the lean outline kept. A re-plan reads too; Quick mode reads nothing
     /// and plans on the outline alone. Null in Quick mode or without an editor or outline source (nothing to read; no
     /// failure); an exception is returned as the error.
     /// </summary>
@@ -418,7 +425,8 @@ public sealed class PromptExecutionEngine
                     PrecomputedSymbolMap: resolvedContext.PrecomputedSymbolMap,
                     ScopePromptId: PromptIds.PlanDiscoveryScope,
                     KeepLeanOutline: true,
-                    MaxFiles: PlanDiscoveryMaxFiles),
+                    MaxFiles: PlanDiscoveryMaxFiles,
+                    DesignOnly: true),
                 ct);
             return (found, null);
         }
@@ -449,7 +457,7 @@ public sealed class PromptExecutionEngine
     {
         var built = await new SelectedTaskContextBuilder(_peripheral, _contextCoordinator.AstSource).BuildAsync(
             resolvedContext.RunSegment, options.AskContext!.Files, options.ActiveScopePatterns, settings.LimitFileInventoryToScope, ct,
-            resolvedContext.PrecomputedSymbolMap);
+            resolvedContext.PrecomputedSymbolMap, resolvedContext.Ledger.L1_WorkspaceKnowledge);
         if (built.Error != null || built.RunSegment == null)
         {
             yield return new PromptExecutionProgress(string.Empty, StatusMessage: built.Error ?? SelectedTaskContextBuilder.UnreadableError);
@@ -575,6 +583,12 @@ public sealed class PromptExecutionEngine
         PromptExecutionOptions options,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        if (await LargeContextCheck.StopAsync(options.ConfirmLargeContext, ledger, runSegment, options.UserPrompt, ct) is { } stopped)
+        {
+            yield return stopped;
+            yield break;
+        }
+
         var tail = new PhaseTail(
             UserPrompt: options.UserPrompt,
             TargetScope: null,

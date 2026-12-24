@@ -97,9 +97,9 @@ public sealed class ReferenceExcerptPhaseTests
             new[] { "Bridge.GetExcerpts" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
 
         Assert.StartsWith("=== USAGE EXCERPTS", result.Context);
-        Assert.Contains("Note: the editor ran out of time looking up the usages of Bridge.GetExcerpts", result.Context);
+        Assert.Contains("Note: the editor could not look up all usages of Bridge.GetExcerpts", result.Context);
         Assert.Contains("Do not conclude that they have no other callers or tests.", result.Context);
-        Assert.Contains("not looked up in time: Bridge.GetExcerpts", result.LogMessage);
+        Assert.Contains("not looked up: Bridge.GetExcerpts", result.LogMessage);
         Assert.Null(result.Gap); // the deadline exists so the task does not wait: no question stops it
     }
 
@@ -239,6 +239,53 @@ public sealed class ReferenceExcerptPhaseTests
         Assert.Contains("Skipped: no such request", fromUnsupported.LogMessage); // still reported, just not a gap
         Assert.Null(fromComplete.Gap);                                           // a symbol not found in a complete index
         Assert.Null(nothingAsked.Gap);
+    }
+
+    [Fact]
+    public async Task FetchAsync_NamesTheFilesOfUsagesWithoutAnExcerpt_ScopeFirst_WithoutThoseReadInFull()
+    {
+        const string symbol = "SourceCodeFormatter.NormalizeMethodHeaderIndentation";
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (_, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Enumerable.Range(1, ReferenceExcerptPhase.MaxExcerpts + 1).Select(i => Excerpt($"c:/ws/src/Core/F{i}.cs", "F.Run")).ToList(),
+                Array.Empty<string>(),
+                MoreUsages: new[] { new MoreUsages(symbol, new[] { new UsageFile("c:/ws/tests/T.cs", 14), new UsageFile("c:/ws/src/Core/Read.cs", 9), new UsageFile("c:/ws/src/Core/G.cs", 2) }) }))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(
+            new[] { symbol }, new[] { "c:/ws/src/Core/Read.cs" }, new[] { "src/Core/**" }, Roots, CancellationToken.None);
+
+        // F21 is past the prompt's 20 excerpts; Read.cs is in the prompt in full.
+        Assert.Contains($"{symbol}: at least 17 more usages, code not shown, in: src/Core/G.cs (2), src/Core/F21.cs (1), tests/T.cs (14)", result.Context);
+        Assert.Contains("more by file only", result.LogMessage);
+        Assert.Equal(25, result.Lookup!.More!.Single().Files.Sum(f => f.Count)); // the check after planning gets them all
+    }
+
+    [Fact]
+    public void MoreLine_NamesFifteenFilesAndCountsTheOthers()
+    {
+        string line = ReferenceExcerptPhase.MoreLine(new MoreUsages("A.B", Enumerable.Range(1, 18).Select(i => new UsageFile($"c:/ws/F{i}.cs", 1)).ToList()), Roots);
+
+        Assert.StartsWith("A.B: 18 more usages, code not shown, in: F1.cs (1), ", line);
+        Assert.EndsWith("F15.cs (1) (+3 more files)", line);
+    }
+
+    [Fact]
+    public async Task FetchAsync_WithUsagesOff_TellsTheModelNothingWasLookedUp_AndTheLogWhy()
+    {
+        var peripheral = new FakeEditorPeripheral
+        {
+            GetReferenceExcerptsHandler = (request, _) => Task.FromResult(new ReferenceExcerptsPayload(
+                Array.Empty<ReferenceExcerpt>(), Array.Empty<string>(), NotCheckedSymbols: request.Symbols, UsagesOff: true))
+        };
+
+        var result = await new ReferenceExcerptPhase(peripheral).FetchAsync(new[] { "A.B" }, Array.Empty<string>(), null, Roots, CancellationToken.None);
+
+        Assert.Contains("Do not conclude that they have no other callers", result.Context);
+        Assert.Contains("usages are off for this solution", result.LogMessage);
+        Assert.Null(result.Gap); // the task is not stopped to ask
+        Assert.Empty(result.Lookup!.Symbols);
     }
 
     [Fact]

@@ -705,7 +705,7 @@ public sealed class EditCommandsTests : IDisposable
 
         await h.ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", null));
 
-        lock (h.Editor.Messages) Assert.Contains(h.Editor.Messages, m => m.Contains("cannot check", StringComparison.Ordinal));
+        lock (h.Editor.Messages) Assert.Contains(h.Editor.Messages, m => m.Contains("Cannot check", StringComparison.Ordinal));
     }
 
     // --- The core's warnings ---
@@ -732,6 +732,52 @@ public sealed class EditCommandsTests : IDisposable
         Assert.Equal(4, _editor.Highlight!.Value.Range.Start.Line);
         lock (_editor.Messages) Assert.Contains(_editor.Warnings, m => m.Contains("leaves out its attributes/doc comment", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task Several_places_match_Locate_arms_the_first_and_says_so_and_a_direct_apply_changes_nothing()
+    {
+        const string text = "function pick(a, b) {\n  if (!a) {\n    return null;\n  }\n  if (!b) {\n    return null;\n  }\n}\n";
+        const string popup = "Contrepoint: 2 places match. Selected line 3; also fits line 6.";
+        string path = _editor.Write("src/pick.js", text);
+
+        await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "pick.js", "return null;", "return undefined;", text));
+
+        Assert.Equal(2, _editor.Highlight!.Value.Range.Start.Line);
+        Assert.Contains("return undefined;", _editor.Clipboard);
+        Assert.Equal("a1", _hands.Tracker.Current?.MutationId);
+        lock (_editor.Messages) Assert.Equal([popup], _editor.Warnings);
+
+        var applied = await ResultAsync("editor/applyMutation", Change("a2", path, "ReplaceBlock", "pick.js", "return null;", "return undefined;", text));
+
+        Assert.False(applied.GetProperty("success").GetBoolean());
+        Assert.Contains("matches 2 places", applied.GetProperty("reason").GetString());
+        Assert.Equal(text, File.ReadAllText(path));
+        Assert.Null(_hands.Tracker.Current);
+    }
+
+    [Fact]
+    public async Task A_locates_messages_are_one_message_shown_once_the_code_is_selected()
+    {
+        // Visual Studio has one message bar and Neovim one message line: a second message would replace the first.
+        const string text = "function pick(a, b) {\n  if (!a) {\n    return null;\n  }\n  if (!b) {\n    return null;\n  }\n}\n";
+        string path = _editor.Write("src/pick.js", text);
+        int messagesAtSelect = -1;
+        _editor.OnSelect = _ => { lock (_editor.Messages) messagesAtSelect = _editor.Messages.Count; };
+
+        await ResultAsync("editor/locateMutation", Change("a1", path, "DeleteBlock", "pick.js", "return null;", null, text));
+
+        Assert.Equal(0, messagesAtSelect);
+        lock (_editor.Messages)
+        {
+            Assert.Equal(["Contrepoint: 2 places match. Selected line 3; also fits line 6. DELETE 'pick.js'. " +
+                          "Press Delete to remove the highlighted code, then save. Do not paste."], _editor.Messages);
+        }
+    }
+
+    [Fact]
+    public void OneMessage_names_Contrepoint_once_and_drops_a_repeated_message() =>
+        Assert.Equal("Contrepoint: Cannot check 'Run'. The file has unbalanced braces.",
+            EditCommands.OneMessage(["Contrepoint: cannot check 'Run'.", "The file has unbalanced braces.", "Contrepoint: cannot check 'Run'."]));
 
     [Fact]
     public async Task Locate_shows_the_locators_warning_once_it_has_committed()

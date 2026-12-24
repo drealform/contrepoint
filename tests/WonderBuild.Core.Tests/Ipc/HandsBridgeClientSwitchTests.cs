@@ -91,7 +91,7 @@ public sealed class HandsBridgeClientSwitchTests
         Assert.True(detaching);
     }
 
-    private static string NewPipeName() => $"wbt-{Guid.NewGuid():N}"[..16];
+    private static string NewPipeName() => TestPipeNames.New();
 
     /// <summary>A one-client Hands with a workspace at <paramref name="root"/>; ends when the client leaves.</summary>
     internal static Task ServeAsync(string pipeName, string root)

@@ -18,7 +18,7 @@ internal interface IPlanTaskItemHost
     void Move(PlanTaskItemViewModel item, int offset);
     bool CanMove(PlanTaskItemViewModel item, int offset);
 
-    /// <summary>Why the task cannot move by <paramref name="offset"/> ("Task 2 needs this task"); null when it can.</summary>
+    /// <summary>Why the task cannot move by <paramref name="offset"/> ("Task 2 depends on this task"); null when it can.</summary>
     string? WhyCannotMove(PlanTaskItemViewModel item, int offset);
     Task RetryAsync(PlanTaskItemViewModel item);
     Task SettleAsync(PlanTaskItemViewModel item, bool applied);
@@ -28,7 +28,7 @@ internal interface IPlanTaskItemHost
     Task ResolvePausedAsync(PlanTaskItemViewModel item, bool regenerate);
     /// <summary>
     /// Runs a stale or staged task again from the start (its change set is made anew); <paramref name="withoutEarlierChanges"/>
-    /// leaves out the changes of the tasks it needs that are not on disk yet.
+    /// leaves out the changes of the tasks it depends on that are not on disk yet.
     /// </summary>
     Task RegenerateRunAsync(PlanTaskItemViewModel item, bool withoutEarlierChanges = false);
     Task ContinuePastErrorsAsync(PlanTaskItemViewModel item);
@@ -240,7 +240,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     {
         get
         {
-            const string Restores = "a re-plan restores its title, prompt, files and profile exactly; only its place and needs may change";
+            const string Restores = "a re-plan restores its title, prompt, files and profile exactly; only its place and what it depends on may change";
             bool hasNote = !string.IsNullOrWhiteSpace(Note);
             if (HasRun) return hasNote ? "It already ran, so a re-plan keeps it as is: the note can't change it." : $"It already ran, so {Restores}.";
             if (IsPinned) return hasNote ? "Kept as is, so the note can't change it: untick Keep as is to let the re-plan act on the note." : $"Kept as is: {Restores}.";
@@ -313,7 +313,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     public bool HoldsPlan => _task.HoldsForErrors;
 
     /// <summary>
-    /// Decision 43: a task it needs changed after this task used its changes. It may still be applied; Regenerate runs it
+    /// Decision 43: a task it depends on changed after this task used its changes. It may still be applied; Regenerate runs it
     /// again on the current changes, and no task builds on it meanwhile.
     /// </summary>
     public bool IsStale => Core.Plans.PlanRunState.IsStale(_task);
@@ -331,7 +331,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     public const string RanWithoutChangesText = "Done: no changes. Its run changed no file; check that this is expected";
 
     public string StatusText => HoldsPlan ? "Applied, with new errors: the plan waits (fix them, or Continue)"
-        : IsStale ? "Stale: a task it needs changed after it ran; Regenerate, or apply its changes from its tab anyway"
+        : IsStale ? "Stale: a task it depends on changed after it ran; Regenerate, or apply its changes from its tab anyway"
         : RanWithoutChanges ? RanWithoutChangesText
         : Status switch
     {
@@ -344,7 +344,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
         PlanTaskStatus.Failed => "Failed",
         PlanTaskStatus.Cancelled => "Cancelled",
         PlanTaskStatus.Dropped => "Dropped",
-        PlanTaskStatus.Paused => "Paused: a task it needs was rejected or dropped",
+        PlanTaskStatus.Paused => "Paused: a task it depends on was rejected or dropped",
         _ => Status.ToString()
     };
 
@@ -383,7 +383,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     /// card and task editor, in both shells): a new state or action is added here only.
     /// </summary>
     public IReadOnlyList<PlanTaskAction> RunActions => HoldsPlan ? (CanContinue ? new[] { new PlanTaskAction("Continue", ContinueCommand) } : Array.Empty<PlanTaskAction>())
-        : IsStale ? new[] { new PlanTaskAction("Regenerate", RegenerateCommand, "Run it again on the current changes of the tasks it needs; its own changes are dropped") }
+        : IsStale ? new[] { new PlanTaskAction("Regenerate", RegenerateCommand, "Run it again on the current changes of the tasks it depends on; its own changes are dropped") }
             .Concat(StatusActions.Where(a => a.Command != RegenerateCommand)).ToList()
         : StatusActions;
 
@@ -400,7 +400,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     public const string RegenerateWithoutEarlierChangesLabel = "Regenerate without earlier changes";
 
     public const string RegenerateWithoutEarlierChangesToolTip =
-        "Run it again from the start against the files as they are, without the changes of the tasks it needs that are not applied yet; its code may clash with them when they are applied";
+        "Run it again from the start against the files as they are, without the changes of the tasks it depends on that are not applied yet; its code may clash with them when they are applied";
 
     private const string RegenerateStagedToolTip =
         "Run it again from the start on the current files: a new change set replaces this one (changes you already applied stay on disk)";
@@ -454,10 +454,10 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     public bool CanMoveUp => IsEditable && _host.CanMove(this, -1);
     public bool CanMoveDown => IsEditable && _host.CanMove(this, 1);
 
-    /// <summary>What Run earlier does and, when it cannot, why ("Not now: it needs task 1", "… it is the first task").</summary>
+    /// <summary>What Run earlier does and, when it cannot, why ("Not now: it depends on task 1", "… it is the first task").</summary>
     public string MoveUpHint => MoveHint("Runs this task earlier in the plan", -1);
 
-    /// <summary>What Run later does and, when it cannot, why ("Not now: task 3 needs this task", "… it is the last task").</summary>
+    /// <summary>What Run later does and, when it cannot, why ("Not now: task 3 depends on this task", "… it is the last task").</summary>
     public string MoveDownHint => MoveHint("Runs this task later in the plan", 1);
 
     private string MoveHint(string what, int offset) =>
@@ -509,7 +509,7 @@ public sealed partial class PlanTaskItemViewModel : ViewModelBase, IPlanTaskNode
     public bool CanRegenerate => IsPaused || IsStale || IsStaged;
 
     /// <summary>
-    /// A paused task runs again against the original files; a stale one on the current changes of the tasks it needs; a
+    /// A paused task runs again against the original files; a stale one on the current changes of the tasks it depends on; a
     /// staged one from the start on the current files, its change set made anew.
     /// </summary>
     [GenCommand(nameof(CanRegenerate), Name = "RegenerateCommand")]

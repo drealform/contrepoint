@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(ContrepointTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The program is Contrepoint.Terminal: it ships beside the WPF and the Godot app, in their downloads. -->
+    <AssemblyName>Contrepoint.Terminal</AssemblyName>
+    <RootNamespace>WonderBuild.Brain.Terminal</RootNamespace>
+    <Product>Contrepoint</Product>
+    <AssemblyTitle>Contrepoint</AssemblyTitle>
+    <ApplicationIcon>..\Assets\wb.ico</ApplicationIcon>
+    <!-- Beside the small WPF build it runs on the .NET that build needs, or a later one. -->
+    <RollForward>Major</RollForward>
+    <!-- The compiler messages in other languages would be a tenth of the published program. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- INVARIANT: never InvariantGlobalization (a Linux without the ICU library cannot start it, and .NET says so): the
+         history database sorts its text by culture, cannot be opened without cultures, and is shared with the apps. -->
+    <!-- bin/<Configuration>/ with no framework folder, as the WPF app: the editors find the Debug build there. -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WonderBuild.Presentation.Staging\WonderBuild.Presentation.Staging.csproj" />
+    <ProjectReference Include="..\WonderBuild.Presentation.Architecture\WonderBuild.Presentation.Architecture.csproj" />
+    <ProjectReference Include="..\WonderBuild.Presentation\WonderBuild.Presentation.csproj" />
+    <ProjectReference Include="..\WonderBuild.Persistence.LiteDb\WonderBuild.Persistence.LiteDb.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

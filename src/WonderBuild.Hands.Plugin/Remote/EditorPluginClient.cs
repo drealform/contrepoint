@@ -78,9 +78,6 @@ public sealed class EditorPluginClient : IDisposable
     /// <summary>Windows: the pipe's token file, read for each connection (null elsewhere).</summary>
     public string? PipeTokenFile { get; }
 
-    /// <summary>More knowledge files from the editor's settings, relative to the workspace; read for each connection's hello.</summary>
-    public Func<IReadOnlyList<string>>? KnowledgeFiles { get; set; }
-
     /// <summary>
     /// The editor's own settings for each connection's hello (<c>settings</c>, docs/editor-protocol.md), e.g.
     /// <c>defaultSolution</c>: the solution the editor has open. Null or empty sends none.
@@ -301,7 +298,7 @@ public sealed class EditorPluginClient : IDisposable
             }
         }
         var connection = EditorPluginConnection.Start(stream, _editor, _capabilities, reason, _log,
-            knowledgeFiles: KnowledgeFiles, reloadWindow: ReloadWindow, settings: Settings, pipeToken: pipeToken);
+            reloadWindow: ReloadWindow, settings: Settings, pipeToken: pipeToken);
         try
         {
             var hello = connection.Ready;

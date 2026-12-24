@@ -26,7 +26,7 @@ public static class SymbolLocator
         string? anchor = request.Anchor;
         string? fullSymbolReplacement = request.FullSymbolReplacement;
 
-        if (astResult.Range != null)
+        if (astResult.Range != null && !astResult.Ambiguous)
         {
             return astResult;
         }
@@ -52,6 +52,9 @@ public static class SymbolLocator
             Logger.Warn("symbolLocator", $"Markup element lookup failed for '{targetSymbol}': {markup.Reason}");
         }
 
+        // INVARIANT: several symbols of the name are never told apart by a weaker search of the text.
+        if (astResult.Ambiguous) return astResult;
+
         var anchored = LocateBySymbolFreeAnchor(document, astResult, options.SymbolProviderKnown, anchor, fullSymbolReplacement);
         if (anchored != null)
         {
@@ -67,30 +70,44 @@ public static class SymbolLocator
             {
                 Source = ResolutionSource.None,
                 IsDegradedSignatureOnly = false,
-                Reason = $"Failed to locate '{targetSymbol}' via AST or normalized signature scan.",
+                Reason = $"Failed to locate '{targetSymbol}' via AST or normalized signature scan. " +
+                         "Copy the change's code, paste it at the right place and Mark Done, or regenerate it.",
                 SymbolsWithoutTarget = astResult.SymbolsWithoutTarget,
             };
         }
 
-        // INVARIANT: the text fallbacks never pick the first of several places: an anchor (or, without one, a name) found
-        // more than once is refused, never guessed.
-        if ((declMatch.MatchedSpan?.MatchCount ?? 1) > 1
-            || (declMatch.DisambiguatedBy == "loose-substring-fallback" && declMatch.CandidateCount > 1))
+        // INVARIANT: the text fallbacks never pick the first of several places silently: an anchor (or, without one, a name)
+        // found more than once is flagged Ambiguous, so direct apply refuses it and Arm & Locate names the other places.
+        string? refusal = null;
+        OtherPlaces? others = null;
+        int anchorMatches = Math.Max(declMatch.MatchedSpan?.MatchCount ?? 1, declMatch.AmbiguousAnchorCount);
+        if (anchorMatches > 1 || declMatch.SeveralDeclarations)
         {
-            string ambiguous = declMatch.MatchedSpan != null && !string.IsNullOrEmpty(anchor)
-                ? NormalizedTextScanner.AmbiguousAnchorMessage(document, SignatureDisambiguator.SanitizeAnchor(anchor), declMatch.MatchedSpan.MatchCount!.Value, targetSymbol)
-                : $"'{targetSymbol}' is named on {declMatch.CandidateCount} lines and nothing tells which one is meant. " +
+            refusal = anchorMatches > 1 && !string.IsNullOrEmpty(anchor)
+                ? NormalizedTextScanner.AmbiguousAnchorMessage(document, SignatureDisambiguator.SanitizeAnchor(anchor), anchorMatches, targetSymbol)
+                : $"'{targetSymbol}' is declared on {declMatch.CandidateCount} lines and nothing tells which one is meant. " +
                   "Copy the change's code, paste it at the right place and Mark Done, or regenerate it.";
-            Logger.Warn("symbolLocator", ambiguous);
-            return new SymbolResolutionResult
+            others = declMatch.Others ?? NormalizedTextScanner.OtherMatches(document, SignatureDisambiguator.SanitizeAnchor(anchor!), anchorMatches);
+            Logger.Warn("symbolLocator", refusal);
+
+            // In markup the anchor is a line of the element, not the element: the first match's element is looked up by its tag.
+            if (declMatch.MatchedSpan != null && MarkupLocator.IsMarkupDocument(document))
             {
-                Source = ResolutionSource.None,
-                IsDegradedSignatureOnly = false,
-                Reason = ambiguous,
-                AstFailureReason = astResult.Reason,
-                SymbolsWithoutTarget = astResult.SymbolsWithoutTarget,
-            };
+                var first = MarkupLocator.LocateMarkupElement(document, targetSymbol, anchor, fullSymbolReplacement, firstOfSeveral: true);
+                return Flagged(new SymbolResolutionResult
+                {
+                    Range = first.Range,
+                    Source = first.Range != null ? ResolutionSource.Markup : ResolutionSource.None,
+                    IsDegradedSignatureOnly = false,
+                    Reason = first.Reason,
+                    AstFailureReason = astResult.Reason,
+                    SymbolsWithoutTarget = astResult.SymbolsWithoutTarget,
+                });
+            }
         }
+
+        SymbolResolutionResult Flagged(SymbolResolutionResult result) =>
+            refusal == null ? result : result with { Ambiguous = true, Reason = refusal, OtherPlaces = others };
 
         // 3. Brace balancing from the declaration line (C-family languages). Direct apply never trusts it (AnchorMatcher's
         // trusted sources); Arm & Locate selects it, and warns when its end is a guess (BoundsGuessed).
@@ -103,7 +120,7 @@ public static class SymbolLocator
                 if (braceRes.Range != null)
                 {
                     Logger.Info("symbolLocator", $"Brace heuristic SUCCEEDED: {braceRes.Reason}");
-                    return braceRes with { AstFailureReason = astResult.Reason, SymbolsWithoutTarget = astResult.SymbolsWithoutTarget };
+                    return Flagged(braceRes with { AstFailureReason = astResult.Reason, SymbolsWithoutTarget = astResult.SymbolsWithoutTarget });
                 }
             }
             catch (Exception err)
@@ -127,7 +144,7 @@ public static class SymbolLocator
 
         Logger.Warn("symbolLocator", reason);
 
-        return new SymbolResolutionResult
+        return Flagged(new SymbolResolutionResult
         {
             Range = sigRange,
             Source = ResolutionSource.SignatureOnly,
@@ -135,7 +152,7 @@ public static class SymbolLocator
             Reason = reason,
             AstFailureReason = astResult.Reason,
             SymbolsWithoutTarget = astResult.SymbolsWithoutTarget,
-        };
+        });
     }
 
     /// <summary>

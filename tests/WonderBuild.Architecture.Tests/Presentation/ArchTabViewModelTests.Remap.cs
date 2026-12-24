@@ -76,6 +76,26 @@ public sealed partial class ArchTabMappingTests : ArchTabTestBase
     }
 
     [Fact]
+    public async Task An_update_says_how_many_steps_the_answer_left_out()
+    {
+        var map = CreateSampleSymbolMap();
+        ArchStepNode Step(string id, string symbol) => new($"step:sub:src/core:{id}", "sub:src/core", id, "x",
+            Anchors: new[] { new ArchAnchor("src/Core/Engine.cs", symbol, "method", string.Empty) });
+        var (repo, coreId) = await SeedAsync(map, (record, core) => WithLevel1(record, core, new ArchLevel1Graph(
+            core, new[] { Step("run", "Engine.Run"), Step("gone", "Engine.Vanished"), Step("left-out", "Engine") }, Array.Empty<ArchStepEdge>())));
+        var extraction = new ArchLevel1ExtractionService((_, _, _, _, _) =>
+            Task.FromResult<(string, TokenUsageInfo?)>((RemapAnswer, null)), new FakePromptCatalog());
+        var harness = CreateHarness(enableArchDag: true, repo: repo, extraction: extraction, profile: TestProfile);
+        using var vm = harness.ViewModel;
+        await vm.RefreshWithSymbolMapAsync(map);
+
+        await vm.UpdateSubsystemStepsAsync(coreId);
+
+        Assert.Equal(new[] { "step:sub:src/core:run" }, vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Select(s => s.Id));
+        Assert.EndsWith("(1 steps synced, 2 removed).", vm.StatusMessage);
+    }
+
+    [Fact]
     public async Task A_failed_remap_keeps_the_old_flow_and_says_remap()
     {
         var map = CreateSampleSymbolMap();

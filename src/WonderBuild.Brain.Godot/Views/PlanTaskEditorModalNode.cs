@@ -347,7 +347,7 @@ public partial class PlanTaskEditorModalNode : Control
 
     private void BuildNeeds(PlanTaskItemViewModel task)
     {
-        AddFieldLabel("Needs");
+        AddFieldLabel("Depends on");
         if (task.Needs.Count == 0)
         {
             _content.AddChild(BoundControls.Label("None: no earlier task to build on", WpfColors.TextMuted, 13));

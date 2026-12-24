@@ -14,7 +14,7 @@ import {
     releaseBaseUrl, releasePageUrl, selectFile, verifiedLogLines, verifiedMessage
 } from '../launcher/appRelease';
 import {
-    LAST_USED, downloadFile, fetchText, hasRunningProgram, installRelease, installedProgram, markProgramUsed, previousInstalledVersion,
+    downloadFile, fetchText, hasRunningProgram, installRelease, installedProgram, otherEditorRoots, previousInstalledVersion,
     removeOldVersions, sharedRoot
 } from '../launcher/appInstall';
 import { downloadedProgram } from '../launcher/appDownload';
@@ -93,6 +93,8 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(selectFile(release, 'godot', 'win-x64', true)?.name, 'g-win.zip');
         assert.equal(selectFile(release, 'godot', 'linux-x64', false)?.name, 'g-linux.tar.gz');
         assert.equal(selectFile(release, 'wpf', 'linux-x64', true), null);
+        assert.equal(selectFile(release, 'terminal', 'win-x64', true)?.name, 'small.zip');
+        assert.equal(selectFile(release, 'terminal', 'linux-x64', false)?.name, 'g-linux.tar.gz');
         assert.match(describeFile(release.files[0]), /needs the \.NET Desktop Runtime 10 or later/);
     });
 
@@ -192,11 +194,20 @@ describe('the release manifest and the build this machine needs', () => {
         assert.equal(sharedRoot('linux', { XDG_DATA_HOME: '/data' }, '/home/u'), '/data/Contrepoint');
     });
 
+    it('knows the other editors\' own app folders of 1.0.2 and before', () => {
+        assert.deepEqual(otherEditorRoots('C:\\L\\Contrepoint', 'win32'), ['C:\\L\\Contrepoint\\VisualStudio', 'C:\\L\\Contrepoint\\Neovim']);
+        assert.deepEqual(otherEditorRoots('/home/u/.local/share/Contrepoint', 'linux', {}, '/home/u'), ['/home/u/.local/share/nvim/contrepoint']);
+        assert.deepEqual(otherEditorRoots('/data/Contrepoint', 'darwin', { XDG_DATA_HOME: '/data' }, '/Users/u'), ['/data/nvim/contrepoint']);
+    });
+
     it('lists the small WPF build only while the desktop runtime is installed, best first', () => {
         assert.deepEqual(installedFolders('wpf', 'win-x64', true), ['app-wpf-small-win-x64', 'app-wpf-win-x64']);
         assert.deepEqual(installedFolders('wpf', 'win-x64', false), ['app-wpf-win-x64']);
         assert.deepEqual(installedFolders('godot', 'linux-x64', false), ['app-godot-linux-x64']);
         assert.deepEqual(installedFolders('wpf', 'linux-x64', true), []);
+        // The terminal is in every download: whichever is there.
+        assert.deepEqual(installedFolders('terminal', 'win-x64', true), ['app-wpf-small-win-x64', 'app-wpf-win-x64', 'app-godot-win-x64']);
+        assert.deepEqual(installedFolders('terminal', 'macos', false), ['app-godot-macos']);
     });
 
     it('does not reuse a downloaded small WPF build once the desktop runtime is gone', () => {
@@ -215,7 +226,7 @@ describe('the release manifest and the build this machine needs', () => {
             fs.writeFileSync(path.join(full, 'Contrepoint.Wpf.exe'), 'program');
             assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => false, shared), path.join(full, 'Contrepoint.Wpf.exe'));
             assert.equal(downloadedProgram(context, 'wpf', 'win-x64', () => true, shared), path.join(small, 'Contrepoint.Wpf.exe'));
-            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.1', LAST_USED)), 'the version started is marked as used');
+            assert.deepEqual(fs.readdirSync(path.join(shared, 'app', '0.9.1')).sort(), ['app-wpf-small-win-x64', 'app-wpf-win-x64'], 'no marker is written');
         } finally {
             fs.rmSync(work, { recursive: true, force: true });
         }
@@ -232,7 +243,7 @@ describe('the release manifest and the build this machine needs', () => {
             fs.writeFileSync(path.join(old, 'Contrepoint.Godot.exe'), 'program');
             const moved = path.join(shared, 'app', '0.9.1', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
             assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), moved);
-            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.1', LAST_USED)));
+            assert.deepEqual(fs.readdirSync(path.join(shared, 'app', '0.9.1')), ['app-godot-win-x64']);
             assert.equal(fs.existsSync(path.join(storage, 'app', '0.9.1')), false, 'the emptied version folder goes');
             assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), moved);
 
@@ -251,7 +262,6 @@ describe('the release manifest and the build this machine needs', () => {
         try {
             assert.ok(hasRunningProgram(path.dirname(old)));
             assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared), old);
-            assert.ok(fs.existsSync(path.join(storage, 'app', '0.9.1', LAST_USED)));
         } finally {
             await stop(running);
         }
@@ -259,29 +269,6 @@ describe('the release manifest and the build this machine needs', () => {
             assert.equal(hasRunningProgram(path.dirname(old)), false);
             assert.equal(downloadedProgram(context, 'godot', 'win-x64', () => false, shared),
                 path.join(shared, 'app', '0.9.1', 'app-godot-win-x64', 'Contrepoint.Godot.exe'));
-        } finally {
-            fs.rmSync(work, { recursive: true, force: true });
-        }
-    });
-
-    it('marks the version of an app started from a path in the settings, only in a known app folder', () => {
-        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'contrepoint-mark-'));
-        const shared = path.join(work, 'shared');
-        const storage = path.join(work, 'storage');
-        try {
-            for (const folder of [
-                path.join(shared, 'app', '0.9.0', 'app-wpf-win-x64'), path.join(shared, 'Neovim', 'app', '0.8.0', 'app-godot-win-x64'),
-                path.join(storage, 'app', '0.7.0', 'app-wpf-win-x64'), path.join(work, 'mine', 'app', '0.6.0', 'b')
-            ]) fs.mkdirSync(folder, { recursive: true });
-            const roots = [shared, storage];
-            assert.ok(markProgramUsed(path.join(shared, 'app', '0.9.0', 'app-wpf-win-x64', 'Contrepoint.Wpf.exe'), roots));
-            assert.ok(fs.existsSync(path.join(shared, 'app', '0.9.0', LAST_USED)));
-            assert.ok(markProgramUsed(path.join(shared, 'Neovim', 'app', '0.8.0', 'app-godot-win-x64', 'Contrepoint.Godot.exe'), roots));
-            assert.ok(fs.existsSync(path.join(shared, 'Neovim', 'app', '0.8.0', LAST_USED)));
-            assert.ok(markProgramUsed(path.join(storage, 'app', '0.7.0', 'app-wpf-win-x64', 'Contrepoint.Wpf.exe'), roots));
-            assert.equal(markProgramUsed(path.join(work, 'mine', 'app', '0.6.0', 'b', 'Contrepoint.Wpf.exe'), roots), false);
-            assert.equal(markProgramUsed(path.join(shared, 'Contrepoint.Wpf.exe'), roots), false);
-            assert.equal(fs.existsSync(path.join(work, 'mine', 'app', '0.6.0', LAST_USED)), false);
         } finally {
             fs.rmSync(work, { recursive: true, force: true });
         }
@@ -472,46 +459,57 @@ describe('installing a release file from a fake release', () => {
         fs.rmSync(path.join(storage, 'app', version), { recursive: true, force: true });
     });
 
-    it('removes a version no editor started for 30 days, never the current one, and marks one without a marker', () => {
+    /** A version folder holding a build, under `root`/app. */
+    const withApp = (root: string, version: string) => fs.mkdirSync(path.join(root, 'app', version, 'app-godot-win-x64'), { recursive: true });
+
+    it('keeps the current version and the newest older one across the shared and every old folder, and writes no marker', () => {
         const shared = path.join(work, 'clean-shared');
-        const own = path.join(work, 'clean-own');
-        const day = 24 * 60 * 60 * 1000;
-        const marked = (root: string, version: string, daysAgo: number) => {
-            const folder = path.join(root, 'app', version);
-            fs.mkdirSync(path.join(folder, 'app-godot-linux-x64'), { recursive: true });
-            const marker = path.join(folder, LAST_USED);
-            fs.writeFileSync(marker, '');
-            const when = new Date(Date.now() - daysAgo * day);
-            fs.utimesSync(marker, when, when);
-        };
-        marked(shared, '0.8.0', 31);
-        marked(shared, '0.8.5', 29);
-        marked(shared, '0.9.1', 400); // the current version, however old its marker
-        marked(shared, '1.0.0', 31); // a newer one goes too: no editor uses it
-        fs.mkdirSync(path.join(own, 'app', '0.7.0', 'app-godot-linux-x64'), { recursive: true }); // no marker yet
+        const own = path.join(work, 'clean-own'); // the extension storage of 1.0.2
+        const visualStudio = path.join(shared, 'VisualStudio');
+        const neovim = path.join(shared, 'Neovim');
+        withApp(visualStudio, '1.0.1');
+        withApp(own, '1.0.1');
+        withApp(neovim, '1.0.2');
+        withApp(own, '1.0.3');
+        withApp(shared, '1.0.4');
+        withApp(shared, '2.0.0'); // newer: kept for when the extension upgrades again
         fs.mkdirSync(path.join(shared, 'app', '.remove-0.6.0-1-2', 'x'), { recursive: true }); // an unfinished removal
         fs.mkdirSync(path.join(shared, 'app', 'notes'));
-        marked(shared, '0.8.0.bak', 31); // a copy beside a version: not a version, never removed
-        assert.deepEqual(removeOldVersions([shared, own], '0.9.1').sort(), ['0.8.0', '1.0.0']);
-        assert.deepEqual(fs.readdirSync(path.join(shared, 'app')).sort(), ['0.8.0.bak', '0.8.5', '0.9.1', 'notes']);
-        assert.ok(fs.existsSync(path.join(own, 'app', '0.7.0', LAST_USED)), 'a version without a marker gets one and stays');
-        assert.deepEqual(removeOldVersions([shared, own], '0.9.1', Date.now() + 31 * day).sort(), ['0.7.0', '0.8.5']);
-        assert.deepEqual(fs.readdirSync(path.join(own, 'app')), []);
+        withApp(shared, '1.0.0.bak'); // a copy beside a version: not a version, never removed
+        assert.deepEqual(removeOldVersions([shared, own, visualStudio, neovim], '1.0.4').sort(), ['1.0.1', '1.0.2']);
+        assert.deepEqual(fs.readdirSync(path.join(shared, 'app')).sort(), ['1.0.0.bak', '1.0.4', '2.0.0', 'notes']);
+        assert.deepEqual(fs.readdirSync(path.join(own, 'app')), ['1.0.3']);
+        assert.deepEqual(fs.readdirSync(path.join(visualStudio, 'app')), []);
+        assert.deepEqual(fs.readdirSync(path.join(neovim, 'app')), []);
+        for (const version of ['1.0.4', '2.0.0']) assert.deepEqual(fs.readdirSync(path.join(shared, 'app', version)), ['app-godot-win-x64']);
+        assert.deepEqual(fs.readdirSync(path.join(own, 'app', '1.0.3')), ['app-godot-win-x64']);
+    });
+
+    it('compares versions as numbers, and an older folder without an app is not the one kept', () => {
+        const shared = path.join(work, 'clean-numbers');
+        withApp(shared, '1.0.2');
+        withApp(shared, '1.0.9');
+        fs.mkdirSync(path.join(shared, 'app', '1.0.10-rc.1'), { recursive: true }); // left empty by a failed download
+        withApp(shared, '1.0.10');
+        assert.deepEqual(removeOldVersions([shared], '1.0.10').sort(), ['1.0.10-rc.1', '1.0.2']);
+        assert.deepEqual(fs.readdirSync(path.join(shared, 'app')).sort(), ['1.0.10', '1.0.9']);
     });
 
     it('keeps an old version whose app runs (Windows: a running copy of PING.EXE)', { skip: process.platform !== 'win32' }, async () => {
         const shared = path.join(work, 'clean-busy');
-        const program = path.join(shared, 'app', '0.8.0', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
-        const later = Date.now() + 31 * 24 * 60 * 60 * 1000;
+        const neovim = path.join(shared, 'Neovim');
+        withApp(shared, '1.0.1');
+        withApp(shared, '1.0.3');
+        const program = path.join(neovim, 'app', '1.0.2', 'app-godot-win-x64', 'Contrepoint.Godot.exe');
         const running = await startCopyOfPing(program);
         try {
-            fs.writeFileSync(path.join(shared, 'app', '0.8.0', LAST_USED), '');
-            assert.deepEqual(removeOldVersions([shared], '0.9.1', later), []);
+            assert.deepEqual(removeOldVersions([shared, neovim], '1.0.4'), ['1.0.1']);
             assert.ok(fs.existsSync(program));
         } finally {
             await stop(running);
         }
-        assert.deepEqual(removeOldVersions([shared], '0.9.1', later), ['0.8.0']);
+        assert.deepEqual(removeOldVersions([shared, neovim], '1.0.4'), ['1.0.2']);
+        assert.deepEqual(fs.readdirSync(path.join(shared, 'app')), ['1.0.3']);
     });
 
     it('unpacks a Windows .zip with the system tar (Windows only)', { skip: process.platform !== 'win32' }, async () => {
@@ -544,5 +542,8 @@ describe('installing a release file from a fake release', () => {
         fs.writeFileSync(path.join(folder, 'sub', 'Contrepoint.Wpf.exe'), '');
         assert.equal(findProgram(folder, 'wpf', 'win-x64'), path.join(folder, 'sub', 'Contrepoint.Wpf.exe'));
         assert.equal(findProgram(folder, 'godot', 'win-x64'), null);
+        assert.equal(findProgram(folder, 'terminal', 'win-x64'), null, 'an app of before 1.1.0 has no terminal');
+        fs.writeFileSync(path.join(folder, 'sub', 'Contrepoint.Terminal.exe'), '');
+        assert.equal(findProgram(folder, 'terminal', 'win-x64'), path.join(folder, 'sub', 'Contrepoint.Terminal.exe'));
     });
 });

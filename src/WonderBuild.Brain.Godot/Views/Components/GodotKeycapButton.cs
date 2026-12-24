@@ -50,6 +50,8 @@ public sealed class GodotKeycapButton
         _content.AddChild(Lead);
         _content.AddChild(Main);
         Button.AddChild(_content);
+        // The button is no container, so it does not follow its content: a new text or a zoomed font must widen it here.
+        _content.MinimumSizeChanged += RecalculateMinimumWidth;
         RecalculateMinimumWidth();
     }
 
@@ -81,7 +83,7 @@ public sealed class GodotKeycapButton
         _content.Modulate = disabled ? new Color(1f, 1f, 1f, DisabledContentAlpha) : Colors.White;
     }
 
-    public void RecalculateMinimumWidth()
+    private void RecalculateMinimumWidth()
     {
         float width = Math.Max(_minWidth, _content.GetCombinedMinimumSize().X + (_padX * 2.0f));
         Button.CustomMinimumSize = new Vector2(width, Button.CustomMinimumSize.Y);

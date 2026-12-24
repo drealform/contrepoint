@@ -192,18 +192,27 @@ public partial class StagingGraphViewNode
         vbox.AddChild(CreateWrappedLabel(task.Prompt, brushes.TextMuted, 11));
         // What to try once the task is applied (edited in the task's editor).
         if (task.HasCheck) vbox.AddChild(CreateWrappedLabel(task.CheckText, brushes.TextSecondary, 10, GodotFonts.Italic).WithAutomationId("Graph.PlannedTask.Check"));
-        var metaRow = new HFlowContainer { MouseFilter = MouseFilterEnum.Pass };
-        metaRow.AddThemeConstantOverride("h_separation", 8);
-        metaRow.AddThemeConstantOverride("v_separation", 2);
+        var metaRow = CreateChipRow(8, 2);
         if (task.ShowCraftBadge)
         {
             var craftChip = StagingGraphStyleKit.CreateMetaChipLabel("[Craft]", brushes.WarningBadgeBackground, brushes.AccentWarning, 9, GodotFonts.SemiBold);
             craftChip.TooltipText = "Craft radar: self-contained algorithm candidate";
             craftChip.MouseFilter = MouseFilterEnum.Pass;
-            metaRow.AddChild(craftChip);
+            AddToChipRow(metaRow, craftChip);
         }
-        string meta = $"{task.ChallengeLevel}   Profile: {task.ProfileLabel}" + (task.SuggestsStrongerProfile ? "   ⚠ consider a stronger profile" : string.Empty);
-        metaRow.AddChild(CreateWrappedLabel(meta, task.SuggestsStrongerProfile ? brushes.AccentWarning : brushes.TextMuted, 10));
+        // Each part on its own, so a narrow card moves a whole part to the next line instead of wrapping inside one.
+        var metaColor = task.SuggestsStrongerProfile ? brushes.AccentWarning : brushes.TextMuted;
+        AddToChipRow(metaRow, CreateChipRowLabel($"{task.ChallengeLevel}", metaColor, 10));
+        AddToChipRow(metaRow, CreateChipRowLabel($"Profile: {task.ProfileLabel}", metaColor, 10));
+        if (task.SuggestsStrongerProfile) AddToChipRow(metaRow, CreateChipRowLabel("⚠ consider a stronger profile", metaColor, 10));
+        // Need lines folded away (more than three into the card): pointing at the card shows them.
+        if (vertex.HasFoldedNeeds)
+        {
+            var foldedChip = StagingGraphStyleKit.CreateMetaChipLabel(vertex.FoldedNeedsText!, brushes.BorderMuted, brushes.TextMuted, 9, GodotFonts.SemiBold)
+                .WithAutomationId("Graph.PlannedTask.FoldedNeedsChip");
+            foldedChip.TooltipText = vertex.FoldedNeedsToolTip;
+            AddToChipRow(metaRow, foldedChip);
+        }
         vbox.AddChild(metaRow);
         if (task.ShowCraftStubToggle)
         {

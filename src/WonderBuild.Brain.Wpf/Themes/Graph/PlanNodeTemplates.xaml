@@ -166,7 +166,7 @@
 
     <!-- ================= LOGICAL BLOCK: PLAN TASK VERTEX (one planned task) ================= -->
     <DataTemplate DataType="{x:Type graph:PlanTaskVertex}">
-        <!-- Pointing at the card shows its needs implied by the chain (StagingEdge.IsImpliedNeed) -->
+        <!-- Pointing at the card shows its needs implied by the chain or folded (StagingEdge.IsHoverOnlyNeed) -->
         <Grid helpers:HoverCommandBehavior.Command="{Binding HoverCommand}">
             <!-- Fades while a subsystem chip of the plan's impact line is hovered and this task does not touch it -->
             <Grid.Style>
@@ -259,6 +259,13 @@
                     </Border>
                     <TextBlock Text="⚠ consider a stronger profile" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.10}" VerticalAlignment="Center"
                                Visibility="{Binding Task.SuggestsStrongerProfile, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <!-- Need lines folded away (more than three into the card): pointing at the card shows them -->
+                    <Border AutomationProperties.AutomationId="Graph.PlannedTask.FoldedNeedsChip"
+                            BorderBrush="{DynamicResource BorderMutedBrush}" BorderThickness="1" CornerRadius="3" Padding="5,0" Margin="0,0,8,0"
+                            VerticalAlignment="Center" ToolTip="{Binding FoldedNeedsToolTip}"
+                            Visibility="{Binding HasFoldedNeeds, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding FoldedNeedsText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.10}" FontWeight="SemiBold"/>
+                    </Border>
                 </WrapPanel>
 
                 <!-- Craftsman's Stub toggle (shown when Craft Mode is enabled on pending tasks, or read-only when used) -->
@@ -321,9 +328,9 @@
                     <TextBlock DockPanel.Dock="Left" Text="✶ Kept as is by a re-plan" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}"
                                VerticalAlignment="Center" ToolTip="A re-plan restores this task exactly; change it in the task's editor"
                                Visibility="{Binding Task.IsKeptByUser, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    <!-- The task's editor: files, needs, profile, re-plan note, move and remove -->
+                    <!-- The task's editor: files, what it depends on, profile, re-plan note, move and remove -->
                     <Button AutomationProperties.AutomationId="Graph.PlannedTask.Open" DockPanel.Dock="Right" Command="{Binding OpenCommand}" Margin="0"
-                            ToolTip="Open the task's editor: files, needs, profile, re-plan note, move and remove">
+                            ToolTip="Open the task's editor: files, what it depends on, profile, re-plan note, move and remove">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource PlanNodeButton}">
                                 <Setter Property="Content" Value="Open…"/>

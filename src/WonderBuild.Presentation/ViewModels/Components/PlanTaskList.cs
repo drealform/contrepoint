@@ -51,7 +51,7 @@ internal sealed class PlanTaskList
     public bool CanMove(PlanTaskItemViewModel row, int offset) => Items.Contains(row) && WhyCannotMove(row, offset) == null;
 
     /// <summary>
-    /// Why <paramref name="row"/> cannot move by <paramref name="offset"/> ("Task 2 needs this task", "It is the first
+    /// Why <paramref name="row"/> cannot move by <paramref name="offset"/> ("Task 2 depends on this task", "It is the first
     /// task"), for the move buttons' tooltips; null when it can.
     /// </summary>
     public string? WhyCannotMove(PlanTaskItemViewModel row, int offset)
@@ -63,8 +63,8 @@ internal sealed class PlanTaskList
         if (target >= Items.Count) return "It is the last task";
 
         var neighbour = Items[target];
-        if (offset < 0 && row.SelectedNeeds.Contains(neighbour.Id)) return $"It needs task {neighbour.Number}";
-        if (offset > 0 && neighbour.SelectedNeeds.Contains(row.Id)) return $"Task {neighbour.Number} needs this task";
+        if (offset < 0 && row.SelectedNeeds.Contains(neighbour.Id)) return $"It depends on task {neighbour.Number}";
+        if (offset > 0 && neighbour.SelectedNeeds.Contains(row.Id)) return $"Task {neighbour.Number} depends on this task";
         return null;
     }
 

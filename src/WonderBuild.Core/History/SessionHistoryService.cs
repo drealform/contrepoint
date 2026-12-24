@@ -29,6 +29,7 @@ public sealed partial class SessionHistoryService : IAsyncDisposable
 
     public bool IsEphemeralFallback => _repository.IsEphemeralFallback;
     public string? FallbackReason => _repository.FallbackReason;
+    public bool IsUnreadable => _repository.IsUnreadable;
 
     public SessionRecord? ActiveSession => _activeSession;
     public TaskRecord? ActiveTask => _activeTask;
@@ -54,6 +55,13 @@ public sealed partial class SessionHistoryService : IAsyncDisposable
 
     /// <summary>A task record other than the active one was created or saved (a run kept in its own staging session).</summary>
     public event Action<TaskRecord>? TaskRecordUpdated;
+
+    /// <summary>
+    /// A task or session could not be saved. Raised for the first failure of a run only: after a file error LiteDB refuses
+    /// every later call until the app is restarted, so one notice covers them all.
+    /// </summary>
+    public event Action<Exception>? SaveFailed;
+    private bool _saveFailedRaised;
 
     public SessionHistoryService(
         ISessionRepository repository,

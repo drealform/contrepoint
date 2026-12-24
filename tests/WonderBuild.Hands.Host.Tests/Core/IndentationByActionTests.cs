@@ -168,6 +168,32 @@ public sealed class IndentationByActionTests
         AssertContainsBlock(Edited(document, payload, null, Modes[mode]), Indent(shape, targetIndent));
     }
 
+    /// <summary>
+    /// A project file's one-line ReplaceBlock written without indentation (2026-12-20, Visual Studio with the 1.0.2
+    /// extension: the Core project's line came out with a tab among lines indented with spaces). The line keeps the
+    /// file's own indentation, spaces or tabs, in both modes.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void A_project_file_line_written_without_indentation_takes_the_lines_own(int mode, bool tabs)
+    {
+        string inner = tabs ? "\t\t" : "    ";
+        string[] lines = tabs
+            ? ["<Project Sdk=\"Microsoft.NET.Sdk\">", "", "\t<PropertyGroup>", "\t\t<TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>", "\t\t<OutputType>Exe</OutputType>", "\t</PropertyGroup>", "</Project>"]
+            : ["<Project Sdk=\"Microsoft.NET.Sdk\">", "", "  <PropertyGroup>", "    <TargetFramework>net9.0</TargetFramework>", "    <ImplicitUsings>enable</ImplicitUsings>", "    <Nullable>enable</Nullable>", "  </PropertyGroup>", "</Project>"];
+        string framework = tabs ? "net9.0-windows10.0.19041.0" : "net9.0";
+        var document = new TextSnapshot(string.Join("\r\n", lines), "/App.csproj", "xml");
+        var payload = new LocateMutationPayload("m", "/App.csproj", "ReplaceBlock", "TargetFramework",
+            $"<TargetFramework>{framework}</TargetFramework>", $"<TargetFramework>{framework.Replace("net9.0", "net10.0")}</TargetFramework>");
+
+        string[] after = Edited(document, payload, null, Modes[mode]);
+
+        Assert.Contains($"{inner}<TargetFramework>{framework.Replace("net9.0", "net10.0")}</TargetFramework>", after);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

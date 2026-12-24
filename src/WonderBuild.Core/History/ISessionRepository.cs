@@ -35,6 +35,9 @@ public interface ISessionRepository : IWorkspaceExclusionRepository, IPlanReposi
     bool IsEphemeralFallback { get; }
     string? FallbackReason { get; }
 
+    /// <summary>The fallback is used because the history file could not be read (damaged, no access), not because another app has it.</summary>
+    bool IsUnreadable => false;
+
     // --- Session Management ---
     Task<SessionRecord?> GetSessionAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<SessionRecord>> ListSessionsAsync(string? workspaceKey = null, CancellationToken ct = default);

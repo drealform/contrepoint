@@ -19,39 +19,28 @@ public sealed partial class LiteDbSessionRepository
 {
     // --- Task Operations ---
 
-    public async Task<TaskRecord?> GetTaskAsync(Guid id, CancellationToken ct = default)
+    public Task<TaskRecord?> GetTaskAsync(Guid id, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<TaskRecord?>(() =>
         {
             return _tasks.FindById(id);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<TaskRecord>> ListTasksAsync(Guid sessionId, CancellationToken ct = default)
+    public Task<IReadOnlyList<TaskRecord>> ListTasksAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<TaskRecord>>(() =>
         {
             return _tasks.Query()
                 .Where(t => t.SessionId == sessionId)
                 .OrderBy(t => t.Sequence)
                 .ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<TaskHeaderRecord>> ListTaskHeadersAsync(Guid sessionId, CancellationToken ct = default)
+    public Task<IReadOnlyList<TaskHeaderRecord>> ListTaskHeadersAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<TaskHeaderRecord>>(() =>
         {
             var rawDocs = _db.GetCollection("tasks")
                 .Query()
@@ -100,37 +89,27 @@ public sealed partial class LiteDbSessionRepository
             }
 
             return headers;
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     private static string? OptionalString(BsonValue value) => value.IsString ? value.AsString : null;
 
-    public async Task SaveTaskAsync(TaskRecord task, CancellationToken ct = default)
+    public Task SaveTaskAsync(TaskRecord task, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(task);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _tasks.Upsert(task);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveTaskAndSessionAsync(TaskRecord task, SessionRecord session, CancellationToken ct = default)
+    public Task SaveTaskAndSessionAsync(TaskRecord task, SessionRecord session, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(session);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _db.BeginTrans();
             try
@@ -144,17 +123,12 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
+    public Task DeleteTaskAsync(Guid taskId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             var task = _tasks.FindById(taskId);
             if (task != null)
@@ -171,17 +145,12 @@ public sealed partial class LiteDbSessionRepository
                     throw;
                 }
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task DeleteAllTasksAsync(Guid sessionId, CancellationToken ct = default)
+    public Task DeleteAllTasksAsync(Guid sessionId, CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             // An empty session still has its plans removed and its counters and journal summary reset.
             var tasks = _tasks.Find(t => t.SessionId == sessionId).ToList();
@@ -217,15 +186,11 @@ public sealed partial class LiteDbSessionRepository
                 _db.Rollback();
                 throw;
             }
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     /// <summary>
-    /// Deletes <paramref name="task"/> with its log, its context and its attachment blobs (the caller holds _dbLock and
+    /// Deletes <paramref name="task"/> with its log, its context and its attachment blobs (the caller holds the gate and
     /// a transaction). Each attachment was saved with its own PutBlob, so each is released once, even when two share a hash.
     /// </summary>
     private void DeleteTaskInternal(TaskRecord task)
@@ -243,10 +208,9 @@ public sealed partial class LiteDbSessionRepository
         _tasks.Delete(task.Id);
     }
 
-    public async Task<int> MarkRunningTasksInterruptedAsync(CancellationToken ct = default)
+    public Task<int> MarkRunningTasksInterruptedAsync(CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<int>(() =>
         {
             var runningTasks = _tasks.Find(t => t.Status == TaskRunStatus.Running).ToList();
             foreach (var task in runningTasks)
@@ -260,10 +224,6 @@ public sealed partial class LiteDbSessionRepository
             }
 
             return runningTasks.Count;
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 }

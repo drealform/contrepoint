@@ -21,12 +21,14 @@ public partial class ReadingPillViewNode : Control
     private const float PillHeight = 28.0f;
     private const float ButtonSize = 22.0f;
     private const int PillRadius = 14;
+    private const int PillIconSize = 14;
 
     private ReadingPillViewModel? _viewModel;
     private Control? _workspace;
 
     private PanelContainer _pill = null!;
     private Label _statusLabel = null!;
+    private TextureRect _pausedIcon = null!;
     private Button _pauseBtn = null!;
     private Button _stopBtn = null!;
     private Button _collapseBtn = null!;
@@ -97,6 +99,10 @@ public partial class ReadingPillViewNode : Control
         row.AddThemeConstantOverride("separation", 4);
         _pill.AddChild(row);
 
+        _pausedIcon = LineIconTextures.Rect(LineIcons.Pause, WpfColors.TextMuted, 12);
+        _pausedIcon.Visible = false;
+        row.AddChild(_pausedIcon);
+
         _statusLabel = new Label
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -107,15 +113,15 @@ public partial class ReadingPillViewNode : Control
         _statusLabel.SetAppFontSize(11);
         row.AddChild(_statusLabel);
 
-        _pauseBtn = CreatePillButton(SymbolGlyphs.Pause, "Pause reading").WithAutomationId("ReadingPill.Pause");
+        _pauseBtn = CreatePillButton("Pause reading").WithAutomationId("ReadingPill.Pause");
         _pauseBtn.Pressed += () => Run(_viewModel?.TogglePauseCommand);
         row.AddChild(_pauseBtn);
 
-        _stopBtn = CreatePillButton("■", "Stop reading").WithAutomationId("ReadingPill.Stop");
+        _stopBtn = CreatePillButton("Stop reading").WithAutomationId("ReadingPill.Stop");
         _stopBtn.Pressed += () => Run(_viewModel?.StopReadingCommand);
         row.AddChild(_stopBtn);
 
-        _collapseBtn = CreatePillButton("‹", "Collapse").WithAutomationId("ReadingPill.Collapse");
+        _collapseBtn = CreatePillButton("Collapse").WithAutomationId("ReadingPill.Collapse");
         _collapseBtn.Pressed += () => Run(_viewModel?.ToggleExpandedCommand);
         row.AddChild(_collapseBtn);
 
@@ -148,6 +154,12 @@ public partial class ReadingPillViewNode : Control
         ApplyPillButtonTheme(_stopBtn, WpfColors.DangerButtonHover, WpfColors.AccentDanger);
         ApplyPillButtonTheme(_collapseBtn, WpfColors.BorderSubtle, WpfColors.TextPrimary);
 
+        // Icons after the button colours: SetButtonIcon copies them into the icon colours. All at one size.
+        LineIconTextures.SetButtonIcon(_pauseBtn, LineIcons.Pause, PillIconSize);
+        LineIconTextures.SetButtonIcon(_stopBtn, LineIcons.Stop, PillIconSize);
+        LineIconTextures.SetButtonIcon(_collapseBtn, LineIcons.ChevronLeft, PillIconSize);
+        _pausedIcon.SelfModulate = WpfColors.TextMuted;
+
         var collapsedNormal = GodotStyleFactory.CreateBox(bg, border, PillRadius, 0, 0);
         var collapsedHover = GodotStyleFactory.CreateBox(WpfColors.BorderSubtle, border, PillRadius, 0, 0);
         GodotStyleFactory.ApplyButtonStates(_collapsedBtn, collapsedNormal, collapsedHover, collapsedHover, collapsedNormal,
@@ -156,18 +168,17 @@ public partial class ReadingPillViewNode : Control
         SyncState();
     }
 
-    private static Button CreatePillButton(string text, string tooltip)
+    private static Button CreatePillButton(string tooltip)
     {
         var button = new Button
         {
-            Text = text,
             TooltipText = tooltip,
+            IconAlignment = HorizontalAlignment.Center,
             CustomMinimumSize = new Vector2(ButtonSize, ButtonSize),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             FocusMode = FocusModeEnum.None,
             MouseFilter = MouseFilterEnum.Stop
         };
-        button.SetAppFontSize(11);
         return button;
     }
 
@@ -190,17 +201,16 @@ public partial class ReadingPillViewNode : Control
         if (_viewModel == null) return;
 
         bool paused = _viewModel.IsPaused;
-        _statusLabel.Text = paused ? SymbolGlyphs.Pause + " Paused" : SymbolGlyphs.Read + " Reading…";
+        _statusLabel.Text = paused ? "Paused" : SymbolGlyphs.Read + " Reading…";
+        _pausedIcon.Visible = paused;
         _statusLabel.AddThemeColorOverride("font_color", paused ? WpfColors.TextMuted : WpfColors.AccentLight);
 
         _pauseBtn.Visible = _viewModel.CanPause;
-        _pauseBtn.Text = paused ? "▶" : SymbolGlyphs.Pause;
+        LineIconTextures.SetButtonIcon(_pauseBtn, paused ? LineIcons.Play : LineIcons.Pause, PillIconSize);
         _pauseBtn.TooltipText = paused ? "Resume reading" : "Pause reading";
 
-        // Paused shows the pause sign as text; reading shows the lyre line icon in the button's text colours.
-        _collapsedBtn.Text = paused ? SymbolGlyphs.Pause : string.Empty;
-        if (paused) _collapsedBtn.Icon = null;
-        else LineIconTextures.SetButtonIcon(_collapsedBtn, LineIcons.Lyre);
+        // Paused shows the pause icon, reading the lyre, both in the button's text colours.
+        LineIconTextures.SetButtonIcon(_collapsedBtn, paused ? LineIcons.Pause : LineIcons.Lyre);
 
         _pill.Visible = _viewModel.IsExpanded;
         _collapsedBtn.Visible = !_viewModel.IsExpanded;

@@ -11,6 +11,18 @@
     <!-- ================= LOGICAL BLOCK: RESOURCES ================= -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- The pill buttons' line icon: 16 x 16 grid, drawn in the button's Foreground (text colour, bright on hover) -->
+        <Style x:Key="PillIconPathStyle" TargetType="Path">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="Stretch" Value="None"/>
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="StrokeThickness" Value="1.2"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+        </Style>
     </UserControl.Resources>
 
     <!-- ================= LOGICAL BLOCK: READING PILL (visible only while reading) ================= -->
@@ -29,6 +41,24 @@
                 </Style>
             </Border.Style>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="16" Height="16" Stretch="None" VerticalAlignment="Center" Margin="0,0,2,0"
+                      Data="{x:Static helpers:LineIconGeometry.Pause}" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.2"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                    <Path.LayoutTransform>
+                        <ScaleTransform ScaleX="0.8" ScaleY="0.8"/>
+                    </Path.LayoutTransform>
+                    <Path.Style>
+                        <Style TargetType="Path">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Path.Style>
+                </Path>
+
                 <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource AppFontSize.11}" FontWeight="SemiBold" Margin="0,0,6,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -36,7 +66,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource AccentLightBrush}"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsPaused}" Value="True">
-                                    <Setter Property="Text" Value="⏸︎ Paused"/>
+                                    <Setter Property="Text" Value="Paused"/>
                                     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
                                 </DataTrigger>
                             </Style.Triggers>
@@ -45,26 +75,37 @@
                 </TextBlock>
 
                 <Button AutomationProperties.AutomationId="ReadingPill.Pause" Command="{Binding TogglePauseCommand}"
-                        Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}">
+                        VerticalAlignment="Center" Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PillIconButtonStyle}">
-                            <Setter Property="Content" Value="⏸︎"/>
                             <Setter Property="ToolTip" Value="Pause reading"/>
+                            <Setter Property="Content" Value="{x:Static helpers:LineIconGeometry.Pause}"/>
+                            <Setter Property="ContentTemplate">
+                                <Setter.Value>
+                                    <DataTemplate>
+                                        <Path Data="{Binding}" Style="{StaticResource PillIconPathStyle}"/>
+                                    </DataTemplate>
+                                </Setter.Value>
+                            </Setter>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsPaused}" Value="True">
-                                    <Setter Property="Content" Value="▶"/>
                                     <Setter Property="ToolTip" Value="Resume reading"/>
+                                    <Setter Property="Content" Value="{x:Static helpers:LineIconGeometry.Play}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
                 </Button>
 
-                <Button AutomationProperties.AutomationId="ReadingPill.Stop" Content="■" ToolTip="Stop reading" Command="{Binding StopReadingCommand}"
-                        Style="{StaticResource PillDangerIconButtonStyle}"/>
+                <Button AutomationProperties.AutomationId="ReadingPill.Stop" ToolTip="Stop reading" Command="{Binding StopReadingCommand}"
+                        VerticalAlignment="Center" Style="{StaticResource PillDangerIconButtonStyle}">
+                    <Path Data="{x:Static helpers:LineIconGeometry.Stop}" Style="{StaticResource PillIconPathStyle}"/>
+                </Button>
 
-                <Button AutomationProperties.AutomationId="ReadingPill.Expand" Content="‹" ToolTip="Collapse" Command="{Binding ToggleExpandedCommand}"
-                        Style="{StaticResource PillIconButtonStyle}" FontSize="{DynamicResource AppFontSize.14}"/>
+                <Button AutomationProperties.AutomationId="ReadingPill.Expand" ToolTip="Collapse" Command="{Binding ToggleExpandedCommand}"
+                        VerticalAlignment="Center" Style="{StaticResource PillIconButtonStyle}">
+                    <Path Data="{x:Static helpers:LineIconGeometry.ChevronLeft}" Style="{StaticResource PillIconPathStyle}"/>
+                </Button>
             </StackPanel>
         </Border>
 
@@ -107,8 +148,14 @@
                                 <Condition Binding="{Binding IsExpanded}" Value="False"/>
                                 <Condition Binding="{Binding IsPaused}" Value="True"/>
                             </MultiDataTrigger.Conditions>
-                            <Setter Property="Content" Value="⏸︎"/>
-                            <Setter Property="ContentTemplate" Value="{x:Null}"/>
+                            <Setter Property="Content" Value="{x:Static helpers:LineIconGeometry.Pause}"/>
+                            <Setter Property="ContentTemplate">
+                                <Setter.Value>
+                                    <DataTemplate>
+                                        <Path Data="{Binding}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None"/>
+                                    </DataTemplate>
+                                </Setter.Value>
+                            </Setter>
                         </MultiDataTrigger>
                     </Style.Triggers>
                 </Style>

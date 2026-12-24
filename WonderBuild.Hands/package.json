@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "An AI workbench for building software in flow: the model carries the plumbing, the decisions stay with you. This extension connects VS Code to the Contrepoint app.",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",
@@ -115,14 +115,16 @@
           "type": "string",
           "enum": [
             "wpf",
-            "godot"
+            "godot",
+            "terminal"
           ],
           "enumDescriptions": [
             "The Windows app (WPF) (wb.appExecutablePath, the installed or Debug build, else one downloaded for this version).",
-            "The cross-platform app (Godot): an exported exe (wb.godotAppExecutablePath), else the Godot project run by the Godot editor (wb.godotEditorPath or the GODOT environment variable), else the repo's artifacts/godot export, else one downloaded for this version."
+            "The cross-platform app (Godot): an exported exe (wb.godotAppExecutablePath), else the Godot project run by the Godot editor (wb.godotEditorPath or the GODOT environment variable), else the repo's artifacts/godot export, else one downloaded for this version.",
+            "The terminal: prompts, the changes one at a time and the session's timeline, in a VS Code terminal. It comes with either app: the one beside the app set by path, else the Debug build, else the one downloaded for this version. Not started from a WSL window."
           ],
           "default": "wpf",
-          "description": "Which app the Open App and Show or Open App commands start (Windows only: on Linux and macOS it is always the cross-platform app). When none is found, the extension offers to download the app of its own version from the GitHub release, after showing what, from where and its SHA-256."
+          "description": "Which app the Open App and Show or Open App commands start (on Linux and macOS the Windows app is not there, so \"wpf\" starts the cross-platform one). When none is found, the extension offers to download the app of its own version from the GitHub release, after showing what, from where and its SHA-256."
         },
         "wb.godotEditorPath": {
           "type": "string",
@@ -171,14 +173,6 @@
           "default": false,
           "scope": "machine",
           "description": "Test automation only: let wb.automationPipe and wb.automationAgentPath start the automation agent. Only your user settings can turn this on, so a workspace cannot make the app load a DLL."
-        },
-        "wb.knowledgeFiles": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Additional markdown or documentation files to include in the Contrepoint app's prompt context (relative to workspace root)."
         },
         "wb.warmupOnStartup": {
           "type": "string",

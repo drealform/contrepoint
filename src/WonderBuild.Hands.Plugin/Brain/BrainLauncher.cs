@@ -58,7 +58,6 @@ public sealed class BrainLauncher
     private readonly Action<string> _log;
     private readonly Func<string, string?> _environment;
     private readonly Func<string, string?>? _downloadedApp;
-    private readonly string _sharedAppRoot;
     private Process? _brain;
     private bool _everConnected;
 
@@ -74,14 +73,9 @@ public sealed class BrainLauncher
     /// The program of an app downloaded for this version, for a host ("wpf" or "godot"), or null (AppInstaller.FindInstalled).
     /// Tried after the settings and the development paths.
     /// </param>
-    /// <param name="sharedAppRoot">
-    /// The folder every editor keeps the app in (<see cref="AppInstaller.SharedRoot"/>): an app started from there, even
-    /// from a path in the settings, marks its version as used.
-    /// </param>
-    public BrainLauncher(Func<BrainSettings> settings, string? extensionDirectory, string? repositoryRoot, Action<string> log, Func<string, string?>? environment = null, Func<string, string?>? downloadedApp = null, string? sharedAppRoot = null)
+    public BrainLauncher(Func<BrainSettings> settings, string? extensionDirectory, string? repositoryRoot, Action<string> log, Func<string, string?>? environment = null, Func<string, string?>? downloadedApp = null)
     {
         _downloadedApp = downloadedApp;
-        _sharedAppRoot = sharedAppRoot ?? AppInstaller.SharedRoot();
         _settings = settings;
         _extensionDirectory = extensionDirectory;
         _repositoryRoot = repositoryRoot;
@@ -124,14 +118,15 @@ public sealed class BrainLauncher
         }
     }
 
-    /// <summary>The app the settings choose: "godot" or "wpf".</summary>
-    public string Host => AppRelease.IsGodot(_settings().BrainHost) ? "godot" : "wpf";
+    /// <summary>The app the settings choose: "godot", "terminal" or "wpf".</summary>
+    public string Host => AppRelease.IsGodot(_settings().BrainHost) ? "godot" : AppRelease.IsTerminal(_settings().BrainHost) ? "terminal" : "wpf";
 
     /// <summary>The Brain to start, or null when none is found.</summary>
     public BrainLaunch? Resolve()
     {
         var settings = _settings();
-        return AppRelease.IsGodot(settings.BrainHost) ? ResolveGodot(settings) : ResolveWpf(settings);
+        return AppRelease.IsGodot(settings.BrainHost) ? ResolveGodot(settings)
+            : AppRelease.IsTerminal(settings.BrainHost) ? ResolveTerminal(settings) : ResolveWpf(settings);
     }
 
     /// <summary>Starts the Brain for this window unless the one started before still runs. Returns why it could not, or null.</summary>
@@ -149,6 +144,8 @@ public sealed class BrainLauncher
             bool godot = string.Equals(_settings().BrainHost?.Trim(), "godot", StringComparison.OrdinalIgnoreCase);
             string error = godot
                 ? $"The cross-platform app (Godot) was not found. Set the Godot editor path (or the {GodotEnv} environment variable) and build the Godot project, or set an exported cross-platform app (Godot)."
+                : AppRelease.IsTerminal(_settings().BrainHost)
+                ? "The Contrepoint terminal was not found. It comes with the app: build src/WonderBuild.Brain.Terminal, or set the path of an app that has it beside it in Tools > Options > Contrepoint."
                 : "The Contrepoint app was not found. Build the Windows app (WPF), or set its path in Tools > Options > Contrepoint.";
             _log($"ERROR: {error}");
             return error;
@@ -165,8 +162,6 @@ public sealed class BrainLauncher
         foreach (var (name, value) in AutomationEnvironment()) start.EnvironmentVariables[name] = value;
 
         _log($"Spawning {launch.Host} Brain from: {launch.Executable} {start.Arguments}");
-        // A downloaded app, however it was found: its version is in use, so no editor's clean-up removes it.
-        AppInstaller.MarkUsedIfInstalled(launch.Executable, _sharedAppRoot);
         try
         {
             _brain = Process.Start(start);
@@ -239,7 +234,7 @@ public sealed class BrainLauncher
 
     private static bool AnyAppProcessRunning()
     {
-        foreach (var program in new[] { AppRelease.WpfProgram, AppRelease.GodotProgram })
+        foreach (var program in new[] { AppRelease.WpfProgram, AppRelease.GodotProgram, AppRelease.TerminalProgram })
         {
             var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(program));
             try
@@ -301,6 +296,24 @@ public sealed class BrainLauncher
         if (string.IsNullOrEmpty(pipe) || string.IsNullOrEmpty(agent)) yield break;
         yield return ("WB_AUTOMATION_PIPE", pipe!);
         yield return ("WB_AUTOMATION_AGENT", agent!);
+    }
+
+    /// <summary>
+    /// The terminal front end: beside the app set in the settings, else the repository's build, else the one that came
+    /// with the app downloaded for this version. The editor has no console, so it opens in a console window of its own.
+    /// </summary>
+    private BrainLaunch? ResolveTerminal(BrainSettings settings)
+    {
+        var folders = new[] { settings.BrainExecutablePath, settings.GodotBrainExecutablePath }
+            .Where(app => !string.IsNullOrWhiteSpace(app)).Select(app => Path.GetDirectoryName(Path.GetFullPath(app!.Trim()))!).ToList();
+        if (_repositoryRoot != null)
+        {
+            folders.AddRange(new[] { "Debug", "Release" }.Select(c => Path.Combine(_repositoryRoot, "src", "WonderBuild.Brain.Terminal", "bin", c)));
+        }
+
+        string? exe = folders.Select(folder => Path.Combine(folder, AppRelease.TerminalProgram)).FirstOrDefault(File.Exists) ?? _downloadedApp?.Invoke("terminal");
+        if (exe != null) _log($"Using the terminal: {exe}");
+        return exe == null ? null : new BrainLaunch("terminal", exe, Array.Empty<string>(), Path.GetDirectoryName(exe)!);
     }
 
     private BrainLaunch? ResolveWpf(BrainSettings settings)

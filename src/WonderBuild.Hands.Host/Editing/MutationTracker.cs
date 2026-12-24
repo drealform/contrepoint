@@ -926,11 +926,13 @@ public sealed class MutationTracker : IDisposable
     private static bool IsBefore(TextPosition a, TextPosition b) => a.Line < b.Line || (a.Line == b.Line && a.Character < b.Character);
 
     /// <summary>Moves the armed range with edits above it and grows or shrinks it with edits inside it.</summary>
-    private static TextRange? Shift(TextRange? armed, IReadOnlyList<TextEdit> edits)
+    internal static TextRange? Shift(TextRange? armed, IReadOnlyList<TextEdit> edits)
     {
         if (armed == null) return null;
         var range = armed.Value;
-        foreach (var edit in edits)
+        // INVARIANT: bottom-up: every edit's range is in the text before the event, so an edit further down has to be
+        // judged before one above it moves the range. VS Code sends them so, Visual Studio top-down.
+        foreach (var edit in edits.OrderByDescending(e => e.Range.Start.Line).ThenByDescending(e => e.Range.Start.Character))
         {
             int delta = edit.Text.Split('\n').Length - 1 - (edit.Range.End.Line - edit.Range.Start.Line);
             if (delta == 0) continue;

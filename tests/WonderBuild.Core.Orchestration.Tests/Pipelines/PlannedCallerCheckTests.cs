@@ -94,6 +94,22 @@ public sealed class PlannedCallerCheckTests
     }
 
     [Fact]
+    public void Evaluate_CountsUsagesKnownOnlyByFile_OutsideThePlan()
+    {
+        var more = new[]
+        {
+            new MoreUsages("ReferenceExcerptsRequest", new[] { new UsageFile("c:/ws/src/Core/Ipc/IpcModels.cs", 4), new UsageFile("c:/ws/tests/Late.cs", 3) }),
+            new MoreUsages("Not.Changed", new[] { new UsageFile("c:/ws/tests/Else.cs", 1) }),
+        };
+
+        var result = PlannedCallerCheck.Evaluate(Array.Empty<ReferenceExcerpt>(), Plan, Roots, more);
+
+        Assert.Equal(3, result.UncoveredCount);
+        Assert.Equal("callers of ReferenceExcerptsRequest outside the plan: tests/Late.cs", result.Warnings["ipc"]);
+        Assert.Equal("ReferenceExcerptsRequest: 3 more usages, code not shown, in: tests/Late.cs (3)", result.Callers);
+    }
+
+    [Fact]
     public void Evaluate_IsEmptyWhenThePlanCoversEveryUsage_AndCountsCallersBeyondTheNamedOnes()
     {
         Assert.Null(PlannedCallerCheck.Evaluate(new[] { Usage("ReferenceExcerptsRequest", "c:/ws/src/Core/Ipc/IpcModels.cs") }, Plan, Roots).Callers);

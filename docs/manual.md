@@ -85,15 +85,43 @@ code. Expect a short ramp-up in four places.
 
 * **Which app.** The extension downloads the app for your system: the Windows app (WPF) on Windows, the cross-platform
   app (Godot) on Linux and macOS. On Windows you can pick the cross-platform app instead. It is a bigger download
-  (86 MB, against 12 MB for the Windows app, or 68 MB with .NET included) but has the visual effects. Set `wb.appKind`
-  to `godot` in VS Code, or Tools › Options › Contrepoint › App in Visual Studio.
+  (about 92 MB, against 31 MB for the Windows app, or about 73 MB with .NET included) but has the visual effects. Set
+  `wb.appKind` to `godot` in VS Code, or Tools › Options › Contrepoint › App in Visual Studio. A third choice, `terminal`, starts the
+  terminal program that comes in every download ([below](#the-terminal)).
 * **Updates.** The extension updates through its marketplace: VS Code does it on its own unless
   `extensions.autoUpdate` is off; Visual Studio on its next restart. The app follows the extension. Each extension
   version uses the app of its own version, offered as a download you confirm the next time you run *Show or Open App*.
 * **A running app is not interrupted.** An app that is still open keeps its version until you close it. The extension
   says when the app is older and asks you to restart it; on Windows it does not connect to an older app until then.
-* **Cleanup.** Every editor shares one app folder; after an install, versions no editor started for 30 days go. An app
-  you set by path or built yourself is never replaced, and the app itself does not check for updates.
+* **What's new.** Settings → What's new lists what changed in your version and opens the changelog for the earlier ones.
+* **Cleanup.** Every editor shares one app folder; after an install, it keeps the new version and the newest older one,
+  and removes the older ones, from the editors' own folders of 1.0.2 and before too, except one whose app is still
+  running. An app you set by path or built yourself is never replaced, and the app itself does not check for updates.
+
+### The terminal
+
+`Contrepoint.Terminal` is the core loop without a window: a prompt, the changes one at a time, and the session's
+timeline. It is in every app download, beside the app, and uses the same settings, models and history. Only one of the
+apps and the terminal can be open at a time. It shares the files in the folder below it (`app` or `data_…`), so move the
+whole folder, not the program alone.
+
+* **Starting it.** Set the app to `terminal`: `wb.appKind` in VS Code (it opens as a VS Code terminal), Tools › Options ›
+  Contrepoint › App in Visual Studio (a console window), `app_build = "terminal"` in Neovim (a split). Or run it
+  yourself in any terminal. On Linux it needs the ICU library (`libicu`); a bare server may not have it.
+* **The prompt.** `Tab` switches between Task, Bug and Ask; `Enter` sends; `\` then `Enter` starts a new line; `Up` and
+  `Down` bring back earlier prompts; `Esc` stops a run. `/` lists the commands: `/changes`, `/retry`, `/timeline`,
+  `/new`, `/model`, `/task`, `/bug`, `/ask`, `/quit`.
+* **The model.** `/model` lists your models to choose from, and adds one as *Quick add* does: pick the provider, paste its
+  API key (shown as dots). A run that is going keeps its own model; the choice holds from the next one on.
+* **While it runs.** The row above the prompt shows the phases and their counts. The design's text and the list of
+  changes appear as soon as they are ready, so you can read them while the code is written.
+* **The changes.** `Enter` on an empty prompt opens them, one at a time, as Inspection Focus does: `Space` arms and
+  locates, `Enter` applies, `m` marks done, `x` rejects, `r` retries, `o` opens the file in the editor, `h` and `l` go to
+  the previous and next change, `j` and `k` scroll, `q` goes back. Where the apps ask you to hold the button, it asks.
+  `/retry` writes the code again for the changes that failed.
+* **The timeline.** `/timeline` lists the session's runs: `Enter` opens one, `h` and `l` go to the older and the newer
+  session, `n` starts a new one.
+* **Not in it.** Settings (a model's details and changing its key too), Plan mode, the architecture map and revising a change: open the app for those.
 
 ### Neovim
 
@@ -184,7 +212,7 @@ you, in the file you already know.
    challenges and **Push back** on one to carry it into the next version. **Approve** to start; **Show changes** opens a
    task's staged changes.
 3. **Read the change set.** Changes are grouped by file, each file's changes are chained in the order they apply, and
-   edges show which change needs which. Read the notes, the challenges and any alternative design before you touch code.
+   edges show which change depends on which. Read the notes, the challenges and any alternative design before you touch code.
 4. **Apply the changes one by one** (next section).
 5. **Checkpoint and reset.** Commit from the timeline when a milestone lands; it shows as a marker you can later revert.
    Start a fresh session when the feature is done, so the journal of earlier turns stays short.
@@ -266,15 +294,19 @@ What the model sees decides most of what it gets right, and how long and costly 
   those parts (next section). On a large repository, exclusions and scopes do the most for speed and cost.
 * **Pins on the architecture map** aim a run at one project or step of your design, rather than at folders
   ([The architecture map](#the-architecture-map-knowing-where-you-are)).
-* **Workspace knowledge:** `CONTREPOINT.md`, `AGENTS.md` and `PROJECT.md` at the repository root (in any case, so
-  `agents.md` too) are added to every prompt, as are the files you list in the extension setting `wb.knowledgeFiles`. This is where the standing rules go:
+* **Core knowledge files:** `CONTREPOINT.md`, `AGENTS.md` and `PROJECT.md` at the repository root (in any case, so
+  `agents.md` too) are added to every prompt, as are the files you list in *Settings › Workspace › Core Knowledge Files*, which also shows the size of each. This is where the standing rules go:
   style, naming, architecture boundaries, what is never touched. Keep them short, as they are sent with every turn.
   With none of these, the extension sends `CLAUDE.md` (or else `GEMINI.md`) and warn you once. Such a file is written for
   an agent harness, and only its code conventions apply here, so the warning offers to copy it to a `CONTREPOINT.md`
   for you to tune.
-* **Documents the knowledge names:** list a doc there with when to use it (`docs/billing.md — read for invoice
-  rules`), and discovery loads it, whole, when a request fits that description. Nothing is cut: a big doc costs its
-  full size on every turn that loads it, so keep big ones out or describe them precisely.
+* **Documents the knowledge names:** for rules only some tasks need, list a doc in `CONTREPOINT.md` with when to use it
+  (`docs/billing.md — read for invoice rules`). Only that line is sent every time; the model asks for the doc when a
+  request fits its description, in Task, Bug and Plan runs and in an Ask that finds its own files. It is then told to
+  follow it. At most the first 16,000 characters are sent, so keep what matters at the top. The log names the docs a run
+  loaded. A doc nobody lists can still be read like any file, but not as rules.
+* **Very large requests:** above about 150,000 tokens (files, outline and knowledge together) Contrepoint asks before it
+  sends the request. Once you continue, the session does not ask again until you restart the app.
 
 Exclusions and scopes are set in Settings → Workspace ([reference](reference.md#3-app-settings)). So is *Fold folders
 over N path-only files* (default 500): a folder with more data, document or image files shows as one line; raise it
@@ -410,7 +442,7 @@ change keeps the stub.
 
 ### Starting the next plan task early
 
-By default a plan task starts generating as soon as the tasks it needs have *generated* their changes, and it is told
+By default a plan task starts generating as soon as the tasks it depends on have *generated* their changes, and it is told
 about those changes. The wait for the model then hides behind the time you spend applying the previous task. If you
 later change or reject something that a waiting task relied on, that task is marked stale and shows why. Prefer strict
 order? Turn off *Start the next plan task before the previous one is applied*.
@@ -426,6 +458,10 @@ The [reference](reference.md#prompt-composition) lists every layer.
 
 Prefer a fresh session per finished feature. **Compact Journal** replaces older turns with a summary when a long
 exploratory session needs room; treat it as an escape valve.
+
+**Backups.** Once a week, when the app starts, your history file is copied as a backup next to it. Backups older than a month
+are deleted; the newest is always kept. *Settings › General › History backups* opens the folder. To go back to a backup, close
+Contrepoint, move `history.db` and `history-log.db` away, and rename the backup to `history.db`.
 
 Fresh sessions pile up: **Manage sessions…** in the session menu deletes the ones you no longer need in one go
 ([reference](reference.md#manage-sessions)).

@@ -46,6 +46,12 @@ public sealed record WorkspaceExclusionRecord
         value <= 0 ? DefaultMaxListedFilesPerFolder : Math.Clamp(value, MinMaxListedFilesPerFolder, MaxMaxListedFilesPerFolder);
 
     /// <summary>
+    /// The core knowledge files the user listed (Settings, Workspace), relative to the workspace: sent in full with every
+    /// prompt, next to CONTREPOINT.md, AGENTS.md and PROJECT.md, which are found by themselves.
+    /// </summary>
+    public List<string> CoreKnowledgeFiles { get; init; } = new();
+
+    /// <summary>
     /// The workspace folder is part of a larger git repository and the user chose, in an editor whose Hands runs in the
     /// app, to send the knowledge files at the repository root too (VS Code keeps this in its own workspace state).
     /// </summary>

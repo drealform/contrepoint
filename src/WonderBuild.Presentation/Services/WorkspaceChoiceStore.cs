@@ -24,7 +24,10 @@ public sealed class WorkspaceChoiceStore : IWorkspaceChoiceStore
     {
         if (WorkspaceInfoPayload.ComputeWorkspaceKey(workspaceRoot) is not { } key) return WorkspaceChoices.None;
         var record = await _repository.GetExclusionsAsync(key, workspaceRoot, cancellationToken).ConfigureAwait(false);
-        return new WorkspaceChoices(record.UseRepositoryKnowledge, record.RepositoryWarningOff, record.HarnessKnowledgeNoticeDismissed);
+        return new WorkspaceChoices(record.UseRepositoryKnowledge, record.RepositoryWarningOff, record.HarnessKnowledgeNoticeDismissed)
+        {
+            CoreKnowledgeFiles = record.CoreKnowledgeFiles is { Count: > 0 } files ? files : Array.Empty<string>(),
+        };
     }
 
     public async Task SaveAsync(string workspaceRoot, WorkspaceChoices choices, CancellationToken cancellationToken)

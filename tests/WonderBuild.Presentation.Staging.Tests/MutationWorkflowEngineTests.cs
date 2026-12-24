@@ -520,6 +520,30 @@ public sealed class MutationWorkflowEngineTests
     }
 
     [Theory]
+    [InlineData(true, null, MutationLifecycleState.Applied)]
+    [InlineData(false, null, MutationLifecycleState.Conflict)]
+    [InlineData(false, WonderBuild.Core.Ipc.ApplyFailureStages.Unconfirmed, MutationLifecycleState.Conflict)]
+    public async Task DirectApply_KeepsTheNewerCopyASyncBroughtMeanwhile(bool editorApplied, string? failureStage, MutationLifecycleState expected)
+    {
+        MutationWorkflowEngine? engine = null;
+        var item = CreateItem("m1");
+        var dispatcher = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = editorApplied,
+            DirectApplyFailureStage = failureStage!,
+            // A sync from the staging graph brings the change's new code while the old one is applied.
+            DuringDirectApply = (_, _) => engine!.InitializeChangeSet(new[] { item with { ReplacementCode = "int x = 2;" } })
+        };
+        engine = new MutationWorkflowEngine(dispatcher);
+        engine.InitializeChangeSet(new[] { item });
+
+        Assert.Equal(editorApplied, await engine.DirectApplyAsync(item.Id));
+
+        Assert.Equal(expected, engine.Items[0].State);
+        Assert.Equal("int x = 2;", engine.Items[0].ReplacementCode);
+    }
+
+    [Theory]
     [InlineData("disarm")]
     [InlineData("mark done")]
     [InlineData("discard")]

@@ -43,6 +43,22 @@ public sealed class MutationTrackerPasteTests : IDisposable
         return _tracker;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // Visual Studio sends the edits of one event top-down, VS Code bottom-up
+    public void Several_edits_of_one_event_move_the_armed_range_alike_in_any_order(bool topDown)
+    {
+        static TextEdit Insert(int line, int added) =>
+            new(new TextRange(new TextPosition(line, 0), new TextPosition(line, 0)), new string('\n', added));
+        var armed = new TextRange(new TextPosition(10, 4), new TextPosition(12, 1));
+        // Five lines added above the range, one inside it, two below: the lines are those before the event.
+        var edits = new[] { Insert(2, 5), Insert(11, 1), Insert(14, 2) };
+
+        var moved = MutationTracker.Shift(armed, topDown ? edits : edits.Reverse().ToArray());
+
+        Assert.Equal(new TextRange(new TextPosition(15, 4), new TextPosition(18, 1)), moved);
+    }
+
     private string Line(int line) => _editor.TextOf(_path).Split('\n')[line];
 
     private bool Logged(string part)

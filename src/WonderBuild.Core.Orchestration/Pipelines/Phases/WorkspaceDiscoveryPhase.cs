@@ -155,10 +155,10 @@ public sealed class WorkspaceDiscoveryPhase
             ? await WarmOutlineAsync(client, effectiveProfile, cacheKey, composed.Messages, arranged, outputSpec, effectiveEffort, effectiveCacheKey, ct).ConfigureAwait(false)
             : null;
 
-        // A requisition whose JSON was salvaged from an EOF truncation carries a
-        // silently shortened file list; re-dispatch once instead of hydrating a
-        // partial context. Small repairable mistakes (unescaped quotes, commas)
-        // never trigger this — only a closed unterminated string literal does.
+        // A requisition cut off before its end carries a silently shortened file list; re-dispatch once instead of
+        // hydrating a partial context. Cut off: the provider said so, or the JSON ends in a string or with more than one
+        // delimiter open (between two paths no string is). Small repairable mistakes (unescaped quotes, commas, one
+        // missing brace) never trigger this.
         const int maxAttempts = 2;
 
         // Every attempt is a billed call, so the task's totals count them all; the cache log reads the last one only.
@@ -236,7 +236,9 @@ public sealed class WorkspaceDiscoveryPhase
                 out var parsed,
                 out _))
             {
-                var truncated = JsonStabilizer.RequiredEofTruncationRepair(result.Content);
+                var truncated = result.CutAtOutputLimit
+                    || JsonStabilizer.RequiredEofTruncationRepair(result.Content)
+                    || JsonStabilizer.AppearsTruncated(result.Content);
                 if (!truncated || attempt >= maxAttempts)
                 {
                     var files = parsed?.RequiredFiles ?? Array.Empty<string>();

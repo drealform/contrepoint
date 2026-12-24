@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace WonderBuild.Hands.Host.Core.Locator;
 
@@ -52,6 +53,16 @@ public sealed record SymbolResolutionResult
     /// <summary>Set when the language server returned the document's symbols and the target is not among them (e.g. it is being created).</summary>
     public IReadOnlyList<SymbolNode>? SymbolsWithoutTarget { get; init; }
 
+    /// <summary>
+    /// The target fits several places and nothing tells which one is meant. <see cref="Range"/> is then the first of them
+    /// (null when it cannot be selected) and <see cref="Reason"/> the refusal: direct apply refuses, Arm &amp; Locate
+    /// selects the first and names the <see cref="OtherPlaces"/>.
+    /// </summary>
+    public bool Ambiguous { get; init; }
+
+    /// <summary>Where else the target fits, when <see cref="Ambiguous"/>.</summary>
+    public OtherPlaces? OtherPlaces { get; init; }
+
     /// <summary>The language server returned no symbols at all for the document on every attempt.</summary>
     public bool? NoDocumentSymbols { get; init; }
 
@@ -96,10 +107,30 @@ public sealed record TargetRangeResolution
 /// <param name="FullSymbolReplacement">The whole-symbol replacement ("" for a whole-symbol delete); null for partial edits.</param>
 public sealed record SymbolLookupRequest(string TargetSymbol, string? Anchor = null, string? FullSymbolReplacement = null);
 
-/// <param name="ExactOnly">Only a line-by-line whitespace-normalized match of the whole anchor counts: no token or partial fallback.</param>
-public sealed record AnchorSearchOptions(bool Strict = false, bool ExactOnly = false);
+/// <summary>The places a change fits besides the selected one: how many, and the first of their lines (0-based).</summary>
+public sealed record OtherPlaces(int Count, IReadOnlyList<int> Lines)
+{
+    /// <summary>At most this many lines are named in a message.</summary>
+    public const int MaxNamed = 8;
+
+    public static OtherPlaces Of(IEnumerable<int> lines)
+    {
+        var all = lines.Distinct().ToList();
+        return new OtherPlaces(all.Count, all.Take(MaxNamed).ToList());
+    }
+
+    public static OtherPlaces? Join(OtherPlaces? a, OtherPlaces? b) =>
+        a == null ? b : b == null ? a : new OtherPlaces(a.Count + b.Count, a.Lines.Concat(b.Lines).Distinct().OrderBy(l => l).Take(MaxNamed).ToList());
+}
 
 /// <summary>A matched span; <see cref="MatchCount"/> null reads as 1.</summary>
-public sealed record MatchSpan(Position StartPos, Position EndPos, bool? IsPartialFallback = null, int? MatchCount = null);
+public sealed record MatchSpan(Position StartPos, Position EndPos, int? MatchCount = null);
 
-public sealed record DeclarationMatch(int Line, int CandidateCount, string DisambiguatedBy, MatchSpan? MatchedSpan = null);
+/// <param name="AmbiguousAnchorCount">
+/// More than 1 when the anchor matches that many places and they point at different declarations: nothing tells which one
+/// the change means, and <paramref name="Line"/> is the first (0 otherwise).
+/// </param>
+/// <param name="SeveralDeclarations">Several lines may declare the symbol and nothing tells which one is meant; <paramref name="Line"/> is the first.</param>
+/// <param name="Others">The other places, in both cases.</param>
+public sealed record DeclarationMatch(int Line, int CandidateCount, string DisambiguatedBy, MatchSpan? MatchedSpan = null, int AmbiguousAnchorCount = 0,
+    bool SeveralDeclarations = false, OtherPlaces? Others = null);

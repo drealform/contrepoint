@@ -10,8 +10,10 @@
 
     <!-- ================= MUTATION VERTEX TEMPLATE ================= -->
     <DataTemplate DataType="{x:Type graph:MutationVertex}">
-        <!-- Tag carries the host's opt-in to compact cards (StagingMutationCompactEnabled) -->
+        <!-- Tag carries the host's opt-in to compact cards (StagingMutationCompactEnabled). Pointing at the card shows its
+             implied and folded need lines (StagingEdge.IsHoverOnlyNeed) -->
         <ContentControl x:Name="MutationCardRoot"
+                        common:HoverCommandBehavior.Command="{Binding HoverCommand}"
                         Tag="{DynamicResource StagingMutationCompactEnabled}"
                         Background="{DynamicResource SurfaceBackgroundBrush}"
                         Margin="0,6,0,18">
@@ -218,6 +220,17 @@
                                 <Border Style="{StaticResource ChallengeBadgeBorderStyle}" VerticalAlignment="Center"
                                         ToolTip="{Binding ChallengeLevel}" AutomationProperties.Name="{Binding ChallengeLevel}">
                                     <TextBlock Text="{Binding CardChallengeBadge}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+
+                                <!-- Need lines folded away (more than three into the card): pointing at the card shows them -->
+                                <Border AutomationProperties.AutomationId="Graph.Change.FoldedNeedsChip"
+                                        Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource BorderMutedBrush}"
+                                        Margin="4,0,0,0"
+                                        VerticalAlignment="Center"
+                                        ToolTip="{Binding FoldedNeedsToolTip}"
+                                        Visibility="{Binding HasFoldedNeeds, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding FoldedNeedsText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
                                 </Border>
                             </WrapPanel>
 

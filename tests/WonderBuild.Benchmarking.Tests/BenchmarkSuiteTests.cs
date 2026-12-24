@@ -519,7 +519,7 @@ public sealed class BenchmarkSuiteTests
     }
 
     [Fact]
-    public void Judge_pass_needs_a_quote_from_the_answer_and_partial_earns_little()
+    public void Judge_pass_needs_a_quote_from_the_answer()
     {
         const string answer = "{\"target_id\":\"m1\",\"code\":\"if (ct.IsCancellationRequested)\\n    return false;\\nvar msg = \\\"done\\\";\"}";
 
@@ -547,6 +547,40 @@ public sealed class BenchmarkSuiteTests
 
         var fail = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Fail, "Missing.", answer);
         Assert.Equal((RubricVerdict.Fail, "Missing."), fail);
+    }
+
+    [Fact]
+    public void Judge_pass_quoted_in_double_quotes_counts_when_the_answer_has_it_and_is_long_enough()
+    {
+        // Case 5 on 2026-12-19: the judge quoted in double quotes instead of backticks, and a correct Pass became Partial.
+        const string answer = "{\"missing_files\":[\"billing/audit_sink.py\"],\"risks\":[{\"description\":\"billing/audit_export.py reads historic JSON-lines audit logs containing free-form reason strings; the new format must stay readable without breaking historic exports.\"}],\"changes\":[]}";
+
+        var straight = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass,
+            "Candidate warns that audit_export.py \"reads historic JSON-lines audit logs containing free-form reason strings\" and stays compatible \"without breaking historic exports\".", answer);
+        Assert.Equal(RubricVerdict.Pass, straight.Verdict);
+
+        // Case 6 on 2026-12-19: double quotes inside backticks; the backtick span holds the quote marks, the inner one does not.
+        var both = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass, "Keeps it compatible (`\"without breaking historic exports\"`).", answer);
+        Assert.Equal(RubricVerdict.Pass, both.Verdict);
+
+        var curly = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass, "Notes \u201Cwithout breaking historic exports\u201D.", answer);
+        Assert.Equal(RubricVerdict.Pass, curly.Verdict);
+
+        var elided = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass, "Says \"reads historic JSON-lines audit logs ... without breaking historic exports\".", answer);
+        Assert.Equal(RubricVerdict.Pass, elided.Verdict);
+
+        // A short quoted word is in almost any answer: it is no evidence.
+        var shortWord = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass, "Covers the \"reason\" strings.", answer);
+        Assert.Equal(RubricVerdict.Partial, shortWord.Verdict);
+
+        var invented = BenchmarkJudgeRunner.RequireEvidence(RubricVerdict.Pass, "Says \"reprocess_rejected bypasses _reject via log_raw\".", answer);
+        Assert.Equal(RubricVerdict.Partial, invented.Verdict);
+        Assert.Contains(BenchmarkJudgeRunner.UnsupportedPassNote, invented.Reason);
+    }
+
+    [Fact]
+    public void Judge_partial_earns_little()
+    {
 
         var grades = new[]
         {

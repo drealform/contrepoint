@@ -66,7 +66,7 @@ public static class AnchorMatcher
         return new SymbolLookupRequest(
             targetSymbol,
             payload.Anchor == null ? null : JsText.Trim(payload.Anchor),
-            // A whole-symbol delete passes empty code, which PickSymbol reads as "decide by the anchor's declaration line"
+            // A whole-symbol delete passes empty code, which SymbolMatching reads as "decide by the anchor's declaration line"
             traits.IsWholeSymbol && !traits.IsInsert ? (traits.IsDelete ? "" : payload.ExpectedReplacement) : null);
     }
 
@@ -87,10 +87,9 @@ public static class AnchorMatcher
     public static TargetRangeResolution ResolveTargetRange(
         TextSnapshot document,
         LocateMutationPayload payload,
-        AnchorSearchOptions? options = null,
+        bool strict = false,
         SymbolResolutionResult? symbolResult = null)
     {
-        bool strict = options?.Strict == true;
         var traits = MutationActions.TraitsOf(payload.Action);
         bool isFullSymbol = traits.IsWholeSymbol;
         var warnings = new List<string>();
@@ -124,6 +123,12 @@ public static class AnchorMatcher
         string? resolvedTargetSymbol = null;
         bool? preserveMembers = null;
         bool boundsGuessed = false;
+        // Where else the change fits, when nothing tells which place is meant: Arm & Locate selects the first and names these.
+        OtherPlaces? others = null;
+        void WarnOfOthers(int selectedLine)
+        {
+            if (others != null) Warn(warnings, NormalizedTextScanner.SelectedFirstMessage(selectedLine, others));
+        }
 
         if (analysis.Warning == null && !string.IsNullOrEmpty(payload.TargetSymbol) && isFileLevel)
         {
@@ -140,7 +145,7 @@ public static class AnchorMatcher
                 ?? throw Refuse($"Internal error: no symbol lookup result for '{effectiveTargetSymbol}' (see symbolLookupFor).");
 
             // An insertion whose target the language server confirms does not exist yet (the symbol being created) is
-            // located by its anchor alone, file-wide; nothing is replaced and an ambiguous anchor is still refused below.
+            // located by its anchor alone, file-wide; nothing is replaced and an ambiguous anchor is handled below.
             var knownSymbols = symbolRes.SymbolsWithoutTarget;
             insertsAbsentSymbol = isNew && hasAnchor && knownSymbols != null;
             // A Replace/Delete naming a symbol that does not exist (e.g. a rename's new name) is resolved through its anchor
@@ -169,6 +174,11 @@ public static class AnchorMatcher
                 documentSymbol = declaredAtAnchor;
                 resolvedTargetSymbol = declaredAtAnchor.Name;
             }
+            else if (symbolRes.Ambiguous && (strict || symbolRes.Range == null))
+            {
+                Logger.Warn("anchorMatcher", symbolRes.Reason);
+                throw Refuse(symbolRes.Reason);
+            }
             else if (symbolRes.Range == null)
             {
                 if (strict)
@@ -195,6 +205,7 @@ public static class AnchorMatcher
                 }
 
                 scopeRange = symbolRes.Range;
+                others = symbolRes.OtherPlaces;
                 resolutionSource = symbolRes.Source;
                 isDegradedSignatureOnly = symbolRes.IsDegradedSignatureOnly;
                 symbolKind = symbolRes.SymbolKind;
@@ -216,6 +227,7 @@ public static class AnchorMatcher
         if (scopeRange != null && (isFullSymbol || (isDelete && !hasAnchor)))
         {
             var fullSymbolRange = new Range(new Position(scopeRange.Start.Line, 0), scopeRange.End);
+            WarnOfOthers(documentSymbol?.SelectionRange.Start.Line ?? scopeRange.Start.Line);
             return new TargetRangeResolution
             {
                 Range = fullSymbolRange,
@@ -240,6 +252,7 @@ public static class AnchorMatcher
             }
 
             var fallbackScope = scopeRange != null ? new Range(new Position(scopeRange.Start.Line, 0), scopeRange.End) : null;
+            if (scopeRange != null) WarnOfOthers(documentSymbol?.SelectionRange.Start.Line ?? scopeRange.Start.Line);
             return new TargetRangeResolution
             {
                 Range = fallbackScope,
@@ -270,15 +283,21 @@ public static class AnchorMatcher
                 && DeclaresType(document, scopeRange, effectiveTargetSymbol));
         var anchorSpan = isNew && scopeRange != null && isType && IsClosingBraceAnchor(anchor!)
             ? ClosingBraceSpan(document, scopeRange)
-            : FindNormalizedAnchorRange(document, anchor!, startLine, endLine, new AnchorSearchOptions(Strict: strict));
-        // Where the anchor was searched, and how: an ambiguity refusal lists the matches of that same search.
+            : FindNormalizedAnchorRange(document, anchor!, startLine, endLine);
+        // An insertion goes to the anchor's own line: when the named symbol only holds a line that resembles it and the file has
+        // the line itself, once, that line is meant (a new overload put before another member).
+        if (isNew && scopeRange != null && anchorSpan != null && !IsClosingBraceAnchor(anchor!) && ResemblesOnly(document, anchor!, anchorSpan, startLine, endLine))
+        {
+            anchorSpan = null;
+        }
+        // Where the anchor was searched: an ambiguity refusal lists the matches of that same search.
         int searchFrom = startLine, searchTo = endLine;
-        var searchOptions = new AnchorSearchOptions(Strict: strict);
+        bool searchedFileWide = false;
 
         // 4. The anchor is the verbatim text the edit replaces. When all of it matches exactly once in the file and that
         // match overlaps the symbol but runs past it (e.g. two adjacent fields named by the first), it is taken whole, as the
         // markup locator does for a comment above a tag: cutting it to the symbol would leave the rest behind.
-        if (scopeRange != null && !isNew && !isDegradedSignatureOnly && (anchorSpan == null || anchorSpan.IsPartialFallback == true))
+        if (scopeRange != null && !isNew && !isDegradedSignatureOnly && anchorSpan == null)
         {
             var whole = ExactAnchorOverlapping(document, anchor!, startLine, endLine);
             if (whole != null)
@@ -293,22 +312,25 @@ public static class AnchorMatcher
             // In manual mode, if degraded signature picked the wrong overload, allow global fallback
             if (!strict && isDegradedSignatureOnly)
             {
-                var globalFallback = FindNormalizedAnchorRange(document, anchor!, 0, document.LineCount - 1, new AnchorSearchOptions(Strict: false));
+                var globalFallback = FindNormalizedAnchorRange(document, anchor!, 0, document.LineCount - 1);
                 if (globalFallback != null)
                 {
                     anchorSpan = globalFallback;
-                    (searchFrom, searchTo, searchOptions) = (0, document.LineCount - 1, new AnchorSearchOptions(Strict: false));
+                    (searchFrom, searchTo) = (0, document.LineCount - 1);
+                    others = null; // the whole file's matches are counted below
                 }
             }
 
             // An insertion removes nothing, so an anchor found outside the named symbol (e.g. the file's namespace line for
-            // new usings) is still a safe insertion point; it is then file-level, not inside the symbol. Ambiguity is refused below.
+            // new usings) is still a safe insertion point; it is then file-level, not inside the symbol. Ambiguity is handled below.
             if (anchorSpan == null && isNew)
             {
-                anchorSpan = FindNormalizedAnchorRange(document, anchor!, 0, document.LineCount - 1, new AnchorSearchOptions(Strict: strict));
+                anchorSpan = FindNormalizedAnchorRange(document, anchor!, 0, document.LineCount - 1);
                 if (anchorSpan != null)
                 {
                     (searchFrom, searchTo) = (0, document.LineCount - 1);
+                    others = null;
+                    searchedFileWide = true;
                     Logger.Info("anchorMatcher", $"InsertBefore anchor lies outside '{effectiveTargetSymbol}'; inserting at file level (L{anchorSpan.StartPos.Line + 1}).");
                     scopeRange = null;
                     symbolKind = null;
@@ -324,7 +346,8 @@ public static class AnchorMatcher
 
         // Without a target the search above already covered the whole file (no scope), and a missing anchor with a target
         // was refused above: from here on there is a target, or no scope at all.
-        string where = hasTarget ? effectiveTargetSymbol! : fileName;
+        // After a file-wide fallback the matches are the file's, so the refusal names the file, not the symbol.
+        string where = hasTarget && !searchedFileWide ? effectiveTargetSymbol! : fileName;
         if (anchorSpan == null)
         {
             if (strict)
@@ -345,18 +368,15 @@ public static class AnchorMatcher
             };
         }
 
-        // INVARIANT: an anchor that matches more than one place is refused by Arm & Locate as by direct apply. Arm & Locate
-        // used to take the first match with a warning, which was easy to miss (2026-12-19).
+        // INVARIANT: an anchor that matches more than one place is refused by direct apply, which writes without anyone looking.
+        // Arm & Locate selects the first and names the others: the developer decides (the user, 2026-12-22).
         int matchCount = anchorSpan.MatchCount ?? 1;
-        if (matchCount > 1)
+        if (matchCount > 1 && strict)
         {
-            throw Refuse(NormalizedTextScanner.AmbiguousAnchorMessage(document, anchor!, matchCount, where, searchOptions, searchFrom, searchTo));
+            throw Refuse(NormalizedTextScanner.AmbiguousAnchorMessage(document, anchor!, matchCount, where, searchFrom, searchTo));
         }
-
-        if (!strict && anchorSpan.IsPartialFallback == true)
-        {
-            warnings.Add($"Contrepoint: Anchor matched partially at Line {anchorSpan.StartPos.Line + 1}. Please verify selection before pasting.");
-        }
+        others = OtherPlaces.Join(NormalizedTextScanner.OtherMatches(document, anchor!, matchCount, searchFrom, searchTo), others);
+        WarnOfOthers(anchorSpan.StartPos.Line);
 
         var fullContainerRange = scopeRange != null
             ? new Range(
@@ -369,7 +389,7 @@ public static class AnchorMatcher
             Range = new Range(anchorSpan.StartPos, anchorSpan.EndPos),
             Source = resolutionSource != ResolutionSource.None ? resolutionSource : ResolutionSource.Ast,
             IsDegradedSignatureOnly = false,
-            Reason = anchorSpan.IsPartialFallback == true ? "Anchor matched via partial line fallback." : "Anchor matched successfully.",
+            Reason = "Anchor matched successfully.",
             SymbolContainerRange = fullContainerRange,
             SymbolKind = symbolKind,
             DocumentSymbol = documentSymbol,
@@ -379,15 +399,24 @@ public static class AnchorMatcher
     }
 
     /// <summary>
-    /// The anchor's one exact match in the file (every line, whitespace-normalized; no token or partial fallback), when it
+    /// The anchor's one exact match in the file (every line, whitespace-normalized; no token fallback), when it
     /// overlaps lines startLine-endLine; null when there is none, several, or it lies elsewhere.
     /// </summary>
     private static MatchSpan? ExactAnchorOverlapping(TextSnapshot document, string anchor, int startLine, int endLine)
     {
-        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1, new AnchorSearchOptions(Strict: true, ExactOnly: true));
+        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1, exactOnly: true);
         if (span == null || (span.MatchCount ?? 1) != 1) return null;
         if (span.StartPos.Line > endLine || span.EndPos.Line < startLine) return null;
-        return new MatchSpan(span.StartPos, span.EndPos, false, 1);
+        return new MatchSpan(span.StartPos, span.EndPos, 1);
+    }
+
+    /// <summary>True when <paramref name="found"/> is not the anchor's first line, punctuation aside, and the file has the whole anchor elsewhere exactly once.</summary>
+    private static bool ResemblesOnly(TextSnapshot document, string anchor, MatchSpan found, int startLine, int endLine)
+    {
+        if (FindNormalizedAnchorRange(document, anchor, startLine, endLine, exactOnly: true) != null) return false;
+        string first = NormalizeSignatureTokens(anchor.Split('\n')[0]);
+        if (first == NormalizeSignatureTokens(document.LineAt(found.StartPos.Line).Text)) return false;
+        return FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1, exactOnly: true) is { } whole && (whole.MatchCount ?? 1) == 1;
     }
 
     private static bool IsTypeSymbol(SymbolKind? kind) => kind != null && SymbolMatching.IsTypeSymbolKind(kind.Value);
@@ -427,7 +456,7 @@ public static class AnchorMatcher
     /// </summary>
     private static SymbolNode? FindDeclarationAtAnchor(TextSnapshot document, string anchor, IReadOnlyList<SymbolNode> symbols)
     {
-        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1, new AnchorSearchOptions(Strict: true));
+        var span = FindNormalizedAnchorRange(document, anchor, 0, document.LineCount - 1);
         if (span == null || (span.MatchCount ?? 1) > 1) return null;
 
         int line = span.StartPos.Line;
@@ -472,6 +501,6 @@ public static class AnchorMatcher
         int from = Math.Min(Math.Max(0, typeRange.End.Character - 1), text.Length - 1);
         int column = from < 0 ? -1 : text.LastIndexOf('}', from);
         if (column < 0) return null;
-        return new MatchSpan(new Position(line, column), new Position(line, column + 1), null, 1);
+        return new MatchSpan(new Position(line, column), new Position(line, column + 1), 1);
     }
 }

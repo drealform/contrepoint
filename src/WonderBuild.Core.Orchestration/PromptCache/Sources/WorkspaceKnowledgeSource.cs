@@ -22,6 +22,20 @@ public sealed class WorkspaceKnowledgeSource : IContextSource
 
     public void NotifyChanged() => Changed?.Invoke();
 
+    /// <summary>The knowledge files as the prompt shows them; empty without an editor, or when they cannot be read (logged).</summary>
+    public static async Task<string> ReadOrEmptyAsync(IEditorPeripheral? peripheral, CancellationToken ct = default)
+    {
+        try
+        {
+            return (await new WorkspaceKnowledgeSource(peripheral).CaptureAsync(ct)).Content;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Serilog.Log.Warning(ex, "[PromptCache] Failed to capture workspace knowledge.");
+            return string.Empty;
+        }
+    }
+
     public async Task<ContextSourceSnapshot> CaptureAsync(CancellationToken ct = default)
     {
         if (_peripheral == null || !_peripheral.IsConnected)

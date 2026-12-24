@@ -12,14 +12,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddLiteDbSessionRepository(this IServiceCollection services)
     {
         services.AddSingleton<ISessionRepository>(sp =>
-        {
-            var settingsMgr = sp.GetRequiredService<UserSettingsManager>();
-            var settings = settingsMgr.Current;
-            var dbPath = !string.IsNullOrWhiteSpace(settings.HistoryDatabasePath)
-                ? settings.HistoryDatabasePath
-                : Path.Combine(settingsMgr.AppFolder, "history.db");
-            return LiteDbSessionRepository.OpenOrCreate(dbPath);
-        });
+            LiteDbSessionRepository.OpenOrCreate(sp.GetRequiredService<UserSettingsManager>().HistoryDatabaseFile));
         services.AddSingleton<IWorkspaceExclusionRepository>(sp => sp.GetRequiredService<ISessionRepository>());
         services.AddSingleton<IPlanRepository>(sp => sp.GetRequiredService<ISessionRepository>());
         // The architecture repository shares the session database (same LiteDatabase and lock); when the database could

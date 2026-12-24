@@ -244,7 +244,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_RefusesAnotherWorkspaceOnReconnect_AndConnectsAfterTheSwitch()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();
@@ -278,7 +278,7 @@ public sealed class HostAttachTests
     /// <summary>Up to a refused FolderB window, asked about once: the Brain stays on FolderA.</summary>
     private static async Task<(HandsBridgeClient Peripheral, PeripheralSyncCoordinator Sync, List<HostCandidate> Requests, string Pipe)> RefusedFolderBAsync()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();
@@ -342,7 +342,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_ALostEditor_IsReported_AndNoWindowIsLinkedWithoutAYes()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();
@@ -400,8 +400,8 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_AnEditorAskedToOpenAFolder_DropsWithoutALostConnection_AndIsLinkedOnIt()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
-        string pipeB = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
+        string pipeB = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         int lost = 0;
@@ -428,7 +428,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_AnEditorAskedToOpenAFolder_ThatDoesNotComeBackInTime_IsLost()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -454,7 +454,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_AnEditorThatLeaves_IsNotLost_TheSameFolderReconnectsSilently_AndAnotherOneIsAsked()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         int lost = 0;
@@ -476,7 +476,7 @@ public sealed class HostAttachTests
         Assert.Equal(KeyA, sync.WorkspaceKey);
 
         // The same folder opens again (a new session's pipe): connected without a question.
-        string pipeA2 = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipeA2 = TestPipeNames.New();
         var closeA2 = new TaskCompletionSource();
         var handsA2 = await ListenAsync(pipeA2, RootA, closeA2.Task, detachOnClose: true);
         await coordinator.HandleAsync(new HostCandidate(pipeA2, RootA, "FolderA", HostAttachReason.Startup));
@@ -488,7 +488,7 @@ public sealed class HostAttachTests
         closeA2.SetResult();
         await handsA2.WaitAsync(TimeSpan.FromSeconds(5));
         await WaitUntilAsync(() => !sync.IsConnected && sync.HasEditorLeft);
-        string pipeB = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipeB = TestPipeNames.New();
         await ListenAsync(pipeB, RootB);
         await coordinator.HandleAsync(new HostCandidate(pipeB, RootB, "FolderB", HostAttachReason.Startup));
         Assert.Equal(new[] { HostAttachPolicy.QuestionTitle }, dialog.Titles);
@@ -502,7 +502,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_ASwitchToAnEditorThatLeavesRightAway_IsNotLost()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         int lost = 0;
@@ -572,7 +572,7 @@ public sealed class HostAttachTests
     [Fact]
     public async Task PeripheralSync_AfterALostConnection_AnEditorThatCannotSayItsFolder_IsNotLinked()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
         await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
         var requests = new List<HostCandidate>();

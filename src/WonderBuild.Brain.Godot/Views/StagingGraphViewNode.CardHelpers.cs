@@ -158,6 +158,38 @@ public partial class StagingGraphViewNode
         return label;
     }
 
+    /// <summary>
+    /// A row of chips and short texts that wraps whole items onto the next line. Its texts never wrap inside the row: a
+    /// wrapping label takes whatever width is left on a line (one letter per line at worst), and the line then grows to
+    /// its height. Items go in with <see cref="AddToChipRow{T}"/>, which keeps each at its own height.
+    /// </summary>
+    private static HFlowContainer CreateChipRow(int hSeparation, int vSeparation)
+    {
+        var row = new HFlowContainer { MouseFilter = MouseFilterEnum.Pass };
+        row.AddThemeConstantOverride("h_separation", hSeparation);
+        row.AddThemeConstantOverride("v_separation", vSeparation);
+        return row;
+    }
+
+    /// <summary>Adds an item to a chip row at its own height, centred on its line, instead of stretched to the line's tallest item.</summary>
+    private static T AddToChipRow<T>(HFlowContainer row, T item) where T : Control
+    {
+        item.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(item);
+        return item;
+    }
+
+    /// <summary>A short text for a chip row: one line, never wrapped (longer text goes in as several short items).</summary>
+    private static Label CreateChipRowLabel(string text, Color color, int fontSize, Font? font = null)
+    {
+        var label = StagingGraphStyleKit.CreateLabel(text, color, fontSize, font);
+        label.AutowrapMode = TextServer.AutowrapMode.Off;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.EnableTextContextMenu();
+        label.MouseFilter = MouseFilterEnum.Pass;
+        return label;
+    }
+
     private static Label CreateWrappedLabel(string text, Color color, int fontSize, Font? font = null)
     {
         var label = StagingGraphStyleKit.CreateLabel(text, color, fontSize, font);

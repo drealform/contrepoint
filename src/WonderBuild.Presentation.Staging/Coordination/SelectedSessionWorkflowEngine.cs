@@ -33,6 +33,8 @@ public sealed class SelectedSessionWorkflowEngine : IMutationWorkflowEngine, IDi
     public Task<bool> DirectApplyAsync(ScopedMutationId id, CancellationToken ct = default) => _engine.DirectApplyAsync(id, ct);
     public string? LocateFailureReason(ScopedMutationId id) => _engine.LocateFailureReason(id);
     public bool IsArming => _engine.IsArming;
+    public bool IsApplying => _engine.IsApplying;
+    public void ForgetApplies() => _engine.ForgetApplies();
     public Task<bool> DisarmAsync(CancellationToken ct = default) => _engine.DisarmAsync(ct);
     public Task<bool> DisarmAsync(string? reason, CancellationToken ct = default) => _engine.DisarmAsync(reason, ct);
     public void DisarmImmediately(string? reason = null) => _engine.DisarmImmediately(reason);

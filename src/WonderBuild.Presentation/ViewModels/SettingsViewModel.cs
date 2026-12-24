@@ -30,6 +30,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public AgentProfilesSettingsSectionViewModel ProfilesSection { get; }
     public GeneralSettingsSectionViewModel GeneralSection { get; }
     public PipelineSettingsSectionViewModel PipelineSection { get; }
+
+    /// <summary>The History backups group on the General tab; null where it is not registered (tests that build sections by hand).</summary>
+    public HistorySettingsSectionViewModel? HistorySection { get; }
     public PromptsSettingsSectionViewModel PromptsSection { get; }
     public AudioSettingsSectionViewModel AudioSection { get; }
     public AppearanceSettingsSectionViewModel AppearanceSection { get; }
@@ -58,6 +61,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ?? new AgentProfilesSettingsSectionViewModel(_settingsManager);
         GeneralSection = _sections.OfType<GeneralSettingsSectionViewModel>().FirstOrDefault()
             ?? new GeneralSettingsSectionViewModel();
+        HistorySection = _sections.OfType<HistorySettingsSectionViewModel>().FirstOrDefault();
         PipelineSection = _sections.OfType<PipelineSettingsSectionViewModel>().FirstOrDefault()
             ?? new PipelineSettingsSectionViewModel();
         PromptsSection = _sections.OfType<PromptsSettingsSectionViewModel>().FirstOrDefault()
@@ -106,6 +110,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         });
 
         SaveError = string.Empty;
+        var notSaved = new List<string>();
         foreach (var section in _sections)
         {
             try
@@ -116,9 +121,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
             {
                 // The other settings are saved; the window stays open so the key can be fixed or cleared.
                 Serilog.Log.Warning(ex, "[Settings] An API key could not be saved.");
-                SaveError = $"Settings saved, but an API key was not: {ex.Message}";
+                notSaved.Add($"an API key was not: {ex.Message}");
+            }
+            catch (SettingsSaveException ex)
+            {
+                notSaved.Add(ex.Message);
             }
         }
+        if (notSaved.Count > 0) SaveError = $"Settings saved, but {string.Join("; ", notSaved)}";
 
         await _llmFactory.InitializeFromSettingsAsync();
         Narrator.Instance.UpdateFromSettings();
@@ -127,7 +137,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         RequestClose?.Invoke(true);
     }
 
-    /// <summary>Why the last Save could not store an API key; shown next to the Save button.</summary>
+    /// <summary>What the last Save could not store (an API key, exclusions and scopes) and why; shown next to the Save button.</summary>
     [GenProp]
     [AlsoNotify(nameof(HasSaveError))]
     private string _saveError = string.Empty;

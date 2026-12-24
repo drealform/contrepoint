@@ -51,6 +51,13 @@ public sealed partial class AboutSettingsSectionViewModel : ViewModelBase, ISett
     /// <summary>The licence and its Required Notice, which every copy must carry; both shells show this text.</summary>
     public string LicenceText => $"Licensed under the PolyForm Shield License 1.0.0 ({LicenceUrl}). {RequiredNotice}";
 
+    /// <summary>What's new in this version, from the shipped CHANGELOG.md; null when it cannot be read.</summary>
+    private readonly Lazy<WhatsNew?> _whatsNew = new(() => WhatsNew.Load(AppDocuments.ChangelogPath, BuildInfo.GetVersion()));
+
+    public bool HasWhatsNew => _whatsNew.Value != null;
+    public string WhatsNewTitle => $"What's new in {_whatsNew.Value?.Version}";
+    public string WhatsNewText => _whatsNew.Value?.Text ?? "";
+
     public ObservableCollection<ThirdPartyLibraryInfo> Libraries { get; }
 
     public AboutSettingsSectionViewModel(IExternalBrowserService? browserService = null)
@@ -78,6 +85,9 @@ public sealed partial class AboutSettingsSectionViewModel : ViewModelBase, ISett
 
     [GenCommand(Name = "OpenReferenceCommand")]
     public void OpenReference() => OpenDocument(AppDocuments.ReferencePath);
+
+    [GenCommand(Name = "OpenChangelogCommand")]
+    public void OpenChangelog() => OpenDocument(AppDocuments.ChangelogPath);
 
     /// <summary>Opens a shipped document; when it cannot be opened (no app for .md), shows its folder instead.</summary>
     private void OpenDocument(string path)
@@ -131,6 +141,6 @@ public sealed partial class AboutSettingsSectionViewModel : ViewModelBase, ISett
         new("Riok.Mapperly", "4.3.1", "Apache-2.0", "Compile-time source generator for zero-allocation object-to-object mapping.", "https://mapperly.riok.app/"),
         new("Whisper.net", "1.9.1", "MIT", "On-device prompt dictation for WPF and Godot, running whisper.cpp (MIT, the ggml authors) as its native speech-recognition library.", "https://github.com/sandrohanea/whisper.net"),
         new("Whisper Base model (OpenAI)", "base (ggml)", "MIT", "Speech-recognition model for dictation, downloaded on first use in whisper.cpp's ggml format.", "https://github.com/openai/whisper"),
-        new("NAudio", "2.2.1", "MIT", "Audio library for .NET: microphone capture (WASAPI) for prompt dictation.", "https://github.com/naudio/NAudio")
+        new("NAudio", "2.2.1", "MIT", "Audio library for .NET: microphone capture (WASAPI) for prompt dictation, and the cross-platform app's sounds on Windows.", "https://github.com/naudio/NAudio")
     ];
 }

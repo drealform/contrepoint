@@ -97,7 +97,7 @@
 
                     <!-- Content Viewport -->
                     <Border Grid.Column="1" Background="{DynamicResource CanvasBackgroundBrush}">
-                        <ContentPresenter ContentSource="SelectedContent"/>
+                        <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
                     </Border>
                 </Grid>
             </ControlTemplate>
@@ -117,8 +117,8 @@
             
             <!-- ================= LOGICAL BLOCK: TAB 1: GENERAL & UI (DYNAMIC REFLECTION) ================= -->
             <TabItem AutomationProperties.AutomationId="Settings.GeneralTab" Header="General" Tag="{x:Static helpers:SettingsTabIconGeometry.General}" Style="{StaticResource ModernLeftVerticalTabItemStyle}">
-                <settingsViews:DynamicSettingsSectionView DataContext="{Binding GeneralSection}"
-                                                          Footer="{Binding GlobalFontSizeSetting}"/>
+                <!-- Footer: the font size and the History backups group, set in code-behind -->
+                <settingsViews:DynamicSettingsSectionView x:Name="GeneralSectionView" DataContext="{Binding GeneralSection}"/>
             </TabItem>
 
             <!-- ================= LOGICAL BLOCK: TAB 2: MODELS & PROFILES ================= -->
@@ -212,6 +212,77 @@
                                           SelectedItem="{Binding SelectedWorkspace, Mode=TwoWay}"
                                           DisplayMemberPath="DisplayName"/>
                             </Grid>
+                        </Border>
+
+                        <!-- Core Knowledge Files Card -->
+                        <Border Background="{DynamicResource PanelBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderMutedBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="14"
+                                Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Core Knowledge Files"
+                                           Foreground="{DynamicResource CodeFunctionBrush}"
+                                           FontWeight="Bold" FontSize="{DynamicResource AppFontSize.13}" Margin="0,0,0,2"/>
+                                <TextBlock Text="Sent in full with every request, so keep them short. For a document only some requests need, list it in CONTREPOINT.md with when to use it."
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                <ItemsControl AutomationProperties.AutomationId="Settings.KnowledgeFiles" ItemsSource="{Binding KnowledgeFiles}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,2" MinHeight="26">
+                                                <Button DockPanel.Dock="Right" Content="Remove"
+                                                        AutomationProperties.Name="{Binding Path, StringFormat='Remove {0}'}"
+                                                        Command="{Binding RemoveCommand}"
+                                                        Visibility="{Binding CanRemove, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                        Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                        Padding="10,3" Margin="12,0,0,0" FontSize="{DynamicResource AppFontSize.11}"/>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                           FontSize="{DynamicResource AppFontSize.11}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource AccentDangerBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                           FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.12}"
+                                                           Foreground="{DynamicResource TextBrightBrush}"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock AutomationProperties.AutomationId="Settings.KnowledgeTotal" Text="{Binding KnowledgeTotalText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           FontSize="{DynamicResource AppFontSize.11}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox AutomationProperties.AutomationId="Settings.KnowledgeInput" Grid.Column="0"
+                                             AutomationProperties.Name="Path of a core knowledge file, relative to the workspace"
+                                             ToolTip="A path relative to the workspace, such as docs/style.md"
+                                             Text="{Binding NewKnowledgeFileText, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <Button AutomationProperties.AutomationId="Settings.AddKnowledgeFile" Grid.Column="1"
+                                            Content="Add File" Command="{Binding AddKnowledgeFileCommand}"
+                                            Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                                    <Button AutomationProperties.AutomationId="Settings.BrowseKnowledgeFile" Grid.Column="2"
+                                            Content="Browse..." Command="{Binding PickKnowledgeFileCommand}"
+                                            Style="{DynamicResource SecondaryDarkButtonStyle}" Padding="12,5"/>
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <!-- Large AST Warning Threshold Card -->
@@ -532,6 +603,12 @@
                 <settingsViews:LicenseSettingsView DataContext="{Binding LicenseSection}"/>
             </TabItem>
 
+            <!-- ================= LOGICAL BLOCK: WHAT'S NEW IN THIS VERSION: hidden when the changelog cannot be read ================= -->
+            <TabItem AutomationProperties.AutomationId="Settings.WhatsNewTab" Header="What's new" Tag="{x:Static helpers:SettingsTabIconGeometry.WhatsNew}" Style="{StaticResource ModernLeftVerticalTabItemStyle}"
+                     Visibility="{Binding AboutSection.HasWhatsNew, Mode=OneTime, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <settingsViews:WhatsNewSettingsView DataContext="{Binding AboutSection}"/>
+            </TabItem>
+
             <!-- ========================================== -->
             <!-- TAB 5: ABOUT & THIRD-PARTY LIBRARIES       -->
             <!-- ========================================== -->
@@ -550,6 +627,7 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button AutomationProperties.AutomationId="Settings.Save" Content="Save Settings"
                         Command="{Binding SaveCommand}" 
+                        Click="OnSaveClick"
                         IsDefault="True" 
                         Style="{DynamicResource PrimaryDarkButtonStyle}"
                         MinWidth="110"
@@ -588,7 +666,7 @@
                     </Button.Template>
                 </Button>
             </StackPanel>
-            <!-- Why Save could not keep an API key (SettingsViewModel.SaveError); the window stays open -->
+            <!-- What Save could not store (an API key, exclusions and scopes: SettingsViewModel.SaveError); the window stays open -->
             <TextBlock AutomationProperties.AutomationId="Settings.SaveError"
                        Text="{Binding SaveError}"
                        Visibility="{Binding HasSaveError, Converter={StaticResource BooleanToVisibilityConverter}}"

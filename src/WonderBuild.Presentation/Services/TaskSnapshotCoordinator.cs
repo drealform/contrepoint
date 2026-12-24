@@ -534,7 +534,7 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
             {
                 _dispatcher.Invoke(() =>
                 {
-                    _staging.Clear();
+                    _staging.ClearAndReleaseRun();
                     _diagnostics.SetLog(string.Empty);
                     ShowCompositions(null);
                     _diagnostics.UpdateRawPlan(string.Empty);
@@ -803,7 +803,7 @@ public sealed partial class TaskSnapshotCoordinator : ViewModelBase, IStagedRunS
         ShowRun(null, null);
         // On the UI thread, like every other clear here: the caller runs this on a worker (Delete All Tasks), and the
         // staging area's change events reach views bound to it.
-        _dispatcher.Invoke(_staging.Clear);
+        _dispatcher.Invoke(_staging.ClearAndReleaseRun);
         AnnounceIfChanged(previousRun);
         _dispatcher.Invoke(() =>
         {

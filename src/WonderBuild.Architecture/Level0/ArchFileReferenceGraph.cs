@@ -10,8 +10,8 @@ namespace WonderBuild.Architecture.Level0;
 
 /// <summary>
 /// Which files of one project reference which (0 tok): a file references another when its outline names a top-level
-/// type only that file declares, or its markup loads the one file of that name (a scene, script or resource by path). The Files view's edges (<see cref="DeterministicLevel0Builder.BuildStructuralView"/>),
-/// the room signals (<see cref="ArchRoomSignals"/>) and the reference-ranked outline read it.
+/// type only that file declares, or its markup loads the one file of that name (a scene, script or resource by path). The Files view's edges (<see cref="DeterministicLevel0Builder.BuildStructuralView"/>) and
+/// the room signals (<see cref="ArchRoomSignals"/>) read it.
 /// </summary>
 public sealed class ArchFileReferenceGraph
 {

@@ -8,7 +8,7 @@ import {
     releasePageUrl, selectFile, verifiedLogLines, verifiedMessage
 } from './appRelease';
 import {
-    fetchText, findInstalledProgram, installRelease, markProgramUsed, markUsed, previousInstalledVersion, removeOldVersions, sharedRoot
+    fetchText, findInstalledProgram, installRelease, otherEditorRoots, previousInstalledVersion, removeOldVersions, sharedRoot
 } from './appInstall';
 
 /**
@@ -60,9 +60,8 @@ function appRoots(context: vscode.ExtensionContext, shared: string = sharedRoot(
 
 /**
  * The program of a build downloaded earlier (by any editor) for this extension version, or null. Never asks or
- * downloads; a copy in the extension's own storage is moved into the shared folder, and the version folder it starts
- * from is marked as used. The small WPF build counts only while the .NET Desktop Runtime is installed; without it the
- * download offer gets the standalone one.
+ * downloads; a copy in the extension's own storage is moved into the shared folder. The small WPF build counts only
+ * while the .NET Desktop Runtime is installed; without it the download offer gets the standalone one.
  */
 export function downloadedProgram(
     context: vscode.ExtensionContext,
@@ -72,17 +71,9 @@ export function downloadedProgram(
     shared: string = sharedRoot()
 ): string | null {
     if (!platform) return null;
-    const runtime = host === 'wpf' && platform === 'win-x64' && desktopRuntime();
+    const runtime = host !== 'godot' && platform === 'win-x64' && desktopRuntime();
     return findInstalledProgram(appRoots(context, shared), extensionVersion(context), installedFolders(host, platform, runtime),
         (folder) => findProgram(folder, host, platform));
-}
-
-/**
- * Right before the app starts, however it was found (a path in the settings too): when it is a downloaded one, its
- * version is marked as used, so no editor's clean-up removes it.
- */
-export function markStartedProgramUsed(context: vscode.ExtensionContext, program: string, shared: string = sharedRoot()): boolean {
-    return markProgramUsed(program, appRoots(context, shared));
 }
 
 /**
@@ -137,7 +128,7 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
     const selected = selectFile(manifest, host, platform, platform === 'win-x64' && hasDesktopRuntime());
     const file = selected ? { ...selected, url: fileUrl(releaseBaseUrl(), version, selected.name) } : null;
     if (!file) {
-        vscode.window.showWarningMessage(`The Contrepoint release ${version} has no ${host === 'wpf' ? 'Windows (WPF)' : 'cross-platform (Godot)'} app for this system.`);
+        vscode.window.showWarningMessage(`The Contrepoint release ${version} has no ${selectsWpf(host, platform) ? 'Windows (WPF)' : 'cross-platform (Godot)'} app for this system.`);
         return null;
     }
 
@@ -188,8 +179,8 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
             }
         );
         await context.globalState.update(choiceKey, 'download');
-        markUsed(path.join(sharedRoot(), 'app', version));
-        const removed = removeOldVersions(appRoots(context), version);
+        // Every editor's old folder too: an editor that never installs again would keep its copies forever.
+        const removed = removeOldVersions([...appRoots(context), ...otherEditorRoots(sharedRoot())], version);
         if (removed.length > 0) log(`Removed downloaded app versions: ${removed.join(', ')}`);
         if (verified) {
             for (const line of verifiedLogLines(offered)) log(line);
@@ -205,6 +196,11 @@ async function offer(context: vscode.ExtensionContext, host: AppHost, log: (msg:
         const pick = await vscode.window.showErrorMessage(`The Contrepoint app was not installed: ${err?.message}.`, USE_OWN);
         return pick === USE_OWN ? await useOwnApp(context, host, platform, choiceKey, log) : null;
     }
+}
+
+/** Whether this host's download is the Windows app: the terminal comes with it on Windows, elsewhere with the Godot app. */
+function selectsWpf(host: AppHost, platform: AppPlatform): boolean {
+    return host === 'wpf' || (host === 'terminal' && platform === 'win-x64');
 }
 
 /** A file picker for an app the user built or downloaded; sets the matching path setting and keeps the choice. */
@@ -233,7 +229,7 @@ async function useOwnApp(
         return null;
     }
 
-    const setting = host === 'wpf' ? 'appExecutablePath' : 'godotAppExecutablePath';
+    const setting = selectsWpf(host, platform) ? 'appExecutablePath' : 'godotAppExecutablePath';
     await vscode.workspace.getConfiguration('wb').update(setting, program, vscode.ConfigurationTarget.Global);
     await context.globalState.update(choiceKey, 'own');
     log(`Using the user's own app (wb.${setting}): ${program}`);

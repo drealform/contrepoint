@@ -83,10 +83,10 @@ public sealed class QuickAskContextBuilder
     /// Every source, in the order the window shows them, with whether it can be sent for <paramref name="subject"/>.
     /// <see cref="QuickAskSource.FoundFiles"/> is listed only for a window opened on nothing; it is built on Send
     /// (<see cref="FindFilesAsync"/>), not by <see cref="BuildAsync"/>. <see cref="QuickAskSource.ContinueChat"/> is
-    /// always listed, available when the thread holds a chat (<paramref name="threadChat"/>) or the staged change set
-    /// kept one for the subject (<see cref="ChatFor"/>), and <paramref name="profile"/> (Quick Ask's) can continue it.
+    /// always listed, available when there is a chat to continue (<paramref name="chat"/>: the window knows which) and
+    /// <paramref name="profile"/> (Quick Ask's) can continue it.
     /// </summary>
-    public IReadOnlyList<QuickAskSourceState> Describe(QuickAskSubject subject, ModelProviderConfig? profile = null, KeptChatHandle? threadChat = null)
+    public IReadOnlyList<QuickAskSourceState> Describe(QuickAskSubject subject, ModelProviderConfig? profile = null, KeptChatHandle? chat = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var plan = _staging.CurrentChangeSet;
@@ -118,12 +118,15 @@ public sealed class QuickAskContextBuilder
         {
             states.Add(State(QuickAskSource.FoundFiles, editor ? null : NoEditor) with { IsTickedByDefault = false });
         }
-        states.Add(State(QuickAskSource.ContinueChat, ContinueChatUnavailableReason(threadChat ?? ChatFor(subject), profile)));
+        states.Add(State(QuickAskSource.ContinueChat, ContinueChatUnavailableReason(chat, profile)));
         return states;
 
         static QuickAskSourceState State(QuickAskSource source, string? whyNot) =>
             new(source, TitleOf(source), whyNot == null, whyNot, DescriptionOf(source));
     }
+
+    /// <summary>The run whose task is shown now; null when there is none.</summary>
+    public Guid? ShownRunId => _staging.SelectedRunId;
 
     /// <summary>
     /// The staged change set's kept chat for <paramref name="subject"/> (AC-3): on a change, that change's Phase 2 chat,

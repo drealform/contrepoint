@@ -91,6 +91,10 @@ public partial class SettingsModalViewNode : Control
     [Export] private LinkButton _aboutManifestoLink = null!;
     [Export] private LinkButton _aboutManualLink = null!;
     [Export] private LinkButton _aboutReferenceLink = null!;
+    [Export] private Control _whatsNewPage = null!;
+    [Export] private Label _whatsNewTitle = null!;
+    [Export] private Label _whatsNewText = null!;
+    [Export] private LinkButton _changelogLink = null!;
 
     // Workspace AST Exclusions controls
     [Export] private OptionButton _workspaceDropdown = null!;
@@ -248,6 +252,10 @@ public partial class SettingsModalViewNode : Control
         ArgumentNullException.ThrowIfNull(_aboutManifestoLink);
         ArgumentNullException.ThrowIfNull(_aboutManualLink);
         ArgumentNullException.ThrowIfNull(_aboutReferenceLink);
+        ArgumentNullException.ThrowIfNull(_whatsNewPage);
+        ArgumentNullException.ThrowIfNull(_whatsNewTitle);
+        ArgumentNullException.ThrowIfNull(_whatsNewText);
+        ArgumentNullException.ThrowIfNull(_changelogLink);
         ArgumentNullException.ThrowIfNull(_workspaceDropdown);
         ArgumentNullException.ThrowIfNull(_workspacePathLabel);
         ArgumentNullException.ThrowIfNull(_astTokenEstimateLabel);

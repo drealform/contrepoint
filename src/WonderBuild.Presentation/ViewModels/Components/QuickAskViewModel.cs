@@ -148,6 +148,10 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     // never written to the change set; forgotten with the thread.
     private KeptChatHandle? _threadChat;
 
+    // The task the window was opened for, and that task's chat for the subject as last seen while it was shown.
+    private Guid? _openedForRun;
+    private KeptChatHandle? _taskChat;
+
     // The other sources' ticks from before continuing the chat was ticked, restored when it is unticked.
     private readonly Dictionary<QuickAskSource, bool> _ticksBeforeChat = new();
     private bool _syncingExclusion;
@@ -259,12 +263,14 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Shows the window's content for <paramref name="subject"/>: every source that can be sent, ticked, with its size.
-    /// Another subject starts a new thread; the same one keeps it.
+    /// Another subject starts a new thread, and so does a change or change set of another task (ids recur across tasks);
+    /// the same one keeps it.
     /// </summary>
     public async Task OpenAsync(QuickAskSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
-        if (!Equals(subject, Subject))
+        bool otherTask = _context.ShownRunId != _openedForRun;
+        if (!Equals(subject, Subject) || (otherTask && (subject.IsChangeSet || subject.Change != null)))
         {
             Stop();
             Thread.Clear();
@@ -272,6 +278,8 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
             _threadChat = null;
             Subject = subject;
         }
+        _openedForRun = _context.ShownRunId;
+        _taskChat = _context.ChatFor(subject);
 
         if (_followsPromptBar || string.IsNullOrEmpty(Model.SelectedProfileName))
         {
@@ -313,7 +321,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         _syncingExclusion = true;
         try
         {
-            foreach (var state in _context.Describe(subject, Model.Profile, _threadChat))
+            foreach (var state in _context.Describe(subject, Model.Profile, ChatToContinue()))
             {
                 if (state.Source == QuickAskSource.FoundFiles && !OffersFoundFiles) continue;
                 var choice = NewChoice(state);
@@ -380,7 +388,7 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         int index = IndexOfSource(QuickAskSource.ContinueChat);
         if (index < 0) return;
         var row = Sources[index];
-        var state = _context.Describe(Subject, Model.Profile, _threadChat).Single(s => s.Source == QuickAskSource.ContinueChat);
+        var state = _context.Describe(Subject, Model.Profile, ChatToContinue()).Single(s => s.Source == QuickAskSource.ContinueChat);
         if (row.IsAvailable == state.IsAvailable && string.Equals(row.UnavailableReason, state.UnavailableReason, StringComparison.Ordinal)) return;
 
         bool wasChosen = row.IsChosen;
@@ -621,13 +629,24 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// The question alone goes into the thread's chat, else the task's (<see cref="QuickAskContextBuilder.ChatFor"/>):
+    /// The thread's chat, else the one of the task the window was opened for. INVARIANT: never the chat of a task that
+    /// is only shown now: the window stays open while other tasks are shown, and the question would land in theirs.
+    /// </summary>
+    private KeptChatHandle? ChatToContinue()
+    {
+        // While its task is shown, a chat it kept since is seen too.
+        if (_context.ShownRunId == _openedForRun) _taskChat = _context.ChatFor(Subject) ?? _taskChat;
+        return _threadChat ?? _taskChat;
+    }
+
+    /// <summary>
+    /// The question alone goes into the thread's chat, else the task's (<see cref="ChatToContinue"/>):
     /// one user message, no context blocks and no earlier turns (the chat holds them). The answer's chat is kept for the
     /// next question. A chat that cannot be continued, or a failed call, fails the turn with the reason.
     /// </summary>
     private async Task ContinueChatAsync(QuickAskTurn turn, ModelProviderConfig profile, string? effort, string question, CancellationTokenSource asking)
     {
-        var chat = _threadChat ?? _context.ChatFor(Subject);
+        var chat = ChatToContinue();
         if (QuickAskContextBuilder.ContinueChatUnavailableReason(chat, profile) is { } reason)
         {
             _dispatcher.Invoke(() => turn.Error = reason);
@@ -686,6 +705,8 @@ public sealed partial class QuickAskViewModel : ViewModelBase, IDisposable
         Clear();
         Question = string.Empty;
         Subject = QuickAskSubject.Nothing;
+        _openedForRun = null;
+        _taskChat = null;
         SubjectText = "Quick Ask";
         SubjectDetail = null;
         _followsPromptBar = true;

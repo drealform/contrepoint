@@ -65,15 +65,8 @@ public static class ServiceCollectionExtensions
         });
 
         // History Storage & Session Coordinator (LiteDb is primary; ephemeral is fallback)
-        services.TryAddSingleton<ISessionRepository>(sp =>
-        {
-            var settingsMgr = sp.GetRequiredService<UserSettingsManager>();
-            var settings = settingsMgr.Current;
-            var dbPath = !string.IsNullOrWhiteSpace(settings.HistoryDatabasePath)
-                ? settings.HistoryDatabasePath
-                : Path.Combine(settingsMgr.AppFolder, "history.db");
-            return new EphemeralInMemorySessionRepository("Default in-memory fallback");
-        });
+        services.TryAddSingleton<ISessionRepository>(_ => new EphemeralInMemorySessionRepository("Default in-memory fallback"));
+        services.TryAddSingleton(sp => new HistoryBackups(sp.GetRequiredService<UserSettingsManager>().HistoryDatabaseFile));
         services.TryAddSingleton<IPlanRepository>(sp => sp.GetRequiredService<ISessionRepository>());
         services.TryAddSingleton<IWorkspaceCommitRepository>(sp => sp.GetRequiredService<ISessionRepository>());
         services.TryAddSingleton<IWorkspaceArchitectureRepository>(_ => new InMemoryWorkspaceArchitectureRepository());
@@ -214,6 +207,7 @@ public static class ServiceCollectionExtensions
 
         // 6. Settings Sections Registration
         services.AddSingleton<ISettingsSectionViewModel, GeneralSettingsSectionViewModel>();
+        services.AddSingleton<ISettingsSectionViewModel, HistorySettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, PipelineSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, PromptsSettingsSectionViewModel>();
         services.AddSingleton<ISettingsSectionViewModel, AudioSettingsSectionViewModel>();

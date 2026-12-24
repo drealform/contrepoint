@@ -159,8 +159,10 @@ public sealed class DiscoveryUsageGapTests
             LimitFileInventoryToScope: true,
             EnableArchitectureDag: false);
 
+        // Names no symbol of the map, so nothing is looked up early (EarlyUsageLookupTests) and every lookup counted is the
+        // one discovery's answer asked for.
         var run = new PipelineRun(
-            new LedgerSnapshot("sys", "knowledge"), new RunSegment(string.Empty), "Rename Charge to Bill",
+            new LedgerSnapshot("sys", "knowledge"), new RunSegment(string.Empty), "Use the word the invoices use",
             attachments: null, AttachmentPhases.Default, reasoningEffort: null, scopePatterns: null, isQuickMode: false,
             precomputedPhase0Ast: "=== OUTLINE ===", settings: settings)
         {

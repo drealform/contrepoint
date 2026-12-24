@@ -8,10 +8,10 @@ using System.Text.Json;
 namespace WonderBuild.Hands.Host.Workspace;
 
 /// <summary>
-/// The workspace's knowledge files (<c>workspace/getKnowledge</c>), as VS Code Hands reads them: CONTREPOINT.md,
-/// AGENTS.md and PROJECT.md at the root whatever their case, under their own names, and any listed under <c>wb.knowledgeFiles</c> in the workspace's package.json, each at most
-/// 64 KB with LF line endings, plus those the editor's settings list. With none of those, the first agent-harness
-/// file (CLAUDE.md, then GEMINI.md).
+/// The workspace's core knowledge files (<c>workspace/getKnowledge</c>), sent in full with every prompt: CONTREPOINT.md,
+/// AGENTS.md and PROJECT.md at the root whatever their case, under their own names, those the user listed in the app
+/// (Settings, Workspace), and any under <c>wb.knowledgeFiles</c> in the workspace's package.json, each at most 64 KB with
+/// LF line endings. With none of those, the first agent-harness file (CLAUDE.md, then GEMINI.md).
 /// </summary>
 public static class WorkspaceKnowledge
 {
@@ -22,67 +22,71 @@ public static class WorkspaceKnowledge
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <param name="harnessFallback">Told the harness file that stands in when the workspace has no knowledge file of its own.</param>
-    /// <param name="settingFiles">Extra files from the editor's settings, relative to the workspace.</param>
-    public static IReadOnlyList<KnowledgeFile> Read(string? root, Action<string> log, Action<string>? harnessFallback = null, IReadOnlyList<string>? settingFiles = null)
+    /// <param name="coreFiles">The files the user listed in the app, relative to the workspace.</param>
+    public static IReadOnlyList<KnowledgeFile> Read(string? root, Action<string> log, Action<string>? harnessFallback = null, IReadOnlyList<string>? coreFiles = null)
     {
-        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return Array.Empty<KnowledgeFile>();
-        string rootFull = WorkspaceFiles.Normalize(root!).TrimEnd('\\', '/');
-
-        var configured = (settingFiles ?? Array.Empty<string>()).Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()).Concat(ConfiguredInPackageJson(rootFull)).ToList();
-        string[] rootNames = FileNames(rootFull);
-        var defaults = Defaults.Select(wanted => rootNames.FirstOrDefault(n => n.Equals(wanted, StringComparison.OrdinalIgnoreCase))).OfType<string>();
-        var candidates = defaults.Concat(configured).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var files = new List<KnowledgeFile>();
-        foreach (string relative in candidates)
+        foreach (var entry in List(root, coreFiles))
         {
-            bool isConfigured = configured.Contains(relative);
-            string resolved = WorkspaceFiles.Normalize(Path.Combine(rootFull, relative));
-            if (!WorkspaceFiles.IsInside(resolved, new[] { rootFull }))
+            if (entry.Problem != null)
             {
-                log($"[Knowledge] Traversal attempt blocked: '{relative}'");
-                continue;
-            }
-            if (!WorkspaceFiles.IsInsideResolved(resolved, new[] { rootFull }))
-            {
-                log($"[Knowledge] '{relative}' is a link to a file outside the workspace; not read.");
-                continue;
-            }
-            if (!File.Exists(resolved))
-            {
-                if (isConfigured) log(Directory.Exists(resolved) ? $"[Knowledge] Configured path is a directory, not a file: '{relative}'" : $"[Knowledge] Configured file not found: '{relative}' in '{rootFull}'");
+                log($"[Knowledge] '{entry.RelativePath}' is not sent: {entry.Problem}.");
                 continue;
             }
             try
             {
-                files.Add(ReadFile(resolved, relative, log));
+                files.Add(ReadFile(entry.FullPath, entry.RelativePath, log));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                log($"[Knowledge] Failed to read '{relative}': {ex.Message}");
+                log($"[Knowledge] Failed to read '{entry.RelativePath}': {ex.Message}");
+                continue;
             }
-        }
-
-        if (files.Count == 0 && Harness(rootNames) is { } harness)
-        {
-            // The workspace boundary (WorkspaceFiles.IsInsideResolved), as for the files above: a link to a file outside
-            // the workspace is not read into the prompt.
-            if (!WorkspaceFiles.IsInsideResolved(Path.Combine(rootFull, harness), new[] { rootFull }))
-            {
-                log($"[Knowledge] '{harness}' is a link to a file outside the workspace; not read.");
-                return files;
-            }
-            try
-            {
-                files.Add(ReadFile(Path.Combine(rootFull, harness), harness, log));
-                log($"[Knowledge] No CONTREPOINT.md, AGENTS.md or PROJECT.md: using '{harness}', written for an agent harness.");
-                harnessFallback?.Invoke(harness);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log($"[Knowledge] Failed to read '{harness}': {ex.Message}");
-            }
+            if (entry.Origin != KnowledgeOrigin.Harness) continue;
+            log($"[Knowledge] No CONTREPOINT.md, AGENTS.md or PROJECT.md: using '{entry.RelativePath}', written for an agent harness.");
+            harnessFallback?.Invoke(entry.RelativePath);
         }
         return files;
+    }
+
+    /// <summary>
+    /// The files <see cref="Read"/> sends, by name, and those listed that it cannot send, with why. What Settings shows,
+    /// so the list there and what is sent are decided in one place.
+    /// </summary>
+    public static IReadOnlyList<KnowledgeEntry> List(string? root, IReadOnlyList<string>? coreFiles = null)
+    {
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return Array.Empty<KnowledgeEntry>();
+        string rootFull = WorkspaceFiles.Normalize(root!).TrimEnd('\\', '/');
+        string[] rootNames = FileNames(rootFull);
+
+        var entries = Defaults.Select(wanted => rootNames.FirstOrDefault(n => n.Equals(wanted, StringComparison.OrdinalIgnoreCase))).OfType<string>()
+            .Select(name => Entry(rootFull, name, KnowledgeOrigin.Automatic))
+            .Concat((coreFiles ?? Array.Empty<string>()).Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => Entry(rootFull, f.Trim(), KnowledgeOrigin.App)))
+            .Concat(ConfiguredInPackageJson(rootFull).Select(f => Entry(rootFull, f, KnowledgeOrigin.PackageJson)))
+            .GroupBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+            .OrderBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (entries.All(e => e.Problem != null) && Harness(rootNames) is { } harness) entries.Add(Entry(rootFull, harness, KnowledgeOrigin.Harness));
+        return entries;
+    }
+
+    private static KnowledgeEntry Entry(string root, string relative, KnowledgeOrigin origin)
+    {
+        string full;
+        try
+        {
+            full = WorkspaceFiles.Normalize(Path.Combine(root, relative));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return new KnowledgeEntry(relative, relative, origin, "not a valid path");
+        }
+        // The workspace boundary: neither a path that leads out of the folder nor a link to a file outside it is read.
+        string? problem = !WorkspaceFiles.IsInside(full, new[] { root }) || !WorkspaceFiles.IsInsideResolved(full, new[] { root }) ? "outside the workspace"
+            : File.Exists(full) ? null
+            : Directory.Exists(full) ? "a folder, not a file"
+            : "not found";
+        return new KnowledgeEntry(PathPatterns.Posix(relative), full, origin, problem);
     }
 
     private static List<string> ConfiguredInPackageJson(string root)
@@ -127,7 +131,7 @@ public static class WorkspaceKnowledge
     private static string? Harness(string[] names) =>
         HarnessFiles.Select(wanted => names.FirstOrDefault(n => n.Equals(wanted, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(n => n != null);
 
-    internal static KnowledgeFile ReadFile(string path, string relative, Action<string> log)
+    public static KnowledgeFile ReadFile(string path, string relative, Action<string> log)
     {
         byte[] bytes = File.ReadAllBytes(path);
         int length = Math.Min(bytes.Length, MaxFileBytes);
@@ -139,3 +143,22 @@ public static class WorkspaceKnowledge
 }
 
 public sealed record KnowledgeFile(string RelativePath, string Content);
+
+/// <summary>Why a file is a core knowledge file.</summary>
+public enum KnowledgeOrigin
+{
+    /// <summary>CONTREPOINT.md, AGENTS.md or PROJECT.md at the workspace root.</summary>
+    Automatic,
+
+    /// <summary>Listed by the user in the app, for this workspace.</summary>
+    App,
+
+    /// <summary>Listed under <c>wb.knowledgeFiles</c> in the workspace's package.json.</summary>
+    PackageJson,
+
+    /// <summary>An agent harness's file, standing in while there is no other.</summary>
+    Harness,
+}
+
+/// <param name="Problem">Why the file is not sent ("not found"); null when it is.</param>
+public sealed record KnowledgeEntry(string RelativePath, string FullPath, KnowledgeOrigin Origin, string? Problem);

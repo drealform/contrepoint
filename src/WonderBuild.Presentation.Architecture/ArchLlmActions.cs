@@ -443,7 +443,7 @@ internal sealed partial class ArchLlmActions
                 else _view.RequestReproject();
                 string verb = remap ? "Remapped" : "Mapped";
                 _view.StatusMessage = (result.RejectedAnchors.Count > 0
-                    ? $"{verb} {mappedSteps} steps ({result.RejectedAnchors.Count} unverified anchors stripped)."
+                    ? $"{verb} {mappedSteps} steps ({result.RejectedAnchors.Count} anchors outside this project's code dropped)."
                     : $"{verb} {mappedSteps} verified behavioral steps for {sub.Title}.") + OpenToSee(open, sub.Id, sub.Title);
                 // The new anchors evicted the old exact edges (see the store's commit); fetch the new flow's edges now.
                 _exact.Start(sub.Id, force: true);
@@ -480,6 +480,9 @@ internal sealed partial class ArchLlmActions
             return;
         }
 
+        IReadOnlyList<string> StepIdsOf(WorkspaceArchitectureRecord record) =>
+            ArchRecordQueries.FindSubsystem(record, sub.Id)?.Level1Graph?.Steps.Select(s => s.Id).ToList() ?? new List<string>();
+
         await RunPaidCallAsync(call, async stop =>
         {
             var result = await _extractionService.PatchAsync(
@@ -494,11 +497,14 @@ internal sealed partial class ArchLlmActions
             stop.ThrowIfCancellationRequested(); // Stop: nothing of the answer is saved
 
             // Merged once, into the record as it is now (see MapLevel1Async).
-            int syncedSteps = 0;
+            int syncedSteps = 0, removedSteps = 0;
             if (!await CommitPaidAsync(architecture, current =>
                 {
                     var next = ArchPatchReconciler.ApplyToRecord(current, result.Graph);
-                    syncedSteps = ArchRecordQueries.FindSubsystem(next, sub.Id)?.Level1Graph?.Steps.Count ?? 0;
+                    var kept = StepIdsOf(next);
+                    syncedSteps = kept.Count;
+                    // Said, because a step the model left out is gone from the map.
+                    removedSteps = StepIdsOf(current).Except(kept, StringComparer.OrdinalIgnoreCase).Count();
                     return next;
                 }).ConfigureAwait(false)) return;
 
@@ -507,7 +513,7 @@ internal sealed partial class ArchLlmActions
             await _dispatcher.InvokeAsync(() =>
             {
                 _view.RequestReproject();
-                _view.StatusMessage = $"Updated {sub.Title} ({syncedSteps} steps synced).";
+                _view.StatusMessage = $"Updated {sub.Title} ({syncedSteps} steps synced{(removedSteps > 0 ? $", {removedSteps} removed" : string.Empty)}).";
 
                 // The patched anchors evicted the old exact edges; a shown flow fetches its new ones now, any other
                 // subsystem on its next open (the eviction makes that a cache miss).
@@ -846,10 +852,10 @@ internal sealed partial class ArchLlmActions
         var profile = ResolveArchitectureLlm().Profile;
         string effort = ResolveArchitectureLlm().Effort;
         string? contentStamp = _exact.ComputeSubsystemStamp(sub.Id);
-        // The prompt also carries the focus text, the pinned invariant, the outline's budget and ranking: any of them moves it.
+        // The prompt also carries the focus text, the pinned invariant, the outline's budget: any of them moves it.
         string? stamp = contentStamp == null
             ? null
-            : $"{contentStamp}|{profile?.ProfileName}|{effort}|{ArchMapTuning.MapTokenBudget}|{ArchMapTuning.ReferenceRankedOutline}|{sub.MapFocus}|{sub.InvariantNote}";
+            : $"{contentStamp}|{profile?.ProfileName}|{effort}|{ArchMapTuning.MapTokenBudget}|{sub.MapFocus}|{sub.InvariantNote}";
         return _estimates.Get("map", sub.Id, null, null, stamp, () => _extractionService.EstimateExtractionTokens(
             sub,
             symbolMap,

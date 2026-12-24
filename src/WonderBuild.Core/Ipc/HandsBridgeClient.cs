@@ -105,6 +105,21 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
     public LanguageIndexStatusPayload? LanguageIndex => _languageIndex;
     private volatile LanguageIndexStatusPayload? _languageIndex;
 
+    /// <inheritdoc/>
+    public bool UsagesOff => _usagesOff;
+    private volatile bool _usagesOff;
+
+    /// <inheritdoc/>
+    public event Action<bool>? UsagesOffChanged;
+
+    private void SetUsagesOff(bool off)
+    {
+        if (_usagesOff == off) return;
+        _usagesOff = off;
+        if (off) Serilog.Log.Warning("[USAGE EXCERPTS] Usage lookups kept running out of time: off until the editor connects again.");
+        UsagesOffChanged?.Invoke(off);
+    }
+
     public HandsBridgeClient(string pipeName = WonderBuild.Core.Configuration.BrainLaunchOptions.DefaultHandsPipeName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
@@ -175,6 +190,7 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(0, 0));
         _languageIndex = null;
         LanguageIndexChanged?.Invoke(null);
+        SetUsagesOff(false);
     }
 
     private void NotifyStatus(string message, bool isConnected)
@@ -691,12 +707,15 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         // A peripheral without the method (an older Hands, the simulator) can answer with an object that has no lists.
         if (res is { IsSuccess: true, Result: { } payload })
         {
+            SetUsagesOff(payload.UsagesOff);
             return new ReferenceExcerptsPayload(
                 payload.Excerpts ?? Array.Empty<ReferenceExcerpt>(),
                 payload.UnresolvedSymbols ?? Array.Empty<string>(),
                 payload.SkippedFiles ?? Array.Empty<string>(),
                 payload.LanguageIndex,
-                payload.NotCheckedSymbols);
+                payload.NotCheckedSymbols,
+                payload.MoreUsages,
+                payload.UsagesOff);
         }
 
         // An editor without the request (an older Hands) looks nothing up: not a failure the user could retry.

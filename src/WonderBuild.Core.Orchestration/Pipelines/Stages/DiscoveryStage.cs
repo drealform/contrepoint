@@ -79,9 +79,12 @@ internal sealed class DiscoveryStage : IPipelineStage
         {
             var archScope = run.ArchScope;
 
+            var documents = KnowledgeDocuments.In(run.Ledger.L1_WorkspaceKnowledge, RunContextExpander.WorkspaceRoots(run.SymbolMap));
             List<string> loadPaths;
             IReadOnlyList<string> usageSymbols = Array.Empty<string>();
             IReadOnlyList<string>? outlineOnlyPaths = null;
+            var promptNamed = PromptNamedSymbols.Find(run.UserPrompt, run.SymbolMap);
+            ReferenceExcerptPhase.EarlyLookup? earlyUsages = null;
 
             if (archScope != null && archScope.WasDowngradedFromStrict)
             {
@@ -117,6 +120,9 @@ internal sealed class DiscoveryStage : IPipelineStage
                 // call on a large outline is not silent.
                 var live = System.Threading.Channels.Channel.CreateUnbounded<PromptExecutionProgress>();
                 string leanOutline = await _composer.LeanOutlineAsync(run.PrecomputedPhase0Ast, run.ScopePatterns, ct);
+                // The usages of what the prompt names are looked up while the model picks files: the task needs them right
+                // after, and the lookup alone may take seconds.
+                earlyUsages = _composer.StartUsageLookUp(promptNamed, ct);
                 var discovering = _discovery.RequestFilesAsync(
                     run.Ledger,
                     run.UserPrompt,
@@ -152,7 +158,9 @@ internal sealed class DiscoveryStage : IPipelineStage
                     throw new InvalidOperationException($"Phase 0 Workspace Discovery failed: {discovery.FailureReason}. Pipeline execution halted to prevent incomplete context.");
                 }
 
-                loadPaths = DiscoveryContextComposer.ResolveLoadPaths(discovery.FilesToLoad, run.SymbolMap);
+                // A knowledge file is in the prompt already; one the task edits is loaded with the change's other targets.
+                loadPaths = DiscoveryContextComposer.ResolveLoadPaths(discovery.FilesToLoad, run.SymbolMap)
+                    .Where(p => !documents.IsAlwaysSent(p)).ToList();
                 usageSymbols = discovery.UsageSymbols;
                 // Seeded adds nothing here: the pins narrowed Phase 0's folder scope and named their files in its scope
                 // text, so Phase 0's pick is the run's (a pin works as a scope, not as a list of files to read).
@@ -162,11 +170,14 @@ internal sealed class DiscoveryStage : IPipelineStage
                     Usage: discovery.Usage,
                     StructuredPayload: discovery.Composition,
                     LogMessage: discovery.LogMessage);
+                if (DiscoveryContextComposer.NotInWorkspaceLog(discovery.FilesToLoad, run.SymbolMap) is { } absent)
+                {
+                    yield return new PromptExecutionProgress(string.Empty, LogMessage: absent);
+                }
             }
 
             // The types and members the prompt names, after the model's own symbols (the excerpt cap drops them first): a
             // change to a named type broke callers the model never asked about.
-            var promptNamed = PromptNamedSymbols.Find(run.UserPrompt, run.SymbolMap);
             var withPromptNamed = ReferenceExcerptPhase.Symbols(usageSymbols.Concat(promptNamed));
             var added = withPromptNamed.Except(usageSymbols, StringComparer.Ordinal).ToList();
             if (added.Count > 0)
@@ -177,7 +188,7 @@ internal sealed class DiscoveryStage : IPipelineStage
 
             var loaded = await _composer.LoadAsync(
                 run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
-                outlineOnlyPaths);
+                outlineOnlyPaths, earlyUsages: earlyUsages, documents: documents);
             ct.ThrowIfCancellationRequested();
 
             // INVARIANT: usages the task asked for are required, not an enrichment: planned without them, a rename or
@@ -205,7 +216,7 @@ internal sealed class DiscoveryStage : IPipelineStage
 
                 loaded = await _composer.LoadAsync(
                     run.SymbolMap, loadPaths, usageSymbols, run.InitialRunSegment, run.ScopePatterns, run.Settings.LimitFileInventoryToScope, ct,
-                    outlineOnlyPaths);
+                    outlineOnlyPaths, documents: documents);
                 ct.ThrowIfCancellationRequested();
             }
 
@@ -219,6 +230,12 @@ internal sealed class DiscoveryStage : IPipelineStage
             }
 
             run.HydratedContent = loaded.HydratedContent;
+            if (loaded.UnreadFiles != null) run.UnreadFiles.AddRange(loaded.UnreadFiles);
+            if (documents.LoadedLog(loaded.LoadedFiles) is { } documentsLog)
+            {
+                yield return new PromptExecutionProgress(string.Empty, LogMessage: documentsLog);
+            }
+            run.CutDocuments.UnionWith(loaded.LoadedFiles.Where(f => documents.IsCut(f.FilePath, f.Content)).Select(f => f.FilePath));
             run.FileTexts.RecordAll(loaded.LoadedFiles);
             run.HydratedFiles.AddRange(loaded.LoadedFiles.Select(file => file.FilePath).Distinct(StringComparer.OrdinalIgnoreCase));
             yield return RunContextExpander.HydrationReport(run);
@@ -228,5 +245,11 @@ internal sealed class DiscoveryStage : IPipelineStage
         run.RunSegment = run.InitialRunSegment with { R0_BaseContext = context };
         _context.Store(run);
         run.Phase0Duration = stopwatch.Elapsed;
+
+        if (await LargeContextCheck.StopAsync(run.ConfirmLargeContext, run.Ledger, run.RunSegment, run.UserPrompt, ct) is { } stopped)
+        {
+            run.Stopped = true;
+            yield return stopped;
+        }
     }
 }

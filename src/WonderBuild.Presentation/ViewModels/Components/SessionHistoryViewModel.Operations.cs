@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using Microsoft.Extensions.Logging;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
@@ -15,7 +14,7 @@ public sealed partial class SessionHistoryViewModel
     internal async Task<SessionRecord> RenameFromManagerAsync(Guid sessionId, string title)
     {
         var updated = await _historyBridge.RenameSessionAsync(sessionId, title);
-        _logSink?.AppendLog($"[Session] Renamed session to '{updated.Title}'");
+        LogSession($"[Session] Renamed session to '{updated.Title}'");
         await RefreshSessionListAsync();
         return updated;
     }
@@ -65,11 +64,11 @@ public sealed partial class SessionHistoryViewModel
                     deletedCount++;
                 }
             });
-            _logSink?.AppendLog($"[Session] Deleted {deletedCount} session(s) from the session manager");
+            LogSession($"[Session] Deleted {deletedCount} session(s) from the session manager");
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Deleting sessions failed.");
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Deleting sessions failed.");
             _logSink?.AppendLog($"[Session Error] Failed to delete sessions: {ex.Message}");
             problem = $"Stopped: {ex.Message}";
         }
@@ -110,11 +109,11 @@ public sealed partial class SessionHistoryViewModel
                 await _historyBridge.SwitchSessionAsync(sessionId);
             });
             await RefreshTaskTabsAsync();
-            _logSink?.AppendLog($"[Session] Switched active session to '{_historyBridge.Service.ActiveSession?.Title}'");
+            LogSession($"[Session] Switched active session to '{_historyBridge.Service.ActiveSession?.Title}'");
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to switch session.");
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to switch session.");
             _logSink?.AppendLog($"[Session Error] Failed to switch session: {ex.Message}");
         }
     }
@@ -135,7 +134,7 @@ public sealed partial class SessionHistoryViewModel
         {
             // Said, not swallowed: a click on the timeline that does nothing must say what holds it.
             string notice = $"Cannot switch task: {_historyBridge.Gate.LockReason ?? "the session is busy"}";
-            _logSink?.AppendLog($"[Session] {notice}");
+            LogSession($"[Session] {notice}");
             StatusReported?.Invoke(notice);
             return false;
         }
@@ -145,7 +144,7 @@ public sealed partial class SessionHistoryViewModel
             await Task.Run(() => _historyBridge.LoadTaskAsync(taskId, ct), ct);
             bool opened = await _dispatcher.InvokeAsync(() => SelectOpenedTask(taskId, ct));
             if (!opened) return false;
-            _logSink?.AppendLog($"[Session] Loaded task snapshot for '{_selectedTaskTab?.Title}'");
+            LogSession($"[Session] Loaded task snapshot for '{_selectedTaskTab?.Title}'");
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -154,7 +153,7 @@ public sealed partial class SessionHistoryViewModel
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to load historical task.");
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to load historical task.");
             _logSink?.AppendLog($"[Session Error] Failed to load historical task: {ex.Message}");
             return false;
         }

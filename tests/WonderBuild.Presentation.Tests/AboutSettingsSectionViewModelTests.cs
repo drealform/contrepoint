@@ -181,4 +181,61 @@ public class AboutSettingsSectionViewModelTests
         Assert.Contains("PolyForm Shield License 1.0.0", new AboutSettingsSectionViewModel(new MockBrowserService()).LicenceText);
         Assert.Contains(firstLine, File.ReadAllText(Path.Combine(folder!, "WonderBuild.Hands", "LICENSE")));
     }
+
+    private const string Changelog = """
+        # Changelog
+
+        Intro.
+
+        ## 2.1.0
+
+        - **Newest.** Not this one.
+
+        ## 2.0.0
+
+        - **First thing.** Uses `code`, *Settings* and a
+          [link](https://example.com).
+          - nested `*.cs`
+
+        ## 1.0.0
+
+        - Old.
+        """;
+
+    [Fact]
+    public void WhatsNew_IsTheVersionsSectionAsPlainText()
+    {
+        var whatsNew = WhatsNew.Parse(Changelog.Replace("\n", "\r\n"), "2.0.0");
+
+        Assert.Equal(new WhatsNew("2.0.0", "• First thing. Uses code, Settings and a link.\n\n    – nested *.cs"), whatsNew);
+        Assert.Equal("2.1.0", WhatsNew.Parse(Changelog, "3.0.0-dev")?.Version);
+        Assert.Null(WhatsNew.Parse("# Changelog", "2.0.0"));
+        Assert.Null(WhatsNew.Load(Path.Combine(Path.GetTempPath(), $"wb-missing-{Guid.NewGuid():N}.md"), "2.0.0"));
+    }
+
+    [Fact]
+    public void WhatsNew_ComesFromTheShippedChangelogAndOpensIt()
+    {
+        var mock = new MockBrowserService();
+        var vm = new AboutSettingsSectionViewModel(mock);
+
+        Assert.True(vm.HasWhatsNew);
+        Assert.StartsWith("What's new in ", vm.WhatsNewTitle);
+        Assert.StartsWith("• ", vm.WhatsNewText);
+        Assert.DoesNotContain("**", vm.WhatsNewText);
+        vm.OpenChangelogCommand.Execute(null);
+        Assert.Equal(AppDocuments.ChangelogPath, mock.OpenedDocument);
+    }
+
+    [Fact]
+    public void Godot_LeavesWindowsAndTheScreenFreeToSleep()
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder != null && !File.Exists(Path.Combine(folder, "LICENSE"))) folder = Path.GetDirectoryName(folder);
+        string project = File.ReadAllText(Path.Combine(folder!, "src", "WonderBuild.Brain.Godot", "project.godot"));
+
+        // The Godot editor drops settings it takes for defaults when it saves the project; both are deliberate.
+        Assert.Contains("driver/driver.windows=\"Dummy\"", project);
+        Assert.Contains("window/energy_saving/keep_screen_on=false", project);
+    }
 }

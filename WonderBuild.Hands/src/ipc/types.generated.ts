@@ -158,6 +158,19 @@ export interface ReferenceExcerptsPayload {
   skippedFiles?: string[] | null;
   languageIndex?: LanguageIndexStatusPayload | null;
   notCheckedSymbols?: string[] | null;
+  moreUsages?: MoreUsages[] | null;
+  usagesOff?: boolean;
+}
+
+export interface MoreUsages {
+  symbol: string;
+  files: UsageFile[];
+  atLeast?: boolean;
+}
+
+export interface UsageFile {
+  filePath: string;
+  count: number;
 }
 
 export interface LanguageIndexStatusPayload {

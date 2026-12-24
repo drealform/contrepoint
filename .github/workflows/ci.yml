@@ -1,6 +1,8 @@
 # Build and unit tests on every push to main and every pull request; a push or pull request that changes only
-# Markdown runs nothing. macOS runs on version tags, nightly and when started by hand, not on every push: its runners
-# often wait many minutes to start. A macOS-only break is then found by the next nightly run or the release tag's run.
+# Markdown runs nothing. macOS runs on every push (main and version tags), nightly and when started by hand, not on a
+# pull request. Its runners can wait long to start (Apple Silicon found no machine from 2026-12-15 to 2026-12-17), so
+# main's run can stay yellow on the macOS job alone; the owner then decides whether to tag a release anyway. It ran
+# only on tags until 1.0.3, whose tag run failed 57 macOS tests main had never run.
 #
 # Every job runs only in drealform/contrepoint: in a fork or a copy the workflow shows its jobs as skipped and uses no
 # runner minutes.
@@ -108,14 +110,14 @@ jobs:
 
   # The Godot Brain's platforms (decision 1): the cross-platform libraries and their tests, the Godot project's build,
   # and the extension's tests, where the Linux and macOS code paths (key stores, paths, process cleanup) run for real.
-  # macOS only on a version tag, nightly or by hand (see the top).
+  # macOS on every push, nightly and by hand, not on a pull request (see the top).
   cross-platform:
     name: Cross-platform tests (${{ matrix.os }})
     if: github.repository == 'drealform/contrepoint'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

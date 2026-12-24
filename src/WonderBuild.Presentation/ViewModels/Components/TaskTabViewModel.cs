@@ -227,7 +227,7 @@ public sealed partial class TaskTabViewModel : ViewModelBase
         ? "Replaced: no longer its plan task's current run (it ran again or was reset); its changes were dropped"
           + (string.IsNullOrEmpty(RunDetails) ? string.Empty : Environment.NewLine + RunDetails)
         : IsStale
-        ? $"Stale: a task it needs changed after it ran; Regenerate, or apply it anyway{Environment.NewLine}{StaleReason}"
+        ? $"Stale: a task it depends on changed after it ran; Regenerate, or apply it anyway{Environment.NewLine}{StaleReason}"
           + (string.IsNullOrEmpty(RunDetails) ? string.Empty : Environment.NewLine + RunDetails)
         : HasNoChanges
         ? NoChangesHint + (string.IsNullOrEmpty(RunDetails) ? string.Empty : Environment.NewLine + RunDetails)

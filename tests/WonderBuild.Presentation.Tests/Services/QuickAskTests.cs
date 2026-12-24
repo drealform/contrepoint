@@ -958,6 +958,105 @@ public sealed class QuickAskTests
         Assert.Equal(M1Chat, host.Transport.Continued[2].Chat);
     }
 
+    private static readonly KeptChatHandle OtherTasksChat = new("wbchat-planning02", "Gemini", "Phase 1", null);
+
+    /// <summary>Another task takes the staging area, as a task opened from history does.</summary>
+    private static void ShowTask(Host host, Guid run, params KeptChatHandle[] chats)
+    {
+        host.Staging.BeginRun(run, null, inOwnSession: false);
+        host.Staging.BuildInitialGraph(StagedPlan() with { KeptChats = chats });
+    }
+
+    private static async Task<(Host Host, QuickAskViewModel Vm)> OpenOnTaskAsync(Guid run, QuickAskSubject subject, params KeptChatHandle[] chats)
+    {
+        var host = new Host();
+        host.Catalog.Keeping.Add("Gemini");
+        ShowTask(host, run, chats);
+        await host.QuickAsk.OpenAsync(subject);
+        host.QuickAsk.Model.SelectedProfileName = "Gemini";
+        return (host, host.QuickAsk);
+    }
+
+    public static TheoryData<QuickAskSubject> TaskSubjects => new()
+    {
+        QuickAskSubject.Nothing, QuickAskSubject.WholeChangeSet, QuickAskSubject.About(ScopedMutationId.Direct("m2"))
+    };
+
+    [Theory]
+    [MemberData(nameof(TaskSubjects))]
+    public async Task The_chat_of_the_task_the_window_was_opened_for_is_continued_when_another_task_is_shown(QuickAskSubject subject)
+    {
+        var (host, vm) = await OpenOnTaskAsync(Guid.NewGuid(), subject, DesignChat);
+        ChatRow(vm).IsChosen = true;
+
+        ShowTask(host, Guid.NewGuid(), OtherTasksChat);
+        vm.Question = "Why a cache?";
+        await vm.SendAsync();
+        Assert.Equal(DesignChat, Assert.Single(host.Transport.Continued).Chat);
+
+        vm.Clear(); // the window stays on its task
+        vm.Question = "Again?";
+        await vm.SendAsync();
+        Assert.Equal(DesignChat, host.Transport.Continued[1].Chat);
+    }
+
+    [Fact]
+    public async Task A_window_opened_before_its_task_kept_a_chat_takes_that_tasks_chat_and_never_anothers()
+    {
+        var task = Guid.NewGuid();
+        var (host, vm) = await OpenOnTaskAsync(task, QuickAskSubject.WholeChangeSet);
+        Assert.False(ChatRow(vm).IsAvailable);
+
+        ShowTask(host, Guid.NewGuid(), OtherTasksChat);
+        await vm.RefreshContextAsync();
+        Assert.False(ChatRow(vm).IsAvailable);
+        Assert.Equal(QuickAskContextBuilder.NoKeptChat, ChatRow(vm).UnavailableReason);
+
+        ShowTask(host, task, DesignChat);
+        await vm.RefreshContextAsync();
+        ChatRow(vm).IsChosen = true;
+        vm.Question = "Why a cache?";
+        await vm.SendAsync();
+        Assert.Equal(DesignChat, Assert.Single(host.Transport.Continued).Chat);
+    }
+
+    [Fact]
+    public async Task Opening_on_another_tasks_change_set_starts_a_new_thread_with_that_tasks_chat()
+    {
+        var first = Guid.NewGuid();
+        var (host, vm) = await OpenOnTaskAsync(first, QuickAskSubject.WholeChangeSet, DesignChat);
+        ChatRow(vm).IsChosen = true;
+        vm.Question = "Why a cache?";
+        await vm.SendAsync();
+        await vm.OpenAsync(QuickAskSubject.WholeChangeSet);
+        Assert.Single(vm.Thread); // the same task keeps it
+
+        ShowTask(host, Guid.NewGuid(), OtherTasksChat);
+        await vm.OpenAsync(QuickAskSubject.WholeChangeSet);
+        Assert.Empty(vm.Thread);
+        vm.Question = "And here?";
+        await vm.SendAsync();
+        Assert.Equal(OtherTasksChat, host.Transport.Continued[1].Chat);
+    }
+
+    [Fact]
+    public async Task A_window_opened_on_nothing_keeps_its_thread_when_it_is_opened_again_on_another_task()
+    {
+        var (host, vm) = await OpenOnTaskAsync(Guid.NewGuid(), QuickAskSubject.Nothing, DesignChat);
+        host.Transport.Answer = new[] { "Yes." };
+        vm.Question = "A general question";
+        await vm.SendAsync();
+
+        ShowTask(host, Guid.NewGuid(), OtherTasksChat);
+        await vm.OpenAsync(QuickAskSubject.Nothing);
+
+        Assert.Single(vm.Thread);
+        ChatRow(vm).IsChosen = true;
+        vm.Question = "And this task?";
+        await vm.SendAsync();
+        Assert.Equal(OtherTasksChat, Assert.Single(host.Transport.Continued).Chat); // opened again here: this task's chat
+    }
+
     [Fact]
     public async Task A_failed_continue_fails_the_turn_with_the_reason()
     {

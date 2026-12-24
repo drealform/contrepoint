@@ -92,8 +92,11 @@ export class WslEditorListener implements EditorLink {
       return live;
     }
     await this.listen();
+    // The app may have connected while the listener started: nothing would wake a waiter for it.
+    if (this.connection) return this.connect(reason, 0);
     if (waitMs <= 0 || this.disposed) return null;
-    this.pendingReason = reason;
+    // A background connect does not take the reason from a command that still waits.
+    if (reason === REASON_COMMAND || this.waiters.length === 0) this.pendingReason = reason;
     return await new Promise<EditorConnection | null>((resolve) => {
       const done = (connection: EditorConnection | null) => {
         clearTimeout(timer);

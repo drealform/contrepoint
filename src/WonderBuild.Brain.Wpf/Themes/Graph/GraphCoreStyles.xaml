@@ -338,8 +338,8 @@
             <DataTrigger Binding="{Binding Edge.IsQuiet, RelativeSource={RelativeSource Self}}" Value="True">
                 <Setter Property="Opacity" Value="0.45" />
             </DataTrigger>
-            <!-- A need implied by the chain, shown while a task it joins is pointed at: faint and thin -->
-            <DataTrigger Binding="{Binding Edge.IsImpliedNeed, RelativeSource={RelativeSource Self}}" Value="True">
+            <!-- A need implied by the chain or folded (a task's or a change's), shown while a card it joins is pointed at: faint and thin -->
+            <DataTrigger Binding="{Binding Edge.IsHoverOnlyNeed, RelativeSource={RelativeSource Self}}" Value="True">
                 <Setter Property="StrokeThickness" Value="1.2" />
                 <Setter Property="Opacity" Value="0.5" />
             </DataTrigger>

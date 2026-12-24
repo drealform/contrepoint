@@ -5,7 +5,7 @@ using Range = WonderBuild.Hands.Host.Core.Range;
 namespace WonderBuild.Hands.Host.Tests.Core;
 
 /// <summary>
-/// Cases for mutants of the locator area the oracle fixtures cannot reach: lone surrogates (JSON carries them to the core
+/// Cases for mutants of the locator area: lone surrogates (JSON carries them to the core
 /// as U+FFFD), null arguments, and helpers no probe calls. Every expected value was read, before the TypeScript core was
 /// removed, from the core as the host ran it (core/text, core/textMatcher, core/symbolPath and core/locator/* called
 /// directly) or, for JsText, from the String.prototype methods of the JavaScript engine that ran it.

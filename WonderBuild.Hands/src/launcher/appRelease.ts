@@ -12,7 +12,8 @@ export const MANIFEST_NAME = 'contrepoint-manifest.json';
 /** Replaces the release address, for tests against a fake release and for trying a draft. */
 export const RELEASE_BASE_ENV = 'WB_RELEASE_BASE_URL';
 
-export type AppHost = 'wpf' | 'godot';
+/** The two apps, and the terminal: a program that comes inside the download of either app. */
+export type AppHost = 'wpf' | 'godot' | 'terminal';
 export type AppPlatform = 'win-x64' | 'linux-x64' | 'macos';
 
 export interface ReleaseFile {
@@ -131,15 +132,16 @@ export function hasDesktopRuntime(
  * the .NET Desktop Runtime: without it only the standalone build is listed. Same rule as AppRelease.InstalledFolders.
  */
 export function installedFolders(host: AppHost, platform: AppPlatform, desktopRuntime: boolean): string[] {
-    if (host === 'godot') return [`app-godot-${platform}`];
-    if (platform !== 'win-x64') return [];
-    return desktopRuntime ? ['app-wpf-small-win-x64', 'app-wpf-win-x64'] : ['app-wpf-win-x64'];
+    const godot = [`app-godot-${platform}`];
+    if (host === 'godot') return godot;
+    const wpf = platform !== 'win-x64' ? [] : desktopRuntime ? ['app-wpf-small-win-x64', 'app-wpf-win-x64'] : ['app-wpf-win-x64'];
+    return host === 'terminal' ? [...wpf, ...godot] : wpf;
 }
 
 /** The release file this machine needs, or null when the release has none for it. */
 export function selectFile(manifest: ReleaseManifest, host: AppHost, platform: AppPlatform, desktopRuntime: boolean): ReleaseFile | null {
     const find = (kind: string) => manifest.files.find((file) => file.kind === kind && file.platform === platform) ?? null;
-    if (host === 'godot') return find('app-godot');
+    if (host === 'godot' || (host === 'terminal' && platform !== 'win-x64')) return find('app-godot');
     if (platform !== 'win-x64') return null;
     return (desktopRuntime ? find('app-wpf-small') : null) ?? find('app-wpf');
 }
@@ -161,9 +163,14 @@ export function installFolder(storageRoot: string, version: string, file: Releas
 
 /**
  * The program to start inside an unpacked build, searched (the archive layout is not assumed): the WPF or Godot exe on
- * Windows, the .x86_64 binary on Linux, the one file in Contents/MacOS of the .app on macOS.
+ * Windows, the .x86_64 binary on Linux, the one file in Contents/MacOS of the .app on macOS; the terminal by its name,
+ * beside them.
  */
 export function findProgram(folder: string, host: AppHost, platform: AppPlatform): string | null {
+    if (host === 'terminal') {
+        const name = terminalName(platform);
+        return walk(folder, 2).find((entry) => !entry.isDir && entry.name === name)?.full ?? null;
+    }
     const matches = (name: string, isDir: boolean): boolean => {
         if (isDir) return false;
         if (platform === 'win-x64') return name === (host === 'wpf' ? 'Contrepoint.Wpf.exe' : 'Contrepoint.Godot.exe');
@@ -181,6 +188,10 @@ export function findProgram(folder: string, host: AppHost, platform: AppPlatform
         return null;
     }
     return walk(folder, 2).find((entry) => matches(entry.name, entry.isDir))?.full ?? null;
+}
+
+export function terminalName(platform: AppPlatform): string {
+    return platform === 'win-x64' ? 'Contrepoint.Terminal.exe' : 'Contrepoint.Terminal';
 }
 
 function walk(folder: string, depth: number): { name: string; full: string; isDir: boolean }[] {

@@ -222,7 +222,7 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     public const string RegenerateLabel = "Regenerate task";
     public const string RegenerateToolTip = "Run this task again from the start on the current files: a new change set replaces this one (changes already applied stay on disk)";
     public const string RegenerateWithoutEarlierChangesLabel = "Regenerate without earlier changes";
-    public const string RegenerateWithoutEarlierChangesToolTip = "For a plan task: the same, written against the files as they are, without the changes of the tasks it needs that are not applied yet (its code may clash with them when they are applied)";
+    public const string RegenerateWithoutEarlierChangesToolTip = "For a plan task: the same, written against the files as they are, without the changes of the tasks it depends on that are not applied yet (its code may clash with them when they are applied)";
 
     [GenProp]
     [AlsoNotify(nameof(IsCheckingErrors))]

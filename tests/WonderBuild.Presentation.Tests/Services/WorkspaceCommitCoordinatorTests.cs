@@ -265,6 +265,25 @@ public sealed class WorkspaceCommitCoordinatorTests
     }
 
     [Fact]
+    public async Task Commit_WhoseHistoryWriteFailed_SaysThatGitHasIt()
+    {
+        // Any exception type: the history store has its own (LiteException).
+        var commits = new FailingCommitSaves(_repo) { FailNextCommit = new ApplicationException("The history store is locked.") };
+        var (coordinator, session) = await CreateAsync(commits);
+        string before = _git.HeadSha;
+        Write("a.txt", "two\n");
+        _confirmation.Choices.Enqueue(0); // OK on the failure
+
+        Assert.Null(await coordinator.CommitAllAsync());
+
+        Assert.NotEqual(before, _git.HeadSha);
+        Assert.Contains(_git.HeadSha[..7], _confirmation.LastMessage);
+        Assert.Contains("the timeline could not record it (The history store is locked.)", _confirmation.LastMessage);
+        Assert.False(coordinator.IsBusy);
+        Assert.Empty(await _repo.ListCommitsAsync(session.Id));
+    }
+
+    [Fact]
     public async Task Revert_WhoseHistoryWriteFailed_IsRecordedFromGitByTheNextRevert()
     {
         var commits = new FailingCommitSaves(_repo);
@@ -581,9 +600,17 @@ public sealed class WorkspaceCommitCoordinatorTests
     {
         public bool FailNext { get; set; }
 
+        /// <summary>What the next save of a single commit fails with.</summary>
+        public Exception? FailNextCommit { get; set; }
+
         public Task<IReadOnlyList<WorkspaceCommitRecord>> ListCommitsAsync(Guid sessionId, CancellationToken ct = default) => inner.ListCommitsAsync(sessionId, ct);
 
-        public Task SaveCommitAsync(WorkspaceCommitRecord commit, CancellationToken ct = default) => inner.SaveCommitAsync(commit, ct);
+        public Task SaveCommitAsync(WorkspaceCommitRecord commit, CancellationToken ct = default)
+        {
+            if (FailNextCommit is not { } error) return inner.SaveCommitAsync(commit, ct);
+            FailNextCommit = null;
+            return Task.FromException(error);
+        }
 
         public Task SaveCommitsAsync(IReadOnlyList<WorkspaceCommitRecord> commits, CancellationToken ct = default)
         {

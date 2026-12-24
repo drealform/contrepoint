@@ -1,4 +1,4 @@
-<!-- Written into a new draft by the release workflow: {{VERSION}} becomes the version, {{WHATS_NEW}} the version's section of WonderBuild.Hands/CHANGELOG.md. -->
+<!-- Written into a new draft by the release workflow: {{VERSION}} becomes the version, {{WHATS_NEW}} the version's section of CHANGELOG.md. -->
 Contrepoint is an AI workbench for building software in flow: a desktop app plans and checks each code change, and its
 VS Code and Visual Studio extensions, or its Neovim plugin, apply it in your editor. You review every change before it lands.
 

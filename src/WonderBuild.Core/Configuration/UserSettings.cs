@@ -85,14 +85,10 @@ public class UserSettings
     public int ArchitectureDeclutterMinSteps { get; set; } = 12;
 
     // The outline budget, in tokens, of one Map flow, Map the rest / Map called files or Update call (Settings > General).
-    public int ArchitectureMapTokenBudget { get; set; } = 15000;
+    public int ArchitectureMapTokenBudget { get; set; } = 20000;
 
     // The outline budget, in tokens, of one room call (Expand into a room, Remap this room) (Settings > General).
     public int ArchitectureRoomTokenBudget { get; set; } = 8000;
-
-    // A trimmed Map outline also ranks files by their references (shared types used everywhere drop toward path only,
-    // orchestrators rise). Off until it is compared on real projects (Settings > General).
-    public bool ArchitectureReferenceRankedOutline { get; set; } = false;
 
     // Master switch for Craft Mode: flags algorithmic slices with [Craft] in Plan mode and offers the Craftsman's Stub
     // option in Task mode and on planned tasks. Off by default: zero prompt changes and zero UI clutter.

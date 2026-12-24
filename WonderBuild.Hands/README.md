@@ -15,8 +15,8 @@ Works in Cursor, VSCodium, Windsurf and VS Code.
   asks. On **Download and verify** it fetches the app of its own version from the project's
   [releases page](https://github.com/drealform/contrepoint/releases), checks the hash, unpacks it and starts it:
   - **Windows 10 or 11, x64:** the Windows app; the small one when the .NET Desktop Runtime 10 or later is installed.
-    Prefer the cross-platform app? It is a bigger download (86 MB) but has the visual effects: set `wb.appKind` to
-    `godot`.
+    Prefer the cross-platform app? It is a bigger download (92 MB) but has the visual effects: set `wb.appKind` to
+    `godot`. Or set it to `terminal` for the terminal program that comes with either app.
   - **Linux x64:** the cross-platform app. API keys need a Secret Service keyring (GNOME Keyring or KWallet) with
     `secret-tool`, or an environment variable.
   - **macOS (experimental, not yet run on a real Mac):** the cross-platform app (Apple Silicon and Intel).
@@ -61,9 +61,8 @@ is read.
 |---|---|---|
 | `wb.autoLaunchApp` | off | Start the app when the editor starts with a folder |
 | `wb.advanceOnSave` | on | Saving the armed change's file (Ctrl+S) marks it applied |
-| `wb.knowledgeFiles` | none | Extra Markdown files to include in the app's context |
 | `wb.appExecutablePath` | none | The Windows app to start (`Contrepoint.Wpf.exe`) |
-| `wb.appKind` | `wpf` | On Windows, start the Windows app (WPF) or the cross-platform app (Godot); Linux and macOS always use the cross-platform app |
+| `wb.appKind` | `wpf` | On Windows, start the Windows app (`wpf`) or the cross-platform app (`godot`); Linux and macOS always use the cross-platform app. `terminal`, on every system: the terminal program that comes with either app, in a VS Code terminal |
 | `wb.godotEditorPath` | `GODOT` variable | The Godot 4.8 .NET editor that runs the cross-platform app from source |
 | `wb.godotProjectPath` | none | The Godot project folder to run (`src/WonderBuild.Brain.Godot` in the repository) |
 | `wb.godotAppExecutablePath` | none | A built cross-platform app to start instead of running it from source |

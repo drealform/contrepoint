@@ -76,7 +76,7 @@ internal sealed class SynthesisStage : IPipelineStage
             run.RunSegment = run.RunSegment with { CacheParts = new[] { run.RunSegment.R0_BaseContext! } };
         }
 
-        if (await _context.ExpandAsync(run, FilesToSee(run, targets, examples), ct).ConfigureAwait(false))
+        if (await _context.ExpandAsync(run, FilesToSee(run, targets, examples), ct, whole: true).ConfigureAwait(false))
         {
             yield return RunContextExpander.HydrationReport(run);
         }
@@ -126,7 +126,7 @@ internal sealed class SynthesisStage : IPipelineStage
 
         return MissingFileResolutionService.ResolveMatchingPaths(edited, run.SymbolMap).ResolvedPaths
             .Concat(examples)
-            .Where(p => !run.HydratedFiles.Contains(p, StringComparer.OrdinalIgnoreCase))
+            .Where(p => !run.HydratedFiles.Contains(p, StringComparer.OrdinalIgnoreCase) || run.CutDocuments.Contains(p))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -220,19 +220,19 @@ internal sealed class SynthesisStage : IPipelineStage
         if (symbols.Count > 0)
         {
             var (payload, failure) = await _excerpts.LookUpAsync(symbols, ct).ConfigureAwait(false);
-            if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(ReferenceExcerptPhase.LookedUp(symbols, payload.NotCheckedSymbols), payload.Excerpts));
+            if (payload != null) run.RecordUsageLookup(new ReferenceExcerptPhase.UsageLookup(ReferenceExcerptPhase.LookedUp(symbols, payload.NotCheckedSymbols), payload.Excerpts, payload.MoreUsages));
             else if (failure != null) failed = $" (the lookup of {string.Join(", ", symbols)} failed: {failure})";
             if (payload?.LanguageIndex is { UnloadedProjects.Count: > 0 } index) missing = ReferenceExcerptPhase.IndexSummary(index);
             // INVARIANT: a symbol the editor ran out of time on is "not looked up", never "no usages outside the plan".
             notChecked = payload?.NotCheckedSymbols ?? Array.Empty<string>();
             if (notChecked.Count > 0)
             {
-                Serilog.Log.Warning("[PLANNED CALLERS] The editor ran out of time looking up the usages of {Symbols}; the code step is told.", notChecked);
-                failed = (failed ?? string.Empty) + $" (not looked up in time: {string.Join(", ", notChecked)})";
+                Serilog.Log.Warning("[PLANNED CALLERS] The editor could not look up all usages of {Symbols}; the code step is told.", notChecked);
+                failed = (failed ?? string.Empty) + $" (not looked up: {string.Join(", ", notChecked)})";
             }
         }
 
-        var check = PlannedCallerCheck.Evaluate(run.UsageExcerpts, allTargets, RunContextExpander.WorkspaceRoots(run.SymbolMap));
+        var check = PlannedCallerCheck.Evaluate(run.UsageExcerpts, allTargets, RunContextExpander.WorkspaceRoots(run.SymbolMap), run.MoreUsages);
         string notCheckedNote = notChecked.Count > 0 ? ReferenceExcerptPhase.NotCheckedNotice(notChecked) : string.Empty;
         if (check.Callers == null)
         {

@@ -8,15 +8,15 @@ namespace WonderBuild.Hands.Host.Tests.Core;
 
 /// <summary>
 /// The core's golden files (goldenCases.ts): a document, the language server's symbols, a change and a mode go in; the
-/// plan (or the refusal) comes out. Read from the copies in tests/WonderBuild.Hands.Host.Tests/Core/Oracle/Fixtures/golden
+/// plan (or the refusal) comes out. Read from the copies in tests/WonderBuild.Hands.Host.Tests/Core/Golden
 /// (found by walking up from the test's folder), taken from WonderBuild.Hands/src/core/golden, which went away with the
-/// TypeScript core. Their expected outcomes are the TypeScript core's and are final, like the oracle fixtures.
+/// TypeScript core. Their expected outcomes are the TypeScript core's.
 /// </summary>
 internal static class GoldenCases
 {
     private static readonly string[] Candidates =
     [
-        Path.Combine("tests", "WonderBuild.Hands.Host.Tests", "Core", "Oracle", "Fixtures", "golden"),
+        Path.Combine("tests", "WonderBuild.Hands.Host.Tests", "Core", "Golden"),
     ];
 
     public static string GoldenDir
@@ -31,7 +31,7 @@ internal static class GoldenCases
                     if (Directory.Exists(path) && Directory.EnumerateFiles(path, "*.json").Any()) return path;
                 }
             }
-            throw new DirectoryNotFoundException("The golden files (Core/Oracle/Fixtures/golden) were not found above " + AppContext.BaseDirectory);
+            throw new DirectoryNotFoundException("The golden files (Core/Golden) were not found above " + AppContext.BaseDirectory);
         }
     }
 

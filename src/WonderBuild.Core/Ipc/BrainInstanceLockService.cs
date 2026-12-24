@@ -28,14 +28,7 @@ public static class BrainInstanceLockService
 {
     public const string InstanceMutexName = BrainLaunchOptions.DefaultInstanceMutexName;
 
-    public static string GetDefaultDatabasePath()
-    {
-        var settingsMgr = UserSettingsManager.Instance;
-        var settings = settingsMgr.Current;
-        return !string.IsNullOrWhiteSpace(settings.HistoryDatabasePath)
-            ? settings.HistoryDatabasePath
-            : Path.Combine(settingsMgr.AppFolder, "history.db");
-    }
+    public static string GetDefaultDatabasePath() => UserSettingsManager.Instance.HistoryDatabaseFile;
 
     /// <summary>The lock file beside the session database (<c>history.db.lock</c>), held open while the app runs.</summary>
     public static string LockFilePathFor(string dbPath) => dbPath + ".lock";

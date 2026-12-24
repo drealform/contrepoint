@@ -194,9 +194,8 @@ public sealed class AppInstallerTests : IDisposable
         server.Add($"/v{Version}/contrepoint-manifest.json", Encoding.UTF8.GetBytes(Manifest(Version, FileEntry(name, "app-wpf", zip))));
         server.Redirect($"/v{Version}/{name}", $"/cdn/{name}");
         server.Add($"/cdn/{name}", zip);
-        // 0.7.0 in the shared folder, unused for 31 days; 0.8.0 in the editor's own folder of 1.0.2 and before.
+        // 0.7.0 in the shared folder; 0.8.0 in the editor's own folder of 1.0.2 and before.
         Directory.CreateDirectory(Path.Combine(_root, "app", "0.7.0", "app-wpf-win-x64"));
-        MarkUsed(Path.Combine(_root, "app", "0.7.0"), daysAgo: 31);
         string own = Path.Combine(_root, "VisualStudio");
         Directory.CreateDirectory(Path.Combine(own, "app", "0.8.0", "app-wpf-win-x64"));
         var log = new List<string>();
@@ -223,23 +222,17 @@ public sealed class AppInstallerTests : IDisposable
         Assert.Contains("App 0.9.0 downloaded and verified: its SHA-256 matches the release.", log);
         Assert.Equal(Path.Combine(_root, "app", Version, "app-wpf-win-x64", "Contrepoint", "Contrepoint.Wpf.exe"), result.Executable);
         Assert.Equal(1, asked);
-        Assert.Equal(new[] { "app-wpf-win-x64", AppInstaller.LastUsedMarker }, Directory.GetFileSystemEntries(Path.Combine(_root, "app", Version)).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
-        Assert.False(Directory.Exists(Path.Combine(_root, "app", "0.7.0"))); // unused for more than 30 days
-        Assert.True(File.Exists(Path.Combine(own, "app", "0.8.0", AppInstaller.LastUsedMarker))); // marked now: goes in 30 days
+        Assert.Equal(new[] { "app-wpf-win-x64" }, Directory.GetFileSystemEntries(Path.Combine(_root, "app", Version)).Select(Path.GetFileName)); // no marker
+        Assert.False(Directory.Exists(Path.Combine(_root, "app", "0.7.0"))); // older than the one kept
+        Assert.True(Directory.Exists(Path.Combine(own, "app", "0.8.0"))); // the newest older one, in the editor's own folder
         Assert.Equal(result.Executable, installer.FindInstalled("wpf"));
 
-        // A version without a marker is marked and kept; once its marker is 31 days old it goes, a newer one too. This
-        // version never goes, however old its marker.
-        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.5"));
+        // A newer version stays (a rollback keeps it for the next upgrade); a newer older one takes 0.8.0's place.
+        Directory.CreateDirectory(Path.Combine(_root, "app", "0.8.5", "app-wpf-win-x64"));
         Directory.CreateDirectory(Path.Combine(_root, "app", "1.0.0", "app-wpf-win-x64"));
-        MarkUsed(Path.Combine(_root, "app", "1.0.0"), daysAgo: 31);
-        MarkUsed(Path.Combine(_root, "app", Version), daysAgo: 400);
-        Assert.Equal(new[] { "1.0.0" }, installer.RemoveOldVersions());
-        Assert.True(File.Exists(Path.Combine(_root, "app", "0.8.5", AppInstaller.LastUsedMarker)));
-        MarkUsed(Path.Combine(_root, "app", "0.8.5"), daysAgo: 29);
-        MarkUsed(Path.Combine(own, "app", "0.8.0"), daysAgo: 31);
         Assert.Equal(new[] { "0.8.0" }, installer.RemoveOldVersions());
         Assert.True(Directory.Exists(Path.Combine(_root, "app", "0.8.5")));
+        Assert.True(Directory.Exists(Path.Combine(_root, "app", "1.0.0")));
         Assert.True(Directory.Exists(Path.Combine(_root, "app", Version)));
         Directory.Delete(Path.Combine(_root, "app", "0.8.5"), recursive: true);
 
@@ -269,16 +262,54 @@ public sealed class AppInstallerTests : IDisposable
         Assert.Equal(result.Executable, await installer.InstallAsync(offer, CancellationToken.None));
     }
 
-    private static void MarkUsed(string versionFolder, int daysAgo)
+    /// <summary>A version folder holding a build, under <paramref name="root"/>\app.</summary>
+    private static void WithApp(string root, string version) => Directory.CreateDirectory(Path.Combine(root, "app", version, "app-godot-win-x64"));
+
+    [Fact]
+    public void After_an_install_this_version_and_the_newest_older_one_stay_across_the_shared_and_every_old_folder()
     {
-        Directory.CreateDirectory(versionFolder);
-        string marker = Path.Combine(versionFolder, AppInstaller.LastUsedMarker);
-        File.WriteAllText(marker, "");
-        File.SetLastWriteTimeUtc(marker, DateTime.UtcNow.AddDays(-daysAgo));
+        string own = Path.Combine(_root, "VisualStudio");
+        string neovim = Path.Combine(_root, "Neovim");
+        string vsCode = Path.Combine(_root, "Code", "User", "globalStorage", "drealform.contrepoint");
+        WithApp(own, "1.0.1");
+        WithApp(vsCode, "1.0.1");
+        WithApp(neovim, "1.0.2");
+        WithApp(vsCode, "1.0.3");
+        WithApp(_root, "1.0.4");
+        WithApp(_root, "2.0.0"); // newer: kept for the next upgrade
+        Directory.CreateDirectory(Path.Combine(_root, "app", ".remove-0.6.0-ab12cd34", "x")); // an unfinished removal
+        Directory.CreateDirectory(Path.Combine(_root, "app", "notes"));
+        using var installer = new AppInstaller("1.0.4", own, "https://localhost", _ => { }, hasDesktopRuntime: () => false, sharedRoot: _root, otherEditorRoots: new[] { neovim, vsCode });
+
+        Assert.Equal(new[] { "1.0.1", "1.0.2" }, installer.RemoveOldVersions().OrderBy(v => v, StringComparer.Ordinal));
+        Assert.Equal(new[] { "1.0.4", "2.0.0", "notes" }, Directory.GetDirectories(Path.Combine(_root, "app")).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Equal(new[] { "1.0.3" }, Directory.GetDirectories(Path.Combine(vsCode, "app")).Select(Path.GetFileName));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(own, "app")));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(neovim, "app")));
+        Assert.Equal(new[] { "app-godot-win-x64" }, Directory.GetFileSystemEntries(Path.Combine(vsCode, "app", "1.0.3")).Select(Path.GetFileName)); // no marker
     }
 
     [Fact]
-    public void An_app_in_the_editors_own_folder_is_moved_into_the_shared_one_and_marked()
+    public void Versions_compare_as_numbers_and_an_older_folder_without_an_app_is_not_the_one_kept()
+    {
+        WithApp(_root, "1.0.2");
+        WithApp(_root, "1.0.9");
+        Directory.CreateDirectory(Path.Combine(_root, "app", "1.0.10-rc.1")); // left empty by a failed download
+        WithApp(_root, "1.0.10");
+        using var installer = new AppInstaller("1.0.10", _root, "https://localhost", _ => { }, hasDesktopRuntime: () => false);
+
+        Assert.Equal(new[] { "1.0.10-rc.1", "1.0.2" }, installer.RemoveOldVersions().OrderBy(v => v, StringComparer.Ordinal));
+        Assert.Equal(new[] { "1.0.10", "1.0.9" }, Directory.GetDirectories(Path.Combine(_root, "app")).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_other_editors_old_folders_are_neovims_under_the_shared_one_and_vs_codes_extension_storage()
+    {
+        Assert.Equal(new[] { Path.Combine("S", "Neovim"), Path.Combine("R", "Code", "User", "globalStorage", "drealform.contrepoint") }, AppInstaller.OtherEditorRoots("S", "R"));
+    }
+
+    [Fact]
+    public void An_app_in_the_editors_own_folder_is_moved_into_the_shared_one()
     {
         string own = Path.Combine(_root, "VisualStudio");
         string legacy = Path.Combine(own, "app", Version, "app-godot-win-x64");
@@ -288,7 +319,7 @@ public sealed class AppInstallerTests : IDisposable
 
         string shared = Path.Combine(_root, "app", Version, "app-godot-win-x64", "Contrepoint.Godot.exe");
         Assert.Equal(shared, installer.FindInstalled("godot"));
-        Assert.True(File.Exists(Path.Combine(_root, "app", Version, AppInstaller.LastUsedMarker)));
+        Assert.Equal(new[] { "app-godot-win-x64" }, Directory.GetFileSystemEntries(Path.Combine(_root, "app", Version)).Select(Path.GetFileName)); // no marker
         Assert.False(Directory.Exists(Path.Combine(own, "app", Version))); // emptied, so removed
         Assert.Equal(shared, installer.FindInstalled("godot"));
         Assert.Null(installer.FindInstalled("wpf"));
@@ -328,23 +359,24 @@ public sealed class AppInstallerTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return; // runs a copy of PING.EXE
         string own = Path.Combine(_root, "VisualStudio");
-        string legacy = Path.Combine(own, "app", Version, "app-godot-win-x64");
+        string neovim = Path.Combine(_root, "Neovim");
+        string legacy = Path.Combine(own, "app", "1.0.4", "app-godot-win-x64");
         Directory.CreateDirectory(legacy);
         string program = Path.Combine(legacy, "Contrepoint.Godot.exe");
-        string old = Path.Combine(_root, "app", "0.8.0", "app-godot-win-x64");
+        string old = Path.Combine(neovim, "app", "1.0.2", "app-godot-win-x64");
         Directory.CreateDirectory(old);
         string oldProgram = Path.Combine(old, "Contrepoint.Godot.exe");
-        using var installer = new AppInstaller(Version, own, "https://localhost", _ => { }, hasDesktopRuntime: () => false, sharedRoot: _root);
+        WithApp(_root, "1.0.1");
+        WithApp(_root, "1.0.3");
+        using var installer = new AppInstaller("1.0.4", own, "https://localhost", _ => { }, hasDesktopRuntime: () => false, sharedRoot: _root, otherEditorRoots: new[] { neovim });
 
         var running = StartCopyOfPing(program);
         var runningOld = StartCopyOfPing(oldProgram);
         try
         {
-            MarkUsed(Path.Combine(_root, "app", "0.8.0"), daysAgo: 31);
             Assert.True(AppInstaller.HasRunningProgram(legacy));
             Assert.Equal(program, installer.FindInstalled("godot")); // used where it is
-            Assert.True(File.Exists(Path.Combine(own, "app", Version, AppInstaller.LastUsedMarker)));
-            Assert.Empty(installer.RemoveOldVersions());
+            Assert.Equal(new[] { "1.0.1" }, installer.RemoveOldVersions()); // 1.0.2 runs, 1.0.3 is the one kept
             Assert.True(File.Exists(oldProgram));
         }
         finally
@@ -353,26 +385,10 @@ public sealed class AppInstallerTests : IDisposable
             Stop(runningOld);
         }
         Assert.False(AppInstaller.HasRunningProgram(legacy));
-        Assert.Equal(new[] { "0.8.0" }, installer.RemoveOldVersions());
-        Assert.DoesNotContain(Directory.GetDirectories(Path.Combine(_root, "app")), d => Path.GetFileName(d).StartsWith(".remove-", StringComparison.Ordinal));
-        Assert.Equal(Path.Combine(_root, "app", Version, "app-godot-win-x64", "Contrepoint.Godot.exe"), installer.FindInstalled("godot")); // moved now
-    }
-
-    [Fact]
-    public void An_app_started_from_a_path_in_the_settings_marks_its_version_only_in_a_known_app_folder()
-    {
-        string shared = Path.Combine(_root, "app", "0.8.0", "app-wpf-win-x64");
-        string editor = Path.Combine(_root, "Neovim", "app", "0.7.0", "app-godot-win-x64");
-        string mine = Path.Combine(_root, "mine", "builds", "app", "0.6.0", "build");
-        foreach (string folder in new[] { shared, editor, mine }) Directory.CreateDirectory(folder);
-
-        Assert.True(AppInstaller.MarkUsedIfInstalled(Path.Combine(shared, "Contrepoint.Wpf.exe"), _root));
-        Assert.True(File.Exists(Path.Combine(_root, "app", "0.8.0", AppInstaller.LastUsedMarker)));
-        Assert.True(AppInstaller.MarkUsedIfInstalled(Path.Combine(editor, "Contrepoint.Godot.exe"), _root));
-        Assert.True(File.Exists(Path.Combine(_root, "Neovim", "app", "0.7.0", AppInstaller.LastUsedMarker)));
-        Assert.False(AppInstaller.MarkUsedIfInstalled(Path.Combine(mine, "Contrepoint.Wpf.exe"), _root));
-        Assert.False(AppInstaller.MarkUsedIfInstalled(Path.Combine(Path.GetTempPath(), "elsewhere", "app", "0.8.0", "b", "a.exe"), _root));
-        Assert.False(File.Exists(Path.Combine(_root, "mine", "builds", "app", "0.6.0", AppInstaller.LastUsedMarker)));
+        Assert.Equal(new[] { "1.0.2" }, installer.RemoveOldVersions());
+        Assert.DoesNotContain(Directory.GetDirectories(Path.Combine(neovim, "app")), d => Path.GetFileName(d).StartsWith(".remove-", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(Path.Combine(_root, "app", "1.0.3")));
+        Assert.Equal(Path.Combine(_root, "app", "1.0.4", "app-godot-win-x64", "Contrepoint.Godot.exe"), installer.FindInstalled("godot")); // moved now
     }
 
     [Fact]

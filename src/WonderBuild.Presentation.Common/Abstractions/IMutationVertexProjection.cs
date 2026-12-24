@@ -14,6 +14,10 @@ public interface IMutationVertexProjection
     ScopedMutationId ScopedId { get; }
     string FilePath { get; }
     string TargetSymbol { get; }
+
+    /// <summary>What the change is for, in the model's words; can be empty.</summary>
+    string Description { get; }
+
     MutationAction Action { get; }
     bool ReplacesEntireSymbol { get; }
     bool IsFileLevel { get; }

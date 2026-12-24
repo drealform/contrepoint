@@ -151,19 +151,22 @@ public sealed class EditCommands
         // was not armed. (Warnings come after the commit: a locate that ran out of time shows none.)
         if (!ticket.TryCommit()) throw TimeLimit("armed");
 
+        // Shown as one message once the code is selected: an editor with a single place for messages (Visual Studio's
+        // info bar, Neovim's message line) keeps only the last one.
+        var messages = new List<string>();
         if (change.Traits.IsWholeSymbol && plan.IsDegradedSignatureOnly)
         {
-            await _editor.ShowMessageAsync(
+            messages.Add(
                 $"Contrepoint: the code does not compile, so the end of '{change.TargetSymbol}' is unknown. The cursor is on its signature " +
-                $"(line {plan.EditRange.Start.Line + 1}): select the whole member yourself before pasting.", isWarning: true, ct).ConfigureAwait(false);
+                $"(line {plan.EditRange.Start.Line + 1}): select the whole member yourself before pasting.");
         }
         if (change.BaselineText == null && !change.Traits.IsInsert)
         {
-            await _editor.ShowMessageAsync(
+            messages.Add(
                 $"Contrepoint: cannot check '{(string.IsNullOrEmpty(change.TargetSymbol) ? "the target" : change.TargetSymbol)}' for edits made after " +
-                "this change was generated. Check the highlighted code before pasting.", isWarning: true, ct).ConfigureAwait(false);
+                "this change was generated. Check the highlighted code before pasting.");
         }
-        await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
+        messages.AddRange(plan.Warnings);
 
         var kind = change.Traits.IsDelete ? HighlightKind.Delete : HighlightKind.Change;
         await _editor.SetHighlightAsync(path, plan.EditRange, kind, ct).ConfigureAwait(false);
@@ -172,14 +175,13 @@ public sealed class EditCommands
         if (change.Traits.IsDelete)
         {
             // Nothing to paste, so the user's clipboard is left alone; pasting would insert whatever it holds.
-            await _editor.ShowMessageAsync(
-                $"Contrepoint: DELETE '{change.TargetSymbol ?? "selection"}'. Press Delete to remove the highlighted code, then save. Do not paste.",
-                isWarning: true, ct).ConfigureAwait(false);
+            messages.Add($"Contrepoint: DELETE '{change.TargetSymbol ?? "selection"}'. Press Delete to remove the highlighted code, then save. Do not paste.");
         }
         else
         {
             await _editor.SetClipboardTextAsync(ChangeText.WithLineEndingsOf(plan.Text, document.Text), ct).ConfigureAwait(false);
         }
+        await ShowWarningsAsync(change, messages, ct).ConfigureAwait(false);
 
         var armedAt = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
         var armed = Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version);
@@ -311,7 +313,7 @@ public sealed class EditCommands
         string path = await _files.RequireAllowedAsync(change.FilePath, ct).ConfigureAwait(false);
         string name = Path.GetFileName(path);
         if (!ticket.IsLive) return TimeLimitFailure();
-        var document = await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
+        var document = await ShowKeepingFocusAsync(path, ct).ConfigureAwait(false);
 
         bool reloaded = await ReloadIfStaleOnDiskAsync(path, document, ticket, ct).ConfigureAwait(false);
         if (!ticket.IsLive) return TimeLimitFailure();
@@ -328,9 +330,10 @@ public sealed class EditCommands
         var symbolsBefore = await SymbolMap.DocumentSymbolsAsync(_editor, path, originalText, ct).ConfigureAwait(false);
         var plan = await PlanAsync(document, symbolsBefore, change, PlanMode.Direct, ct).ConfigureAwait(false);
         // The locator's warnings are shown whatever the outcome, as VS Code does (an expired apply shows nothing).
-        if (ticket.IsLive) await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
+        if (plan.Ok && ticket.IsLive) await ShowWarningsAsync(change, plan.Warnings, ct).ConfigureAwait(false);
         if (!plan.Ok)
         {
+            var warnings = plan.Warnings.ToList();
             // Show where the change was aimed: the core's reveal range, or for a locator refusal the lenient (arm) location.
             var reveal = plan.RevealRange;
             if (reveal == null && plan.Stage == "Locator")
@@ -338,9 +341,10 @@ public sealed class EditCommands
                 var lenient = await PlanAsync(document, symbolsBefore, change, PlanMode.Arm, ct).ConfigureAwait(false);
                 if (lenient.Ok) reveal = lenient.LocatedRange;
                 // VS Code shows the lenient locate's warnings with its reveal (its plan's are about arming, not shown).
-                if (ticket.IsLive) await ShowWarningsAsync(change, lenient.LocatorWarnings, ct).ConfigureAwait(false);
+                warnings.AddRange(lenient.LocatorWarnings);
             }
-            if (reveal != null && ticket.IsLive) await _editor.SelectAsync(path, reveal.Value, ct).ConfigureAwait(false);
+            if (reveal != null && ticket.IsLive) await SelectKeepingFocusAsync(path, reveal.Value, ct).ConfigureAwait(false);
+            if (ticket.IsLive) await ShowWarningsAsync(change, warnings, ct).ConfigureAwait(false);
             return Failure(plan.Stage, plan.Reason);
         }
 
@@ -361,7 +365,7 @@ public sealed class EditCommands
         {
             var applied = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
             string appliedText = applied?.Text ?? "";
-            await _editor.SelectAsync(path, TextRange.At(plan.EditRange.Start), ct).ConfigureAwait(false);
+            await SelectKeepingFocusAsync(path, TextRange.At(plan.EditRange.Start), ct).ConfigureAwait(false);
 
             var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, appliedText, ct, waitForServer: false).ConfigureAwait(false);
             var verification = await Task.Run(() => _locator.VerifyEdit(plan.Core!, change.Payload, document.LanguageId, originalText, symbolsBefore, appliedText, symbolsAfter), ct).ConfigureAwait(false);
@@ -372,7 +376,7 @@ public sealed class EditCommands
                 string reason = verification.Reason ?? "Verification failed.";
                 _log($"[Apply verification failed] [{change.MutationId}] {stage}: {reason}");
                 var failure = await UndoAsync(path, originalText, appliedVersion.Value, stage, reason, ct).ConfigureAwait(false);
-                await _editor.SelectAsync(path, plan.LocatedRange, ct).ConfigureAwait(false);
+                await SelectKeepingFocusAsync(path, plan.LocatedRange, ct).ConfigureAwait(false);
                 await _editor.ShowMessageAsync(failure.WasReverted
                     ? $"Contrepoint Direct Apply Reverted: {reason}"
                     : $"Contrepoint Direct Apply: {failure.Reason}", isWarning: true, ct).ConfigureAwait(false);
@@ -460,8 +464,8 @@ public sealed class EditCommands
             _log($"'{Path.GetFileName(path)}' was created, but its open tab was not reloaded: the buffer changed meanwhile " +
                  "(typing, or the editor reacting to the file on disk), so it was left as it is.");
         }
-        await _editor.ShowDocumentAsync(path, ct).ConfigureAwait(false);
-        await _editor.SelectAsync(path, TextRange.At(new TextPosition(0, 0)), ct).ConfigureAwait(false);
+        await ShowKeepingFocusAsync(path, ct).ConfigureAwait(false);
+        await SelectKeepingFocusAsync(path, TextRange.At(new TextPosition(0, 0)), ct).ConfigureAwait(false);
         string nextBaseline = ChangeText.Normalize(content);
         if (closedLeftover) await WaitForEditorTextAsync(path, nextBaseline, ct).ConfigureAwait(false);
 
@@ -642,20 +646,38 @@ public sealed class EditCommands
 
     // --- Helpers ---
 
+    /// <summary>Shows a directly applied change's file; the app keeps the keyboard when it runs in the editor's terminal.</summary>
+    private Task<OpenDocument> ShowKeepingFocusAsync(string path, CancellationToken ct) =>
+        _editor is IEditorKeepFocus editor ? editor.ShowDocumentKeepingFocusAsync(path, ct) : _editor.ShowDocumentAsync(path, ct);
+
+    /// <summary>Selects in a directly applied change's file, as <see cref="ShowKeepingFocusAsync"/> shows it.</summary>
+    private Task SelectKeepingFocusAsync(string path, TextRange range, CancellationToken ct) =>
+        _editor is IEditorKeepFocus editor ? editor.SelectKeepingFocusAsync(path, range, ct) : _editor.SelectAsync(path, range, ct);
+
     private async Task<Plan> PlanAsync(OpenDocument document, IReadOnlyList<DocumentSymbol>? symbols, Change change, PlanMode mode, CancellationToken ct)
     {
         var result = await Task.Run(() => _locator.LocateAndPlan(document, symbols, change.Payload, mode, symbolProviderKnown: symbols != null), ct).ConfigureAwait(false);
         return Plan.Read(result);
     }
 
-    /// <summary>Shows the core's warnings for a change (how it was located or adjusted) and logs them.</summary>
-    private async Task ShowWarningsAsync(Change change, IEnumerable<string> warnings, CancellationToken ct)
+    /// <summary>Logs a change's warnings (how it was located or adjusted) and shows them as one message, each once.</summary>
+    private async Task ShowWarningsAsync(Change change, IReadOnlyList<string> warnings, CancellationToken ct)
     {
-        foreach (string warning in warnings)
+        if (warnings.Count == 0) return;
+        foreach (string warning in warnings) _log($"[{change.MutationId}] {warning}");
+        await _editor.ShowMessageAsync(OneMessage(warnings), isWarning: true, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The messages as one text that names Contrepoint once.</summary>
+    internal static string OneMessage(IEnumerable<string> messages)
+    {
+        const string name = "Contrepoint: ";
+        var sentences = messages.Distinct().Select(m =>
         {
-            _log($"[{change.MutationId}] {warning}");
-            await _editor.ShowMessageAsync(warning, isWarning: true, ct).ConfigureAwait(false);
-        }
+            string text = (m.StartsWith(name, StringComparison.Ordinal) ? m.Substring(name.Length) : m).Trim();
+            return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text.Substring(1);
+        });
+        return name + string.Join(" ", sentences.Where(s => s.Length > 0));
     }
 
     private void ClearHighlights() => _ = EditorHighlights.ClearLoggedAsync(_editor, _log);
@@ -728,7 +750,7 @@ public sealed class EditCommands
         IReadOnlyList<string> PlanWarnings)
     {
         /// <summary>The warnings for the user: the locator's (how the target was found), then the plan's (how the edit was adjusted).</summary>
-        public IEnumerable<string> Warnings => LocatorWarnings.Concat(PlanWarnings);
+        public IReadOnlyList<string> Warnings => LocatorWarnings.Concat(PlanWarnings).ToList();
 
         /// <summary>Reads locateAndPlan's result: its plan, and the resolution's warnings (also there when the plan refused).</summary>
         public static Plan Read(LocateAndPlanResult result)

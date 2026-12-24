@@ -101,7 +101,7 @@ public sealed class StagingGraphFileThreadTests
         var edge = Assert.Single(EdgesOf(graph, StagingEdgeKind.Dependency));
         Assert.Same(Mutation(graph, "a1"), edge.Source);
         Assert.Same(Mutation(graph, "b1"), edge.Target);
-        Assert.Equal("needs ICache, CacheKey", edge.Reason);
+        Assert.Equal("depends on ICache, CacheKey", edge.Reason);
         Assert.All(graph.Edges, e => Assert.IsType<StagingEdge>(e));
         Assert.Same(edge, Assert.Single(Mutation(graph, "a1").DependencyEdges)); // both ends hold the same edge object
         Assert.Same(edge, Assert.Single(Mutation(graph, "b1").DependencyEdges));
@@ -115,7 +115,7 @@ public sealed class StagingGraphFileThreadTests
             Change("b1", "B.cs", 2, new[] { "a1" }, consumes: new[] { "Other" }));
 
         var edge = Assert.Single(EdgesOf(graph, StagingEdgeKind.Dependency));
-        Assert.Equal("needs Syma1", edge.Reason);
+        Assert.Equal("depends on Syma1", edge.Reason);
     }
 
     [Fact]

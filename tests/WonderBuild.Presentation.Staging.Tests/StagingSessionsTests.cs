@@ -170,6 +170,52 @@ public sealed class StagingSessionsTests
         Assert.Equal(StagingSessions.ArmedLockReason, sessions.SelectionLockReason);
     }
 
+    // Change ids recur across runs ("c1"): a run that takes a session over must not get the outcome of the previous run's apply.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_applys_outcome_is_not_written_to_the_run_that_took_its_session_over(bool success)
+    {
+        var editor = new FakeMutationStagingDispatcher { DirectApplyResult = success, DirectApplyFailureReason = success ? null : "no" };
+        var session = new TaskStagingSessionFactory(editor).Create();
+        session.BindRun(Guid.NewGuid(), null);
+        session.Engine.InitializeChangeSet(new[] { Item("c1") });
+        editor.DuringDirectApply = (_, _) =>
+        {
+            session.BindRun(Guid.NewGuid(), null);
+            session.Engine.InitializeChangeSet(new[] { Item("c1") });
+        };
+
+        Assert.Equal(success, await session.Engine.DirectApplyAsync(ScopedMutationId.Direct("c1")));
+
+        var change = Assert.Single(session.Engine.Items);
+        Assert.Equal(Item("c1").State, change.State);
+        Assert.Null(change.CurrentArmSessionToken);
+    }
+
+    [Fact]
+    public async Task A_late_status_event_does_not_settle_a_change_of_the_run_that_took_the_session_over()
+    {
+        var editor = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = false, DirectApplyFailureReason = "no answer", DirectApplyFailureStage = WonderBuild.Core.Ipc.ApplyFailureStages.Unconfirmed
+        };
+        var session = new TaskStagingSessionFactory(editor).Create();
+        var run = Guid.NewGuid();
+        session.BindRun(run, null);
+        session.Engine.InitializeChangeSet(new[] { Item("c1") });
+        await session.Engine.DirectApplyAsync(ScopedMutationId.Direct("c1"));
+        session.BindRun(run, null); // the same run again keeps waiting for it
+        var late = new WonderBuild.Core.Ipc.MutationStatusEventPayload("c1", MutationState.Applied, "test.cs", ArmSessionToken: editor.LastDirectAppliedToken);
+        Assert.Equal(editor.LastDirectAppliedToken, session.Engine.Items.Single().CurrentArmSessionToken);
+
+        session.BindRun(Guid.NewGuid(), null);
+        session.Engine.InitializeChangeSet(new[] { Item("c1") });
+        session.Engine.HandleStatusEvent(late);
+
+        Assert.Equal(Item("c1").State, session.Engine.Items.Single().State);
+    }
+
     [Fact]
     public async Task The_selection_is_locked_while_a_change_is_armed()
     {

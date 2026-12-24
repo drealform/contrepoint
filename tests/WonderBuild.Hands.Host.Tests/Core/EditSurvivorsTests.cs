@@ -6,7 +6,7 @@ using Range = WonderBuild.Hands.Host.Core.Range;
 namespace WonderBuild.Hands.Host.Tests.Core;
 
 /// <summary>
-/// Edit-area entry points the oracle fixtures cannot reach: functions that were not on the locator's wire (the direct-apply
+/// Edit-area entry points the golden files do not reach: functions that were not on the locator's wire (the direct-apply
 /// reasons, the log line, FlattenDocumentSymbols, ComputeAdditionInsertPosition with its own arguments,
 /// PlanEdit with a resolution given here) or answers the wire flattens (a plan without warnings, a refusal's Ok). The
 /// expected values are the TypeScript core's: its modules, compiled by tsc, were called in Node with the same arguments

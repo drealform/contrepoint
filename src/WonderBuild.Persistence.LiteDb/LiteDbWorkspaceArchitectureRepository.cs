@@ -22,22 +22,22 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
     };
 
     private readonly LiteDatabase _db;
-    private readonly SemaphoreSlim _dbLock;
+    private readonly DatabaseGate _gate;
     private readonly bool _ownsDatabase;
     private ILiteCollection<BsonDocument>? _collection;
     private bool _isDisposed;
 
-    internal LiteDbWorkspaceArchitectureRepository(LiteDatabase db, SemaphoreSlim dbLock)
+    internal LiteDbWorkspaceArchitectureRepository(LiteDatabase db, DatabaseGate gate)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
-        _dbLock = dbLock ?? throw new ArgumentNullException(nameof(dbLock));
+        _gate = gate ?? throw new ArgumentNullException(nameof(gate));
         _ownsDatabase = false;
     }
 
     public LiteDbWorkspaceArchitectureRepository(LiteDatabase db)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
-        _dbLock = new SemaphoreSlim(1, 1);
+        _gate = new DatabaseGate();
         _ownsDatabase = false;
     }
 
@@ -57,13 +57,13 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
             Connection = ConnectionType.Direct,
             Upgrade = true
         });
-        return new LiteDbWorkspaceArchitectureRepository(db, new SemaphoreSlim(1, 1), ownsDatabase: true);
+        return new LiteDbWorkspaceArchitectureRepository(db, new DatabaseGate(), ownsDatabase: true);
     }
 
-    private LiteDbWorkspaceArchitectureRepository(LiteDatabase db, SemaphoreSlim dbLock, bool ownsDatabase)
+    private LiteDbWorkspaceArchitectureRepository(LiteDatabase db, DatabaseGate gate, bool ownsDatabase)
     {
         _db = db;
-        _dbLock = dbLock;
+        _gate = gate;
         _ownsDatabase = ownsDatabase;
     }
 
@@ -72,12 +72,11 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
         return _collection ??= _db.GetCollection<BsonDocument>(CollectionName);
     }
 
-    public async Task<WorkspaceArchitectureRecord?> GetArchitectureAsync(string workspaceKey, CancellationToken ct = default)
+    public Task<WorkspaceArchitectureRecord?> GetArchitectureAsync(string workspaceKey, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceKey);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<WorkspaceArchitectureRecord?>(() =>
         {
             var doc = GetCollection().FindById(workspaceKey);
             if (doc == null || !doc.TryGetValue("PayloadJson", out var payloadValue) || !payloadValue.IsString)
@@ -86,20 +85,15 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
             }
 
             return System.Text.Json.JsonSerializer.Deserialize<WorkspaceArchitectureRecord>(payloadValue.AsString, JsonOptions);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveArchitectureAsync(WorkspaceArchitectureRecord record, CancellationToken ct = default)
+    public Task SaveArchitectureAsync(WorkspaceArchitectureRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentException.ThrowIfNullOrWhiteSpace(record.WorkspaceKey);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             var updated = record.UpdatedAtUtc == default ? record with { UpdatedAtUtc = DateTime.UtcNow } : record;
             string json = System.Text.Json.JsonSerializer.Serialize(updated, JsonOptions);
@@ -114,26 +108,17 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
             };
 
             GetCollection().Upsert(doc);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task DeleteArchitectureAsync(string workspaceKey, CancellationToken ct = default)
+    public Task DeleteArchitectureAsync(string workspaceKey, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceKey);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             GetCollection().Delete(workspaceKey);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     public void Dispose()
@@ -141,6 +126,6 @@ public sealed class LiteDbWorkspaceArchitectureRepository : IWorkspaceArchitectu
         if (_isDisposed || !_ownsDatabase) return;
         _isDisposed = true;
         _db.Dispose();
-        _dbLock.Dispose();
+        _gate.Dispose();
     }
 }

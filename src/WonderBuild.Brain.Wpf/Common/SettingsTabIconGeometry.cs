@@ -12,6 +12,7 @@ public static class SettingsTabIconGeometry
     public static Geometry Audio { get; } = Create(SettingsTabIcons.Audio);
     public static Geometry Workspace { get; } = Create(SettingsTabIcons.Workspace);
     public static Geometry Appearance { get; } = Create(SettingsTabIcons.Appearance);
+    public static Geometry WhatsNew { get; } = Create(SettingsTabIcons.WhatsNew);
     public static Geometry About { get; } = Create(SettingsTabIcons.About);
     public static Geometry Licence { get; } = Create(SettingsTabIcons.Licence);
 

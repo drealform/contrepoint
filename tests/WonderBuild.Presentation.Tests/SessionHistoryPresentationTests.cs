@@ -277,6 +277,38 @@ public sealed class SessionHistoryPresentationTests
         await Eventually.WaitAsync(() => service.ActiveSession?.WorkspaceKey == "ws-b");
     }
 
+    // 1.1.0 item 17 (log of 2026-12-20 11:47): the app starts standalone, so the startup restore reads no workspace key
+    // and restores the last current session (another workspace's); the editor that started the app connects while
+    // history is still initializing, and that key change is dropped (FollowWorkspaceAsync needs _historyInitialized).
+    [Fact]
+    public async Task A_workspace_linked_while_history_initializes_is_followed_once_it_is_ready()
+    {
+        var peripheral = new WorkspacePeripheral("ws-b") { WorkspaceKey = null, WorkspaceName = null };
+        var harness = new SessionHistoryHarness(peripheral: peripheral);
+        var previous = new SessionRecord(Guid.NewGuid(), "Previous workspace", "ws-a", null, DateTime.UtcNow, DateTime.UtcNow,
+            0, null, 1, SessionTokenTotals.Empty, SessionContextState.Empty);
+        await harness.Repository.SaveSessionAsync(previous);
+        await harness.Repository.SetCurrentSessionIdAsync(previous.Id);
+
+        var vm = harness.History;
+        var service = harness.Services.GetRequiredService<SessionHistoryService>();
+        // The editor's workspace arrives after the restore read the key, before initialization ends.
+        bool linked = false;
+        service.ActiveSessionChanged += _ =>
+        {
+            if (linked) return;
+            linked = true;
+            peripheral.WorkspaceKey = "ws-b";
+            peripheral.WorkspaceName = "ws-b";
+            peripheral.Raise(nameof(IPeripheralSyncCoordinator.WorkspaceKey));
+        };
+
+        await vm.InitializeAsync();
+
+        Assert.True(linked);
+        await Eventually.WaitAsync(() => service.ActiveSession?.WorkspaceKey == "ws-b", TimeSpan.FromSeconds(2));
+    }
+
     [Fact]
     public async Task SessionHistoryViewModel_InitializesAndRestoresSessionsAndTaskTabs()
     {

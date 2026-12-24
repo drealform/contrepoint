@@ -7,6 +7,7 @@ using WonderBuild.Hands.Host.Editor;
 using WonderBuild.Hands.Host.Locator;
 using WonderBuild.Hands.Host.Remote;
 using WonderBuild.Hands.Host.Workspace;
+using WonderBuild.Tests.Shared;
 
 namespace WonderBuild.Hands.Host.Tests.Remote;
 
@@ -47,7 +48,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor, token, reason: reason);
         _cleanup.Add(plugin);
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, token, App, Locator, line => { lock (Log) Log.Add(line); }, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"));
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         return (plugin, session);
     }
@@ -78,6 +79,35 @@ public sealed class EditorSessionTests : IAsyncDisposable
         Assert.Equal((path, range, HighlightKind.Delete), _editor.Highlight);
         await remote.SetClipboardTextAsync("paste me", default);
         Assert.Equal("paste me", _editor.Clipboard);
+    }
+
+    [Fact]
+    public async Task A_direct_apply_leaves_the_keyboard_where_it_is_and_arming_takes_it_to_the_code()
+    {
+        var (plugin, session) = await SessionAsync();
+        const string text = "export const total = 1;\n";
+        string path = _editor.Write("src/a.ts", text);
+        await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
+        object Change(string id, string replacement, string baseline) => new
+        {
+            mutationId = id, filePath = path, action = "ReplaceBlock", targetSymbol = "a.ts", anchor = baseline.Trim(),
+            expectedReplacement = replacement, baselineText = baseline,
+        };
+
+        var applied = await brain.CallAsync("editor/applyMutation", Change("m1", "export const total = 2;", text));
+        Assert.True(applied.GetProperty("success").GetBoolean(), applied.ToString());
+        var created = await brain.CallAsync("editor/applyMutation", new
+        {
+            mutationId = "c1", filePath = _editor.PathOf("src/b.ts"), action = "CreateFile", targetSymbol = "b.ts", expectedReplacement = text,
+        });
+        Assert.True(created.GetProperty("success").GetBoolean(), created.ToString());
+        Assert.Equal(4, plugin.FocusRequests.Count);
+        Assert.All(plugin.FocusRequests, r => Assert.True(r.KeepFocus, r.Method));
+
+        plugin.FocusRequests.Clear();
+        await brain.CallAsync("editor/locateMutation", Change("m2", "export const total = 3;", File.ReadAllText(path)));
+        Assert.NotEmpty(plugin.FocusRequests);
+        Assert.All(plugin.FocusRequests, r => Assert.False(r.KeepFocus, r.Method));
     }
 
     [Fact]
@@ -366,7 +396,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         plugin.AfterHello.Add((EditorProtocol.Leaving, new System.Text.Json.Nodes.JsonObject { ["reason"] = EditorProtocol.LeavingFolderClosed }));
         plugin.DisconnectAfterHello = disconnect;
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], begin: false);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"), begin: false);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         await Task.Delay(200); // the notifications (and the disconnect) arrive before anything is subscribed
 
@@ -395,7 +425,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         _cleanup.Add(plugin);
         string pipeToken = new('c', 64);
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8], pipeToken: pipeToken);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: pipeToken);
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
         Assert.Equal(pipeToken, plugin.HelloParams![EditorPipeToken.HelloParam]!.GetValue<string>());
         Assert.Equal("1.0.2", plugin.HelloParams["appVersion"]!.GetValue<string>());
@@ -421,7 +451,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         var (plugin, appSide) = await FakePlugin.ConnectAsync(_editor, toPlugin: mapper.ToEditor, fromPlugin: mapper.ToApp);
         _cleanup.Add(plugin);
         var session = await EditorSession.StartAsync(appSide, mapper, null, App, Locator, null, CancellationToken.None,
-            pipeName: "WonderBuildBridge-test-" + Guid.NewGuid().ToString("N")[..8]);
+            pipeName: TestPipeNames.New("WonderBuildBridge-test"));
         _cleanup.Add(new DisposeAsyncAction(session.CloseAsync));
 
         Assert.Equal(0, session.Hello.Identity.Pid);

@@ -450,10 +450,6 @@ public sealed class SymbolMap
     /// <summary>Whether a map was built, so <see cref="FilesDeclaring"/> can tell a symbol no code file declares.</summary>
     public bool HasOutline => _lastCodeOutlines.Count > 0;
 
-    /// <summary>The existing code files the last map built outlined (its exclusions, scopes and file kinds applied), in order.</summary>
-    public IReadOnlyList<string> CodeFiles() =>
-        _lastCodeOutlines.Keys.Where(File.Exists).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
-
     private static bool Declares(JsonElement symbols, string parent, string memberId, string containerId)
     {
         if (symbols.ValueKind != JsonValueKind.Array) return false;
@@ -544,7 +540,7 @@ public sealed class SymbolMap
                 // folder path with a trailing '/', as the Brain's scanner asks it: a file pattern such as "*.cs" must
                 // not match it, or every subfolder (and its other files) would be skipped.
                 string probe = Relative(rootFull, sub) + "/";
-                if (!excludes.Any(e => e(probe))) pending.Push(sub);
+                if (!excludes.Any(e => e(probe)) && !WorkspaceFiles.IsLinkedFolder(sub)) pending.Push(sub);
             }
         }
     }

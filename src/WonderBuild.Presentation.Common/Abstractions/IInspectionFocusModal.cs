@@ -43,6 +43,9 @@ public interface IInspectionFocusModal : INotifyPropertyChanged
     /// </summary>
     ICommand CopyCodeCommand { get; }
 
+    /// <summary>The shown change has code to copy (the button's visibility; unlike the command, true while a copy runs).</summary>
+    bool CanCopyCode { get; }
+
     /// <summary>What Copy code did ("Copied: paste it where it goes, then Mark Done"), until another change is shown.</summary>
     string? CopyCodeHint { get; }
 

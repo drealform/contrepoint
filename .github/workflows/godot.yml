@@ -143,9 +143,12 @@ jobs:
         id: cache
         with:
           path: ${{ runner.temp }}/godot
-          # macOS also by chip: the Apple Silicon and Intel editors differ (the other keys stay as they were).
-          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}${{ runner.os == 'macOS' && format('-{0}', runner.arch) || '' }}
+          # macOS also by chip: the Apple Silicon and Intel editors differ. "-sha512": the copies cached before the
+          # check below existed were never checked.
+          key: godot-${{ steps.godot.outputs.version }}-mono-${{ runner.os }}${{ runner.os == 'macOS' && format('-{0}', runner.arch) || '' }}-sha512
 
+      # INVARIANT: only files with the SHA-512 below are unpacked: this editor builds the released app. A new Godot version
+      # needs its own hashes, from SHA512-SUMS.txt on https://github.com/godotengine/godot-builds/releases.
       - name: Download the Godot editor and export templates
         if: steps.cache.outputs.cache-hit != 'true'
         env:
@@ -156,8 +159,24 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           $base = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION-stable"
           $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_$env:EDITOR" -OutFile "$dir/editor.zip"
-          Invoke-WebRequest "$base/Godot_v$env:GODOT_VERSION-stable_mono_export_templates.tpz" -OutFile "$dir/templates.zip"
+          $sha512 = @{
+            'Godot_v4.8-stable_mono_win64.zip' = '949d5e8cb5c6e59d6c62ba925e41eb944500a11f5bf3f1959bfc6adf7b416b61229814de9a9ab6f834f40db6324c7a7dd76c16bdd631a7829d1e128c234fca79'
+            'Godot_v4.8-stable_mono_linux_x86_64.zip' = '1f1c74707951bb597000bdeaabf5b2ce3df30db558abb5c6a8acd626893bd2cce17b53bca544e1f5ef7431e24670195220e77c236cf4c6eb84e07b0dd337ca6c'
+            'Godot_v4.8-stable_mono_macos.x86_64.zip' = '8ccd66d914261b497b1c8d763cac8e622ff9acf8731c470d6160e2c56c8b960449df8b710374200084f2cfd4424c1f63d87183e7919709c2a4df825a7e48c496'
+            'Godot_v4.8-stable_mono_macos.arm64.zip' = 'bc0f45b37ae5ba971d2d679f6094801ed7dce044e8fe83d09079fc2d4ab5b0263a22b642e5a55c57ba5922b18028d0e52f60c13b9355bbcd8de11cf65961ef11'
+            'Godot_v4.8-stable_mono_export_templates.tpz' = '50110c0834c8a5bd183aba85842d6836798084f22f25874d8289f2a4605e2192b732aba35d9298deb46314765f36f8461526fa655f0660fc58495535b130992c'
+          }
+          $files = [ordered]@{
+            editor = "Godot_v$env:GODOT_VERSION-stable_mono_$env:EDITOR"
+            templates = "Godot_v$env:GODOT_VERSION-stable_mono_export_templates.tpz"
+          }
+          foreach ($name in $files.Keys) {
+            $file = $files[$name]
+            if (-not $sha512[$file]) { throw "No SHA-512 for $file in godot.yml." }
+            Invoke-WebRequest "$base/$file" -OutFile "$dir/$name.zip"
+            $hash = (Get-FileHash "$dir/$name.zip" -Algorithm SHA512).Hash
+            if ($hash -ne $sha512[$file]) { throw "$file has SHA-512 $hash, expected $($sha512[$file])." }
+          }
           # unzip keeps the executable bits on Linux and macOS; Windows' tar (bsdtar) reads zips.
           foreach ($zip in 'editor', 'templates') {
             New-Item -ItemType Directory -Force "$dir/$zip" | Out-Null
@@ -321,6 +340,22 @@ jobs:
           grep -hE "\[SelfTest\]|\[ERR\]" "$profile"/Logs/*.log || true
           exit $code
 
+      # The terminal comes in every app download. On Windows and Linux it shares the .NET files of the export's data folder;
+      # on macOS it is a single file with its own .NET beside the .app, whose signature covers what is inside. It needs no
+      # more than the .NET SDK set up above.
+      - name: Add the terminal
+        env:
+          FOLDER: ${{ steps.export.outputs.folder }}
+        run: |
+          if ($IsMacOS) {
+            $folder = Join-Path $env:RUNNER_TEMP 'terminal'
+            ./scripts/publish-terminal.ps1 -Rid osx-x64, osx-arm64 -Into $folder -SelfTest
+          } else {
+            $data = @(Get-ChildItem $env:FOLDER -Directory -Filter 'data_*')
+            if ($data.Count -ne 1) { throw "One data_* folder expected in $env:FOLDER, found $($data.Count)." }
+            ./scripts/publish-terminal.ps1 -Rid $(if ($IsWindows) { 'win-x64' } else { 'linux-x64' }) -Into $env:FOLDER -Share $data[0].FullName -SelfTest
+          }
+
       - name: Package and attach
         if: inputs.attach
         env:
@@ -333,6 +368,11 @@ jobs:
             $file = "contrepoint-$env:ASSET-$env:VERSION.zip"
             Copy-Item (Join-Path $env:FOLDER $env:EXPORT) $file
             zip -j $file LICENSE THIRD-PARTY-NOTICES.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $target = Join-Path (Get-Location) $file
+            Push-Location (Join-Path $env:RUNNER_TEMP 'terminal')
+            zip -r $target .
+            Pop-Location
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $env:FOLDER

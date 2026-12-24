@@ -34,11 +34,13 @@ public static class MarkupLocator
 
     public static bool IsMarkupDocument(TextSnapshot document) => MarkupLanguages.Contains(document.LanguageId);
 
-    public static MarkupLocation LocateMarkupElement(TextSnapshot document, string targetSymbol, string? anchor = null, string? replacement = null)
+    /// <param name="firstOfSeveral">An anchor found in several places counts as its first one (a guess: Arm &amp; Locate only).</param>
+    public static MarkupLocation LocateMarkupElement(TextSnapshot document, string targetSymbol, string? anchor = null, string? replacement = null,
+        bool firstOfSeveral = false)
     {
         string? openingLine = replacement?.Split('\n').Select(JsText.Trim).FirstOrDefault(l => l.Length > 0);
         string? tagName = TagNameOf(openingLine) ?? TagNameOf($"<{JsText.Trim(targetSymbol)}");
-        var anchorSpan = NormalizedTextScanner.FindUniqueAnchorLines(document, anchor);
+        var anchorSpan = NormalizedTextScanner.FindUniqueAnchorLines(document, anchor, firstOfSeveral);
 
         int? startLine = tagName != null ? FindLineByOpeningTag(document, openingLine) ?? FindStartFromAnchor(document, tagName, anchorSpan) : null;
         var end = tagName != null && startLine != null ? FindElementEnd(document, startLine.Value, tagName) : null;

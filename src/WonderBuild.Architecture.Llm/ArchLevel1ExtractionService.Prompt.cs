@@ -64,8 +64,7 @@ public sealed partial class ArchLevel1ExtractionService
             .SelectMany(e => e.ReferencedContracts ?? Array.Empty<string>())
             .ToList();
         var outline = FormatBudgetedOutline(
-            matchedOutlines, $"=== SUBSYSTEM OUTLINE: {subsystem.Title} ===", symbolMap, contracts, ArchMapTuning.MapTokenBudget,
-            ReferenceWeights(matchedOutlines, normalizedRoots));
+            matchedOutlines, $"=== SUBSYSTEM OUTLINE: {subsystem.Title} ===", symbolMap, contracts, ArchMapTuning.MapTokenBudget);
 
         var sb = new StringBuilder();
         sb.AppendLine($"Subsystem: {subsystem.Title} (id: {subsystem.Id})");
@@ -142,14 +141,16 @@ public sealed partial class ArchLevel1ExtractionService
 
         string compactExisting = subsystem.Level1Graph != null
             ? SerializeCompactLevel1(subsystem.Level1Graph)
-            : "{\"steps\":[],\"edges\":[]}";
+            : "{\"steps\":[],\"edges\":[],\"portals\":[]}";
 
         var outline = FormatBudgetedOutline(
             changedOutlines, "=== CHANGED FILE OUTLINES ===", symbolMap, Array.Empty<string>(), ArchMapTuning.MapTokenBudget);
 
         var sb = new StringBuilder();
         sb.AppendLine($"Reconcile Level 1 behavioral steps for subsystem '{subsystem.Title}' ({subsystem.Id}).");
-        sb.AppendLine("Preserve existing step IDs wherever possible and update only affected steps, anchors, and edges.");
+        // INVARIANT: the answer replaces the flow (ArchPatchReconciler.MergeLevel1), so it has to hold the unchanged steps too.
+        sb.AppendLine("Return the whole flow: every step, edge and portal that still holds, the unchanged ones as they are, with their IDs. " +
+            "Change only what the changed files affect; a step you leave out is removed from the map.");
         // The project's note holds on an Update as on a Map.
         if (!string.IsNullOrWhiteSpace(subsystem.InvariantNote)) sb.AppendLine($"Pinned Invariant: {subsystem.InvariantNote}");
         sb.AppendLine();
@@ -177,17 +178,6 @@ public sealed partial class ArchLevel1ExtractionService
         sb.AppendLine();
         sb.AppendLine(_prompts.Format(PromptIds.AskArchitectureFlows,
             ("files", fileCount.ToString(System.Globalization.CultureInfo.InvariantCulture))));
-    }
-
-    /// <summary>
-    /// The reference weight of each file when <see cref="ArchMapTuning.ReferenceRankedOutline"/> is on: how many files it
-    /// uses minus how many use it (a shared type everything uses ranks low, an orchestrator high); null when off.
-    /// </summary>
-    internal static Func<string, double>? ReferenceWeights(IReadOnlyList<FileSymbolOutline> outlines, IReadOnlyList<string> normalizedRoots)
-    {
-        if (!ArchMapTuning.ReferenceRankedOutline) return null;
-        var graph = ArchFileReferenceGraph.From(outlines.Select(o => (ArchSymbolUtilities.NormalizeRelativePath(o.FilePath, normalizedRoots), o)));
-        return path => graph.OutDegree(path) - graph.InDegree(path);
     }
 
     /// <summary>The user's optional focus text for this map (<see cref="ArchSubsystemNode.MapFocus"/> or a room's); nothing when empty.</summary>
@@ -232,8 +222,7 @@ public sealed partial class ArchLevel1ExtractionService
     /// Extended, and the rest are listed by path only. Deterministic for the same input, so an estimate matches the
     /// request. When even the paths exceed the budget they are all still listed: an anchor needs its file.
     /// <paramref name="weight"/> (a file's relative path to a score, higher first) ranks right after "has methods":
-    /// a room call ranks by nearness to its step, the reference-ranked Map by references
-    /// (<see cref="ReferenceWeights"/>).
+    /// a room call ranks by nearness to its step.
     /// </summary>
     internal static BudgetedOutline FormatBudgetedOutline(
         IReadOnlyList<FileSymbolOutline> outlines,
@@ -426,6 +415,15 @@ public sealed partial class ArchLevel1ExtractionService
                 conditionLabel = e.ConditionLabel,
                 isErrorBranch = e.IsErrorBranch,
                 runsInParallel = e.IsParallel
+            }),
+            // Shown too, as the answer's portals replace these.
+            portals = (graph.Portals ?? Array.Empty<ArchExternalPortal>()).Select(p => new
+            {
+                targetSubsystemId = p.TargetSubsystemId,
+                targetStepId = p.TargetStepId == null ? null : ArchStepIds.ForModel(p.TargetSubsystemId, p.TargetStepId),
+                label = p.Label,
+                isIncoming = p.IsIncoming,
+                fromStepId = p.FromStepId == null ? null : ModelId(p.FromStepId)
             })
         };
         return JsonSerializer.Serialize(compact);

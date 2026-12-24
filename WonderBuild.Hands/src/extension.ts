@@ -7,7 +7,7 @@ import { readSetting } from './utils/settings';
 import { BrainScope, resolveBrainScope } from './ipc/brainScope';
 import { HANDS_PROTOCOL_VERSION, handsVersion } from './commands/hostInfo';
 import {
-  GRACEFUL_CLOSE_TIMEOUT_MS, hasBrainEverConnected, killBrainProcess, launchBrainApp, markBrainConnected, usesUserSetApp,
+  GRACEFUL_CLOSE_TIMEOUT_MS, hasBrainEverConnected, killBrainProcess, launchBrainApp, markBrainConnected, runsInTerminal, showBrainTerminal, usesUserSetApp,
   waitForGracefulClose, waitForProcessExit
 } from './launcher/brainlauncher';
 import { REOPEN_ACTION, StaleAppNotice, userSetAppWarning } from './launcher/appVersionCheck';
@@ -82,7 +82,7 @@ function activateTrusted(context: vscode.ExtensionContext): void {
   // Inside WSL the app's commit diffs are in the Windows temp folder (%LOCALAPPDATA%\Temp), known once Windows answered.
   let windowsDiffFolder: string | null = null;
   const diffFolders = () => windowsDiffFolder ? [defaultDiffFolder(), windowsDiffFolder] : [defaultDiffFolder()];
-  const editor = new VsCodeEditor({ automationWindow, highlights, armed, events, log, diffFolders });
+  const editor = new VsCodeEditor({ automationWindow, highlights, armed, events, appInTerminal: runsInTerminal, log, diffFolders });
   context.subscriptions.push(highlights, armed, events);
 
   const roots = () => currentWorkspace().roots;
@@ -136,9 +136,10 @@ function activateTrusted(context: vscode.ExtensionContext): void {
       if (inUse === connection) return;
       inUse = connection;
       if (!shownLog) {
-        // The log panel comes forward once the app is in use, not in every window at startup.
+        // The log panel comes forward once the app is in use, not in every window at startup, and never over the
+        // terminal the app itself runs in.
         shownLog = true;
-        logChannel.show(true);
+        if (!showBrainTerminal()) logChannel.show(true);
       }
       staleAppNotice.connected();
       // The hello names the app's version, not its Hands protocol: only the version is compared.
@@ -208,7 +209,11 @@ function activateTrusted(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage('Contrepoint works on a folder: open one, and this window connects to the app.');
       return;
     }
-    if (await link.connect(reason, wsl ? WSL_RUNNING_APP_WAIT_MS : 0)) return;
+    if (await link.connect(reason, wsl ? WSL_RUNNING_APP_WAIT_MS : 0)) {
+      // The apps raise their own window; the terminal cannot, so its tab is shown from here.
+      if (reason === REASON_COMMAND) showBrainTerminal();
+      return;
+    }
     if (!(await startApp())) return;
     if (!(await link.connect(reason, APP_START_WAIT_MS))) {
       log(`The app did not connect within ${APP_START_WAIT_MS / 1000} s.`);

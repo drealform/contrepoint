@@ -51,7 +51,7 @@
             <StackPanel Orientation="Horizontal"/>
         </ItemsPanelTemplate>
         <DataTemplate x:Key="EditorActionButton">
-            <!-- The hint also says why a disabled button cannot run (Run earlier: "Not now: it needs task 1") -->
+            <!-- The hint also says why a disabled button cannot run (Run earlier: "Not now: it depends on task 1") -->
             <Button AutomationProperties.AutomationId="PlannedTaskEditor.Task" AutomationProperties.Name="{Binding Label}" Content="{Binding Label}" Command="{Binding Command}" ToolTip="{Binding Hint}"
                     ToolTipService.ShowOnDisabled="True" Style="{StaticResource EditorButton}"/>
         </DataTemplate>
@@ -158,7 +158,7 @@
                                    Margin="0,4,0,0" Visibility="{Binding HasNewFiles, Converter={StaticResource BoolToVisibility}}"/>
 
                         <!-- Needs: the earlier tasks this one builds on (the first task has none to pick) -->
-                        <TextBlock Text="Needs" Style="{StaticResource EditorFieldLabel}"/>
+                        <TextBlock Text="Depends on" Style="{StaticResource EditorFieldLabel}"/>
                         <ItemsControl x:Name="NeedsList" ItemsSource="{Binding Needs}" IsEnabled="{Binding IsEditable}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>

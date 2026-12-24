@@ -195,6 +195,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             PositionToolTip = positionToolTip,
             PlanTaskTitle = planTask is { } t ? $"{t.Task.Number}. {t.Task.Title}" : string.Empty
         };
+        OnPropertyChanged(nameof(CanCopyCode));
         RefreshNextUp();
         IsFocusModeActive = true;
         _ = ReadReplacedTextAsync(vertex);
@@ -238,6 +239,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         InspectionFocusMutation?.Dispose();
         InspectionFocusMutation = null;
         CopyCodeHint = null;
+        OnPropertyChanged(nameof(CanCopyCode));
     }
 
     private void CancelAllDone()
@@ -435,7 +437,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     }
 
     /// <summary>Copies the change's new code (C): to paste it by hand where the editor could not place it, then Mark Done.</summary>
-    [GenCommand(nameof(CanCopyCode), Name = "CopyCodeCommand")]
+    [GenCommand(nameof(CanExecuteCopyCode), Name = "CopyCodeCommand")]
     public async Task CopyCodeAsync()
     {
         var shown = InspectionFocusMutation;
@@ -449,10 +451,16 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     /// <summary>The hint after Copy code. Mark Done is M in Inspection Focus (Ctrl+Enter marks an armed change outside it).</summary>
     public const string CopiedHint = "Copied: paste it where it goes, then Mark Done (M).";
 
-    private bool CanCopyCode() =>
+    /// <summary>
+    /// Whether the shown change has code to copy: what the button's visibility follows, as the command's CanExecute is
+    /// also false while a copy runs and the button would flicker out.
+    /// </summary>
+    public bool CanCopyCode =>
         IsFocusModeActive && InspectionFocusMutation != null
         && InspectionFocusMutation.Vertex.Action != MutationAction.DeleteFile
         && !string.IsNullOrEmpty(InspectionFocusMutation.Vertex.ReplacementCode);
+
+    private bool CanExecuteCopyCode() => CanCopyCode;
 
     /// <summary>What Copy code did, shown beside it until another change is shown.</summary>
     [GenProp]
@@ -754,6 +762,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
             RaiseCommandStates();
             OnPropertyChanged(nameof(CanNavigatePrevious));
             OnPropertyChanged(nameof(CanNavigateNext));
+            OnPropertyChanged(nameof(CanCopyCode));
         });
     }
 

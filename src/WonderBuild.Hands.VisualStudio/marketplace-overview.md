@@ -57,7 +57,6 @@ All under **Tools > Contrepoint**:
 | Open the Contrepoint app when Visual Studio starts | Starts the app as soon as the extension is ready |
 | Exported cross-platform app (Godot) | Path to an exported Godot app, used instead of running it from source |
 | Godot editor, Godot project folder | Run the cross-platform app from source with the Godot 4.8 .NET editor |
-| Knowledge files | More Markdown files for the app's workspace knowledge, separated by `;` |
 
 ## Privacy and trust
 

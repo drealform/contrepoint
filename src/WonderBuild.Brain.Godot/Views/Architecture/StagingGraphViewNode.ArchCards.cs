@@ -112,10 +112,9 @@ public partial class StagingGraphViewNode
     {
         if (!vertex.HasArchImpact) return;
 
-        var flow = new HFlowContainer { MouseFilter = MouseFilterEnum.Pass, TooltipText = vertex.ArchImpactText ?? string.Empty };
-        flow.AddThemeConstantOverride("h_separation", 4);
-        flow.AddThemeConstantOverride("v_separation", 3);
-        flow.AddChild(CreateWrappedLabel("Touches", brushes.TextMuted, 11));
+        var flow = CreateChipRow(4, 3);
+        flow.TooltipText = vertex.ArchImpactText ?? string.Empty;
+        AddToChipRow(flow, CreateChipRowLabel("Touches", brushes.TextMuted, 11));
 
         foreach (var chip in vertex.ArchImpactChips)
         {
@@ -156,10 +155,10 @@ public partial class StagingGraphViewNode
                 btn.MouseEntered -= onEnter;
                 btn.MouseExited -= onExit;
             };
-            flow.AddChild(btn);
+            AddToChipRow(flow, btn);
         }
 
-        if (vertex.HasArchImpactTail) flow.AddChild(CreateWrappedLabel(vertex.ArchImpactTail!, brushes.TextMuted, 10));
+        if (vertex.HasArchImpactTail) AddToChipRow(flow, CreateChipRowLabel(vertex.ArchImpactTail!, brushes.TextMuted, 10));
         vbox.AddChild(flow);
     }
 

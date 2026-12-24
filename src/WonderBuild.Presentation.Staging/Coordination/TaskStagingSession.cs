@@ -41,7 +41,22 @@ public sealed class TaskStagingSession
     public void BindRun(Guid runId, Guid? planTaskId)
     {
         if (runId == Guid.Empty) throw new ArgumentException("A run id is required.", nameof(runId));
+        if (RunId != runId) ReleaseRun();
         _binding = new RunBinding(runId, planTaskId);
+        ForgetRunState();
+    }
+
+    /// <summary>Drops the tag: the session holds no run, so nobody takes it for the live session of the one it held.</summary>
+    public void ReleaseRun()
+    {
+        if (_binding == null) return;
+        Engine.ForgetApplies();
+        _binding = null;
+        ForgetRunState();
+    }
+
+    private void ForgetRunState()
+    {
         _applyBlockedReason = null; // it was the previous run's
         _conflictHints = null;
 

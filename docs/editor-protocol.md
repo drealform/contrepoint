@@ -103,9 +103,7 @@ The protocol has its own version, `EditorProtocol.Version` (1), apart from the H
    - `keys` (optional): what the user presses to paste, save and delete, named in the app's hints; passed on as
      `host/getInfo`'s `keys`. A key that is not a short one-line string is left out,
      and the app then names the usual key of its OS.
-   - `knowledgeFiles` (optional): more files for the workspace knowledge from the editor's settings, relative to the
-     workspace folder, as VS Code's `wb.knowledgeFiles` (`workspace/getKnowledge`). Read once per session: a changed
-     setting applies at the next connection. A path that leads out of the folder is refused when the files are read.
+   - `knowledgeFiles`: no longer read (1.1.0). The app keeps the list of core knowledge files per workspace.
    - `capabilities.windowReload`: the plugin answers `window/reload` (below). The app's own Hands never offers it.
    - More capabilities, each optional (absent means not offered, and the app keeps to what it did before):
      - `windowActivation`: the plugin can raise its own window, given the app's activation token or without one
@@ -129,7 +127,7 @@ The protocol has its own version, `EditorProtocol.Version` (1), apart from the H
      when absent: saving the armed change's file marks it applied, as VS Code's `wb.advanceOnSave`; when false, only a
      save sent with `advance` does), and `formatOnPasteLanguages` (language ids whose pastes the editor formats, as
      VS Code's `editor.formatOnPaste`: the app then leaves a paste's indentation as formatted instead of putting the
-     armed indentation back). Other names are kept and ignored. Read once per session, as `knowledgeFiles`.
+     armed indentation back). Other names are kept and ignored. Read once per session: a changed setting applies at the next connection.
    - Paths are the plugin's own: POSIX paths in WSL, Windows paths in native Windows Neovim. The app maps WSL paths
      (below); the plugin never translates.
 3. The app starts the in-app Hands host for this session and connects its Hands client to it.
@@ -170,8 +168,8 @@ the language (`csharp`, `typescript`, `python`, ...).
 | `editor/getOpenDocument` | `{ filePath }` | `Document` or null when no buffer holds the file |
 | `editor/isOpen` | `{ filePath }` | bool: shown in a window |
 | `editor/getActiveEditor` | — | `{ document, cursor, selectedText, lineCount }` or null |
-| `editor/showDocument` | `{ filePath }` | `Document`: opened and made current |
-| `editor/select` | `{ filePath, range }` | null: selects the range, cursor centred |
+| `editor/showDocument` | `{ filePath, keepFocus? }` | `Document`: opened and made current. `keepFocus: true` (a direct apply) leaves the keyboard in the terminal the app runs in, when the editor runs it in one; a plugin may ignore it |
+| `editor/select` | `{ filePath, range, keepFocus? }` | null: selects the range, cursor centred. `keepFocus` as for `editor/showDocument`; the cursor alone is then enough |
 | `editor/getDirtyFiles` | — | file paths with unsaved changes |
 | `editor/saveAll` | — | bool |
 | `editor/applyEdit` | `{ filePath, range, text, expectedVersion }` | the new version, or null when the buffer is not at `expectedVersion` or the edit failed. Checked and applied in one step; the buffer is not saved; one undo step |
@@ -292,7 +290,7 @@ connects nowhere) and answers this protocol from its `VsEditorHost` (`EditorPlug
   before it switches. Closing the solution or folder ends the connection, as closing a folder in VS Code does; the app
   waits, and the next solution or folder connects again.
 - **Hello:** `hostKind` `visualstudio`, Visual Studio's process id, no `titleMarker`, no `keys`, `reveal` false,
-  `knowledgeFiles` from Tools > Options > Contrepoint > Knowledge files, `windowReload` in test windows
+  `windowReload` in test windows
   (`WB_AUTOMATION_PIPE` set), where `window/reload` restarts Visual Studio. `choose`, `openFolder` and `closeDocument` are offered.
   `settings.defaultSolution` is the open solution's path (none in Open Folder mode), so the app checks that
   solution's projects only.
@@ -336,7 +334,7 @@ positions are UTF-16 already; `version` is the document's `version`.
   and token).
 - **Hello:** `hostKind` from VS Code's application name (`vscode`, or `cursor`, `windsurf`, `vscodium` for those
   forks), the extension host's process id (the app finds the window through its parents), no `titleMarker`, `reveal`
-  false, `keys` (Ctrl+V or Cmd+V, Ctrl+S or Cmd+S, Delete), `knowledgeFiles` from `wb.knowledgeFiles`, `settings`
+  false, `keys` (Ctrl+V or Cmd+V, Ctrl+S or Cmd+S, Delete), `settings`
   `advanceOnSave` (`wb.advanceOnSave`), `defaultSolution` (`dotnet.defaultSolution`, when set) and
   `formatOnPasteLanguages` (the languages whose `editor.formatOnPaste` is on). Capabilities: all of the Hands ones
   (`diagnosticsForUnopenedFiles` too), `armedChange`, `showDiffs`, `choose`, `openFolder`, `closeDocument`; `windowActivation` on Linux
@@ -346,6 +344,8 @@ positions are UTF-16 already; `version` is the document's `version`.
   one workspace edit, which VS Code applies only at the version the extension knows. `editor/getFileDiagnostics` opens
   the file without showing it and answers its current list (no `noSource`). `editor/findReferences*` and
   `editor/findDeclarationFiles` give the language service's paths as they are, files no longer on disk included.
+  `editor/findReferences` also asks at a declaration in a source generator's file (`roslyn-source-generated`), but no
+  answer names such a file.
   `editor/showDiffs` is VS Code's multi-file diff (`vscode.changes`). `editor/choose` and `editor/confirm` are
   notifications with buttons. `editor/openFolder` opens only the git repository the workspace is part of (a folder
   with `.git` that holds a workspace folder; false for any other), answering true first. `editor/closeDocument`

@@ -181,7 +181,7 @@ public static class PlanRevision
             var kept = needs.Where(earlier.Contains).ToList();
             if (kept.Count != needs.Count)
             {
-                string reason = needs.Any(n => !present.Contains(n)) ? "a task it needed was removed" : "a task it needed now runs after it";
+                string reason = needs.Any(n => !present.Contains(n)) ? "a task it depended on was removed" : "a task it depended on now runs after it";
                 tasks[i] = task with { DependsOn = kept, Warnings = Append(task.Warnings, $"{NeedsChangedWarning}: {reason}.") };
             }
 
@@ -222,7 +222,7 @@ public static class PlanRevision
     }
 
     private const string LeftOutWarning = "The re-plan left this pinned task out; it was kept.";
-    private const string NeedsChangedWarning = "Needs changed by the re-plan";
+    private const string NeedsChangedWarning = "Dependencies changed by the re-plan";
 
     /// <summary>A re-plan's warnings speak of that re-plan only: a task restored again drops those an earlier one gave it.</summary>
     private static PlannedTask WithoutRevisionWarnings(PlannedTask task)

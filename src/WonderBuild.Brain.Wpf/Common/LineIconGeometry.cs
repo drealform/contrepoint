@@ -13,6 +13,10 @@ public static class LineIconGeometry
     public static Geometry Pushpin { get; } = Create(LineIcons.Pushpin);
     public static Geometry WaxSeal { get; } = Create(LineIcons.WaxSeal);
     public static Geometry Lyre { get; } = Create(LineIcons.Lyre);
+    public static Geometry Pause { get; } = Create(LineIcons.Pause);
+    public static Geometry Play { get; } = Create(LineIcons.Play);
+    public static Geometry Stop { get; } = Create(LineIcons.Stop);
+    public static Geometry ChevronLeft { get; } = Create(LineIcons.ChevronLeft);
     public static Geometry Folios { get; } = Create(LineIcons.Folios);
     public static Geometry Folio { get; } = Create(LineIcons.Folio);
     public static Geometry Telescope { get; } = Create(LineIcons.Telescope);

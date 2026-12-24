@@ -113,6 +113,25 @@ public sealed class HandsCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_batch_read_leaves_out_a_refused_path_and_reads_the_others()
+    {
+        string notes = _editor.Write("notes.txt", "hello");
+        string outside = Path.Combine(Path.GetTempPath(), "wb-hands-outside-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(outside, "secret");
+        try
+        {
+            var batch = await ResultAsync("workspace/readFilesBatch", new { filePaths = new[] { outside, notes } });
+
+            var only = Assert.Single(batch.GetProperty("files").EnumerateArray());
+            Assert.Equal(notes, only.GetProperty("filePath").GetString());
+        }
+        finally
+        {
+            File.Delete(outside);
+        }
+    }
+
+    [Fact]
     public async Task A_relative_path_is_read_from_the_workspace_folder_that_holds_it()
     {
         // A multi-folder workspace: the file is only in the second folder.

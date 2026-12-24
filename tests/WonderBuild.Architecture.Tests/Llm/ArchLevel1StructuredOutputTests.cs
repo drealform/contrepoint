@@ -189,6 +189,77 @@ public sealed partial class ArchLevel1StructuredOutputTests
         Assert.Single(result.Graph.Steps);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Map_and_update_drop_an_anchor_in_another_projects_file_and_keep_its_step(bool update)
+    {
+        var (subsystem, map, _) = SmallSubsystem();
+        var other = new FileSymbolOutline("src/Other/Log.cs", new[] { new OutlineSymbol("Log", "class", 1, 6) });
+        map = map with { Outlines = map.Outlines.Append(other).ToList() };
+        var neighbor = new ArchSubsystemNode("sub:other", "Other", "Other services", new[] { "src/Other/**" }, "src/Other");
+        var membership = ArchSubsystemMembership.Build(new[] { subsystem, neighbor }, map);
+        var service = ServiceReplying(new List<Call>(), """
+            {"steps":[
+                {"id":"step:run","title":"Run","behaviorSummary":"r","kind":"Step","anchors":[
+                    {"relativeFilePath":"src/Other/Log.cs","symbolPath":"Log"},{"relativeFilePath":"src/Core/Service.cs","symbolPath":"Service.Run"}]},
+                {"id":"step:log","title":"Log","behaviorSummary":"l","kind":"Step","anchors":[{"relativeFilePath":"src/Other/Log.cs","symbolPath":"Log"}]}],
+             "edges":[{"sourceStepId":"step:run","targetStepId":"step:log"}],"portals":[]}
+            """);
+
+        var result = update
+            ? await service.PatchAsync(subsystem, new[] { "src/Core/Service.cs" }, map, membership, JsonProfile, null, fileTextProvider: _ => "x")
+            : await service.ExtractAsync(subsystem, map, membership, JsonProfile, null, fileTextProvider: _ => "x");
+
+        Assert.Equal(2, result.Graph.Steps.Count);
+        Assert.Single(result.Graph.Edges);
+        Assert.Equal("src/Core/Service.cs", Assert.Single(result.Graph.Steps[0].SafeAnchors).RelativeFilePath);
+        Assert.Empty(result.Graph.Steps[1].SafeAnchors);
+        Assert.Equal(2, result.RejectedAnchors.Count);
+    }
+
+    [Fact]
+    public async Task An_update_shows_the_model_the_links_to_other_projects_so_an_unchanged_answer_keeps_them()
+    {
+        var (subsystem, map, membership) = SmallSubsystem();
+        var mapped = subsystem with
+        {
+            Level1Graph = new ArchLevel1Graph("sub:core",
+                new[] { new ArchStepNode("step:sub:core:run", "sub:core", "Run", "Runs.", Anchors: new[] { new ArchAnchor("src/Core/Service.cs", "Service.Run", "method", string.Empty) }) },
+                Array.Empty<ArchStepEdge>(),
+                Portals: new[]
+                {
+                    new ArchExternalPortal("portal:sub:core:1", "sub:ui", "step:sub:ui:show", "UI \u25b8 Show", FromStepId: "step:sub:core:run"),
+                    new ArchExternalPortal("portal:sub:core:2", "sub:cli", null, "CLI \u25b8 Start", IsIncoming: true)
+                })
+        };
+        // A model that changes nothing: it returns the flow it was sent.
+        string sent = string.Empty;
+        var service = new ArchLevel1ExtractionService((_, _, messages, _, _) =>
+        {
+            sent = messages[1].Content.Split('\n').Single(l => l.StartsWith("{\"steps\"", StringComparison.Ordinal)).Trim();
+            return Task.FromResult<(string, TokenUsageInfo?)>((sent, null));
+        }, TestPrompts.Catalog);
+
+        var result = await service.PatchAsync(mapped, new[] { "src/Core/Service.cs" }, map, membership, JsonProfile, null, fileTextProvider: _ => "x");
+
+        Assert.Equal(mapped.Level1Graph!.Portals, ArchPatchReconciler.MergeLevel1(mapped.Level1Graph, result.Graph).Portals);
+        Assert.Contains("\"fromStepId\":\"step:run\"", sent); // the short ids, as for the steps
+    }
+
+    [Fact]
+    public async Task An_update_asks_for_every_step_that_still_holds()
+    {
+        var (subsystem, map, membership) = SmallSubsystem();
+        var calls = new List<Call>();
+
+        await ServiceReplying(calls, ValidFlow)
+            .PatchAsync(subsystem, new[] { "src/Core/Service.cs" }, map, membership, JsonProfile, null, fileTextProvider: _ => "x");
+
+        // The merge removes a step the answer leaves out (ArchPatchReconciler.MergeLevel1), so the model has to know.
+        Assert.Contains("a step you leave out is removed", calls[0].Messages[1].Content);
+    }
+
     [Fact]
     public async Task Every_profile_gets_the_json_instruction_with_the_schema_and_no_tool_call()
     {
@@ -290,7 +361,7 @@ public sealed partial class ArchLevel1StructuredOutputTests
         Assert.True(TokenEstimator.EstimateTokens(prompt) < 2 * ArchMapTuning.MapTokenBudget);
 
         // The prompt says the outline is cut; the contract's file keeps its signatures; every file is still named.
-        Assert.Contains("15000", prompt);
+        Assert.Contains($"{ArchMapTuning.MapTokenBudget}", prompt);
         Assert.Contains(ArchLevel1ExtractionService.NameOnlySectionHeader, prompt);
         Assert.Contains("requestPayloadParameter299x0", prompt);
         Assert.All(Enumerable.Range(0, 300), i => Assert.Contains($"Svc{i:D4}", prompt));

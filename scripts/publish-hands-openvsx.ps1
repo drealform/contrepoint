@@ -76,6 +76,7 @@ Write-Host "Staging $stage..."
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage, (Join-Path $stage 'images') | Out-Null
 foreach ($file in 'README.md', 'LICENSE') { Copy-Item (Join-Path $hands $file) $stage }
+Copy-Item (Join-Path $repo 'CHANGELOG.md') $stage   # the product's What's new, shown as the extension's Changelog
 Copy-Item (Join-Path $hands 'images\icon.png') (Join-Path $stage 'images')
 Copy-Item -Recurse (Join-Path $hands 'out') (Join-Path $stage 'out')
 Remove-Item -Recurse -Force (Join-Path $stage 'out\test') -ErrorAction SilentlyContinue
@@ -126,6 +127,7 @@ $hasBrain = $entries -contains 'extension/bin/Contrepoint.Wpf.exe'
 if (-not $Universal -and -not $hasBrain) { $problems += 'the Brain (extension/bin/Contrepoint.Wpf.exe) is missing' }
 if ($Universal -and ($entries -match '^extension/bin/')) { $problems += 'a universal package must not carry a Brain (extension/bin)' }
 if ($entries -notcontains 'extension/out/extension.js') { $problems += 'the compiled extension (extension/out/extension.js) is missing' }
+if (-not ($entries -match '^extension/changelog\.md$')) { $problems += 'the changelog (extension/changelog.md) is missing' }
 $leaked = $entries | Where-Object { $_ -match '(brain-debug-path|godot-project-path)\.txt$|^extension/(src|out/test)/|\.map$|\.pdb$' }
 if ($leaked) { $problems += "files that must stay out: $($leaked -join ', ')" }
 if ($target -and $manifest -notmatch "TargetPlatform=`"$target`"") { $problems += "the manifest does not target $target" }

@@ -30,9 +30,9 @@
     <InternalsVisibleTo Include="WonderBuild.Presentation.Tests" />
   </ItemGroup>
 
-  <!-- Shipped documents: every app bin gets <bin>\Docs\manifesto.md, manual.md and reference.md (see Common\AppDocuments.cs). -->
+  <!-- Shipped documents: every app bin gets <bin>\Docs\manifesto.md, manual.md, reference.md and CHANGELOG.md (see Common\AppDocuments.cs). -->
   <ItemGroup>
-    <Content Include="..\..\docs\manifesto.md;..\..\docs\manual.md;..\..\docs\reference.md" Link="Docs\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\docs\manifesto.md;..\..\docs\manual.md;..\..\docs\reference.md;..\..\CHANGELOG.md" Link="Docs\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

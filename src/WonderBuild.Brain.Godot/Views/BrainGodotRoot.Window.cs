@@ -214,6 +214,7 @@ public partial class BrainGodotRoot
         }
 
         ShellInputGate.SetSource(null);
+        DisposeAutomationAgent();
         _lifetime.Cancel();
         _stallWatchdog?.Dispose();
         _windowPlacement?.Dispose();

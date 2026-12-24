@@ -184,6 +184,26 @@ public sealed class SessionHistoryFlushTests
 
     // INVARIANT: these tests arm FailNext for the next lifecycle flush; a debounced save running in between (750 ms in
     // the app) would take the failure instead, so it is pushed out of every test's reach.
+    [Fact]
+    public async Task The_first_save_that_fails_is_reported_and_the_next_ones_are_not()
+    {
+        var repo = FailingRepository.Wrap(new EphemeralInMemorySessionRepository());
+        var service = WithoutDebouncedSaves(repo);
+        await service.InitializeAsync();
+        var task = await service.BeginTaskAsync(NewTask("run"));
+        var reported = new List<string>();
+        service.SaveFailed += error => reported.Add(error.Message);
+
+        for (int i = 0; i < 2; i++)
+        {
+            await service.UpdateGraphSnapshotAsync(task.Id, new TaskGraphSnapshot() with { RawAgentResponse = $"edit {i}" });
+            ((FailingRepository)(object)repo).FailNext = nameof(ISessionRepository.SaveTaskAsync);
+            await service.RenameSessionAsync(service.ActiveSession!.Id, $"flush {i}");
+        }
+
+        Assert.Equal(["The store is busy."], reported);
+    }
+
     private static SessionHistoryService WithoutDebouncedSaves(ISessionRepository repo) =>
         new(repo, retainedFullContextTaskCount: 2, retentionPruner: null, debounceMs: (int)TimeSpan.FromMinutes(10).TotalMilliseconds);
 

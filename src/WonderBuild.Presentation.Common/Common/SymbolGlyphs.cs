@@ -59,9 +59,6 @@ public static class SymbolGlyphs
     /// <summary>Reading aloud, where only text fits (menus); the drawn icon is <see cref="LineIcons.Lyre"/>.</summary>
     public const string Read = "♪";
 
-    /// <summary>Paused reading, in text presentation so no font draws it as a color emoji.</summary>
-    public const string Pause = "⏸︎";
-
     /// <summary>Stopped, in text presentation.</summary>
     public const string Stop = "⏹︎";
 }

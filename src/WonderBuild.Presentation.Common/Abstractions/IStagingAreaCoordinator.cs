@@ -60,11 +60,20 @@ public interface IStagingAreaCoordinator
 
     ChangeSet? CurrentChangeSet { get; }
     bool HasArmedMutations { get; }
+
+    /// <summary>
+    /// A change of the selected session is being armed or applied in the editor: until its outcome is recorded, nothing may
+    /// take the session over.
+    /// </summary>
+    bool IsEditorBusy => false;
     object? StagingGraph { get; }
 
     /// <summary>The current change set's own graph, without a plan shown around it.</summary>
     object? ChangeSetGraph { get; }
     IReadOnlyList<IMutationVertexProjection> OrderedMutationQueue { get; }
+
+    /// <summary>Generates the code again for the shown changes whose generation failed, in one batch.</summary>
+    Task RetryFailedMutationsAsync();
     MutationItemState? CurrentlyArmedItem { get; }
 
     IMutationVertexProjection? GetNextPendingMutation();
@@ -132,7 +141,14 @@ public interface IStagingAreaCoordinator
     /// </summary>
     void RemoveRun(Guid runId);
 
+    /// <summary>Empties the selected session; it stays bound to its run, which is about to fill it (or was stopped).</summary>
     void Clear();
+
+    /// <summary>
+    /// Empties the selected session for a history session with nothing to show. INVARIANT: it also forgets its run; a
+    /// cleared session still bound to one counts as that run's live session, and history would never restore the run.
+    /// </summary>
+    void ClearAndReleaseRun();
     void ShowLoadingGraph();
     ChangeSet? AcceptPayload(object payload, IReadOnlyList<string>? hydratedFiles = null, IReadOnlyList<WonderBuild.Core.Llm.KeptChatHandle>? keptChats = null, Func<string, bool>? isOutsideScope = null);
     void RequestHydrationFiles(IReadOnlyList<string> files);

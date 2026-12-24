@@ -290,6 +290,7 @@ public sealed class ArchHostAndSettingsTests : IDisposable
 #pragma warning disable CS0067
     private sealed class MoqStaging : IStagingAreaCoordinator
     {
+        public Task RetryFailedMutationsAsync() => Task.CompletedTask;
         public event Action? OnMutationQueueStateChanged;
         public event Action<string>? RevisionRequested;
         public event Action<bool>? RegenerateRequested { add { } remove { } }
@@ -325,6 +326,7 @@ public sealed class ArchHostAndSettingsTests : IDisposable
         public IStagingRunTarget? ForRun(Guid runId) => null;
         public bool SelectRun(Guid runId) => false;
         public void RemoveRun(Guid runId) { }
+        public void ClearAndReleaseRun() { }
         public void Clear() { }
         public void ShowLoadingGraph() { }
         public ChangeSet? AcceptPayload(object payload, IReadOnlyList<string>? hydratedFiles = null, IReadOnlyList<KeptChatHandle>? keptChats = null, Func<string, bool>? isOutsideScope = null) => null;

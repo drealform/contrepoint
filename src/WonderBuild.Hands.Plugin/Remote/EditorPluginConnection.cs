@@ -32,7 +32,6 @@ public sealed class EditorPluginConnection : IDisposable
 
     private readonly IEditorHost _editor;
     private readonly HostCapabilities _capabilities;
-    private readonly Func<IReadOnlyList<string>>? _knowledgeFiles;
     private readonly Func<bool, CancellationToken, Task<object>>? _reloadWindow;
     private readonly Func<CancellationToken, Task<IReadOnlyDictionary<string, object?>?>>? _settings;
     private readonly string? _pipeToken;
@@ -50,13 +49,12 @@ public sealed class EditorPluginConnection : IDisposable
     private int _disposed;
 
     private EditorPluginConnection(Stream stream, IEditorHost editor, HostCapabilities capabilities, string reason, Action<string> log, TimeSpan quiet,
-        Func<IReadOnlyList<string>>? knowledgeFiles, Func<bool, CancellationToken, Task<object>>? reloadWindow,
+        Func<bool, CancellationToken, Task<object>>? reloadWindow,
         Func<CancellationToken, Task<IReadOnlyDictionary<string, object?>?>>? settings, string? pipeToken)
     {
         _editor = editor;
         // window/reload is offered exactly when it is answered.
         _capabilities = capabilities with { WindowReload = reloadWindow != null };
-        _knowledgeFiles = knowledgeFiles;
         _reloadWindow = reloadWindow;
         _settings = settings;
         _pipeToken = pipeToken;
@@ -91,7 +89,6 @@ public sealed class EditorPluginConnection : IDisposable
     /// Starts serving a connected stream: the app sends <c>editor/hello</c> first, answered with
     /// <paramref name="reason"/>; the editor's events go out once it has.
     /// </summary>
-    /// <param name="knowledgeFiles">More knowledge files from the editor's settings, relative to the workspace, sent in the hello.</param>
     /// <param name="reloadWindow">Restarts the editor window (<c>window/reload</c>; test windows only): takes discardUnsaved, answers { scheduled, discarded }.</param>
     /// <param name="settings">The editor's own settings, sent in the hello (<c>settings</c>, e.g. <c>defaultSolution</c>).</param>
     /// <param name="pipeToken">
@@ -101,11 +98,11 @@ public sealed class EditorPluginConnection : IDisposable
     /// </param>
     public static EditorPluginConnection Start(Stream stream, IEditorHost editor, HostCapabilities capabilities, string reason,
         Action<string>? log = null, TimeSpan? quietInterval = null,
-        Func<IReadOnlyList<string>>? knowledgeFiles = null, Func<bool, CancellationToken, Task<object>>? reloadWindow = null,
+        Func<bool, CancellationToken, Task<object>>? reloadWindow = null,
         Func<CancellationToken, Task<IReadOnlyDictionary<string, object?>?>>? settings = null, string? pipeToken = null)
     {
         var connection = new EditorPluginConnection(stream, editor, capabilities, reason, log ?? (_ => { }), quietInterval ?? DefaultQuietInterval,
-            knowledgeFiles, reloadWindow, settings, pipeToken);
+            reloadWindow, settings, pipeToken);
         connection.Subscribe();
         connection._peer.Start();
         return connection;
@@ -376,7 +373,6 @@ public sealed class EditorPluginConnection : IDisposable
         }
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
         var identity = _editor.Identity;
-        var knowledgeFiles = _knowledgeFiles?.Invoke();
         var settings = await SettingsAsync(ct).ConfigureAwait(false);
         var answer = new
         {
@@ -391,7 +387,6 @@ public sealed class EditorPluginConnection : IDisposable
             // The app raises the editor's own window by its process; there is no tab or pane to bring forward.
             reveal = false,
             reason = Reason,
-            knowledgeFiles = knowledgeFiles is { Count: > 0 } ? knowledgeFiles : null,
             settings = settings is { Count: > 0 } ? settings : null,
         };
         AnnouncedWorkspace = workspace;

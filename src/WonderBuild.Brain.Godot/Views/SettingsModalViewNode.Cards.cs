@@ -136,6 +136,52 @@ public partial class SettingsModalViewNode : Control
         return card;
     }
 
+    /// <summary>The History backups group: what there is, and buttons that act at once (not tied to Save/Cancel).</summary>
+    private PanelContainer CreateHistoryCard(HistorySettingsSectionViewModel history)
+    {
+        var card = CreateCardShell(out var body);
+        body.AddChild(CreateCardTitle(history.SectionTitle, _palette.PrimaryAccentHex));
+        AddCardDescription(body, history.Description, 0, 6);
+
+        var buttons = new HBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 8);
+        bool light = WpfColors.IsLightTheme;
+        var openBtn = CreateDynamicBtn("Open backups folder", light ? "#F0FDFA" : "#141A24", light ? "#0F766E" : "#4EC9B0", light ? "#0F766E" : "#E6EDF3", _dynamicSectionTeardowns);
+        var deleteBtn = CreateDynamicBtn("Delete old backups", light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1", _dynamicSectionTeardowns);
+        buttons.AddChild(openBtn);
+        buttons.AddChild(deleteBtn);
+        body.AddChild(buttons);
+
+        var status = new Label
+        {
+            Text = history.StatusText,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        status.SetAppFontSize(11);
+        status.AddThemeColorOverride("font_color", GodotStyleFactory.ParseHex(_palette.SecondaryTextHex));
+        status.EnableTextContextMenu();
+        body.AddChild(status);
+
+        void OnOpen() => history.OpenBackupsFolderCommand.Execute(null);
+        void OnDelete() => history.DeleteOldBackupsCommand.Execute(null);
+        void OnPropChanged(object? s, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(HistorySettingsSectionViewModel.StatusText) && GodotObject.IsInstanceValid(status)) status.Text = history.StatusText;
+        }
+
+        openBtn.Pressed += OnOpen;
+        deleteBtn.Pressed += OnDelete;
+        history.PropertyChanged += OnPropChanged;
+        _dynamicSectionTeardowns.Add(() =>
+        {
+            if (GodotObject.IsInstanceValid(openBtn)) openBtn.Pressed -= OnOpen;
+            if (GodotObject.IsInstanceValid(deleteBtn)) deleteBtn.Pressed -= OnDelete;
+            history.PropertyChanged -= OnPropChanged;
+        });
+        return card;
+    }
+
     /// <summary>The notice that shipped prompts changed, with Update unedited prompts and Keep my versions; hidden when nothing changed.</summary>
     private PanelContainer CreatePromptsVersionNotice(PromptsSettingsSectionViewModel prompts, out Label text)
     {
@@ -481,7 +527,8 @@ public partial class SettingsModalViewNode : Control
             Step = numProp.Step > 0 ? numProp.Step : (numProp.IsInteger ? 1 : 0.05),
             Value = numProp.Value,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 20)
+            CustomMinimumSize = new Vector2(0, 20),
+            Scrollable = false // the wheel scrolls the page; over a slider it would change the setting unnoticed
         };
     }
 }

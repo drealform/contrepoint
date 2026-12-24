@@ -15,7 +15,7 @@ public sealed class SimulatedHandsServerTests
     [Fact]
     public async Task Reference_excerpts_and_diagnostics_come_back_empty_not_null()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         await using var server = new SimulatedHandsServer(pipe);
         await server.StartAsync();
         await using var client = new HandsBridgeClient(pipe);
@@ -32,7 +32,7 @@ public sealed class SimulatedHandsServerTests
     [Fact]
     public async Task Describes_itself_as_an_editor_without_a_diff_view()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         await using var server = new SimulatedHandsServer(pipe);
         await server.StartAsync();
         await using var client = new HandsBridgeClient(pipe);

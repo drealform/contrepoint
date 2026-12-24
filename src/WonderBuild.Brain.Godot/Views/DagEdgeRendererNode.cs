@@ -239,8 +239,8 @@ public partial class DagEdgeRendererNode : Node2D
         {
             foreach (var edge in graph.Edges)
             {
-                // An implied plan need keeps its segment: it is drawn only while a card it joins is hovered (_Draw).
-                if (ResolveKind(edge) != kind || edge is StagingEdge { IsHidden: true, IsImpliedNeed: false }) continue;
+                // An implied or folded need keeps its segment: it is drawn only while a card it joins is hovered (_Draw).
+                if (ResolveKind(edge) != kind || edge is StagingEdge { IsHidden: true, IsHoverOnlyNeed: false }) continue;
                 if (!slots.TryGetValue(edge.Source, out var srcSlot) ||
                     !slots.TryGetValue(edge.Target, out var tgtSlot))
                 {
@@ -279,6 +279,11 @@ public partial class DagEdgeRendererNode : Node2D
     private static StagingEdgeKind ResolveKind(Edge<IStagingVertex> edge) =>
         edge is StagingEdge staging ? staging.Kind : StagingEdgeKind.Structure;
 
+    /// <summary>An implied or folded need (<see cref="StagingEdge.IsHoverOnlyNeed"/>), shown while a card it joins is hovered: faint, thin and still.</summary>
+    private static EdgeStyle FaintNeedStyle(Color accent, string reason, bool hasSourceDot) =>
+        new(new Color(accent, 0.5f), new Color(accent.Lightened(0.2f), 0.75f), 1.2f,
+            Dashed: false, HasArrow: true, HasSourceDot: hasSourceDot, EdgeEnergyKind.None, 0f, 0, reason);
+
     private EdgeStyle CreateStyle(StagingEdge? edge, StagingEdgeKind kind, StagingGraphBrushSet brushes, bool useThemeColor)
     {
         var accent = useThemeColor ? brushes.CelestialEdge : GodotStyleFactory.ParseHex(edge?.AccentColor);
@@ -292,6 +297,9 @@ public partial class DagEdgeRendererNode : Node2D
             }
             case StagingEdgeKind.Dependency:
             {
+                // An implied or folded need between changes (shown while a change it joins is pointed at) is faint and
+                // still, as a plan task's; its reason still shows when the line is hovered.
+                if (edge is { IsHoverOnlyNeed: true }) return FaintNeedStyle(accent, edge.Reason, hasSourceDot: true);
                 int seed = _animatedEdgeCount++;
                 bool dashed = edge is { IsErrorBranch: true };
                 // A parallel transition: a wide line with a hollow centre, a double line no dashed edge looks like.
@@ -312,13 +320,9 @@ public partial class DagEdgeRendererNode : Node2D
             }
             case StagingEdgeKind.PlanNeed:
             {
-                // Solid: a need is real, not a planned maybe. An implied need (shown while a task it joins is pointed at)
-                // is faint and still; a need into a settled task is dim and still.
-                if (edge is { IsImpliedNeed: true })
-                {
-                    return new EdgeStyle(new Color(accent, 0.5f), new Color(accent.Lightened(0.2f), 0.75f), 1.2f,
-                        Dashed: false, HasArrow: true, HasSourceDot: false, EdgeEnergyKind.None, 0f, 0, string.Empty);
-                }
+                // Solid: a need is real, not a planned maybe. An implied or folded need (shown while a task it joins is
+                // pointed at) is faint and still; a need into a settled task is dim and still.
+                if (edge is { IsHoverOnlyNeed: true }) return FaintNeedStyle(accent, string.Empty, hasSourceDot: false);
                 if (edge is { IsQuiet: true })
                 {
                     return new EdgeStyle(new Color(accent, 0.45f), BrightenForHover(accent), 1.3f,
@@ -536,8 +540,8 @@ public partial class DagEdgeRendererNode : Node2D
     private bool JoinsHoveredVertex(EdgeSegment seg) => _hoveredVertex != null &&
         (ReferenceEquals(seg.Source, _hoveredVertex) || ReferenceEquals(seg.Target, _hoveredVertex));
 
-    /// <summary>Drawn now: always, except an implied plan need, which shows only while a card it joins is hovered.</summary>
-    private bool IsShown(EdgeSegment seg) => seg.Edge is not { IsImpliedNeed: true } || JoinsHoveredVertex(seg);
+    /// <summary>Drawn now: always, except an implied or folded need, which shows only while a card it joins is hovered.</summary>
+    private bool IsShown(EdgeSegment seg) => seg.Edge is not { IsHoverOnlyNeed: true } || JoinsHoveredVertex(seg);
 
     public override void _Draw()
     {
@@ -551,8 +555,8 @@ public partial class DagEdgeRendererNode : Node2D
             var seg = _segments[i];
             if (!IsShown(seg)) continue;
             // The Architecture tab's selected edge stays lit like a hovered one. An implied need shows only while a
-            // card it joins is hovered, and stays faint then.
-            bool lit = i == _hoveredIndex || seg.Edge is { IsSelected: true } || (JoinsHoveredVertex(seg) && seg.Edge is not { IsImpliedNeed: true });
+            // card it joins is hovered, and stays faint then (folded ones too).
+            bool lit = i == _hoveredIndex || seg.Edge is { IsSelected: true } || (JoinsHoveredVertex(seg) && seg.Edge is not { IsHoverOnlyNeed: true });
             DrawDivergenceFlash(seg, now);
             DrawSegment(seg, lit, RevealProgress(seg, now));
             DrawSelectionTrace(seg, now);

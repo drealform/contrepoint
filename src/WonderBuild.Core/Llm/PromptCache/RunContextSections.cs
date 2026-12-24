@@ -13,6 +13,7 @@ public static class RunContextSections
 {
     public const string Phase0SymbolOutlineHeader = "=== WORKSPACE SYMBOL OUTLINE (PHASE 0 LEAN) ===";
     public const string Phase1SymbolOutlineHeader = "=== TARGET PROJECT SYMBOL OUTLINE (PHASE 1 EXTENDED) ===";
+    public const string DesignFilesOutlineHeader = "=== KEY FILES OUTLINE (members with their signatures; bodies not shown) ===";
     public const string FileInventoryHeader = "=== PROJECT FILE INVENTORY ===";
     public const string RequisitionedFilesHeader = "=== REQUISITIONED WORKSPACE FILES ===";
     public const string UsageExcerptsHeader = "=== USAGE EXCERPTS (verbatim lines around usages of the changing symbols; not full files) ===";

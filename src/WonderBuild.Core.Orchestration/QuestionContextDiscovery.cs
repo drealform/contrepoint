@@ -25,6 +25,10 @@ namespace WonderBuild.Core.Orchestration;
 /// <paramref name="ScopePromptId"/> is the discovery call's role (an Ask's by default, <see cref="PromptIds.PlanDiscoveryScope"/>
 /// for a plan). <paramref name="KeepLeanOutline"/> composes the files with the lean outline of the whole workspace instead
 /// of the targeted outline. <paramref name="MaxFiles"/> cuts a longer answer to its first files (model order); null: no cap.
+/// <paramref name="DesignOnly"/> (a plan) gives the found files as extended outlines instead of their text; a text file
+/// that has none by its kind (a design note) is read, up to <see cref="QuestionContextDiscovery.DesignTextMaxChars"/>, and
+/// code or markup whose outline is empty is known by name only; and no usage excerpts, whatever the model asks. The plan
+/// designs, its tasks read the code and look the usages up: whole files pulled layout details into its tasks.
 /// </summary>
 public sealed record QuestionContextRequest(
     string Question,
@@ -40,7 +44,8 @@ public sealed record QuestionContextRequest(
     WorkspaceSymbolMapPayload? PrecomputedSymbolMap = null,
     string ScopePromptId = PromptIds.AskDiscoveryScope,
     bool KeepLeanOutline = false,
-    int? MaxFiles = null);
+    int? MaxFiles = null,
+    bool DesignOnly = false);
 
 /// <summary>
 /// The context found for a question: <see cref="RunSegment"/> (the base segment with the targeted outline, editor
@@ -71,6 +76,9 @@ public sealed record QuestionContext(
 /// </summary>
 public sealed class QuestionContextDiscovery
 {
+    /// <summary>The most a plan reads of a file it gets as text (about 1,000 tokens): a design note's start, not a data file.</summary>
+    public const int DesignTextMaxChars = 4_000;
+
     public const string NoEditorReason = "The editor is not connected.";
 
     private readonly IEditorPeripheral? _peripheral;
@@ -141,11 +149,15 @@ public sealed class QuestionContextDiscovery
         }
 
         var requested = discovery.FilesToLoad;
-        var usageSymbols = discovery.UsageSymbols;
+        var usageSymbols = request.DesignOnly ? Array.Empty<string>() : discovery.UsageSymbols;
+        var documents = KnowledgeDocuments.In(request.Ledger.L1_WorkspaceKnowledge, RunContextExpander.WorkspaceRoots(symbolMap));
+        requested = requested.Where(f => string.IsNullOrWhiteSpace(f) || !documents.IsAlwaysSent(f)).ToList();
         if (request.MaxFiles is { } maxFiles)
         {
-            var capped = CapFiles(requested, usageSymbols, maxFiles, symbolMap);
-            requested = capped.Files;
+            // The project's documents take none of the places: they are rules to follow, not files to fit the plan to.
+            var named = requested.Where(f => !string.IsNullOrWhiteSpace(f) && documents.IsDocument(f)).ToList();
+            var capped = CapFiles(requested.Except(named).ToList(), usageSymbols, maxFiles, symbolMap);
+            requested = capped.Files.Concat(named).ToList();
             usageSymbols = capped.UsageSymbols;
             if (capped.DroppedFiles.Count > 0)
             {
@@ -156,10 +168,36 @@ public sealed class QuestionContextDiscovery
         }
 
         var loadPaths = DiscoveryContextComposer.ResolveLoadPaths(requested, symbolMap);
+        if (DiscoveryContextComposer.NotInWorkspaceLog(requested, symbolMap) is { } absent) logs.Add(absent);
+        string? outline = request.KeepLeanOutline ? leanOutline : null;
+        var readPaths = loadPaths;
+        if (request.DesignOnly)
+        {
+            var (design, outlined) = DesignOutline(loadPaths, symbolMap);
+            if (outlined.Count > 0) outline = $"{leanOutline}\n\n{design}";
+            var others = loadPaths.Except(outlined, StringComparer.OrdinalIgnoreCase).ToList();
+            // INVARIANT: no whole code or markup file reaches a plan, even when its outline is empty (a language the editor
+            // gives no symbols for): the lean outline names it already.
+            var nameOnly = others.Where(WorkspaceFileKinds.IsOutlinedByExtension).ToList();
+            readPaths = others.Except(nameOnly, StringComparer.OrdinalIgnoreCase).ToList();
+            loadPaths = loadPaths.Except(nameOnly, StringComparer.OrdinalIgnoreCase).ToList();
+            var how = new[] { ("as outlines", outlined), ("as text", readPaths), ("by name only (code without an outline)", nameOnly) };
+            if (how.Any(h => h.Item2.Count > 0))
+            {
+                logs.Add($"[{DateTime.Now:HH:mm:ss.fff}] [KEY FILES] {string.Join("; ", how.Where(h => h.Item2.Count > 0).Select(h => $"{h.Item1}: {string.Join(", ", h.Item2)}"))}");
+            }
+        }
+
         var loaded = await _composer.LoadAsync(
-            symbolMap, loadPaths, usageSymbols, request.BaseSegment, request.ScopePatterns, request.Settings.LimitFileInventoryToScope, ct,
-            outline: request.KeepLeanOutline ? leanOutline : null);
+            symbolMap, readPaths, usageSymbols, request.BaseSegment, request.ScopePatterns, request.Settings.LimitFileInventoryToScope, ct,
+            outline: outline, maxCharsPerFile: request.DesignOnly ? DesignTextMaxChars : null, documents: documents);
+        if (documents.LoadedLog(loaded.LoadedFiles) is { } documentsLog) logs.Add(documentsLog);
         if (loaded.ExcerptsLog != null) logs.Add(loaded.ExcerptsLog);
+        if (loaded.UnreadFiles is { Count: > 0 } unread)
+        {
+            logs.Add(RunContextExpander.UnreadLog(unread));
+            loadPaths = loadPaths.Except(unread, StringComparer.OrdinalIgnoreCase).ToList();
+        }
 
         return new QuestionContext(
             request.BaseSegment with { R0_BaseContext = loaded.Context },
@@ -167,6 +205,18 @@ public sealed class QuestionContextDiscovery
             discovery.Usage,
             discovery.Composition,
             logs);
+    }
+
+    /// <summary>The extended outlines of those of <paramref name="paths"/> that have one, and their paths.</summary>
+    private static (string Text, List<string> Paths) DesignOutline(IReadOnlyList<string> paths, WorkspaceSymbolMapPayload symbolMap)
+    {
+        var wanted = new HashSet<string>(paths.Select(Normalize), StringComparer.OrdinalIgnoreCase);
+        var outlines = symbolMap.Outlines.Where(o => o.Symbols.Count > 0 && wanted.Contains(Normalize(o.FilePath))).ToList();
+        var outlined = new HashSet<string>(outlines.Select(o => Normalize(o.FilePath)), StringComparer.OrdinalIgnoreCase);
+        return (
+            WorkspaceSymbolFormatter.FormatOutlines(
+                outlines, RunContextSections.DesignFilesOutlineHeader, symbolMap.WorkspaceRoot, symbolMap.WorkspaceRoots, AstDetailLevel.Extended),
+            paths.Where(p => outlined.Contains(Normalize(p))).ToList());
     }
 
     /// <summary>What <see cref="CapFiles"/> kept and dropped.</summary>

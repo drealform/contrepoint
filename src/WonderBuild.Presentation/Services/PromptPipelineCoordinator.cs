@@ -43,6 +43,7 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
     private readonly IDesktopNotificationService? _desktopNotifications;
     private readonly SessionSwitchState? _switchState;
     private readonly UsageGapPreferences? _usageGapPreferences;
+    private readonly SessionHistoryService? _history;
     private readonly IUserSettingsSource _settings;
 
     /// <summary>How long a run waits for a session switch before it is refused; it never starts during a switch.</summary>
@@ -125,8 +126,10 @@ public sealed partial class PromptPipelineCoordinator : ViewModelBase, IPlanTask
         ITaskbarAttention? taskbarAttention = null,
         IDesktopNotificationService? desktopNotifications = null,
         SessionSwitchState? switchState = null,
-        UsageGapPreferences? usageGapPreferences = null)
+        UsageGapPreferences? usageGapPreferences = null,
+        SessionHistoryService? history = null)
     {
+        _history = history;
         _switchState = switchState;
         _usageGapPreferences = usageGapPreferences;
         _problemsTracker = problemsTracker;

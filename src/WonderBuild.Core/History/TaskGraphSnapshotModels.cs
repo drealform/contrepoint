@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using WonderBuild.Core.Models;
 
@@ -16,6 +17,20 @@ public sealed record TaskGraphSnapshot(
     IReadOnlyList<ScopedMutationId> ActiveQueue
 )
 {
+    /// <summary>
+    /// The task's changes without those of an alternative the user did not choose. A change applied before another
+    /// alternative was chosen stays: it is in the file.
+    /// </summary>
+    public IEnumerable<MutationOverlay> ChosenMutations()
+    {
+        var queue = new HashSet<ScopedMutationId>(ActiveQueue ?? Array.Empty<ScopedMutationId>());
+        return (Mutations ?? Array.Empty<MutationOverlay>()).Where(m =>
+            m.State == MutationState.Applied
+            || queue.Contains(new ScopedMutationId(m.ScopeId, m.MutationId))
+            || string.Equals(m.ScopeId, SelectedAlternativeId, StringComparison.OrdinalIgnoreCase)
+            || ChangeSet?.Alternatives?.Any(a => string.Equals(a.Id, m.ScopeId, StringComparison.OrdinalIgnoreCase)) != true);
+    }
+
     // Parameterless constructor for LiteDB BsonMapper & System.Text.Json
     public TaskGraphSnapshot() : this(
         new ChangeSet(

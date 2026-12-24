@@ -128,7 +128,7 @@ public sealed record EditPlan(
             int anchorLine = locatedRange.Start.Line;
             string targetLineText = document.LineCount > 0 ? document.LineAt(anchorLine).Text : "";
             string targetIndent = LeadingIndent(targetLineText);
-            text = mode == PlanMode.Direct && traits.IsDelete ? "" : IndentationAligner.AlignIndentation(rawCode, targetIndent, false, document.LanguageId);
+            text = mode == PlanMode.Direct && traits.IsDelete ? "" : IndentationAligner.AlignIndentation(rawCode, targetIndent, false, document.LanguageId, document.GetText(locatedRange));
         }
 
         return new EditPlan(
@@ -144,9 +144,11 @@ public sealed record EditPlan(
     /// <summary>
     /// Checks an applied plan (core/editPlan.ts verifyEdit): delimiter and markup balance, and that the edit removed no
     /// symbol besides its target. The editor reverts the edit when this fails.
+    /// INVARIANT: the target is the symbol the locator chose, not its name looked up again, which would repeat its mistakes.
     /// </summary>
     public static PostEditVerificationResult VerifyEdit(EditPlan plan, LocateMutationPayload payload, string languageId, DocumentState before, DocumentState after) =>
-        VerifyEdit(plan.Traits, plan.Resolution.ResolvedTargetSymbol, plan.Resolution.PreserveMembers, payload, languageId, before, after);
+        AstVerifier.VerifyPostEditIntegrity(Verification(plan.Traits, plan.Resolution.ResolvedTargetSymbol, plan.Resolution.PreserveMembers, payload, languageId, before, after)
+            with { Target = plan.Resolution.DocumentSymbol, EditedRange = plan.LocatedRange });
 
     /// <summary>
     /// <c>locator/verifyEdit</c>: <see cref="VerifyEdit(EditPlan, LocateMutationPayload, string, DocumentState, DocumentState)"/>
@@ -155,15 +157,12 @@ public sealed record EditPlan(
     public static PostEditVerificationResult VerifyEdit(
         ActionTraits traits, string? resolvedTargetSymbol, bool? preserveMembers,
         LocateMutationPayload payload, string languageId, DocumentState before, DocumentState after) =>
-        AstVerifier.VerifyPostEditIntegrity(new PostEditVerificationInput(
-            languageId,
-            before.Text,
-            after.Text,
-            before.Symbols,
-            after.Symbols,
-            resolvedTargetSymbol ?? payload.TargetSymbol,
-            traits.Action.ToString(),
-            preserveMembers == true));
+        AstVerifier.VerifyPostEditIntegrity(Verification(traits, resolvedTargetSymbol, preserveMembers, payload, languageId, before, after));
+
+    private static PostEditVerificationInput Verification(
+        ActionTraits traits, string? resolvedTargetSymbol, bool? preserveMembers,
+        LocateMutationPayload payload, string languageId, DocumentState before, DocumentState after) =>
+        new(languageId, before.Text, after.Text, before.Symbols, after.Symbols, resolvedTargetSymbol ?? payload.TargetSymbol, traits.Action.ToString(), preserveMembers == true);
 
     /// <summary>
     /// The lines an edit covers: an insertion keeps the located range; any other edit starts at column 0 so existing

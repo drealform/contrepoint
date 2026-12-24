@@ -9,7 +9,7 @@ public sealed class NamedPipeBridgeClientTests
 {
     private static async Task<(NamedPipeServerStream Server, NamedPipeBridgeClient Client, StreamReader ServerReader)> ConnectAsync()
     {
-        string name = "wbt-" + Guid.NewGuid().ToString("N")[..12];
+        string name = TestPipeNames.New("wbt");
         var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var client = new NamedPipeBridgeClient(name);
         await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
@@ -106,7 +106,7 @@ public sealed class NamedPipeBridgeClientTests
     [Fact]
     public async Task Connecting_CanBeCancelled_BeforeItsTimeout()
     {
-        await using var client = new NamedPipeBridgeClient("wbt-abs-" + Guid.NewGuid().ToString("N")[..12]);
+        await using var client = new NamedPipeBridgeClient(TestPipeNames.New("wbt-abs"));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
         var stopwatch = Stopwatch.StartNew();
 
@@ -133,7 +133,7 @@ public sealed class NamedPipeBridgeClientTests
     [Fact]
     public async Task AWrite_HandsNeverReads_TimesOutAndDropsTheConnection_InsteadOfBlocking()
     {
-        string name = "wbt-" + Guid.NewGuid().ToString("N")[..12];
+        string name = TestPipeNames.New("wbt");
         // Small buffers and a server that never reads: a large request cannot be written.
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
@@ -153,7 +153,7 @@ public sealed class NamedPipeBridgeClientTests
     [Fact]
     public async Task ACallerCancellingHalfwayThroughAWrite_LeavesTheNextRequestReadable()
     {
-        string name = "wbt-" + Guid.NewGuid().ToString("N")[..12];
+        string name = TestPipeNames.New("wbt");
         // Small buffers and a server that is not reading yet: the large request is stuck partly written.
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
@@ -186,7 +186,7 @@ public sealed class NamedPipeBridgeClientTests
     [Fact]
     public async Task ADisconnect_DuringAStuckWrite_StillFailsPendingRequestsAndRaisesDisconnected()
     {
-        string name = "wbt-" + Guid.NewGuid().ToString("N")[..12];
+        string name = TestPipeNames.New("wbt");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
         await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
@@ -213,7 +213,7 @@ public sealed class NamedPipeBridgeClientTests
     [Fact]
     public async Task Disconnect_ClearsState_AndAllowsReconnect()
     {
-        var pipeName = "wbt-rc-" + Guid.NewGuid().ToString("N")[..12];
+        var pipeName = TestPipeNames.New("wbt-rc");
         await using var client = new NamedPipeBridgeClient(pipeName);
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.Disconnected += () => disconnected.TrySetResult();

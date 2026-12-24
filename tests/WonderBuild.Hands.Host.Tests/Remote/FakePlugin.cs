@@ -52,6 +52,9 @@ internal sealed class FakePlugin : IAsyncDisposable
 
     public ConcurrentQueue<string> Methods { get; } = new();
 
+    /// <summary>Per showDocument and select request, whether it asked to leave the keyboard where it is.</summary>
+    public ConcurrentQueue<(string Method, bool KeepFocus)> FocusRequests { get; } = new();
+
     public int Reveals;
 
     /// <summary>More hello capabilities (windowActivation, armedChange, showDiffs, choose), merged into the usual ones.</summary>
@@ -221,6 +224,7 @@ internal sealed class FakePlugin : IAsyncDisposable
     {
         var ct = CancellationToken.None;
         string Path(string name = "filePath") => FromPlugin(p[name]!.GetValue<string>());
+        if (method is EditorProtocol.ShowDocument or EditorProtocol.Select) FocusRequests.Enqueue((method, p["keepFocus"]?.GetValue<bool>() ?? false));
         switch (method)
         {
             case EditorProtocol.Hello:

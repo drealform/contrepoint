@@ -285,47 +285,90 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
         }
 
         AppendInExecutionOrder(scope.QueueOrder, sortedTargets, scopeId, lookup);
-        AddDependencyEdges(sortedTargets, byId, scope.Edges);
+        AddDependencyEdges(sortedTargets, byId, scope);
         return scope;
     }
 
-    /// <summary>One Dependency edge per prerequisite in another file of the scope; same-file order is the file's thread.</summary>
+    /// <summary>
+    /// One Dependency edge per prerequisite in another file of the scope; same-file order is the file's thread. A line
+    /// already implied by other needs, or folded into the card's "depends on N more" chip, is hidden until a card it joins is
+    /// pointed at (<see cref="NeedLines"/>). Every change also keeps its full list of needs for its tooltip.
+    /// </summary>
     private static void AddDependencyEdges(
-        IEnumerable<MutationTarget> sortedTargets,
+        IReadOnlyList<MutationTarget> sortedTargets,
         Dictionary<string, (MutationTarget Target, MutationVertex Vertex)> byId,
-        List<StagingEdge> edges)
+        ScopeChanges scope)
     {
+        // Reachability follows every need, same-file ones included, though those get no line.
+        var needsOf = byId.Values.ToDictionary(e => e.Vertex, e => PrerequisitesOf(e.Target, e.Vertex, byId).Select(p => p.Vertex).ToList());
+        var reach = new NeedLines.Reach<MutationVertex>(needsOf);
+        var applyOrder = new Dictionary<MutationVertex, int>();
+        for (int i = 0; i < scope.QueueOrder.Count; i++) applyOrder.TryAdd(scope.QueueOrder[i], i);
+
         foreach (var target in sortedTargets)
         {
             if (target.DependsOn is not { Count: > 0 } || string.IsNullOrWhiteSpace(target.Id)) continue;
             if (!byId.TryGetValue(target.Id, out var dependent)) continue;
 
-            foreach (var depId in target.DependsOn.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                if (!byId.TryGetValue(depId, out var prerequisite)) continue;
-                if (ReferenceEquals(prerequisite.Vertex, dependent.Vertex)) continue;
-                if (string.Equals(prerequisite.Target.FilePath, target.FilePath, StringComparison.OrdinalIgnoreCase)) continue;
+            var prerequisites = PrerequisitesOf(target, dependent.Vertex, byId);
+            dependent.Vertex.Needs = prerequisites.Select(p => new MutationNeed(p.Vertex, NeededSymbols(p.Target, target))).ToList();
 
+            var crossFile = prerequisites
+                .Where(p => !string.Equals(p.Target.FilePath, target.FilePath, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var lines = NeedLines.Classify(
+                prerequisites.Select(p => p.Vertex).ToList(),
+                crossFile.Select(p => p.Vertex).ToList(),
+                reach,
+                need => applyOrder.TryGetValue(need, out int order) ? order : -1);
+
+            for (int i = 0; i < crossFile.Count; i++)
+            {
+                var prerequisite = crossFile[i];
+                var line = lines[i];
                 var edge = new StagingEdge(prerequisite.Vertex, dependent.Vertex, DependencyEdgeColor)
                 {
                     Kind = StagingEdgeKind.Dependency,
-                    Reason = DependencyReason(prerequisite.Target, target)
+                    Reason = $"depends on {NeededSymbols(prerequisite.Target, target)}",
+                    IsImpliedNeed = line.IsImplied,
+                    IsFoldedNeed = line.IsFolded,
+                    IsHidden = line.IsHoverOnly
                 };
                 prerequisite.Vertex.DependencyEdges.Add(edge);
                 dependent.Vertex.DependencyEdges.Add(edge);
-                edges.Add(edge);
+                scope.Edges.Add(edge);
             }
+            dependent.Vertex.FoldedNeedCount = lines.Count(l => l.IsFolded);
         }
+
+        foreach (var (_, vertex) in byId.Values) vertex.HoverCommand = NeedLines.HoverCommand(vertex.DependencyEdges);
     }
 
-    private static string DependencyReason(MutationTarget prerequisite, MutationTarget dependent)
+    /// <summary>The changes of the scope <paramref name="target"/> needs, each once, itself and unknown ids left out.</summary>
+    private static List<(MutationTarget Target, MutationVertex Vertex)> PrerequisitesOf(
+        MutationTarget target,
+        MutationVertex vertex,
+        Dictionary<string, (MutationTarget Target, MutationVertex Vertex)> byId)
+    {
+        var prerequisites = new List<(MutationTarget Target, MutationVertex Vertex)>();
+        foreach (var depId in (target.DependsOn ?? Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!byId.TryGetValue(depId, out var prerequisite)) continue;
+            if (ReferenceEquals(prerequisite.Vertex, vertex) || prerequisites.Any(p => ReferenceEquals(p.Vertex, prerequisite.Vertex))) continue;
+            prerequisites.Add(prerequisite);
+        }
+        return prerequisites;
+    }
+
+    /// <summary>What <paramref name="dependent"/> uses of <paramref name="prerequisite"/>; the prerequisite's own symbol when neither says.</summary>
+    private static string NeededSymbols(MutationTarget prerequisite, MutationTarget dependent)
     {
         var consumed = new HashSet<string>(dependent.Consumes ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var shared = (prerequisite.Provides ?? Array.Empty<string>())
             .Where(consumed.Contains)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        return shared.Count > 0 ? "needs " + string.Join(", ", shared) : $"needs {prerequisite.TargetSymbol}";
+        return shared.Count > 0 ? string.Join(", ", shared) : prerequisite.TargetSymbol;
     }
 
     private void BuildAlternativesLayer(

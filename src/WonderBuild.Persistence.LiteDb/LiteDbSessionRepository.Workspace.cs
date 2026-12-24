@@ -19,12 +19,11 @@ public sealed partial class LiteDbSessionRepository
 {
     // --- Workspace AST Exclusions ---
 
-    public async Task<WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default)
+    public Task<WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceKey);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<WorkspaceExclusionRecord>(() =>
         {
             var record = _workspaceExclusions.FindById(workspaceKey);
             if (record != null)
@@ -46,40 +45,26 @@ public sealed partial class LiteDbSessionRepository
             };
             _workspaceExclusions.Insert(newRecord);
             return newRecord;
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task SaveExclusionsAsync(WorkspaceExclusionRecord record, CancellationToken ct = default)
+    public Task SaveExclusionsAsync(WorkspaceExclusionRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentException.ThrowIfNullOrWhiteSpace(record.Id);
 
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync(() =>
         {
             _workspaceExclusions.Upsert(record);
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
-    public async Task<IReadOnlyList<WorkspaceExclusionRecord>> ListWorkspaceExclusionsAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<WorkspaceExclusionRecord>> ListWorkspaceExclusionsAsync(CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<IReadOnlyList<WorkspaceExclusionRecord>>(() =>
         {
             return _workspaceExclusions.FindAll().ToList();
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 
     // --- Workspace Architecture DAG ---
@@ -90,10 +75,9 @@ public sealed partial class LiteDbSessionRepository
     /// </summary>
     public IWorkspaceArchitectureRepository ArchitectureRepository => _architectureRepo;
 
-    public async Task<DatabaseHealthSnapshot> GetDatabaseHealthSnapshotAsync(CancellationToken ct = default)
+    public Task<DatabaseHealthSnapshot> GetDatabaseHealthSnapshotAsync(CancellationToken ct = default)
     {
-        await _dbLock.WaitAsync(ct);
-        try
+        return _gate.RunAsync<DatabaseHealthSnapshot>(() =>
         {
             long fileSize = 0;
             try
@@ -121,10 +105,6 @@ public sealed partial class LiteDbSessionRepository
                 BlobCount: blobCount,
                 LastCheckedUtc: DateTime.UtcNow
             );
-        }
-        finally
-        {
-            _dbLock.Release();
-        }
+        }, ct);
     }
 }

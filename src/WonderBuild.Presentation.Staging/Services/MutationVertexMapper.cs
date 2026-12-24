@@ -28,6 +28,7 @@ public static partial class MutationVertexMapper
     [MapperIgnoreSource(nameof(IMutationVertexProjection.ScopedId))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.FilePath))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.TargetSymbol))]
+    [MapperIgnoreSource(nameof(IMutationVertexProjection.Description))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.ReplacesEntireSymbol))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.IsFileLevel))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.DependsOn))]

@@ -1,4 +1,5 @@
 using LiteDB;
+using WonderBuild.Core.History;
 using WonderBuild.Persistence.LiteDb;
 
 namespace WonderBuild.Core.Tests.History;
@@ -46,6 +47,31 @@ public sealed class LiteDbCompactionTests : IDisposable
 
         long after = new FileInfo(_dbPath).Length;
         Assert.True(after < before / 4, $"expected the file to shrink from {before:N0} bytes, it is {after:N0}");
+    }
+
+    [Fact]
+    public void A_compaction_deletes_the_backups_older_than_a_month()
+    {
+        FillAndDeleteHistory(daysAgo: 8);
+        string old = Path.ChangeExtension(_dbPath, null) + "-backup-7.db";
+        File.WriteAllText(old, "an old backup");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-31));
+
+        using (LiteDbSessionRepository.OpenOrCreate(_dbPath)) { }
+
+        Assert.False(File.Exists(old));
+        Assert.NotEmpty(new HistoryBackups(_dbPath).Find()); // the copy of this compaction
+    }
+
+    [Fact]
+    public void A_damaged_file_is_reported_as_unreadable_and_a_locked_one_is_not()
+    {
+        File.WriteAllBytes(_dbPath, new byte[16384].Select((_, i) => (byte)(i * 7)).ToArray());
+        using (var damaged = LiteDbSessionRepository.OpenOrCreate(_dbPath)) Assert.True(damaged.IsEphemeralFallback && damaged.IsUnreadable);
+
+        using var held = new FileStream(_dbPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var locked = LiteDbSessionRepository.OpenOrCreate(_dbPath);
+        Assert.True(locked.IsEphemeralFallback && !locked.IsUnreadable);
     }
 
     [Fact]

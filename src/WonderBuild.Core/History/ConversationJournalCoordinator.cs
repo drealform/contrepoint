@@ -336,7 +336,7 @@ public sealed class ConversationJournalCoordinator
     {
         if (snapshot?.Mutations == null || snapshot.Mutations.Count == 0) return new List<ChangeEntry>();
 
-        return snapshot.Mutations
+        return snapshot.ChosenMutations()
             .Select(m =>
             {
                 // Ids repeat across alternatives, so the change's own scope picks its target.

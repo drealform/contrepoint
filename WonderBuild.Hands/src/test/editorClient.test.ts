@@ -359,6 +359,31 @@ describe('editor connection against a fake app', () => {
     assert.deepEqual(app.received.filter((m) => m.method === 'editor/leaving').map((m) => m.params), [{ reason: 'folderClosed' }, { reason: 'folderClosed' }]);
   });
 
+  it('a folder change while it reconnects for the one before still reaches the app', async () => {
+    const app = await startApp();
+    let roots = ['/work/app'];
+    let helloRead: () => void = () => undefined;
+    // The hello takes a while after it read the folders: the second change lands in between.
+    const editorSide = side({
+      hello: async () => {
+        const read = roots;
+        helloRead();
+        await new Promise((r) => setTimeout(r, 50));
+        return { workspace: { roots: read, name: 'w' } };
+      }
+    });
+    const c = client(app, editorSide, () => roots);
+    await c.connect(REASON_STARTUP, 0);
+
+    const reading = new Promise<void>((resolve) => { helloRead = resolve; });
+    roots = ['/work/app', '/work/b'];
+    const first = c.followWorkspace();
+    await reading;
+    roots = ['/work/app', '/work/b', '/work/c'];
+    await Promise.all([first, c.followWorkspace()]);
+    assert.deepEqual(c.connection?.announcedRoots, ['/work/app', '/work/b', '/work/c']);
+  });
+
   it('dispose leaves the app (windowClosing); a dropped connection or one before the hello says nothing', async () => {
     const app = await startApp();
     const c = client(app, side());
@@ -711,6 +736,27 @@ describe('WSL listener lifecycle', () => {
     const deadline = Date.now() + 2000;
     while (!lines.some((m) => m.id === 1) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     assert.equal(lines.find((m) => m.id === 1).result.reason, 'startup');
+  });
+
+  it('a background connect does not take the reason from a command that waits', async () => {
+    const dir = tempDir();
+    const l = make(dir);
+    await l.connect(REASON_STARTUP, 0);
+    const command = l.connect(REASON_COMMAND, 3000);
+    const background = l.connect(REASON_STARTUP, 3000);
+    const { port, token } = info(dir);
+    const socket = await open(port);
+    const lines: any[] = [];
+    const reader = new JsonRpcStreamReader();
+    socket.on('data', (c) => reader.append(c).forEach((line) => lines.push(JSON.parse(line))));
+    socket.write(JSON.stringify({ jsonrpc: '2.0', method: 'editor/auth', params: { token } }) + '\n');
+    socket.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'editor/hello', params: { appVersion: '1', protocolVersion: 1, appPid: 5 } }) + '\n');
+    const connection = await command;
+    assert.ok(connection?.isLive);
+    assert.equal(await background, connection);
+    const deadline = Date.now() + 2000;
+    while (!lines.some((m) => m.id === 1) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(lines.find((m) => m.id === 1).result.reason, 'command');
   });
 
   it('dispose answers a waiting command at once, and ends a connection still before its token', async () => {

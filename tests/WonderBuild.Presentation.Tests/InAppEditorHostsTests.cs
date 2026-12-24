@@ -20,7 +20,7 @@ public sealed class InAppEditorHostsTests
     [Fact]
     public async Task A_plugin_on_the_editor_pipe_is_handed_to_the_attach_rules_with_its_own_Hands_pipe()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         var requests = new BlockingCollection<BrainAttachRequest>();
         await using var hosts = new InAppEditorHosts();
         hosts.Start(pipe, requests.Add, wslFolder: null);
@@ -100,7 +100,7 @@ public sealed class InAppEditorHostsTests
     [Fact]
     public async Task The_editor_asked_to_open_a_folder_comes_back_on_it_as_folder_opened_once()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string root = Directory.CreateTempSubdirectory("cp-reopen-").FullName;
         string sub = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
         try
@@ -144,7 +144,7 @@ public sealed class InAppEditorHostsTests
     public async Task On_Windows_the_app_writes_a_fresh_pipe_token_once_it_has_the_pipe_sends_it_in_the_hello_and_keeps_it_when_it_stops()
     {
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-token-").FullName;
         try
         {
@@ -205,7 +205,7 @@ public sealed class InAppEditorHostsTests
     public async Task On_Windows_a_token_write_retried_in_the_background_has_ended_once_the_app_is_disposed()
     {
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-retry-").FullName;
         try
         {
@@ -237,7 +237,7 @@ public sealed class InAppEditorHostsTests
     public async Task On_Windows_a_token_file_that_is_not_a_full_path_is_refused_and_nothing_is_written(string file)
     {
         if (!OperatingSystem.IsWindows()) return;
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         await using (var hosts = new InAppEditorHosts())
         {
             hosts.Start(pipe, _ => { }, wslFolder: null, pipeTokenFile: file);
@@ -249,7 +249,7 @@ public sealed class InAppEditorHostsTests
     [Fact]
     public async Task Without_a_token_file_the_hello_carries_no_pipe_token()
     {
-        string pipe = "ContrepointEditor-test-" + Guid.NewGuid().ToString("N")[..8];
+        string pipe = TestPipeNames.New("ContrepointEditor-test");
         await using var hosts = new InAppEditorHosts();
         hosts.Start(pipe, _ => { }, wslFolder: null);
         await using var plugin = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);

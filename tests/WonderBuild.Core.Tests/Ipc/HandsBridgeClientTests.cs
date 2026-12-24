@@ -15,7 +15,7 @@ public sealed class HandsBridgeClientTests
     public async Task DisconnectedOperations_DoNotThrowAndReturnSafeFallbacks()
     {
         string? lastStatus = null;
-        await using var controller = new HandsBridgeClient("wbt-none-" + Guid.NewGuid().ToString("N")[..12]);
+        await using var controller = new HandsBridgeClient(TestPipeNames.New("wbt-none"));
         controller.ConnectionStatusChanged += (msg, _) => lastStatus = msg;
 
         Assert.False(controller.IsConnected);
@@ -28,7 +28,7 @@ public sealed class HandsBridgeClientTests
     [Fact]
     public async Task AnApplyHandsDoesNotAnswerInTime_IsUnconfirmed_NotAFailedApply()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, method => method is "host/getInfo" or "workspace/getActiveFile" ? MethodNotFound(method) : null);
         await using var client = new HandsBridgeClient(pipe) { EditCommandTimeoutMs = 150 };
         await client.StartAsync(timeoutMs: 5000);
@@ -44,7 +44,7 @@ public sealed class HandsBridgeClientTests
     public async Task ALocateTheEditorCannotDo_CarriesTheEditorsReason()
     {
         const string Reason = "Surgical anchor not found inside target symbol 'X' (lines 7-644).";
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, method => method == "editor/locateMutation"
             ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Reason + "\"}}"
             : MethodNotFound(method));
@@ -60,7 +60,7 @@ public sealed class HandsBridgeClientTests
     [Fact]
     public async Task ALocateWhileDisconnected_SaysTheEditorIsNotConnected()
     {
-        await using var client = new HandsBridgeClient("wbt-none-" + Guid.NewGuid().ToString("N")[..12]);
+        await using var client = new HandsBridgeClient(TestPipeNames.New("wbt-none"));
 
         var result = await client.LocateMutationWithTextAsync(new LocateMutationPayload("m1", @"C:\Work\A.cs", MutationAction.ReplaceBlock));
 
@@ -102,7 +102,7 @@ public sealed class HandsBridgeClientErrorAnswerTests
     [Fact]
     public async Task A_refused_batch_read_returns_no_files_and_logs_the_editors_reason()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = HandsBridgeClientTests.ServeAsync(pipe, method => method == "workspace/readFilesBatch"
             ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Refusal + "\"}}"
             : HandsBridgeClientTests.MethodNotFound(method));

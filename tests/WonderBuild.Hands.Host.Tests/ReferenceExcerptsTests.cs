@@ -107,49 +107,21 @@ public sealed class ReferenceExcerptsTests : IDisposable
     }
 
     [Fact]
-    public async Task References_the_index_still_names_at_an_old_path_are_read_by_the_identifier_keeping_the_others()
+    public async Task A_usage_still_named_in_a_file_that_is_gone_is_not_looked_up_by_text_and_the_others_are_kept()
     {
         string old = _editor.PathOf("src/Contracts/Uses.cs");
-        string moved = _editor.Write("src/Core/Uses.cs", "class Uses\n{\n    void A() => bridge.GetExcerpts();\n    void B() { }\n    void C() => GetExcerptsCount();\n}\n");
+        _editor.Write("src/Core/Uses.cs", "class Uses\n{\n    void A() => bridge.GetExcerpts();\n}\n"); // the file moved here
         int queries = 0;
         _editor.BeforeFindReferences = _ => queries++;
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_caller, 30), new ReferenceSite(old, 2) };
+        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(old, 2), new ReferenceSite(_caller, 30) };
 
         var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
-        Assert.True(queries > 1, "the language service is asked again before falling back to text");
-        // The whole-word match finds GetExcerpts, not GetExcerptsCount.
-        Assert.Equal(new[] { (_caller, 31), (moved, 3) }, Places(result));
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task Every_file_of_the_stale_name_is_read_so_no_caller_is_missed()
-    {
-        string first = _editor.Write("a/Uses.cs", "class A\n{\n    void Unrelated() { }\n}\n");
-        string second = _editor.Write("b/Uses.cs", "class B\n{\n    void Call() => bridge.GetExcerpts();\n}\n");
-        _editor.Write("bin/Uses.cs", "class Built { void Call() => bridge.GetExcerpts(); }");
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_editor.PathOf("old/Uses.cs"), 2) };
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { (second, 3) }, Places(result));
-        Assert.DoesNotContain(first, result.Excerpts.Select(e => e.FilePath));
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task A_file_deleted_since_the_index_loaded_it_is_reported_in_skipped_files_without_failing_the_lookup()
-    {
-        string deleted = _editor.PathOf("src/Gone.cs");
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_caller, 11), new ReferenceSite(deleted, 2) };
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { (_caller, 12) }, Places(result));
+        Assert.True(queries > 1, "the language service is asked again before giving up");
+        Assert.Equal(new[] { (_caller, 31) }, Places(result));
+        Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols); // "not looked up", never "no other usages"
+        Assert.Equal(new[] { old }, result.SkippedFiles);
         Assert.Empty(result.UnresolvedSymbols);
-        Assert.Equal(new[] { deleted }, result.SkippedFiles);
-        lock (_log) Assert.Contains(_log, l => l.Contains("not found anywhere"));
     }
 
     [Fact]
@@ -209,81 +181,19 @@ public sealed class ReferenceExcerptsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_declaration_the_index_still_names_at_its_old_path_is_found_in_the_file_of_that_name_and_its_references_asked_there()
+    public async Task A_symbol_declared_only_in_a_file_that_is_gone_is_reported_as_not_looked_up()
     {
         string old = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
-        string moved = _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        // Another file of that name, declaring a GetExcerpts of another type: never taken for Bridge's.
-        string other = _editor.Write("src/Other/IpcModels.cs", "public class Other\n{\n    public void GetExcerpts() { }\n}\n");
-        _editor.SetFileReferences(other, "Other.GetExcerpts", new ReferenceSite(_caller, 30));
-        int queries = 0;
-        _editor.BeforeFindReferences = _ => queries++;
         _editor.Declarations["GetExcerpts"] = new() { old };
         _editor.Declarations["Bridge"] = new() { old };
         _editor.References["Bridge.GetExcerpts"] = new();
-        _editor.SetFileReferences(moved, "Bridge.GetExcerpts", new ReferenceSite(_caller, 13));
 
         var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
-        Assert.True(queries > 1, "the language service is asked again before the declaration is looked up by file name");
-        Assert.Equal(new[] { (moved, "Bridge.GetExcerpts") }, _editor.FileReferenceQueries);
+        Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
         Assert.Empty(result.UnresolvedSymbols);
-        Assert.Equal(new[] { (_caller, 14) }, Places(result));
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task References_of_a_relocated_declaration_replace_the_stale_ones_and_their_stale_files_are_read_by_text()
-    {
-        string oldDeclaration = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
-        string moved = _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        string oldUses = _editor.PathOf("src/Contracts/Uses.cs");
-        string movedUses = _editor.Write("src/Core/Uses.cs", "class Uses\n{\n    void A() => bridge.GetExcerpts();\n}\n");
-        _editor.Declarations["GetExcerpts"] = new() { oldDeclaration };
-        _editor.Declarations["Bridge"] = new() { oldDeclaration };
-        // The stale answer: a use in a file that moved too, at a line that no longer holds it.
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_editor.PathOf("src/Contracts/Gone.cs"), 7) };
-        // At the relocated declaration: the caller, and a use the index still names at its old path.
-        _editor.SetFileReferences(moved, "Bridge.GetExcerpts", new ReferenceSite(_caller, 30), new ReferenceSite(oldUses, 2));
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { (_caller, 31), (movedUses, 3) }, Places(result));
-        // Gone.cs came only from the stale answer, which the relocated declaration's references replaced.
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task A_relocated_declaration_the_language_service_does_not_know_yet_keeps_the_stale_answer_read_by_text()
-    {
-        string oldDeclaration = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
-        string moved = _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        string movedUses = _editor.Write("src/Core/Uses.cs", "class Uses\n{\n    void A() => bridge.GetExcerpts();\n}\n");
-        _editor.Declarations["GetExcerpts"] = new() { oldDeclaration };
-        _editor.Declarations["Bridge"] = new() { oldDeclaration };
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_editor.PathOf("src/Contracts/Uses.cs"), 2) };
-        // No SetFileReferences: like Visual Studio before its workspace picked up the moved file, the lookup answers null.
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { (moved, "Bridge.GetExcerpts") }, _editor.FileReferenceQueries);
-        Assert.Equal(new[] { (movedUses, 3) }, Places(result));
-        Assert.Empty(result.UnresolvedSymbols);
-    }
-
-    [Fact]
-    public async Task A_declaration_whose_file_was_deleted_and_found_nowhere_is_unresolved_and_its_file_skipped()
-    {
-        string deleted = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
-        _editor.Declarations["GetExcerpts"] = new() { deleted };
-        _editor.Declarations["Bridge"] = new() { deleted };
-        _editor.References["Bridge.GetExcerpts"] = new();
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.UnresolvedSymbols);
         Assert.Empty(result.Excerpts);
-        Assert.Equal(new[] { deleted }, result.SkippedFiles);
+        Assert.Equal(new[] { old }, result.SkippedFiles);
     }
 
     [Fact]
@@ -301,60 +211,6 @@ public sealed class ReferenceExcerptsTests : IDisposable
         Assert.Empty(result.UnresolvedSymbols);
         Assert.Empty(result.Excerpts);
         Assert.Empty(_editor.FileReferenceQueries);
-    }
-
-    [Fact]
-    public async Task Three_stale_declarations_share_one_budget_and_none_is_lost()
-    {
-        // A 2 s budget: one per symbol would take 6 s, so a slow runner's file reads (3 s on a Windows runner with a 500 ms
-        // budget, 2026-12-19) still leave the two apart.
-        var timing = Settled with { StaleMaxWait = TimeSpan.FromSeconds(2), StaleFirstPause = TimeSpan.FromMilliseconds(10), StaleMaxPause = TimeSpan.FromMilliseconds(20) };
-        string old = _editor.PathOf("src/Contracts/Ipc/IpcModels.cs");
-        string moved = _editor.Write("src/Core/Ipc/IpcModels.cs",
-            "public class A\n{\n    public void GetExcerpts() { }\n}\npublic class B\n{\n    public void GetExcerpts() { }\n}\npublic class C\n{\n    public void GetExcerpts() { }\n}\n");
-        _editor.Declarations["GetExcerpts"] = new() { old };
-        var lines = new Dictionary<string, int> { ["A"] = 11, ["B"] = 13, ["C"] = 30 };
-        foreach (var (type, line) in lines)
-        {
-            _editor.Declarations[type] = new() { old };
-            _editor.References[$"{type}.GetExcerpts"] = new();
-            _editor.SetFileReferences(moved, $"{type}.GetExcerpts", new ReferenceSite(_caller, line));
-        }
-
-        var watch = Stopwatch.StartNew();
-        var result = await Excerpts(timing).FindAsync(new[] { "A.GetExcerpts", "B.GetExcerpts", "C.GetExcerpts" }, 0, 5, default);
-
-        // One budget per symbol would take three (6 s); the margin up to that bound is for a slow machine.
-        Assert.True(watch.ElapsedMilliseconds < 3 * 2000, $"the three lookups shared one 2 s budget (took {watch.ElapsedMilliseconds} ms)");
-        Assert.Empty(result.UnresolvedSymbols);
-        Assert.Equal(new[] { ("A.GetExcerpts", 12), ("B.GetExcerpts", 14), ("C.GetExcerpts", 31) },
-            result.Excerpts.Select(e => (e.Symbol, e.StartLine)));
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task A_moved_file_whose_name_holds_glob_characters_is_found_by_its_exact_name()
-    {
-        string oldPage = _editor.PathOf("old/[id].tsx");
-        string newPage = _editor.Write("app/[id].tsx", "export default function Page() {\n  return bridge.GetExcerpts();\n}\n");
-        _editor.Write("app/xidy.tsx", "export default function Page() {\n  return bridge.GetExcerpts();\n}\n"); // looks alike to a glob
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(oldPage, 2) };
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
-
-        Assert.Equal(new[] { (newPage, 2) }, Places(result));
-        Assert.Empty(result.SkippedFiles!);
-    }
-
-    [Fact]
-    public async Task Text_found_uses_stop_at_max_per_symbol()
-    {
-        _editor.Write("src/Core/Uses.cs", string.Join("\n\n", Enumerable.Range(0, 10).Select(i => $"var x{i} = bridge.GetExcerpts();")));
-        _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_editor.PathOf("src/Contracts/Uses.cs"), 2) };
-
-        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 3, default);
-
-        Assert.Equal(new[] { 1, 3, 5 }, result.Excerpts.Select(e => e.StartLine));
     }
 
     [Fact]
@@ -478,7 +334,6 @@ public sealed class ReferenceExcerptsTests : IDisposable
     // --- No declaration named at all after a move (the 2026-12-19 e2e: a git mv, then a rename found no usages) ---
 
     private const string UsesWithBridge = "class Uses\n{\n    private readonly Bridge _bridge = new();\n    void A() => _bridge.GetExcerpts();\n}\n";
-    private const string UsesWithoutBridge = "class Other\n{\n    void A() => thing.GetExcerpts();\n}\n";
 
     /// <summary>The excerpts with the app's outline built from the workspace as it is now.</summary>
     private async Task<ReferenceExcerpts> WithOutlineAsync(ReferenceExcerptTiming timing, HostClock? clock = null)
@@ -504,78 +359,18 @@ public sealed class ReferenceExcerptsTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_references_at_the_outlines_declaration_uses_are_read_by_text_in_files_that_mention_the_type()
+    public async Task Without_references_at_the_outlines_declaration_the_symbol_is_not_looked_up_and_nothing_is_read_by_text()
     {
         string moved = _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        string uses = _editor.Write("src/Uses.cs", UsesWithBridge);
-        string other = _editor.Write("src/Other.cs", UsesWithoutBridge);
-        var excerpts = await WithOutlineAsync(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) });
-        // Unsaved typing moved the use two lines down: the open document's text is read, not the disk's.
-        _editor.Open(uses, "class Uses\n{\n\n\n    private readonly Bridge _bridge = new();\n    void A() => _bridge.GetExcerpts();\n}\n");
-
-        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 10, default);
-
-        Assert.Equal(new[] { (moved, "Bridge.GetExcerpts") }, _editor.FileReferenceQueries); // asked first; the service did not know it
-        Assert.Equal(new[] { (moved, 5), (_caller, 12), (_caller, 14), (_caller, 31), (uses, 6) }.OrderBy(p => p.Item1).ThenBy(p => p.Item2),
-            Places(result).OrderBy(p => p.Item1).ThenBy(p => p.Item2));
-        // Other.cs calls a GetExcerpts too, but never names Bridge.
-        Assert.DoesNotContain(other, result.Excerpts.Select(e => e.FilePath));
-        Assert.Empty(result.UnresolvedSymbols);
-        lock (_log) Assert.Single(_log, l => l.Contains("by text") && l.Contains("5 line(s) in 3 file(s)"));
-    }
-
-    [Fact]
-    public async Task Uses_read_by_text_from_the_outline_stop_at_max_per_symbol()
-    {
-        _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
         _editor.Write("src/Uses.cs", UsesWithBridge);
-        var excerpts = await WithOutlineAsync(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) });
+        var excerpts = await WithOutlineAsync(Settled);
 
-        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 2, default);
-
-        Assert.Equal(2, result.Excerpts.Count);
-    }
-
-    [Fact]
-    public async Task Uses_are_read_by_text_even_when_the_requests_stale_index_budget_is_spent()
-    {
-        var clock = new ManualClock();
-        string moved = _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        string uses = _editor.Write("src/Uses.cs", UsesWithBridge);
-        // Waiting on the language service took the whole stale-index budget (30 ms) before the text search starts.
-        _editor.BeforeFileReferences = (_, _, _) =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(1));
-            return Task.CompletedTask;
-        };
-        var excerpts = await WithOutlineAsync(Settled, clock);
-
-        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 10, default);
+        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts", "Bridge.Renamed" }, 0, 10, default);
 
         Assert.Equal(new[] { (moved, "Bridge.GetExcerpts") }, _editor.FileReferenceQueries);
-        Assert.Contains((uses, 4), Places(result));
-        Assert.Empty(result.UnresolvedSymbols);
-    }
-
-    [Fact]
-    public async Task One_text_search_allowance_serves_the_whole_request_and_stops_the_search()
-    {
-        var clock = new ManualClock();
-        _editor.Write("src/Core/Types.cs", "public class A\n{\n    public void Run() { }\n}\npublic class B\n{\n    public void Run() { }\n}\n");
-        string uses = _editor.Write("src/Uses.cs", "class Uses\n{\n    A a; B b;\n    void X() { a.Run(); b.Run(); }\n}\n");
-        // A's text search starts the 3 s allowance; B's lookup at its declaration then takes 10 s.
-        _editor.BeforeFileReferences = (_, symbolPath, _) =>
-        {
-            if (symbolPath == "B.Run") clock.Advance(TimeSpan.FromSeconds(10));
-            return Task.CompletedTask;
-        };
-        var excerpts = await WithOutlineAsync(Settled with { TextSearchMaxTime = TimeSpan.FromSeconds(3), RequestMaxTime = TimeSpan.FromSeconds(60) }, clock);
-
-        var result = await excerpts.FindAsync(new[] { "A.Run", "B.Run" }, 0, 10, default);
-
-        Assert.Contains(("A.Run", uses), result.Excerpts.Select(e => (e.Symbol, e.FilePath)));
-        Assert.Equal(new[] { "B.Run" }, result.UnresolvedSymbols);
-        lock (_log) Assert.Contains(_log, l => l.StartsWith("B.Run:") && l.Contains("searched 0 code file(s)") && l.Contains("allowance (3000 ms) is spent"));
+        Assert.Empty(result.Excerpts);
+        Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
+        Assert.Equal(new[] { "Bridge.Renamed" }, result.UnresolvedSymbols); // nobody declares it
     }
 
     // --- Waiting only where it can help, within one deadline (the 2026-12-19 e2e: 20 s waits for names that do not exist) ---
@@ -687,6 +482,137 @@ public sealed class ReferenceExcerptsTests : IDisposable
             new ReferenceExcerpts(editor, _ => { }, Settled).FindAsync(new[] { "Slow.Member" }, 0, 5, cancelled.Token));
     }
 
+    [Fact]
+    public async Task Every_symbol_is_asked_for_at_once_and_the_answer_keeps_the_requests_order()
+    {
+        string[] symbols = { "A.One", "B.Two", "C.Three" };
+        using var editor = new AllAskedEditor(symbols.Length);
+        foreach (string symbol in symbols)
+        {
+            editor.References[symbol] = new() { new ReferenceSite(editor.Write($"src/{symbol}.cs", $"uses {symbol}\n"), 0) };
+        }
+
+        var result = await new ReferenceExcerpts(editor, _ => { }, Settled with { RequestMaxTime = TimeSpan.FromSeconds(5) }).FindAsync(symbols, 0, 5, default);
+
+        Assert.Null(result.NotCheckedSymbols);
+        Assert.Equal(symbols, result.Excerpts.Select(e => e.Symbol));
+    }
+
+    [Fact]
+    public async Task Usages_past_the_excerpts_are_counted_by_file_and_a_missing_file_among_them_is_not_waited_for()
+    {
+        string other = _editor.Write("src/Other.cs", "class Other { }\n");
+        int queries = 0;
+        _editor.BeforeFindReferences = _ => queries++;
+        _editor.References["Bridge.GetExcerpts"] = new()
+        {
+            new ReferenceSite(_caller, 11), new ReferenceSite(_caller, 30),
+            new ReferenceSite(other, 1), new ReferenceSite(_caller, 35), new ReferenceSite(other, 4), new ReferenceSite(_editor.PathOf("src/Gone.cs"), 2)
+        };
+        _editor.References["Few.Uses"] = new() { new ReferenceSite(_caller, 11) };
+
+        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts", "Few.Uses" }, 0, 2, default);
+
+        Assert.Equal(2, queries); // one for each symbol: the missing file is not among the usages shown
+        Assert.Equal(2, result.Excerpts.Count(e => e.Symbol == "Bridge.GetExcerpts"));
+        var more = Assert.Single(result.MoreUsages!);
+        Assert.Equal("Bridge.GetExcerpts", more.Symbol);
+        Assert.Equal(new[] { (other, 2), (_caller, 1) }, more.Files.Select(f => (f.FilePath, f.Count)));
+        Assert.False(more.AtLeast);
+    }
+
+    [Fact]
+    public async Task As_many_usages_as_were_asked_for_are_reported_as_at_least_that_many()
+    {
+        _editor.References["Bridge.GetExcerpts"] = Enumerable.Range(0, 80).Select(i => new ReferenceSite(_caller, i)).ToList();
+
+        var result = await Excerpts(Settled).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 8, default);
+
+        var more = Assert.Single(result.MoreUsages!);
+        Assert.Equal(42, more.Files.Sum(f => f.Count));
+        Assert.True(more.AtLeast);
+    }
+
+    /// <summary>One lookup of a symbol the language service never answers: the clock runs to the request's limit.</summary>
+    private static async Task<ReferenceExcerptsPayload> TimeOutAsync(ReferenceExcerpts excerpts, ManualClock clock)
+    {
+        var lookup = excerpts.FindAsync(new[] { "Slow.Member" }, 0, 5, default);
+        clock.Advance(ReferenceExcerptTiming.Default.RequestMaxTime);
+        return await lookup;
+    }
+
+    [Fact]
+    public async Task Lookups_that_run_out_of_time_again_two_minutes_later_turn_usages_off_and_then_answer_at_once()
+    {
+        using var editor = new SlowReferencesEditor("Slow.Member");
+        var clock = new ManualClock();
+        var log = new List<string>();
+        var excerpts = new ReferenceExcerpts(editor, line => { lock (log) log.Add(line); }, clock: clock);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.False((await TimeOutAsync(excerpts, clock)).UsagesOff);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.False((await TimeOutAsync(excerpts, clock)).UsagesOff); // the same slow spell: one task may ask three times
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.True((await TimeOutAsync(excerpts, clock)).UsagesOff);
+        lock (log) Assert.Single(log, l => l.Contains("off until the editor connects again"));
+
+        int asked = 0;
+        editor.BeforeFindReferences = _ => asked++;
+        var off = excerpts.FindAsync(new[] { "Known.Member", "Slow.Member" }, 0, 5, default);
+        Assert.True(off.IsCompleted); // no wait: the clock did not move
+        Assert.True((await off).UsagesOff);
+        Assert.Equal(new[] { "Known.Member", "Slow.Member" }, (await off).NotCheckedSymbols); // "not looked up", never "no usages"
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public async Task A_lookup_in_time_between_two_slow_ones_keeps_usages_on()
+    {
+        using var editor = new SlowReferencesEditor("Slow.Member");
+        editor.References["Known.Member"] = new();
+        var clock = new ManualClock();
+        var excerpts = new ReferenceExcerpts(editor, _ => { }, clock: clock);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        await TimeOutAsync(excerpts, clock);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.False((await excerpts.FindAsync(new[] { "Known.Member" }, 0, 5, default)).UsagesOff);
+        Assert.False((await TimeOutAsync(excerpts, clock)).UsagesOff);
+    }
+
+    [Fact]
+    public async Task Slow_lookups_while_the_editor_has_just_connected_or_misses_projects_do_not_count()
+    {
+        using var editor = new SlowReferencesEditor("Slow.Member");
+        var clock = new ManualClock();
+        bool missing = false;
+        var excerpts = new ReferenceExcerpts(editor, _ => { }, clock: clock, projectsMissing: () => missing);
+
+        await TimeOutAsync(excerpts, clock); // 8 s after connecting
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.False((await TimeOutAsync(excerpts, clock)).UsagesOff); // the first that counts
+        missing = true;
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.False((await TimeOutAsync(excerpts, clock)).UsagesOff);
+        missing = false;
+        Assert.True((await TimeOutAsync(excerpts, clock)).UsagesOff);
+    }
+
+    /// <summary>Answers no references request until as many as expected are waiting: asked one by one, none is ever answered.</summary>
+    private sealed class AllAskedEditor(int expected) : FakeEditorHost, IEditorHost
+    {
+        private readonly TaskCompletionSource _allAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _asked;
+
+        async Task<IReadOnlyList<ReferenceSite>?> IEditorHost.FindReferencesAsync(string symbol, int maxSites, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _asked) == expected) _allAsked.SetResult();
+            await _allAsked.Task.WaitAsync(cancellationToken);
+            return await FindReferencesAsync(symbol, maxSites, cancellationToken);
+        }
+    }
+
     /// <summary>An editor whose references request for one symbol answers only when cancelled (a re-indexing C# server).</summary>
     private sealed class SlowReferencesEditor : FakeEditorHost, IEditorHost
     {
@@ -749,18 +675,6 @@ public sealed class ReferenceExcerptsTests : IDisposable
                 ? new DocumentSymbolsAnswer(symbols, false)
                 : DocumentSymbolsAnswer.NotReadyYet);
         }
-    }
-
-    [Theory]
-    [InlineData("$store", "  const x = $store.value;", true)]
-    [InlineData("$store", "  const x = my$store.value;", false)]
-    [InlineData("~Dtor", "  ~Dtor() { }", true)]
-    [InlineData("Run", "  RunAll();", false)]
-    [InlineData("Run", "  x.Run();", true)]
-    [InlineData("Run", "  _Run();", false)]
-    public void A_name_read_by_text_matches_only_as_a_whole_identifier(string name, string line, bool expected)
-    {
-        Assert.Equal(expected, ReferenceExcerpts.WholeIdentifier(name).IsMatch(line));
     }
 
     [Theory]

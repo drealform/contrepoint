@@ -107,7 +107,7 @@ public sealed class HandsBridgeClientHostInfoTests
         Assert.Same(HandsProtocol.LegacyVsCodeHost, client.HostInfo);
     }
 
-    private static string NewPipeName() => $"wbt-{Guid.NewGuid():N}"[..16];
+    private static string NewPipeName() => TestPipeNames.New();
 
     private static Func<string, string> Result(string resultJson) =>
         id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":" + resultJson.ReplaceLineEndings(" ") + "}";

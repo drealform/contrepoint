@@ -47,6 +47,7 @@ public sealed class GodotDesktopNotificationService : IDesktopNotificationServic
                         CreateNoWindow = true
                     };
                     info.ArgumentList.Add("--app-name=Contrepoint");
+                    info.ArgumentList.Add("--"); // a title or message that starts with "-" is no option
                     info.ArgumentList.Add(title);
                     info.ArgumentList.Add(message);
                     using var _ = Process.Start(info);

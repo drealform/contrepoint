@@ -89,8 +89,8 @@ jobs:
 
       # INVARIANT: values built from the tag reach the script through env, never spliced into its text.
       # A new draft gets .github/release-notes.md with the version filled in and What's new taken from the version's
-      # section of WonderBuild.Hands/CHANGELOG.md (written once, before the tag; the extension ships it as its
-      # Changelog). A version without a section stops the release. A draft that already exists keeps its notes.
+      # section of CHANGELOG.md (written once, before the tag; the apps show it in Settings, the VS Code extension ships it
+      # as its Changelog). A version without a section stops the release. A draft that already exists keeps its notes.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,12 +98,14 @@ jobs:
         run: |
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
-            $changelog = Get-Content WonderBuild.Hands/CHANGELOG.md -Raw
+            $changelog = Get-Content CHANGELOG.md -Raw
             $section = [regex]::Match($changelog, '(?ms)^## ' + [regex]::Escape($env:VERSION) + '[ \t]*\r?\n(.*?)(?=^## |\z)')
             $whatsNew = $section.Groups[1].Value.Trim()
-            if (-not $section.Success -or -not $whatsNew) { throw "WonderBuild.Hands/CHANGELOG.md has no '## $env:VERSION' section with What's new." }
-            $notes = (Get-Content .github/release-notes.md -Raw).Replace('{{VERSION}}', $env:VERSION).Replace('{{WHATS_NEW}}', $whatsNew)
-            $notes = [regex]::Replace($notes, '^<!--.*?-->\r?\n', '')
+            if (-not $section.Success -or -not $whatsNew) { throw "CHANGELOG.md has no '## $env:VERSION' section with What's new." }
+            # The template's first-line comment goes before the placeholders are filled: it names {{WHATS_NEW}}, so filled
+            # it would carry the whole What's new over many lines and no longer match (1.0.2 and 1.0.3 drafts kept it).
+            $notes = [regex]::Replace((Get-Content .github/release-notes.md -Raw), '^<!--.*?-->\r?\n', '')
+            $notes = $notes.Replace('{{VERSION}}', $env:VERSION).Replace('{{WHATS_NEW}}', $whatsNew)
             Set-Content -Path release-notes.md -Value $notes -Encoding utf8NoBOM
             gh release create $env:TAG --draft --verify-tag --title "Contrepoint $env:VERSION" --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -187,7 +189,7 @@ jobs:
           gh release upload $env:TAG "contrepoint-vscode-$env:VERSION.vsix" 'contrepoint-vscode.vsix' --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # The publish profiles copy LICENSE and THIRD-PARTY-NOTICES.md into the output, so each zip carries them.
+  # scripts/publish-wpf.ps1 builds each download, starts its two programs once and checks it carries the licence files.
   wpf:
     name: WPF Brain (Windows x64)
     needs: prepare
@@ -220,15 +222,10 @@ jobs:
           $files = @()
           # Profile → release name. The short name is the build that always runs (it carries .NET): someone picking a
           # file by hand gets a working one. The small one needs the .NET Desktop Runtime 10 or later.
-          foreach ($build in @(@('win-x64-standalone', 'wpf-win-x64'), @('win-x64-small', 'wpf-win-x64-small'))) {
-            $publishProfile, $name = $build
-            dotnet publish src/WonderBuild.Brain.Wpf "-p:PublishProfile=$publishProfile"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $folder = "artifacts/publish/wpf-$publishProfile"
-            foreach ($required in 'Contrepoint.Wpf.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
-              if (-not (Test-Path (Join-Path $folder $required))) { throw "$required is missing from $folder." }
-            }
-            Compress-Archive -Path "$folder/*" -DestinationPath "contrepoint-$name-$env:VERSION.zip"
+          foreach ($build in @(@('standalone', 'wpf-win-x64'), @('small', 'wpf-win-x64-small'))) {
+            $kind, $name = $build
+            ./scripts/publish-wpf.ps1 $kind -SelfTest
+            Compress-Archive -Path "artifacts/publish/wpf-win-x64-$kind/*" -DestinationPath "contrepoint-$name-$env:VERSION.zip"
             Copy-Item "contrepoint-$name-$env:VERSION.zip" "contrepoint-$name.zip"
             $files += "contrepoint-$name-$env:VERSION.zip", "contrepoint-$name.zip"
           }
@@ -370,6 +367,20 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # Fails while the release is a draft. The extensions download the app from the latest *published* release, so a
+      # marketplace publish before the draft is published hands out an extension whose app is the previous one.
+      # Re-running the failed job asks for the approval again.
+      - name: The release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $isDraft = gh release view $env:TAG --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($isDraft -ne 'false') {
+            Write-Output "::error::Release $env:TAG is still a draft. Publish the draft release first, then re-run this job."
+            exit 1
+          }
+
       # The publisher's Node, not the runner's default (npx runs the pinned ovsx / vsce on it).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -410,6 +421,20 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # Fails while the release is a draft. The extensions download the app from the latest *published* release, so a
+      # marketplace publish before the draft is published hands out an extension whose app is the previous one.
+      # Re-running the failed job asks for the approval again.
+      - name: The release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $isDraft = gh release view $env:TAG --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($isDraft -ne 'false') {
+            Write-Output "::error::Release $env:TAG is still a draft. Publish the draft release first, then re-run this job."
+            exit 1
+          }
+
       # The publisher's Node, not the runner's default (npx runs the pinned ovsx / vsce on it).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -447,6 +472,20 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # Fails while the release is a draft. The extensions download the app from the latest *published* release, so a
+      # marketplace publish before the draft is published hands out an extension whose app is the previous one.
+      # Re-running the failed job asks for the approval again.
+      - name: The release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $isDraft = gh release view $env:TAG --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($isDraft -ne 'false') {
+            Write-Output "::error::Release $env:TAG is still a draft. Publish the draft release first, then re-run this job."
+            exit 1
+          }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG }}

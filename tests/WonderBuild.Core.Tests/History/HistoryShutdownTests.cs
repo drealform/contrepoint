@@ -82,12 +82,16 @@ public sealed class HistoryShutdownTests : IDisposable
     public async Task The_database_is_not_closed_under_an_operation_that_holds_it()
     {
         var repository = (LiteDbSessionRepository)LiteDbSessionRepository.OpenOrCreate(_dbPath);
-        var dbLock = (SemaphoreSlim)typeof(LiteDbSessionRepository)
-            .GetField("_dbLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(repository)!;
-        await dbLock.WaitAsync(); // an operation is running
+        var gate = (DatabaseGate)typeof(LiteDbSessionRepository)
+            .GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(repository)!;
+        using var started = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        var running = Task.Run(() => gate.RunAsync(() => { started.Set(); finish.Wait(); }, default));
+        started.Wait(); // an operation is running
 
         repository.Dispose();
-        dbLock.Release();
+        finish.Set();
+        await running;
 
         Assert.Empty(await repository.ListSessionsAsync()); // still open for the operation
         repository.Dispose(); // nothing running now: it closes

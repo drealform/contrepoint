@@ -3,6 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using WonderBuild.Hands.Host.Rpc;
+using WonderBuild.Tests.Shared;
 
 namespace WonderBuild.Hands.Host.Tests;
 
@@ -12,7 +13,7 @@ namespace WonderBuild.Hands.Host.Tests;
 /// </summary>
 public sealed class CurrentUserPipeTests
 {
-    private static string NewName() => "wbt-cu-" + Guid.NewGuid().ToString("N")[..12];
+    private static string NewName() => TestPipeNames.New("wbt-cu");
 
     [Fact]
     // Windows-only calls inside the lambdas below: the early return does not reach into them for the analyzer.

@@ -241,6 +241,15 @@ public partial class StagingGraphViewNode
         challenge.TooltipText = mut.ChallengeLevel;
         challenge.AccessibilityName = mut.ChallengeLevel;
         row.AddChild(challenge);
+
+        // Need lines folded away (more than three into the card): pointing at the card shows them.
+        if (mut.HasFoldedNeeds)
+        {
+            var folded = StagingGraphStyleKit.CreateMetaChipLabel(mut.FoldedNeedsText!, brushes.BorderMuted, brushes.TextMuted, 9, GodotFonts.Bold)
+                .WithAutomationId("Graph.Change.FoldedNeedsChip");
+            folded.TooltipText = mut.FoldedNeedsToolTip;
+            row.AddChild(folded);
+        }
     }
 
     private static void AddMutationStatus(MutationVertex mut, StagingGraphBrushSet brushes, HBoxContainer row)

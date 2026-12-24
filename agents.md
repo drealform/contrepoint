@@ -61,4 +61,4 @@ Start here:
 By area:
 - docs/prompt-catalog.md — the user-editable prompt files (format, loading, what stays in code, adding a prompt).
 - History: sessions and task history live in LiteDB, `history.db` in the app folder (`UserSettings.HistoryDatabasePath` overrides it).
-- Hands core (`src/WonderBuild.Hands.Host/Core`, C#): the app's host runs it for every editor; the golden files and the TypeScript core's frozen answers (`tests/WonderBuild.Hands.Host.Tests/Core/Oracle/Fixtures`) pin its behaviour. What is left of the TypeScript core in `WonderBuild.Hands/src/core` (helpers the VS Code plugin imports) never imports `vscode`.
+- Hands core (`src/WonderBuild.Hands.Host/Core`, C#): the app's host runs it for every editor; the golden files (`tests/WonderBuild.Hands.Host.Tests/Core/Golden`) and the Core tests pin its behaviour. What is left of the TypeScript core in `WonderBuild.Hands/src/core` (helpers the VS Code plugin imports) never imports `vscode`.

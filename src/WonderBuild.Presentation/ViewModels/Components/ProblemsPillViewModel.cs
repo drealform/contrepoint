@@ -52,6 +52,14 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     [AlsoNotify(nameof(IndexWarningToolTip))]
     private LanguageIndexStatusPayload? _incompleteIndex;
 
+    /// <summary>Usage lookups are off for this solution (they kept running out of time): said on the index badge.</summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(HasIndexWarning))]
+    [AlsoNotify(nameof(IsIndexWarningMinor))]
+    [AlsoNotify(nameof(IndexWarningText))]
+    [AlsoNotify(nameof(IndexWarningToolTip))]
+    private bool _usagesOff;
+
     private readonly UserSettingsManager _settings;
 
     public ProblemsPillViewModel(
@@ -76,19 +84,23 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         _problems.ProblemsSummaryChanged += OnProblemsSummaryChanged;
         _incompleteIndex = Incomplete(_problems.LanguageIndex);
         _problems.LanguageIndexChanged += OnLanguageIndexChanged;
+        _usagesOff = _problems.UsagesOff;
+        _problems.UsagesOffChanged += OnUsagesTurnedOff;
     }
 
-    public bool HasIndexWarning => IncompleteIndex != null;
+    public bool HasIndexWarning => IncompleteIndex != null || UsagesOff;
 
-    /// <summary>Fewer than <see cref="MinorIndexGapPercent"/>% of the projects are not loaded: shown neutral, as a note.</summary>
-    public bool IsIndexWarningMinor => IncompleteIndex is { } index && IsMinorGap(index.UnloadedProjects.Count, index.ProjectCount);
+    /// <summary>Usages off, or fewer than <see cref="MinorIndexGapPercent"/>% of the projects not loaded: shown neutral, as a note.</summary>
+    public bool IsIndexWarningMinor => UsagesOff || IncompleteIndex is { } index && IsMinorGap(index.UnloadedProjects.Count, index.ProjectCount);
 
     /// <summary>Below this share of projects not loaded, the index badge is a neutral note instead of a warning.</summary>
     public const int MinorIndexGapPercent = 10;
 
     internal static bool IsMinorGap(int unloaded, int total) => total > 0 && unloaded * 100 < total * MinorIndexGapPercent;
 
-    public string IndexWarningText => IncompleteIndex == null
+    public string IndexWarningText => UsagesOff
+        ? "Usages off: too slow"
+        : IncompleteIndex == null
         ? string.Empty
         : $"{LanguageName(IncompleteIndex.Language)} index: {IncompleteIndex.UnloadedProjects.Count}/{IncompleteIndex.ProjectCount} not loaded";
 
@@ -96,6 +108,12 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     {
         get
         {
+            if (UsagesOff)
+            {
+                return "Looking up where a symbol is used kept running out of time in this solution, so tasks no longer wait for it."
+                    + Environment.NewLine + "The model is told that callers were not looked up; check them yourself after a rename or a signature change."
+                    + Environment.NewLine + Environment.NewLine + "To try again, reconnect the editor or restart the app.";
+            }
             if (IncompleteIndex is not { } index) return string.Empty;
             string language = LanguageName(index.Language);
             return $"The editor has not loaded {index.UnloadedProjects.Count} of {index.ProjectCount} {language} projects:{Environment.NewLine}"
@@ -186,6 +204,11 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         IncompleteIndex = Incomplete(status);
     });
 
+    private void OnUsagesTurnedOff(bool off) => _ = _dispatcher.InvokeAsync(() =>
+    {
+        if (!_disposed) UsagesOff = off;
+    });
+
     private static LanguageIndexStatusPayload? Incomplete(LanguageIndexStatusPayload? status) =>
         status is { UnloadedProjects.Count: > 0 } ? status : null;
 
@@ -215,5 +238,6 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         _disposed = true;
         _problems.ProblemsSummaryChanged -= OnProblemsSummaryChanged;
         _problems.LanguageIndexChanged -= OnLanguageIndexChanged;
+        _problems.UsagesOffChanged -= OnUsagesTurnedOff;
     }
 }

@@ -37,52 +37,65 @@
                 </Grid.ColumnDefinitions>
                 <!-- The file bar's buttons: Copy code (with what it did), then Before/After -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Copy code (C): the new code to paste by hand where the editor could not place it, then Mark Done;
-                     hidden where there is no code to copy (a delete), as Godot hides it -->
-                <TextBlock Text="{Binding FocusModal.CopyCodeHint}"
-                           AutomationProperties.AutomationId="InspectionFocus.CopyCodeHint"
-                           Foreground="{DynamicResource TextMutedBrush}"
-                           FontSize="{DynamicResource AppFontSize.11}"
-                           VerticalAlignment="Center"
-                           Margin="8,0,0,0"/>
-                <Button AutomationProperties.AutomationId="InspectionFocus.CopyCode"
-                        Command="{Binding FocusModal.CopyCodeCommand}"
-                        Style="{DynamicResource SecondaryDarkButtonStyle}"
-                        Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        Height="24"
-                        Padding="8,0"
-                        Margin="8,0,0,0"
-                        ToolTip="Copy the change's new code, to paste it yourself where it goes; then Mark Done (M) (C)">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="[C] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                        <TextBlock Text="⧉ Copy code" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <!-- Before/After (B): only for a Replace block or Delete block, whose anchor is the old code -->
-                <Button AutomationProperties.AutomationId="InspectionFocus.BeforeAfter"
-                        Command="{Binding FocusModal.ToggleBeforeCommand}"
-                        Style="{DynamicResource SecondaryDarkButtonStyle}"
-                        Height="24"
-                        Padding="8,0"
-                        Margin="8,0,0,0"
-                        ToolTip="Show the old code beside the new, with what changed coloured as in a diff tool (B)"
-                        Visibility="{Binding InspectionFocusMutation.OffersBeforeAfter, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="[B] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                        <TextBlock FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="⇆ Before/After"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding FocusModal.IsBeforeShown}" Value="True">
-                                            <Setter Property="Text" Value="⇆ New code only"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-                </Button>
+                    <!-- Copy code (C): the new code to paste by hand where the editor could not place it, then Mark Done;
+                         hidden where there is no code to copy (a delete), as Godot hides it -->
+                    <TextBlock Text="{Binding FocusModal.CopyCodeHint}"
+                               AutomationProperties.AutomationId="InspectionFocus.CopyCodeHint"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="{DynamicResource AppFontSize.11}"
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                    <Trigger Property="Text" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button AutomationProperties.AutomationId="InspectionFocus.CopyCode"
+                            Command="{Binding FocusModal.CopyCodeCommand}"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                            Visibility="{Binding FocusModal.CanCopyCode, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Height="24"
+                            Padding="8,0"
+                            Margin="8,0,0,0"
+                            ToolTip="Copy the change's new code, to paste it yourself where it goes; then Mark Done (M) (C)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="[C] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text="⧉ Copy code" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- Before/After (B): only for a Replace block or Delete block, whose anchor is the old code -->
+                    <Button AutomationProperties.AutomationId="InspectionFocus.BeforeAfter"
+                            Command="{Binding FocusModal.ToggleBeforeCommand}"
+                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                            Height="24"
+                            Padding="8,0"
+                            Margin="8,0,0,0"
+                            ToolTip="Show the old code beside the new, with what changed coloured as in a diff tool (B)"
+                            Visibility="{Binding InspectionFocusMutation.OffersBeforeAfter, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="[B] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                            <TextBlock FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="⇆ Before/After"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FocusModal.IsBeforeShown}" Value="True">
+                                                <Setter Property="Text" Value="⇆ New code only"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
                 <TextBlock Grid.Column="0"
                            Text="File: "

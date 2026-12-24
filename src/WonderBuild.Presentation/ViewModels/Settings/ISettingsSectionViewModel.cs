@@ -39,3 +39,11 @@ public interface ISettingsSectionViewModel
     /// </summary>
     IReadOnlyList<SettingPropertyItemViewModel> PropertyItems => Array.Empty<SettingPropertyItemViewModel>();
 }
+
+/// <summary>A section could not save its own part (not the settings file); the message names what, and Settings stays open.</summary>
+public sealed class SettingsSaveException : Exception
+{
+    public SettingsSaveException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+}

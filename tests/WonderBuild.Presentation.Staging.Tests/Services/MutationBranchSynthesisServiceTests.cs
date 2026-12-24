@@ -9,6 +9,7 @@ using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Llm;
 using WonderBuild.Core.Llm.PromptCache;
 using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Orchestration.Schemas;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Staging.Abstractions;
@@ -255,6 +256,71 @@ public sealed class MutationBranchSynthesisServiceTests
         Assert.Equal("// EDITOR-TEXT edited since", Assert.Single(_target.StoredBaselines).Text);
     }
 
+    [Theory]
+    [InlineData("retry")]                   // the change's file is known, but the run is not in memory (after a restart)
+    [InlineData("retry, no file")]
+    [InlineData("from the current code")]   // the run is in memory; its files are read again
+    [InlineData("alternative")]
+    [InlineData("batch")]
+    [InlineData("batch, no file")]
+    public async Task Code_made_without_the_runs_context_still_follows_the_workspace_knowledge(string how)
+    {
+        using var file = new TempFile("// WIDGET-TEXT");
+        _peripheral.GetWorkspaceKnowledgeHandler = _ => Task.FromResult<IReadOnlyList<WorkspaceKnowledgeFile>>([new("agents.md", "KNOWLEDGE-RULE: no var")]);
+        _peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+            paths.Where(File.Exists).Select(p => (p, File.ReadAllText(p))).ToList());
+        var ledger = new PromptCacheLedger();
+        if (how == "from the current code") ledger.StoreActiveRunContext(new LedgerSnapshot("system", string.Empty), new RunSegment($"[File: {file.Path}]"));
+        var service = CreateService(ledger);
+        var change = _target.Add(how.EndsWith("no file", StringComparison.Ordinal) ? NewVertex("m1") : NewVertex("m1", filePath: file.Path));
+
+        if (how.StartsWith("batch", StringComparison.Ordinal)) await service.SynthesizeMutationsBatchAsync([change], "Task", _target, _profiles);
+        else if (how == "alternative") await service.SynthesizeAlternativeBranchAsync(Alternative("alt1", "m1"), _target, _profiles);
+        else await service.RetryMutationSynthesisAsync(change.ScopedId, _target, _profiles, readFilesAgain: how == "from the current code");
+
+        var request = Assert.Single(_client.Requests);
+        Assert.Contains("KNOWLEDGE-RULE: no var", string.Join("\n", request.Messages.Select(m => m.Content)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the change edits the document itself: sent whole, as a file like any other
+    public async Task Regenerated_code_gets_the_documents_the_run_read_as_rules(bool editsTheDocument)
+    {
+        using var folder = new TempFile("unused");
+        string docs = Directory.CreateDirectory(folder.Path + "-ws/docs").FullName;
+        string document = Path.Combine(docs, "billing.md");
+        string text = new string('b', KnowledgeDocuments.MaxChars) + "TAIL";
+        await File.WriteAllTextAsync(document, text);
+        _peripheral.GetWorkspaceKnowledgeHandler = _ => Task.FromResult<IReadOnlyList<WorkspaceKnowledgeFile>>([new("CONTREPOINT.md", "docs/billing.md — read for invoice rules")]);
+        _peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(paths.Select(p => (p, text)).ToList());
+        var change = NewVertex("m1", filePath: editsTheDocument ? document : folder.Path);
+
+        await CreateService().SynthesizeMutationsBatchAsync([change], "Task", _target, _profiles, contextFiles: [document]);
+
+        string prompt = Assert.Single(_client.Prompts);
+        Assert.Equal(!editsTheDocument, prompt.Contains(KnowledgeDocuments.FollowNote));
+        Assert.Equal(!editsTheDocument, prompt.Contains("docs/billing.md (first 16000 characters)]"));
+        Directory.Delete(folder.Path + "-ws", recursive: true);
+    }
+
+    [Fact]
+    public async Task A_file_the_run_names_by_its_full_path_and_the_change_by_its_workspace_path_is_sent_once()
+    {
+        using var file = new TempFile("// ONLY-ONCE");
+        string workspaceName = Path.GetFileName(file.Path);
+        _peripheral.GetWorkspaceInfoHandler = _ => Task.FromResult<WorkspaceInfoPayload?>(new WorkspaceInfoPayload(true, Path.GetDirectoryName(file.Path), "ws"));
+        _peripheral.ReadFilesBatchHandler = (paths, _) => Task.FromResult<IReadOnlyList<(string FilePath, string Content)>>(
+            paths.Select(p => (p, "// ONLY-ONCE")).ToList());
+        var change = NewVertex("m1", filePath: workspaceName);
+
+        await CreateService().SynthesizeMutationsBatchAsync([change], "Task", _target, _profiles, contextFiles: [file.Path.Replace('\\', '/')]);
+
+        string prompt = Assert.Single(_client.Prompts);
+        Assert.Equal(2, prompt.Split("// ONLY-ONCE").Length);
+        Assert.Contains($"[File: {workspaceName}]", prompt);
+    }
+
     private sealed class TempFile : IDisposable
     {
         public TempFile(string content)
@@ -277,6 +343,22 @@ public sealed class MutationBranchSynthesisServiceTests
         await CreateService().RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles);
 
         Assert.Contains("// EDITOR-MARKER", Assert.Single(_client.Prompts));
+    }
+
+    [Fact]
+    public async Task Retry_that_fails_while_it_reads_its_file_says_so_and_can_be_tried_again()
+    {
+        var vertex = _target.Add(NewVertex("m1"));
+        _peripheral.GetActiveEditorContextHandler = _ => throw new IOException("the editor went away");
+
+        await CreateService().RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles);
+
+        Assert.Contains("the editor went away", Assert.Single(_target.Errors).Message);
+        Assert.False(vertex.IsSynthesizing);
+
+        _peripheral.GetActiveEditorContextHandler = _ => Task.FromResult<ActiveFileData?>(Editor("// EDITOR-MARKER"));
+        await CreateService().RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles);
+        Assert.Equal(1, _client.CallCount);
     }
 
     [Fact]
@@ -715,7 +797,9 @@ public sealed class MutationBranchSynthesisServiceTests
             {
                 _errors.Add((scopedId, errorMessage));
                 var vertex = _vertices.FirstOrDefault(v => v.ScopedId.Equals(scopedId));
-                if (vertex != null) vertex.ErrorMessage = errorMessage;
+                if (vertex == null) return;
+                vertex.ErrorMessage = errorMessage;
+                vertex.IsSynthesizing = false; // as SynthesisResults.Fail does
             }
         }
 

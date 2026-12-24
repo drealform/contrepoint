@@ -359,6 +359,7 @@ public partial class SettingsModalViewNode : Control
             _suppressCallbacks = previousSuppress;
         }
 
+        PopulateKnowledgeFiles(wsSec);
         PopulateExclusionList(wsSec);
         PopulateScopeList();
         RefreshScopeInputs();

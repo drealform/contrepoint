@@ -11,6 +11,7 @@ public enum BrainHostKind
 {
     Wpf,
     Godot,
+    Terminal,
 }
 
 /// <summary>
@@ -22,7 +23,7 @@ public sealed class HandsOptions : DialogPage
 {
     [Category("App")]
     [DisplayName("App")]
-    [Description("Which app Open Contrepoint App and Show or Open Contrepoint App (Ctrl+Alt+D) start.")]
+    [Description("Which app Open Contrepoint App and Show or Open Contrepoint App (Ctrl+Alt+D) start: the Windows app (Wpf), the cross-platform app (Godot), or the terminal that comes with either of them.")]
     public BrainHostKind BrainHost { get; set; } = BrainHostKind.Wpf;
 
     [Category("App")]
@@ -50,24 +51,7 @@ public sealed class HandsOptions : DialogPage
     [Description("An exported cross-platform app (Godot) exe (scripts/export-godot.ps1). When set and present it is used instead of running from source.")]
     public string GodotBrainExecutablePath { get; set; } = "";
 
-    [Category("Workspace")]
-    [DisplayName("Knowledge files")]
-    [Description("More files for the Contrepoint app's workspace knowledge, relative to the workspace folder, separated by ';'. Sent to the app when Visual Studio connects to it.")]
-    public string KnowledgeFiles { get; set; } = "";
-
     public BrainSettings ToBrainSettings() => new(
-        BrainHost == BrainHostKind.Godot ? "godot" : "wpf",
+        BrainHost switch { BrainHostKind.Godot => "godot", BrainHostKind.Terminal => "terminal", _ => "wpf" },
         BrainExecutablePath, GodotEditorPath, GodotProjectPath, GodotBrainExecutablePath);
-
-    /// <summary>The settings were saved (OK in Tools > Options, or a path picked for the app); raised on the UI thread.</summary>
-    public event EventHandler? Saved;
-
-    public override void SaveSettingsToStorage()
-    {
-        base.SaveSettingsToStorage();
-        Saved?.Invoke(this, EventArgs.Empty);
-    }
-
-    public IReadOnlyList<string> KnowledgeFileList() =>
-        (KnowledgeFiles ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Select(f => f.Trim()).Where(f => f.Length > 0).ToList();
 }

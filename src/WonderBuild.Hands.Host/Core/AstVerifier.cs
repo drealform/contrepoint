@@ -35,7 +35,14 @@ public sealed record PostEditVerificationInput(
     IReadOnlyList<SymbolNode>? AfterSymbols,
     string? TargetSymbol,
     string Action,
-    bool PreserveTargetMembers = false);
+    bool PreserveTargetMembers = false)
+{
+    /// <summary>The symbol the locator chose (see <see cref="TargetRangeResolution.DocumentSymbol"/>); null leaves only its name.</summary>
+    public SymbolNode? Target { get; init; }
+
+    /// <summary>The lines of <see cref="BeforeText"/> the edit was planned for.</summary>
+    public Range? EditedRange { get; init; }
+}
 
 /// <summary>Checks an applied edit: delimiter and markup balance, and the symbol tree (core/astVerifier.ts).</summary>
 public static class AstVerifier
@@ -63,20 +70,25 @@ public static class AstVerifier
     public static List<FlattenedSymbolEntry> FlattenDocumentSymbols(IReadOnlyList<SymbolNode>? symbols, string parentPath = "", bool isTopLevel = true)
     {
         var entries = new List<FlattenedSymbolEntry>();
-        Flatten(symbols, parentPath, isTopLevel, entries);
+        Flatten(symbols, parentPath, isTopLevel, entries, null);
         return entries;
     }
 
-    private static void Flatten(IReadOnlyList<SymbolNode>? symbols, string parentPath, bool isTopLevel, List<FlattenedSymbolEntry> entries)
+    /// <summary>One node of a flattened tree and its dotted key in the names' own case ("User.name" and "User.Name" are two).</summary>
+    private readonly record struct TreeSymbol(SymbolNode Node, string ExactKey);
+
+    private static void Flatten(IReadOnlyList<SymbolNode>? symbols, string parentPath, bool isTopLevel, List<FlattenedSymbolEntry> entries, List<TreeSymbol>? nodes, string exactParent = "")
     {
         if (symbols == null || symbols.Count == 0) return;
         foreach (var sym in symbols)
         {
-            string id = NormalizedTextScanner.ExtractBaseIdentifier(sym.Name);
-            if (id.Length == 0) id = JsText.ToLower(JsText.Trim(sym.Name));
+            string exactId = NormalizedTextScanner.BaseIdentifier(sym.Name) is { Length: > 0 } name ? name : JsText.Trim(sym.Name);
+            string id = JsText.ToLower(exactId);
             string fullKey = parentPath.Length > 0 ? $"{parentPath}.{id}" : id;
             entries.Add(new FlattenedSymbolEntry(id, sym.Name, parentPath, fullKey, sym.Kind, isTopLevel));
-            if (sym.Children is { Count: > 0 }) Flatten(sym.Children, fullKey, false, entries);
+            string exactKey = exactParent.Length > 0 ? $"{exactParent}.{exactId}" : exactId;
+            nodes?.Add(new TreeSymbol(sym, exactKey));
+            if (sym.Children is { Count: > 0 }) Flatten(sym.Children, fullKey, false, entries, nodes, exactKey);
         }
     }
 
@@ -183,13 +195,19 @@ public static class AstVerifier
             return PostEditVerificationResult.Passed;
         }
 
-        var beforeFlat = FlattenDocumentSymbols(p.BeforeSymbols);
-        var afterFlat = FlattenDocumentSymbols(p.AfterSymbols);
+        var beforeFlat = new List<FlattenedSymbolEntry>();
+        var beforeNodes = new List<TreeSymbol>();
+        Flatten(p.BeforeSymbols, "", true, beforeFlat, beforeNodes);
+        var afterFlat = new List<FlattenedSymbolEntry>();
+        var afterNodes = new List<TreeSymbol>();
+        Flatten(p.AfterSymbols, "", true, afterFlat, afterNodes);
 
         string targetId = string.IsNullOrEmpty(p.TargetSymbol) ? "" : NormalizedTextScanner.ExtractBaseIdentifier(p.TargetSymbol);
 
-        // Locate the target symbol entry in beforeFlat to identify its parent & children
-        var matchedTargetBefore = targetId.Length > 0 ? MatchTarget(beforeFlat, p.TargetSymbol!, targetId) : null;
+        // The target's entry in beforeFlat, for its parent and children: the symbol the locator chose (found by its place, as
+        // the tree is converted anew for each call), or, without one, the one its name means.
+        int chosen = p.Target is { } t ? beforeNodes.FindIndex(n => n.Node.Kind == t.Kind && n.Node.Name == t.Name && n.Node.Range == t.Range) : -1;
+        var matchedTargetBefore = chosen >= 0 ? beforeFlat[chosen] : targetId.Length > 0 ? MatchTarget(beforeFlat, p.TargetSymbol!, targetId) : null;
 
         // 2. AST Collapse Check: an empty tree is a collapse, unless the edit deleted the file's only symbol (and its members).
         if (beforeFlat.Count > 0 && afterFlat.Count == 0 && !DeletesEverySymbol(traits, matchedTargetBefore, beforeFlat))
@@ -239,46 +257,100 @@ public static class AstVerifier
         }
 
         // 4. Collateral Symbol Preservation Check (all sibling/unrelated symbols outside targetSymbol must survive)
+        // INVARIANT: the target's other overloads are counted by their parameters: by name alone, the replacement would stand in for a lost one.
+        string? targetKey = chosen >= 0 ? beforeNodes[chosen].ExactKey : null;
+        string KeyOf(TreeSymbol s) => s.ExactKey == targetKey && s.Node.Name.Contains('(') ? $"{s.ExactKey}\n{s.Node.Name}" : s.ExactKey;
+
         var afterKeyCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var s in afterFlat) afterKeyCounts[s.FullKey] = afterKeyCounts.GetValueOrDefault(s.FullKey) + 1;
+        foreach (var s in afterNodes) afterKeyCounts[KeyOf(s)] = afterKeyCounts.GetValueOrDefault(KeyOf(s)) + 1;
+
+        // The target itself and its inner symbols may go. Of a chosen target that is exactly its own subtree, plus a symbol of
+        // the same name in the edited lines (two adjacent overloads replaced as one); of a name, every symbol it can mean.
+        var inTarget = chosen >= 0 ? Subtree(beforeNodes[chosen].Node) : null;
+        bool MayGo(int index)
+        {
+            var s = beforeFlat[index];
+            if (matchedTargetBefore == null)
+            {
+                return targetId.Length > 0 && (s.Id == targetId || s.ParentPath == targetId || s.ParentPath.EndsWith("." + targetId, StringComparison.Ordinal));
+            }
+            bool sameName = s.FullKey == matchedTargetBefore.FullKey || s.FullKey.StartsWith(matchedTargetBefore.FullKey + ".", StringComparison.Ordinal);
+            if (inTarget == null) return sameName;
+            var node = beforeNodes[index].Node;
+            return inTarget.Contains(node) || (sameName && p.EditedRange is { } edited && node.Range.Start.Line <= edited.End.Line && edited.Start.Line <= node.Range.End.Line);
+        }
 
         // In insertion order, as the core's Map iterates: the first key short of its count is the one reported.
         var beforeKeyCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var beforeKeyOrder = new List<string>();
-        foreach (var s in beforeFlat)
+        for (int i = 0; i < beforeFlat.Count; i++)
         {
-            // Skip the target symbol itself and any inner symbols nested inside targetSymbol when it is replaced/deleted
-            if (matchedTargetBefore != null)
-            {
-                if (s.FullKey == matchedTargetBefore.FullKey || s.FullKey.StartsWith(matchedTargetBefore.FullKey + ".", StringComparison.Ordinal)) continue;
-            }
-            else if (targetId.Length > 0 && (s.Id == targetId || s.ParentPath == targetId || s.ParentPath.EndsWith("." + targetId, StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            if (beforeKeyCounts.TryGetValue(s.FullKey, out int count))
-            {
-                beforeKeyCounts[s.FullKey] = count + 1;
-            }
-            else
-            {
-                beforeKeyCounts[s.FullKey] = 1;
-                beforeKeyOrder.Add(s.FullKey);
-            }
+            if (MayGo(i)) continue;
+            string key = KeyOf(beforeNodes[i]);
+            if (!beforeKeyCounts.TryGetValue(key, out int count)) beforeKeyOrder.Add(key);
+            beforeKeyCounts[key] = count + 1;
         }
 
-        foreach (string fullKey in beforeKeyOrder)
+        foreach (string key in beforeKeyOrder)
         {
-            int actualCount = afterKeyCounts.GetValueOrDefault(fullKey);
-            if (actualCount < beforeKeyCounts[fullKey])
+            if (afterKeyCounts.GetValueOrDefault(key) < beforeKeyCounts[key])
             {
-                var sampleEntry = beforeFlat.FirstOrDefault(s => s.FullKey == fullKey);
-                string displaySym = sampleEntry?.RawName ?? fullKey;
+                string displaySym = beforeNodes.First(s => KeyOf(s) == key).Node.Name;
                 return Fail(VerificationFailureStage.AstIntegrity, $"AST verification failed: mutation corrupted or removed adjacent symbol '{displaySym}'.");
             }
         }
 
+        // 5. A replacement of one member whose code declares another that is still there: one was lost, the other is there twice.
+        if (chosen >= 0 && traits.Action == MutationAction.ReplaceSymbol && DeclaredTwice(p, beforeNodes, afterNodes) is { } twice)
+        {
+            return Fail(VerificationFailureStage.AstIntegrity,
+                $"AST verification failed: '{twice}' is now declared twice: the code is for another member than '{matchedTargetBefore!.RawName}', which it replaced.");
+        }
+
         return PostEditVerificationResult.Passed;
+    }
+
+    private static HashSet<SymbolNode> Subtree(SymbolNode root)
+    {
+        var nodes = new HashSet<SymbolNode>(ReferenceEqualityComparer.Instance);
+        void Add(SymbolNode node)
+        {
+            nodes.Add(node);
+            foreach (var child in node.Children ?? Array.Empty<SymbolNode>()) Add(child);
+        }
+        Add(root);
+        return nodes;
+    }
+
+    /// <summary>
+    /// A member the edit made a second identical declaration of, or null. C# only, where that never compiles and names carry
+    /// their parameters: other languages allow it (a getter and its setter, TypeScript overloads), as do partial members and
+    /// #if branches.
+    /// </summary>
+    private static string? DeclaredTwice(PostEditVerificationInput p, List<TreeSymbol> before, List<TreeSymbol> after)
+    {
+        if (p.LanguageId != "csharp" || p.AfterText.Contains("#if", StringComparison.Ordinal)) return null;
+
+        static Dictionary<(string, SymbolKind, string), int> Declarations(string text, List<TreeSymbol> nodes)
+        {
+            string[] lines = text.Split('\n');
+            var counts = new Dictionary<(string, SymbolKind, string), int>();
+            foreach (var (node, key) in nodes)
+            {
+                int line = node.SelectionRange.Start.Line;
+                if (SymbolMatching.IsTypeSymbolKind(node.Kind) || line >= lines.Length || lines[line].Contains("partial", StringComparison.Ordinal)) continue;
+                if (node.Kind is SymbolKind.Method or SymbolKind.Constructor && !node.Name.Contains('(')) continue;
+                var declaration = (key, node.Kind, node.Name);
+                counts[declaration] = counts.GetValueOrDefault(declaration) + 1;
+            }
+            return counts;
+        }
+
+        var were = Declarations(p.BeforeText, before);
+        foreach (var (declaration, count) in Declarations(p.AfterText, after))
+        {
+            if (count > 1 && count > were.GetValueOrDefault(declaration)) return declaration.Item3;
+        }
+        return null;
     }
 }

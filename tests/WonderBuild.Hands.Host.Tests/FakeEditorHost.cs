@@ -48,6 +48,9 @@ internal class FakeEditorHost : IEditorHost, IDisposable
     /// <summary>Runs when a file is shown, before ShowDocumentAsync returns.</summary>
     public Action<string>? OnShowDocument { get; set; }
 
+    /// <summary>Runs when the host selects a range, with the file's path.</summary>
+    public Action<string>? OnSelect { get; set; }
+
     public EditorIdentity Identity { get; } = new("fake", "Fake Editor", "1.0", "0.0.1", Environment.ProcessId);
 
     public event Action<string, int>? ActiveDocumentChanged;
@@ -131,6 +134,7 @@ internal class FakeEditorHost : IEditorHost, IDisposable
     public Task SelectAsync(string filePath, TextRange range, CancellationToken cancellationToken)
     {
         Selections.Add((filePath, range));
+        OnSelect?.Invoke(filePath);
         return Task.CompletedTask;
     }
 

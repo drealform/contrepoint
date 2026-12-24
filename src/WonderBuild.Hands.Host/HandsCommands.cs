@@ -55,7 +55,7 @@ public sealed class HandsCommands : IDisposable
         var write = log ?? (_ => { });
         _log = write;
         _symbolMap = new SymbolMap(editor, locator, write);
-        _references = new ReferenceExcerpts(editor, write, referenceTiming, outline: _symbolMap);
+        _references = new ReferenceExcerpts(editor, write, referenceTiming, outline: _symbolMap, projectsMissing: () => LanguageIndex?.Incomplete != null);
         _archCallEdges = new ArchCallEdges(editor, write, time);
         _problems = new Problems(editor, (method, payload) => { if (_capabilities.ProblemsPush) Notify(method, payload); }, diagnosticsSettle, problemsPushDebounce);
         _commitDiff = new CommitDiff(editor, write);
@@ -246,8 +246,8 @@ public sealed class HandsCommands : IDisposable
     /// </summary>
     public LanguageIndexWatch? LanguageIndex { get; set; }
 
-    /// <summary>Extra knowledge files from the editor's settings (VS Code's wb.knowledgeFiles), relative to the workspace.</summary>
-    public Func<IReadOnlyList<string>>? KnowledgeFiles { get; set; }
+    /// <summary>The core knowledge files the user listed in the app for a workspace folder, relative to it.</summary>
+    public Func<string, CancellationToken, Task<IReadOnlyList<string>>>? CoreKnowledgeFiles { get; set; }
 
     /// <summary>
     /// Restarts the editor window with a fresh Hands (<c>window/reload</c>); set only for automation windows, which hold
@@ -315,7 +315,9 @@ public sealed class HandsCommands : IDisposable
     private async Task<object?> GetKnowledgeAsync(RpcParams p, CancellationToken ct)
     {
         var workspace = await _editor.GetWorkspaceAsync(ct).ConfigureAwait(false);
-        IEnumerable<KnowledgeFile> files = WorkspaceKnowledge.Read(workspace.Roots.FirstOrDefault(), _log, HarnessKnowledgeUsed, KnowledgeFiles?.Invoke());
+        string? root = workspace.Roots.FirstOrDefault();
+        var core = root != null && CoreKnowledgeFiles is { } listed ? await listed(root, ct).ConfigureAwait(false) : null;
+        IEnumerable<KnowledgeFile> files = WorkspaceKnowledge.Read(root, _log, HarnessKnowledgeUsed, core);
         if (RepositoryKnowledge is { } repository) files = files.Concat(await repository(ct).ConfigureAwait(false));
         return new { files = files.Select(f => new { relativePath = f.RelativePath, content = f.Content }) };
     }
@@ -391,15 +393,15 @@ public sealed class HandsCommands : IDisposable
         var files = new List<object>();
         foreach (string requested in p.RequireStringArray("filePaths"))
         {
-            string path = await _files.RequireAllowedAsync(requested, ct).ConfigureAwait(false);
             try
             {
+                string path = await _files.RequireAllowedAsync(requested, ct).ConfigureAwait(false);
                 var (text, _) = await _files.ReadLiveAsync(path, ct).ConfigureAwait(false);
                 files.Add(new { filePath = requested, content = text });
             }
             catch (Exception ex) when (ex is RpcException or System.IO.IOException or UnauthorizedAccessException)
             {
-                // A file that cannot be read is left out of a batch.
+                // A file that is refused or cannot be read is left out of a batch; the others are still read.
             }
         }
         return new { files };

@@ -7,6 +7,7 @@ using WonderBuild.Core.Orchestration.Schemas;
 using WonderBuild.Presentation.Common.Abstractions;
 using WonderBuild.Presentation.Services;
 using WonderBuild.Presentation.Staging.Coordination;
+using WonderBuild.Presentation.Staging.Services;
 using WonderBuild.Presentation.Staging.ViewModels.Components;
 using WonderBuild.Presentation.ViewModels.Components;
 
@@ -30,7 +31,7 @@ public sealed class OwnSessionRunTests
         public WonderBuild.Core.Configuration.UserSettingsManager Settings { get; } = TestSettings.NewManager();
 
         private Harness(Func<ISessionRepository, ISessionRepository>? wrapRepository = null,
-            Action<WonderBuild.Core.Configuration.UserSettings>? settings = null)
+            Action<WonderBuild.Core.Configuration.UserSettings>? settings = null, IMutationStagingDispatcher? editor = null)
         {
             settings?.Invoke(Settings.Current);
             Services = PresentationHost.Create(services =>
@@ -39,7 +40,7 @@ public sealed class OwnSessionRunTests
                 services.AddSingleton<ISessionRepository>(wrapRepository?.Invoke(Repository) ?? Repository);
                 services.AddSingleton<ICueSoundPlayer>(Cues);
                 services.AddSingleton<IDesktopNotificationService>(Notifications);
-            });
+            }, editor == null ? null : services => services.AddSingleton(editor));
         }
 
         public SessionHistoryViewModel History => Services.GetRequiredService<SessionHistoryViewModel>();
@@ -57,9 +58,10 @@ public sealed class OwnSessionRunTests
         /// <param name="wrapRepository">Wraps the store the app writes through (the test still reads <see cref="Repository"/> directly).</param>
         /// <param name="seed">Adds to the saved session before the app starts; it may name another latest tab (the shown task is then not checked).</param>
         public static async Task<Harness> StartAsync(Func<ISessionRepository, ISessionRepository>? wrapRepository = null,
-            Func<Harness, Task<Guid?>>? seed = null, Action<WonderBuild.Core.Configuration.UserSettings>? settings = null)
+            Func<Harness, Task<Guid?>>? seed = null, Action<WonderBuild.Core.Configuration.UserSettings>? settings = null,
+            IMutationStagingDispatcher? editor = null)
         {
-            var h = new Harness(wrapRepository, settings);
+            var h = new Harness(wrapRepository, settings, editor);
             var sessionId = Guid.NewGuid();
             h.Earlier = Task(sessionId, 1, "Earlier task", "e1");
             h.Shown = Task(sessionId, 2, "Shown task", "s1");
@@ -84,6 +86,13 @@ public sealed class OwnSessionRunTests
             Pipeline.BeginExecution("2. Use the cache", null, AttachmentPhases.Default, new PlanTaskRun(
                 Guid.NewGuid(), Guid.NewGuid(), "2. Use the cache", profileName, null, (_, _, _) => System.Threading.Tasks.Task.FromResult(true),
                 inOwnSession, TaskNumber: 2));
+
+        /// <summary>The shown task's change (s1) gets its code, so it can be armed or applied.</summary>
+        public void GiveShownChangeCode()
+        {
+            Sessions.Selected.Queue.Find(ScopedMutationId.Direct("s1"))!.ReplacementCode = "void Run() { }";
+            Sessions.Selected.SyncEngine();
+        }
 
         /// <summary>The run streams: its Design phase composed, part of its answer, its hydrated file and its token usage.</summary>
         public void Stream(ExecutionRunContext context, string answer, int inputTokens)
@@ -142,6 +151,24 @@ public sealed class OwnSessionRunTests
 
     private static MutationState? StateOf(TaskGraphSnapshot? snapshot, string changeId) =>
         snapshot?.Mutations.FirstOrDefault(m => m.MutationId == changeId)?.State;
+
+    /// <summary>
+    /// The empty session clears the staging area; while it kept the run's tag, the way back took the cleared session for
+    /// the live run and showed no changes until a restart.
+    /// </summary>
+    [Fact]
+    public async Task Going_to_an_empty_session_and_back_shows_the_runs_changes_again()
+    {
+        var h = await Harness.StartAsync();
+        var coordinator = h.Services.GetRequiredService<TaskSnapshotCoordinator>();
+
+        await coordinator.CreateSessionAsync();
+        Assert.Empty(h.Staging.OrderedMutationQueue);
+
+        await coordinator.SwitchSessionAsync(h.Shown.SessionId);
+        Assert.Equal("s1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
+        Assert.Equal(h.Shown.Id, h.Staging.SelectedRunId);
+    }
 
     [Fact]
     public async Task A_plan_task_in_its_own_session_leaves_the_shown_task_and_keeps_its_own_history()
@@ -359,6 +386,73 @@ public sealed class OwnSessionRunTests
         Assert.Equal(h.Earlier.Id, h.StagedRun.StagedRunId);
         Assert.Equal("e1", Assert.Single(h.Staging.OrderedMutationQueue).Id);
         Assert.Equal(tab.Id, h.History.SelectedTaskTab?.Id);
+    }
+
+    public enum EditorAnswer { AppliedByEventFirst, Applied, Refused, NoAnswerInTime }
+
+    [Theory]
+    [InlineData(EditorAnswer.AppliedByEventFirst)] // the editor's status event before its answer, as in the app
+    [InlineData(EditorAnswer.Applied)]
+    [InlineData(EditorAnswer.Refused)]
+    [InlineData(EditorAnswer.NoAnswerInTime)]
+    public async Task While_a_direct_apply_is_in_the_editor_a_live_session_may_be_shown_but_history_is_not_restored(EditorAnswer answer)
+    {
+        var editor = new FakeMutationStagingDispatcher
+        {
+            DirectApplyResult = answer is EditorAnswer.Applied or EditorAnswer.AppliedByEventFirst,
+            DirectApplyFailureStage = answer == EditorAnswer.NoAnswerInTime ? WonderBuild.Core.Ipc.ApplyFailureStages.Unconfirmed : "AstIntegrity",
+            DirectApplyFailureReason = answer is EditorAnswer.Refused or EditorAnswer.NoAnswerInTime ? "no" : null
+        };
+        // The limit counts the applied tasks of the whole test process.
+        var h = await Harness.StartAsync(settings: s => s.LimitDirectApply = false, editor: editor);
+        var coordinator = h.Services.GetRequiredService<TaskSnapshotCoordinator>();
+        Exception? refused = null;
+        bool live = false;
+        editor.DuringDirectApply = (item, token) =>
+        {
+            live = h.Gate.CanSelectLiveSession;
+            refused = Record.Exception(() => coordinator.LoadTaskAsync(h.Earlier.Id).GetAwaiter().GetResult());
+            if (answer == EditorAnswer.AppliedByEventFirst)
+            {
+                h.Staging.WorkflowEngine.HandleStatusEvent(new WonderBuild.Core.Ipc.MutationStatusEventPayload(
+                    item.Id.MutationId, MutationState.Applied, item.FilePath, ArmSessionToken: token));
+            }
+        };
+        // Follow-ups start on this event (the next plan task, the history buttons): the gate must already be open again.
+        var openWhenAnnounced = new List<bool>();
+        h.Gate.GateStateChanged += () => openWhenAnnounced.Add(h.Gate.CanSwitchTask);
+
+        h.GiveShownChangeCode();
+        await h.Staging.DirectApplyMutationAsync(ScopedMutationId.Direct("s1"));
+
+        Assert.Equal(1, editor.DirectApplyCallCount);
+        Assert.IsType<InvalidOperationException>(refused);
+        Assert.Contains("being applied", refused.Message);
+        Assert.True(live);
+        Assert.Equal(h.Shown.Id, h.Sessions.Selected.RunId);
+        Assert.NotEmpty(openWhenAnnounced);
+        Assert.True(openWhenAnnounced[^1]);
+        Assert.True(h.Gate.CanSwitchTask);
+
+        await coordinator.LoadTaskAsync(h.Earlier.Id);
+        Assert.Equal(h.Earlier.Id, h.Sessions.Selected.RunId);
+    }
+
+    [Fact]
+    public async Task While_a_change_is_being_armed_history_is_not_restored()
+    {
+        var editor = new FakeMutationStagingDispatcher { StageAndLocateResult = false };
+        var h = await Harness.StartAsync(editor: editor);
+        var coordinator = h.Services.GetRequiredService<TaskSnapshotCoordinator>();
+        Exception? refused = null;
+        editor.DuringStageAndLocate = (_, _) => refused = Record.Exception(() => coordinator.LoadTaskAsync(h.Earlier.Id).GetAwaiter().GetResult());
+
+        h.GiveShownChangeCode();
+        await h.Staging.WorkflowEngine.ArmAsync(ScopedMutationId.Direct("s1"));
+
+        Assert.IsType<InvalidOperationException>(refused);
+        Assert.Equal(h.Shown.Id, h.Sessions.Selected.RunId);
+        Assert.True(h.Gate.CanSwitchTask);
     }
 
     [Fact]

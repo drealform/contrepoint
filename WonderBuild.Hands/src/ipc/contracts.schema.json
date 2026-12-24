@@ -234,9 +234,30 @@
         "unresolvedSymbols": {"type":"array","items":{"type":"string"}},
         "skippedFiles": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
         "languageIndex": {"anyOf":[{"$ref":"#/$defs/LanguageIndexStatusPayload"},{"type":"null"}]},
-        "notCheckedSymbols": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]}
+        "notCheckedSymbols": {"anyOf":[{"type":"array","items":{"type":"string"}},{"type":"null"}]},
+        "moreUsages": {"anyOf":[{"type":"array","items":{"$ref":"#/$defs/MoreUsages"}},{"type":"null"}]},
+        "usagesOff": {"type":"boolean"}
       },
       "required": ["excerpts", "unresolvedSymbols"],
+      "additionalProperties": true
+    },
+    "MoreUsages": {
+      "type": "object",
+      "properties": {
+        "symbol": {"type":"string"},
+        "files": {"type":"array","items":{"$ref":"#/$defs/UsageFile"}},
+        "atLeast": {"type":"boolean"}
+      },
+      "required": ["symbol", "files"],
+      "additionalProperties": true
+    },
+    "UsageFile": {
+      "type": "object",
+      "properties": {
+        "filePath": {"type":"string"},
+        "count": {"type":"integer"}
+      },
+      "required": ["filePath", "count"],
       "additionalProperties": true
     },
     "LanguageIndexStatusPayload": {

@@ -25,7 +25,7 @@ public partial class SettingsModalViewNode : Control
     private Control? _licenceRemoveRow;
     private LicenseSettingsSectionViewModel? _licenceSection;
 
-    /// <summary>Adds the Licence page before About (once, from _Ready).</summary>
+    /// <summary>Adds the Licence page before What's new (once, from _Ready).</summary>
     private void CreateLicenceTab()
     {
         if (_tabs.GetNodeOrNull<Control>(LicencePageName) != null) return;
@@ -42,7 +42,7 @@ public partial class SettingsModalViewNode : Control
         page.AddChild(margin);
 
         _tabs.AddChild(page);
-        if (_tabs.GetNodeOrNull<Control>("About") is { } about) _tabs.MoveChild(page, about.GetIndex());
+        _tabs.MoveChild(page, _whatsNewPage.GetIndex());
         _tabs.TabChanged += OnLicenceTabMaybeShown;
     }
 

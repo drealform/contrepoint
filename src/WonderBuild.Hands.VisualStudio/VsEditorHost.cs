@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using EnvDTE80;
 using Microsoft;
@@ -48,7 +47,9 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
     private readonly IComponentModel _components;
     private readonly RunningDocumentTable _documents;
     private readonly InfoBars _infoBars;
-    private readonly ConditionalWeakTable<ITextDocument, object> _watched = new();
+    // Each watched document's unsubscribe, run when the document closes or this host goes (the editor's buffers
+    // outlive it). UI thread only: documents are created, closed and watched there.
+    private readonly Dictionary<ITextDocument, Action> _watched = new();
     private readonly IVsSolution7? _folders;
     private uint _selectionCookie;
 
@@ -478,9 +479,36 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
             }
             if (declarations.Count >= 3) break;
         }
+        if (declarations.Count == 0 && container != null)
+        {
+            declarations = await GeneratedMembersAsync(solution, container, member, cancellationToken).ConfigureAwait(false);
+        }
         if (declarations.Count == 0) return null;
 
         return await ReferenceSitesAsync(declarations.Take(3), solution, maxSites, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The members of that name in the types named <paramref name="container"/>, for a member only a source generator
+    /// declares (an [ObservableProperty]'s property, a [RelayCommand]'s command): the declaration search leaves those
+    /// out, the type itself has them.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<List<ISymbol>> GeneratedMembersAsync(Solution solution, string container, string member, CancellationToken cancellationToken)
+    {
+        var members = new List<ISymbol>();
+        foreach (var project in solution.Projects)
+        {
+            if (project.Language is not (LanguageNames.CSharp or LanguageNames.VisualBasic)) continue;
+            var comparison = project.Language == LanguageNames.VisualBasic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var types = await SymbolFinder.FindSourceDeclarationsAsync(project, name => string.Equals(name, container, comparison), SymbolFilter.Type, cancellationToken).ConfigureAwait(false);
+            foreach (var declared in types.OfType<INamedTypeSymbol>().SelectMany(type => type.GetMembers()))
+            {
+                if (declared.IsImplicitlyDeclared || !string.Equals(declared.Name, member, comparison)) continue;
+                if (!members.Contains(declared, SymbolEqualityComparer.Default)) members.Add(declared);
+            }
+            if (members.Count >= 3) break;
+        }
+        return members;
     }
 
     /// <summary>
@@ -746,7 +774,13 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
             var comparison = project.Language == LanguageNames.VisualBasic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             foreach (var declared in await SymbolFinder.FindSourceDeclarationsAsync(project, n => string.Equals(n, name, comparison), SymbolFilter.TypeAndMember, cancellationToken).ConfigureAwait(false))
             {
-                files.AddRange(declared.Locations.Where(l => l.IsInSource && l.SourceTree?.FilePath != null).Select(l => l.SourceTree!.FilePath));
+                // INVARIANT: regular documents only. A source generator's file is not on disk, and the host takes a name
+                // declared only in missing files for a stale index and waits (up to 8 s). Visual Studio 18.13 names such a
+                // file only among a partial class's parts, which causes no wait; 17.14 was not checked (1.1.0 item 5).
+                files.AddRange(declared.Locations
+                    .Where(l => l.IsInSource && l.SourceTree is { } tree && solution.GetDocument(tree) is { FilePath: not null } document
+                        && document is not SourceGeneratedDocument)
+                    .Select(l => l.SourceTree!.FilePath));
             }
         }
         return files.Count == 0 ? null : files.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -779,7 +813,11 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
     // Named, so Dispose can unsubscribe them from the editor's services, which outlive this host.
     private void OnTextDocumentCreated(object? sender, Microsoft.VisualStudio.Text.TextDocumentEventArgs e) => Watch(e.TextDocument);
 
-    private void OnTextDocumentDisposed(object? sender, Microsoft.VisualStudio.Text.TextDocumentEventArgs e) => DocumentClosed?.Invoke(e.TextDocument.FilePath);
+    private void OnTextDocumentDisposed(object? sender, Microsoft.VisualStudio.Text.TextDocumentEventArgs e)
+    {
+        Unwatch(e.TextDocument);
+        DocumentClosed?.Invoke(e.TextDocument.FilePath);
+    }
 
     private void OnErrorListChanged(object? sender, EntriesChangedEventArgs e) => ProblemsChanged?.Invoke();
 
@@ -796,6 +834,8 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
         }
         _textDocuments.TextDocumentCreated -= OnTextDocumentCreated;
         _textDocuments.TextDocumentDisposed -= OnTextDocumentDisposed;
+        foreach (var unwatch in _watched.Values.ToList()) unwatch();
+        _watched.Clear();
         if (_errorTable != null) _errorTable.EntriesChanged -= OnErrorListChanged;
         // The static highlight holds a tracking span, and so its buffer, past this host.
         HighlightStore.Clear();
@@ -824,16 +864,30 @@ internal sealed class VsEditorHost : IEditorHost, IEditorChoice, IEditorOpenFold
 
     private void Watch(ITextDocument document)
     {
-        if (_watched.TryGetValue(document, out _)) return;
-        _watched.Add(document, new object());
-        document.TextBuffer.Changed += (_, e) => OnBufferChanged(document, e);
-        document.FileActionOccurred += (_, e) =>
+        if (_watched.ContainsKey(document)) return;
+        var buffer = document.TextBuffer;
+        EventHandler<TextContentChangedEventArgs> changed = (_, e) => OnBufferChanged(document, e);
+        EventHandler<TextDocumentFileActionEventArgs> fileAction = (_, e) =>
         {
             if ((e.FileActionType & FileActionTypes.ContentSavedToDisk) != 0)
             {
                 DocumentSaved?.Invoke(e.FilePath, document.TextBuffer.CurrentSnapshot.GetText());
             }
         };
+        buffer.Changed += changed;
+        document.FileActionOccurred += fileAction;
+        _watched.Add(document, () =>
+        {
+            buffer.Changed -= changed;
+            document.FileActionOccurred -= fileAction;
+        });
+    }
+
+    private void Unwatch(ITextDocument document)
+    {
+        if (!_watched.TryGetValue(document, out var unwatch)) return;
+        _watched.Remove(document);
+        unwatch();
     }
 
     private void OnBufferChanged(ITextDocument document, TextContentChangedEventArgs e)

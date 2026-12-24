@@ -95,51 +95,6 @@ public sealed partial class ArchLevel1StructuredOutputTests
     }
 
     [Fact]
-    public void The_reference_ranked_outline_puts_an_orchestrator_before_a_shared_helper_and_is_off_by_default()
-    {
-        // A helper that six files use and an orchestrator that uses it and a store: the same size and method count, so
-        // without references the helper (first by path) ranks first.
-        var outlines = new List<FileSymbolOutline>
-        {
-            new("src/Big/Helper.cs", new[] { new OutlineSymbol("Helper", "class", 1, 40, new[]
-            {
-                new OutlineSymbol("HelpWithEverything(string helperArgumentOne, int helperArgumentTwo)", "method", 2, 20),
-                new OutlineSymbol("HelpWithNothing(string helperArgumentThree)", "method", 21, 30)
-            }) }),
-            new("src/Big/Store.cs", new[] { new OutlineSymbol("Store", "class", 1, 20, new[] { new OutlineSymbol("Save()", "method", 2, 5) }) }),
-            new("src/Big/Zz/Orchestrator.cs", new[] { new OutlineSymbol("Orchestrator", "class", 1, 40, new[]
-            {
-                new OutlineSymbol("RunEverything(Helper helper, Store store)", "method", 2, 20),
-                new OutlineSymbol("StopEverything(Helper helper)", "method", 21, 30)
-            }) })
-        };
-        for (int i = 0; i < 5; i++)
-        {
-            outlines.Add(new FileSymbolOutline($"src/Big/User{i}.cs", new[] { new OutlineSymbol($"User{i}", "class", 1, 10, new[] { new OutlineSymbol("Use(Helper helper)", "method", 2, 5) }) }));
-        }
-        var map = new WorkspaceSymbolMapPayload(outlines, WorkspaceRoot: "C:/Fake");
-        var graph = ArchFileReferenceGraph.From(outlines.Select(o => (o.FilePath, o)));
-        Func<string, double> weight = path => graph.OutDegree(path) - graph.InDegree(path);
-
-        const string orchestratorSignature = "RunEverything(Helper helper, Store store)";
-        const string helperSignature = "HelpWithEverything(string helperArgumentOne, int helperArgumentTwo)";
-        Assert.True(graph.InDegree("src/Big/Helper.cs") >= 6);
-        Assert.True(weight("src/Big/Zz/Orchestrator.cs") > weight("src/Big/Helper.cs"));
-
-        // Some budget keeps the signatures of one of the two only: without references the helper's, with them the orchestrator's.
-        bool flipped = Enumerable.Range(10, 90).Select(n => n * 5).Any(budget =>
-        {
-            string plain = ArchLevel1ExtractionService.FormatBudgetedOutline(outlines, "=== X ===", map, Array.Empty<string>(), budget).Text;
-            string ranked = ArchLevel1ExtractionService.FormatBudgetedOutline(outlines, "=== X ===", map, Array.Empty<string>(), budget, weight).Text;
-            return plain.Contains(helperSignature) && !plain.Contains(orchestratorSignature) &&
-                   ranked.Contains(orchestratorSignature) && !ranked.Contains(helperSignature);
-        });
-        Assert.True(flipped);
-        // Off until compared on real projects.
-        Assert.Null(ArchLevel1ExtractionService.ReferenceWeights(outlines, Array.Empty<string>()));
-    }
-
-    [Fact]
     public void A_focus_text_is_set_per_project_or_room_and_a_blank_one_clears_it()
     {
         var record = new WorkspaceArchitectureRecord("ws", null, new[]

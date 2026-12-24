@@ -17,7 +17,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task APartialAnswer_KeepsItsEdgesAndSkippedTargets_AndTheRequestCarriesTheBudget()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         string? sentBudget = null;
         _ = ServeAsync(pipe, (method, line) =>
         {
@@ -41,7 +41,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task AnOlderHandsWithoutTheNewFields_IsComplete()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, _) => method != "workspace/getSymbolCallEdges"
             ? MethodNotFound(method)
             : id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":{\"edges\":[],\"unresolvedTargets\":[\"src/B.cs:B.Go\"]}}");
@@ -58,7 +58,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task AHandsThatNeverAnswers_IsGivenUpOnAfterTheBudgetAndMargin_WithEveryTargetSkipped()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, _) => method == "workspace/getSymbolCallEdges" ? null : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe) { CallEdgesWaitMarginMs = 100 };
         await client.StartAsync(timeoutMs: 5000);
@@ -76,7 +76,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task ADisconnectedBridge_IsUnanswered_WithEveryTargetSkipped()
     {
-        await using var client = new HandsBridgeClient($"wbt-{Guid.NewGuid():N}"[..16]);
+        await using var client = new HandsBridgeClient(TestPipeNames.New());
         Assert.False(client.IsConnected);
 
         var payload = await client.GetSymbolCallEdgesAsync(Request);
@@ -91,7 +91,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task NoTargets_IsCompleteAndEmpty_EvenWhenDisconnected()
     {
-        await using var client = new HandsBridgeClient($"wbt-{Guid.NewGuid():N}"[..16]);
+        await using var client = new HandsBridgeClient(TestPipeNames.New());
 
         var payload = await client.GetSymbolCallEdgesAsync(Request with { Targets = Array.Empty<ArchCallEdgeTarget>() });
 
@@ -103,7 +103,7 @@ public sealed class HandsBridgeClientCallEdgesTests
     [Fact]
     public async Task CancellingTheCaller_StopsWaitingPromptly()
     {
-        string pipe = $"wbt-{Guid.NewGuid():N}"[..16];
+        string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, _) => method == "workspace/getSymbolCallEdges" ? null : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
         await client.StartAsync(timeoutMs: 5000);

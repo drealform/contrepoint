@@ -250,6 +250,23 @@ public sealed class ChangeSetSoftValidatorTests
         Assert.Null(warning);
     }
 
+    [Theory]
+    [InlineData("web/store.ts", "Promise", null)]
+    [InlineData("web/store.ts", "console.log", null)]
+    [InlineData("web/store.ts", "React.useState", null)]
+    [InlineData("web/store.ts", "path.join", null)]
+    [InlineData("tools/sync.py", "os.path.join", null)]
+    [InlineData("cmd/main.go", "fmt.Println", null)]
+    [InlineData("web/store.ts", "Store.vanished", "consumes not found in workspace symbols: Store.vanished")]
+    [InlineData("web/store.ts", "Store.save(item)", null)]
+    [InlineData("src/App.cs", "Promise", "consumes not found in workspace symbols: Promise")]
+    public void EvaluateConsumesWarning_OutsideCSharp_OnlyAMissingMemberOfAWorkspaceTypeWarns(string file, string consumed, string? expected)
+    {
+        var symbols = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "Store", "save", "path", "Console" }; // as CollectSymbolNames
+
+        Assert.Equal(expected, ChangeSetSoftValidator.EvaluateConsumesWarning(MakeTarget(path: file, consumes: new[] { consumed }), symbols, new HashSet<string>()));
+    }
+
     [Fact]
     public void Evaluate_PassesTheTargetFileTextToTheConsumesCheck()
     {

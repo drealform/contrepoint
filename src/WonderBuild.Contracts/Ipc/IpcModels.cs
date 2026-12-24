@@ -152,11 +152,14 @@ public sealed record ReferenceExcerpt(
 );
 
 /// <summary>
-/// SkippedFiles: files the editor's index still named for a usage that no longer exist anywhere (deleted since the index
-/// loaded them), so their usages are not in Excerpts. Absent from an older Hands. LanguageIndex: the editor's last
+/// SkippedFiles: files the editor's index still named that are gone (moved or deleted since it loaded them), so their
+/// usages are not in Excerpts and their symbols are in NotCheckedSymbols. Absent from an older Hands. LanguageIndex: the editor's last
 /// project-index check, sent when it found projects not loaded (their usages cannot be in Excerpts); absent otherwise.
-/// NotCheckedSymbols: symbols the editor ran out of time to look up (it answers within a deadline, with what it found):
+/// NotCheckedSymbols: symbols not fully looked up (the deadline passed, or the editor's index is out of date):
 /// their usages may be missing from Excerpts, which is not "no usages". Absent when every symbol was looked up.
+/// MoreUsages: usages found beyond MaxPerSymbol, by file, without their code; absent when Excerpts has them all.
+/// UsagesOff: lookups kept running out of time, so none is made until the editor connects again: every symbol comes back
+/// in NotCheckedSymbols at once.
 /// </summary>
 [GenerateTypeScript]
 public sealed record ReferenceExcerptsPayload(
@@ -164,7 +167,23 @@ public sealed record ReferenceExcerptsPayload(
     [property: JsonPropertyName("unresolvedSymbols")] IReadOnlyList<string> UnresolvedSymbols,
     [property: JsonPropertyName("skippedFiles")] IReadOnlyList<string>? SkippedFiles = null,
     [property: JsonPropertyName("languageIndex")] LanguageIndexStatusPayload? LanguageIndex = null,
-    [property: JsonPropertyName("notCheckedSymbols")] IReadOnlyList<string>? NotCheckedSymbols = null
+    [property: JsonPropertyName("notCheckedSymbols")] IReadOnlyList<string>? NotCheckedSymbols = null,
+    [property: JsonPropertyName("moreUsages")] IReadOnlyList<MoreUsages>? MoreUsages = null,
+    [property: JsonPropertyName("usagesOff")] bool UsagesOff = false
+);
+
+/// <summary>A symbol's usages that have no excerpt, counted by file. AtLeast: there may be more of them in other files.</summary>
+[GenerateTypeScript]
+public sealed record MoreUsages(
+    [property: JsonPropertyName("symbol")] string Symbol,
+    [property: JsonPropertyName("files")] IReadOnlyList<UsageFile> Files,
+    [property: JsonPropertyName("atLeast")] bool AtLeast = false
+);
+
+[GenerateTypeScript]
+public sealed record UsageFile(
+    [property: JsonPropertyName("filePath")] string FilePath,
+    [property: JsonPropertyName("count")] int Count
 );
 
 /// <summary>

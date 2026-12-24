@@ -171,7 +171,17 @@ public sealed class WorkspaceCommitCoordinator
             Guid.NewGuid(), session.Id, commit.Sha, commit.ParentSha, commit.Branch, dialog.Message.Trim(), DateTime.UtcNow,
             LatestTaskId(headers), covered.Select(t => t.Id).ToList(), ToCommittedFiles(commit.Files));
         // Git already recorded the commit; don't let a late cancellation drop it from history.
-        await _commits.SaveCommitAsync(record, CancellationToken.None);
+        try
+        {
+            await _commits.SaveCommitAsync(record, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "[Commit] Committed {Sha} on {Branch}, but history could not record it.", record.ShortSha, record.Branch);
+            throw new InvalidOperationException(
+                $"Git committed the changes as {record.ShortSha} on {record.Branch}, but the timeline could not record it ({ex.Message}). " +
+                "The commit is in Git; to undo it, use Git itself.", ex);
+        }
         Serilog.Log.Information("[Commit] Committed {Sha} on {Branch} ({Files} files).", record.ShortSha, record.Branch, record.Files.Count);
         CommitsChanged?.Invoke(session.Id);
         return record;

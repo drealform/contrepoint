@@ -156,7 +156,7 @@ public sealed class PlanRevisionTests
     }
 
     // A kept unpinned task gets a new id; the dropped pinned task came back needing the old one, so the need was cut
-    // with a false "a task it needed was removed" warning.
+    // with a false "a task it depended on was removed" warning.
     [Fact]
     public void Apply_PutsBackAPinnedTaskTheModelDropped_NeedingTheNewIdOfAKeptTask()
     {
@@ -190,7 +190,7 @@ public sealed class PlanRevisionTests
     {
         var pinned = Task(0, "Pinned", pinned: true) with
         {
-            Warnings = new[] { "Run failed: timeout.", "The re-plan left this pinned task out; it was kept.", "Needs changed by the re-plan: a task it needed was removed." }
+            Warnings = new[] { "Run failed: timeout.", "The re-plan left this pinned task out; it was kept.", "Dependencies changed by the re-plan: a task it depended on was removed." }
         };
         var other = Task(1, "Other");
         var plan = Plan(pinned, other);

@@ -31,6 +31,10 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     private bool _armInFlightSettled;
     private Guid? _disarmInFlightToken;
 
+    // The direct apply in the editor now, and how often another run took the engine over (both under _gate).
+    private Guid? _applyInFlightToken;
+    private int _takeovers;
+
     // Why the last Arm & Locate found nothing in the editor (the editor's reason), for the status line; under _gate.
     private (ScopedMutationId Id, string Reason)? _lastLocateFailure;
 
@@ -172,6 +176,26 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
     public bool IsArming
     {
         get { lock (_gate) return _armInFlightToken != null; }
+    }
+
+    // INVARIANT: the change releases the token when its outcome is recorded, so this is false before that is announced:
+    // what follows an apply by itself (the next plan task, a waiting switch) is not held up.
+    public bool IsApplying
+    {
+        get { lock (_gate) return _applyInFlightToken is { } token && _items.Any(i => i.CurrentArmSessionToken == token); }
+    }
+
+    public void ForgetApplies()
+    {
+        lock (_gate)
+        {
+            _takeovers++;
+            for (int i = 0; i < _items.Count; i++)
+            {
+                bool isArm = _items[i].Id.Equals(_currentlyArmedId) || (_armInFlightToken != null && _items[i].CurrentArmSessionToken == _armInFlightToken);
+                if (!isArm) _items[i] = _items[i] with { CurrentArmSessionToken = null };
+            }
+        }
     }
 
     public Task<bool> ArmAsync(ScopedMutationId id, CancellationToken ct = default) => ArmAsync(id, bringEditorForward: true, ct);
@@ -346,8 +370,26 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         // (see FindEventTarget), so the change holds the token while the apply runs.
         bool tokenIsNew = !target.CurrentArmSessionToken.HasValue;
         var sessionToken = target.CurrentArmSessionToken ?? Guid.NewGuid();
-        if (tokenIsNew) HoldArmSessionToken(id, null, sessionToken);
+        int takeovers;
+        lock (_gate)
+        {
+            if (tokenIsNew) HoldArmSessionToken(id, null, sessionToken);
+            _applyInFlightToken = sessionToken;
+            takeovers = _takeovers;
+        }
 
+        try
+        {
+            return await ApplyInEditorAsync(id, target, sessionToken, tokenIsNew, takeovers, ct);
+        }
+        finally
+        {
+            lock (_gate) _applyInFlightToken = null;
+        }
+    }
+
+    private async Task<bool> ApplyInEditorAsync(ScopedMutationId id, MutationItemState target, Guid sessionToken, bool tokenIsNew, int takeovers, CancellationToken ct)
+    {
         ApplyMutationResultPayload applyResult;
         try
         {
@@ -359,18 +401,23 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
             throw;
         }
 
-        if (CurrentlyArmedItem?.Id.Equals(id) == true)
+        bool takenOver;
+        lock (_gate) takenOver = _takeovers != takeovers;
+        if (!takenOver && CurrentlyArmedItem?.Id.Equals(id) == true)
         {
             CurrentlyArmedItem = null;
         }
 
-        // A sync during the apply may have dropped the change (another alternative chosen, a new result): its outcome
-        // is reported, but it is not written back into a set that no longer holds it.
-        if (FindItem(id) == null)
+        // A sync during the apply may have dropped the change (another alternative chosen, a new result), or another run may
+        // have taken the session over: its outcome is reported, but it is not written back into a set that no longer holds it.
+        var current = FindItem(id);
+        if (takenOver || current == null)
         {
             _logSink?.AppendLog($"[Workflow] '{target.TargetSymbol}' left the plan while it was being applied ({(applyResult.Success ? "applied" : "not applied")}).");
             return applyResult.Success;
         }
+        // The same sync may have brought a newer copy, which the one read before the apply must not overwrite.
+        target = current;
 
         if (!applyResult.Success)
         {
@@ -379,6 +426,8 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
                 : "Direct apply failed verification.";
             if (applyResult.FailureStage == ApplyFailureStages.Unconfirmed)
             {
+                // The change keeps its token for a late event, but the apply is over (see IsApplying).
+                lock (_gate) _applyInFlightToken = null;
                 return MarkUnconfirmed(id, target, sessionToken, failureReason);
             }
 
@@ -397,8 +446,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         // The editor's status event for this apply usually arrives before this response. It has then recorded the next
         // baseline, with the file it names, and released the arm token; a second record would find nothing sent for
         // the change and only log a warning.
-        bool recordedByStatusEvent = FindItem(id) is { State: MutationLifecycleState.Applied } current
-                                     && current.CurrentArmSessionToken != sessionToken;
+        bool recordedByStatusEvent = target.State == MutationLifecycleState.Applied && target.CurrentArmSessionToken != sessionToken;
         if (!recordedByStatusEvent)
         {
             _baselines?.RecordApplied(target.Id, reportedFilePath: null, applyResult.NextBaselineText, ItemsWith(updated));

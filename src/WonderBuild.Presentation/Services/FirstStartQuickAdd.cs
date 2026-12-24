@@ -30,6 +30,9 @@ public sealed class FirstStartQuickAdd
     /// <summary>Why the last added model's key could not be stored; null when it was (or none was needed).</summary>
     public string? KeyError { get; private set; }
 
+    /// <summary>The name the last added model's profile got.</summary>
+    public string? AddedProfileName { get; private set; }
+
     /// <summary>Shows the dialog when there is no profile. Returns whether a profile was added and saved.</summary>
     public async Task<bool> OfferWhenNoProfilesAsync()
     {
@@ -57,6 +60,7 @@ public sealed class FirstStartQuickAdd
                 settings.ActiveProfileName = added.ProfileName;
         });
         if (added == null) return false;
+        AddedProfileName = added.ProfileName;
 
         if (choice.Model.NeedsApiKey && !string.IsNullOrWhiteSpace(choice.ApiKey))
         {

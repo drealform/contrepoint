@@ -63,7 +63,7 @@ public static class LocateAndPlan
         TargetRangeResolution resolution;
         try
         {
-            resolution = AnchorMatcher.ResolveTargetRange(document, payload, new AnchorSearchOptions(Strict: mode == PlanMode.Direct), symbolResult);
+            resolution = AnchorMatcher.ResolveTargetRange(document, payload, strict: mode == PlanMode.Direct, symbolResult);
         }
         catch (Exception err)
         {

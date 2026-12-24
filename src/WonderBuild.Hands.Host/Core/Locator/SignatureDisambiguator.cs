@@ -18,13 +18,6 @@ public static class SignatureDisambiguator
 
     private static readonly Regex BodylessModifier = new($"{JsText.Boundary}(abstract|extern|partial|interface){JsText.Boundary}", RegexOptions.CultureInvariant);
 
-    /// <summary>
-    /// Extracts bags of alphanumeric words from a string to compute resilient overlap scores even when the LLM outputs
-    /// mangled syntax.
-    /// </summary>
-    private static List<string> ExtractWordTokens(string text) =>
-        IdentifierTokens(JsText.ToLower(text)).Where(w => w.Length > 1).ToList();
-
     /// <summary>The anchor as the declaration search reads it (the model's snippet cleaned up).</summary>
     public static string SanitizeAnchor(string anchorText) => SanitizeLlmSnippet(anchorText);
 
@@ -53,7 +46,6 @@ public static class SignatureDisambiguator
                 $"{JsText.Boundary}(?:(?:{IgnoreCase("public|private|protected|internal|static|async|virtual|override|abstract|sealed|partial|export|default|function|def|fn|func|class|struct|interface|record|enum")}){JsText.Boundary}[^;={{}}()]*{JsText.Boundary})?{IgnoreCase(JsText.Escape(baseId))}{JsText.Space}*(?:<[^>]*>)?{JsText.Space}*(?:\\(|\\{{|:|{JsText.End})");
 
             var candidates = new List<int>();
-            var looseSubstringMatches = new List<int>();
 
             for (int i = 0; i < document.LineCount; i++)
             {
@@ -61,11 +53,6 @@ public static class SignatureDisambiguator
                 if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("/*", StringComparison.Ordinal) || trimmed.StartsWith('*'))
                 {
                     continue;
-                }
-
-                if (JsText.ToLower(trimmed).Contains(baseId, StringComparison.Ordinal))
-                {
-                    looseSubstringMatches.Add(i);
                 }
 
                 if (ControlFlow.IsMatch(trimmed)) continue;
@@ -79,16 +66,12 @@ public static class SignatureDisambiguator
                 }
             }
 
-            // Safety Net 1: If strict declaration regex found nothing, fall back to anchorSpan or loose identifier match
+            // No declaration-like line: only the anchor can say where the change goes.
             if (candidates.Count == 0)
             {
                 if (anchorSpan != null)
                 {
                     return new DeclarationMatch(anchorSpan.StartPos.Line, 1, "anchor-direct-fallback", anchorSpan);
-                }
-                if (looseSubstringMatches.Count > 0)
-                {
-                    return new DeclarationMatch(looseSubstringMatches[0], looseSubstringMatches.Count, "loose-substring-fallback");
                 }
                 return null;
             }
@@ -101,67 +84,46 @@ public static class SignatureDisambiguator
             // Disambiguation 1: Anchor matched a specific span in the file
             if (anchorSpan != null)
             {
-                int anchorLine = anchorSpan.StartPos.Line;
-                int exactIndex = candidates.FindIndex(c => Math.Abs(c - anchorLine) <= 2);
-                if (exactIndex >= 0)
+                // The declaration at the anchor, or the one it sits in.
+                (int Line, string By)? PickAt(int anchorLine)
                 {
-                    return new DeclarationMatch(candidates[exactIndex], candidates.Count, "normalized-anchor-span");
+                    int exactIndex = candidates.FindIndex(c => Math.Abs(c - anchorLine) <= 2);
+                    if (exactIndex >= 0) return (candidates[exactIndex], "normalized-anchor-span");
+                    var preceding = candidates.Where(c => c <= anchorLine).ToList();
+                    return preceding.Count > 0 ? (preceding[^1], "enclosing-anchor-scope") : null;
                 }
-                var precedingCandidates = candidates.Where(c => c <= anchorLine).ToList();
-                if (precedingCandidates.Count > 0)
+
+                var picked = PickAt(anchorSpan.StartPos.Line);
+                if (picked is { } pick)
                 {
-                    return new DeclarationMatch(precedingCandidates[^1], candidates.Count, "enclosing-anchor-scope");
-                }
-            }
-
-            // Disambiguation 2: Token overlap & parameter scoring (resilient against multi-line garbage anchors)
-            var anchorWords = new HashSet<string>(ExtractWordTokens($"{targetSymbol} {cleanAnchor}"), StringComparer.Ordinal);
-            // The qualifier is escaped: it may hold '$' (an identifier character in JavaScript), which a pattern reads as the end.
-            var enclosingType = !string.IsNullOrEmpty(parentQualifier)
-                ? JsText.Pattern($"{JsText.Boundary}(class|struct|interface|record){JsText.Space}+{JsText.Escape(parentQualifier)}{JsText.Boundary}")
-                : null;
-
-            int bestLine = candidates[0];
-            int bestScore = -1;
-
-            foreach (int candLine in candidates)
-            {
-                int score = 0;
-                string multiLineHeader = string.Join(" ",
-                    document.LineAt(candLine).Text,
-                    candLine + 1 < document.LineCount ? document.LineAt(candLine + 1).Text : "",
-                    candLine + 2 < document.LineCount ? document.LineAt(candLine + 2).Text : "");
-
-                foreach (string word in ExtractWordTokens(multiLineHeader))
-                {
-                    if (word != baseId && anchorWords.Contains(word))
+                    // INVARIANT: the first of several places is never taken silently. An anchor that matches more than once, at
+                    // different declarations (two overloads opening alike), says no more than the name: reported, with the others.
+                    int matchCount = anchorSpan.MatchCount ?? 1;
+                    if (matchCount > 1)
                     {
-                        score += 15; // Boost for every shared parameter type, parameter name, or modifier
-                    }
-                }
-
-                // Check enclosing class qualifier if present
-                if (enclosingType != null)
-                {
-                    for (int up = candLine - 1; up >= Math.Max(0, candLine - 150); up--)
-                    {
-                        string upText = JsText.ToLower(document.LineAt(up).Text);
-                        if (JsText.IsMatch(enclosingType, upText, "signatureDisambiguator"))
+                        var elsewhere = AnchorMatchLines(document, cleanAnchor, Math.Min(matchCount, OtherPlaces.MaxNamed + 1))
+                            .Where(l => PickAt(l) is { } other && other.Line != pick.Line).ToList();
+                        if (elsewhere.Count > 0)
                         {
-                            score += 50;
-                            break;
+                            return new DeclarationMatch(pick.Line, candidates.Count, "ambiguous-anchor", AmbiguousAnchorCount: matchCount, Others: OtherPlaces.Of(elsewhere));
                         }
                     }
-                }
-
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestLine = candLine;
+                    return new DeclarationMatch(pick.Line, candidates.Count, pick.By);
                 }
             }
 
-            return new DeclarationMatch(bestLine, candidates.Count, bestScore > 0 ? $"word-overlap-score({bestScore})" : "first-candidate-fallback");
+            // Disambiguation 2: the only one in the type the target names. The qualifier is escaped: it may hold '$' (an
+            // identifier character in JavaScript), which a pattern reads as the end.
+            if (!string.IsNullOrEmpty(parentQualifier))
+            {
+                var enclosingType = JsText.Pattern($"{JsText.Boundary}(class|struct|interface|record){JsText.Space}+{JsText.Escape(parentQualifier)}{JsText.Boundary}");
+                var inType = candidates.Where(c => Enumerable.Range(Math.Max(0, c - 150), Math.Min(c, 150))
+                    .Any(up => JsText.IsMatch(enclosingType, JsText.ToLower(document.LineAt(up).Text), "signatureDisambiguator"))).ToList();
+                if (inType.Count == 1) return new DeclarationMatch(inType[0], candidates.Count, "enclosing-type");
+            }
+
+            // INVARIANT: several declarations and nothing tells them apart: the first, reported as a guess with the others.
+            return new DeclarationMatch(candidates[0], candidates.Count, "several-declarations", SeveralDeclarations: true, Others: OtherPlaces.Of(candidates.Skip(1)));
         }
         catch (Exception err)
         {

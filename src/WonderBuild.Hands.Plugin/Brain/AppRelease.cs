@@ -50,6 +50,9 @@ public static class AppRelease
     public const string WpfProgram = "Contrepoint.Wpf.exe";
     public const string GodotProgram = "Contrepoint.Godot.exe";
 
+    /// <summary>The terminal front end: it comes inside the download of either app.</summary>
+    public const string TerminalProgram = "Contrepoint.Terminal.exe";
+
     private static readonly Regex Sha256Pattern = new("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant);
     private static readonly Regex RepositoryPattern = new("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant);
 
@@ -151,12 +154,16 @@ public static class AppRelease
     {
         if (IsGodot(host)) return new[] { FolderName(KindGodot, WindowsPlatform) };
         // The small build needs the runtime; without it only the standalone one runs.
-        return hasDesktopRuntime
-            ? new[] { FolderName(KindWpfSmall, WindowsPlatform), FolderName(KindWpf, WindowsPlatform) }
-            : new[] { FolderName(KindWpf, WindowsPlatform) };
+        var folders = hasDesktopRuntime
+            ? new List<string> { FolderName(KindWpfSmall, WindowsPlatform), FolderName(KindWpf, WindowsPlatform) }
+            : new List<string> { FolderName(KindWpf, WindowsPlatform) };
+        if (IsTerminal(host)) folders.Add(FolderName(KindGodot, WindowsPlatform));
+        return folders;
     }
 
-    public static string ProgramName(string host) => IsGodot(host) ? GodotProgram : WpfProgram;
+    public static string ProgramName(string host) => IsGodot(host) ? GodotProgram : IsTerminal(host) ? TerminalProgram : WpfProgram;
+
+    public static bool IsTerminal(string? host) => string.Equals(host?.Trim(), "terminal", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsGodot(string? host) => string.Equals(host?.Trim(), "godot", StringComparison.OrdinalIgnoreCase);
 

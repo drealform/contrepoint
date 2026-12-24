@@ -9,7 +9,7 @@ public interface ISessionInteractionGate
 
     /// <summary>
     /// Whether a task's live staging session may be shown: as <see cref="CanSwitchTask"/>, except that a generating run
-    /// does not block it (nothing is restored from history).
+    /// and a direct apply in the editor do not block it (nothing is restored from history over the session).
     /// </summary>
     bool CanSelectLiveSession { get; }
     bool CanCreateSession { get; }

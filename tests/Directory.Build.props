@@ -4,6 +4,8 @@
   <!-- Every *.Tests project runs against a temporary profile folder, never the developer's real settings. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\TestProfileIsolation.cs" Link="Shared\TestProfileIsolation.cs" />
+    <!-- Test pipe names short enough for a Unix socket path on macOS (TestPipeNames). -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\TestPipeNames.cs" Link="Shared\TestPipeNames.cs" />
   </ItemGroup>
 
   <!-- Shared editor fake (IEditorPeripheral) for the projects that drive the editor connection. -->
@@ -31,9 +33,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared\Presentation\*.cs" LinkBase="Shared\Presentation" />
   </ItemGroup>
 
-  <!-- Real-git tests (Category=Git) and long randomized comparisons (Category=Slow) are excluded from default local runs;
-       run them on demand with the filter Category=Git or Category=Slow (CI runs all tests automatically). -->
+  <!-- Real-git tests (Category=Git) are excluded from default local runs; run them on demand with the filter Category=Git
+       (CI runs all tests automatically). -->
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) and '$(VSTestTestCaseFilter)' == '' and '$(CI)' != 'true'">
-    <VSTestTestCaseFilter>Category!=Git&amp;Category!=Slow</VSTestTestCaseFilter>
+    <VSTestTestCaseFilter>Category!=Git</VSTestTestCaseFilter>
   </PropertyGroup>
 </Project>

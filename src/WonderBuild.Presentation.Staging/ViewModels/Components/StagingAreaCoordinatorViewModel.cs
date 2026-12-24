@@ -142,6 +142,7 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
     IMutationVertexProjection? IStagingAreaCoordinator.GetNextPendingMutation() => Session.Queue.GetNextPending();
     public MutationItemState? CurrentlyArmedItem => Session.Engine.CurrentlyArmedItem;
     public ChangeSet? CurrentChangeSet => Session.ChangeSet;
+    public bool IsEditorBusy => Session.Engine.IsArming || Session.Engine.IsApplying;
     public bool HasArmedMutations => OrderedMutationQueue.Any(m => m.State is MutationState.Active or MutationState.Copied);
     object? IStagingAreaCoordinator.StagingGraph => StagingGraph;
     object? IStagingAreaCoordinator.ChangeSetGraph => Session.Graph;
@@ -273,10 +274,17 @@ public sealed partial class StagingAreaCoordinatorViewModel : ViewModelBase, IMu
             if (!_removeWhenLeft.Remove(change.Previous, out run)) return;
         }
 
-        if (change.Previous.RunId == run) _sessions.Remove(change.Previous);
+        if (change.Previous.RunId is not { } held || held == run) _sessions.Remove(change.Previous);
     }
 
     public void Clear() => Clear(Session);
+
+    public void ClearAndReleaseRun()
+    {
+        // Released first, so the cleared state is never announced as the run's own.
+        Session.ReleaseRun();
+        Clear(Session);
+    }
 
     public void ShowLoadingGraph() => ShowLoadingGraph(Session);
 

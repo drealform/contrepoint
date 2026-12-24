@@ -40,11 +40,12 @@ if (-not (Test-Path $templates) -or -not (Get-ChildItem $templates -Filter 'wind
 New-Item -ItemType Directory -Force (Split-Path $output) | Out-Null
 
 # Godot adds to an existing export instead of replacing it, so files a newer build no longer has (such as other
-# platforms' Whisper libraries) would stay. Remove the previous export first: the exe, its .pck and its data folder.
+# platforms' Whisper libraries) would stay. Remove the previous export first: the exe, its .pck and its data folder
+# (data_<assembly>_<platform>: named after the C# project, not after the exe).
 $exportFolder = Split-Path $output
 $exportName = [IO.Path]::GetFileNameWithoutExtension($output)
 Get-ChildItem $exportFolder -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -like "$exportName.*" -or $_.Name -like "data_${exportName}_*" } |
+    Where-Object { $_.Name -like "$exportName.*" -or $_.Name -like 'data_*' } |
     Remove-Item -Recurse -Force
 
 $mode = if ($Release) { '--export-release' } else { '--export-debug' }
@@ -61,5 +62,9 @@ try {
 }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $output)) {
     throw "Godot export failed (exit code $LASTEXITCODE)."
+}
+# Godot exits 0 even when its dotnet publish failed, and leaves an exe without the app's code.
+if (-not (Get-ChildItem (Join-Path $exportFolder 'data_*\WonderBuild.Brain.Godot.dll') -ErrorAction SilentlyContinue)) {
+    throw "Godot export failed: the C# project was not published. See the error above and $env:APPDATA\Godot\mono\build_logs."
 }
 Write-Host "Exported: $output"

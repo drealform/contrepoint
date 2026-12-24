@@ -185,6 +185,7 @@ public sealed partial class PromptPipelineCoordinator
             ArchSelection: context.ArchSelection,
             UseCraftStub: context.UseCraftStub,
             ResolveUsageGap: ResolveUsageGapAsync,
+            ConfirmLargeContext: ConfirmLargeContextAsync,
             PlanTaskPromptStyle: context.PlanTaskPromptStyle);
 
         var outcome = await _runner.RunAsync(request, async progress =>
@@ -276,6 +277,24 @@ public sealed partial class PromptPipelineCoordinator
             + "Retry once the editor has loaded the projects (VS Code: the C# output and C# Doctor, an outdated .NET SDK is a common "
             + "cause; Visual Studio: unloaded projects in Solution Explorer, often a missing workload such as .NET MAUI or Android), "
             + "run without the usages, or cancel.";
+    }
+
+    // The sessions whose large contexts were accepted, since the app started.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _largeContextSessions = new();
+
+    /// <summary>Asks before a very large context is sent, until the first Yes in the session.</summary>
+    public async Task<bool> ConfirmLargeContextAsync(int tokens, CancellationToken ct)
+    {
+        var session = _history?.ActiveSession?.Id ?? Guid.Empty;
+        if (_confirmationService == null || _largeContextSessions.ContainsKey(session)) return true;
+
+        bool goOn = await _confirmationService.ConfirmAsync(
+            "Large context",
+            $"This request sends about {tokens:N0} tokens, so it can be slow and costly. Scopes and shorter knowledge files make it smaller.\n\n" +
+            "Continue? If you do, this session won't ask again.",
+            ct);
+        if (goOn) _largeContextSessions.TryAdd(session, 0);
+        return goOn;
     }
 
     public async Task<bool> ConfirmLargeOutlineAsync(int tokens, int threshold, CancellationToken ct)

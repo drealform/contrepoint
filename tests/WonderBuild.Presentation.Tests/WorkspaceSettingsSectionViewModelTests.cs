@@ -23,6 +23,8 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         /// <summary>Set: each save waits for it before it stores the record.</summary>
         public TaskCompletionSource? HoldSaves { get; set; }
 
+        public bool FailSaves { get; set; }
+
         public Task<WorkspaceExclusionRecord> GetExclusionsAsync(string workspaceKey, string? workspaceRoot = null, CancellationToken ct = default)
         {
             if (FailNextGet)
@@ -49,6 +51,7 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         {
             SaveCallCount++;
             if (HoldSaves is { } hold) await hold.Task;
+            if (FailSaves) throw new System.IO.IOException("disk full");
             _store[record.Id] = record;
         }
 
@@ -131,6 +134,19 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         var stored = await repo.GetExclusionsAsync(vm.CurrentWorkspaceKey!);
         Assert.Single(stored.Exclusions);
         Assert.Equal("custom-pattern", stored.Exclusions[0]);
+    }
+
+    [Fact]
+    public async Task A_failed_save_is_reported_and_not_only_logged()
+    {
+        var repo = new FakeExclusionRepo { FailSaves = true };
+        var vm = new WorkspaceSettingsSectionViewModel(repo);
+        await vm.InitializeAsync();
+
+        var error = await Assert.ThrowsAsync<SettingsSaveException>(() => vm.SaveSecretsOrSideEffectsAsync());
+
+        Assert.Contains("exclusions and scopes", error.Message);
+        Assert.Contains("disk full", error.Message);
     }
 
     [Fact]
@@ -313,6 +329,54 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         Assert.Equal(initialSaves + 1, repo.SaveCallCount);
         var updated = await repo.GetExclusionsAsync("default");
         Assert.Contains("added-after-reload/**", updated.Exclusions);
+    }
+
+    [Fact]
+    public async Task Core_knowledge_files_are_listed_with_their_size_added_removed_and_saved_for_the_workspace()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wb-knowledge-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "docs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "AGENTS.md"), "Use tabs.");
+            File.WriteAllText(Path.Combine(root, "docs", "style.md"), "Short names.");
+            var repo = new FakeExclusionRepo();
+            await repo.SaveExclusionsAsync(new WorkspaceExclusionRecord { Id = "ws", WorkspaceRoot = root, CoreKnowledgeFiles = { "docs/old.md" } });
+            var vm = new WorkspaceSettingsSectionViewModel(repo);
+            await vm.InitializeAsync();
+            vm.SelectedWorkspace = vm.KnownWorkspaces.Single(w => w.Key == "ws");
+            await vm.KnowledgeRefresh;
+
+            Assert.Equal(new[] { "AGENTS.md", "docs/old.md" }, vm.KnowledgeFiles.Select(f => f.Path));
+            Assert.Equal((false, false), (vm.KnowledgeFiles[0].CanRemove, vm.KnowledgeFiles[0].IsProblem));
+            Assert.EndsWith("tokens · automatic", vm.KnowledgeFiles[0].Detail);
+            Assert.Equal("Not sent: not found", vm.KnowledgeFiles[1].Detail);
+
+            vm.NewKnowledgeFileText = Path.Combine(root, "docs", "style.md"); // as the file picker gives it
+            vm.AddKnowledgeFile();
+            vm.NewKnowledgeFileText = "agents.md"; // sent already
+            vm.AddKnowledgeFile();
+            await vm.KnowledgeRefresh;
+            vm.KnowledgeFiles.Single(f => f.Path == "docs/old.md").RemoveCommand!.Execute(null);
+            await vm.KnowledgeRefresh;
+
+            Assert.Equal(new[] { "AGENTS.md", "docs/style.md" }, vm.KnowledgeFiles.Select(f => f.Path));
+            Assert.StartsWith("Total: about ", vm.KnowledgeTotalText);
+            Assert.Equal(new[] { "docs/old.md" }, (await repo.GetExclusionsAsync("ws")).CoreKnowledgeFiles); // not before Save
+            await vm.SaveSecretsOrSideEffectsAsync();
+            Assert.Equal(new[] { "docs/style.md" }, (await repo.GetExclusionsAsync("ws")).CoreKnowledgeFiles);
+
+            // An answer given in an editor leaves the list as it is, and the host reads it from there.
+            var store = new WonderBuild.Presentation.Services.WorkspaceChoiceStore(repo);
+            var key = WonderBuild.Core.Ipc.WorkspaceInfoPayload.ComputeWorkspaceKey(root)!;
+            await repo.SaveExclusionsAsync((await repo.GetExclusionsAsync("ws")) with { Id = key });
+            await store.SaveAsync(root, new WonderBuild.Hands.Host.Workspace.WorkspaceChoices(HarnessNoticeDismissed: true), CancellationToken.None);
+            Assert.Equal(new[] { "docs/style.md" }, (await store.LoadAsync(root, CancellationToken.None)).CoreKnowledgeFiles);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

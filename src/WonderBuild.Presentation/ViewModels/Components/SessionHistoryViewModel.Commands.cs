@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using Microsoft.Extensions.Logging;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
@@ -18,14 +17,14 @@ public sealed partial class SessionHistoryViewModel
 
         if (tab.IsRunning || !_historyBridge.Gate.CanSwitchTask)
         {
-            _logSink?.AppendLog($"[Session] Cannot delete task while active or locked ({_historyBridge.Gate.LockReason ?? "Running"}).");
+            LogSession($"[Session] Cannot delete task while active or locked ({_historyBridge.Gate.LockReason ?? "Running"}).");
             return;
         }
 
         var planId = tab.PlanId;
         if (planId is { } plan && await _planTabs.DeleteBlockedReasonAsync(plan, tab.IsPlanHead ? null : tab.Id) is { } blocked)
         {
-            _logSink?.AppendLog($"[Session] {blocked}");
+            LogSession($"[Session] {blocked}");
             return;
         }
 
@@ -68,16 +67,16 @@ public sealed partial class SessionHistoryViewModel
             });
             if (refused != null)
             {
-                _logSink?.AppendLog($"[Session] {refused}");
+                LogSession($"[Session] {refused}");
                 return;
             }
 
             if (isPlanHead) await RefreshTaskTabsAsync(); // the plan's task tabs lost their PlanId: no band, no link
-            _logSink?.AppendLog($"[Session] Deleted task #{seq:D2} (\"{title}\")");
+            LogSession($"[Session] Deleted task #{seq:D2} (\"{title}\")");
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to delete task {TaskId}.", tab.Id);
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to delete task {TaskId}.", tab.Id);
             _logSink?.AppendLog($"[Session Error] Failed to delete task: {ex.Message}");
         }
     }
@@ -90,7 +89,7 @@ public sealed partial class SessionHistoryViewModel
 
         if (!_historyBridge.Gate.CanSwitchTask || TaskTabs.Any(t => t.IsRunning))
         {
-            _logSink?.AppendLog($"[Session] Cannot delete tasks while active or locked ({_historyBridge.Gate.LockReason ?? "Running"}).");
+            LogSession($"[Session] Cannot delete tasks while active or locked ({_historyBridge.Gate.LockReason ?? "Running"}).");
             return;
         }
 
@@ -120,7 +119,7 @@ public sealed partial class SessionHistoryViewModel
             });
             if (refused != null)
             {
-                _logSink?.AppendLog($"[Session] Cannot delete all tasks: {refused}");
+                LogSession($"[Session] Cannot delete all tasks: {refused}");
                 return;
             }
 
@@ -132,11 +131,11 @@ public sealed partial class SessionHistoryViewModel
                 RaiseCommandStates();
             });
             await RefreshCommitMarkersAsync(sessionId);
-            _logSink?.AppendLog($"[Session] Deleted all {count} task(s) in session '{session.Title}'");
+            LogSession($"[Session] Deleted all {count} task(s) in session '{session.Title}'");
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to delete all tasks in session {SessionId}.", session.Id);
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to delete all tasks in session {SessionId}.", session.Id);
             _logSink?.AppendLog($"[Session Error] Failed to delete all tasks: {ex.Message}");
         }
     }    
@@ -148,7 +147,7 @@ public sealed partial class SessionHistoryViewModel
         string? wsKey = _peripheralSync.WorkspaceKey;
         string? wsRoot = _peripheralSync.WorkspaceRootPath;
         var session = await _historyBridge.CreateSessionAsync(null, wsKey, wsRoot);
-        _logSink?.AppendLog($"[Session] Created new session '{session.Title}'");
+        LogSession($"[Session] Created new session '{session.Title}'");
 
         await RefreshSessionListAsync();
         await RefreshTaskTabsAsync();
@@ -193,11 +192,11 @@ public sealed partial class SessionHistoryViewModel
         });
         if (refused != null)
         {
-            _logSink?.AppendLog($"[Session] Cannot delete session '{title}': {refused}");
+            LogSession($"[Session] Cannot delete session '{title}': {refused}");
             return;
         }
 
-        _logSink?.AppendLog($"[Session] Deleted session '{title}'");
+        LogSession($"[Session] Deleted session '{title}'");
 
         await RefreshSessionListAsync();
         await RefreshTaskTabsAsync();
@@ -262,11 +261,11 @@ public sealed partial class SessionHistoryViewModel
             var updated = await _historyBridge.RenameSessionAsync(session.Id, trimmed);
             IsRenamingSession = false;
             await RefreshSessionListAsync();
-            _logSink?.AppendLog($"[Session] Renamed session to '{updated.Title}'");
+            LogSession($"[Session] Renamed session to '{updated.Title}'");
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to rename session.");
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to rename session.");
             _logSink?.AppendLog($"[Session Error] Failed to rename session: {ex.Message}");
         }
     }
@@ -339,7 +338,7 @@ public sealed partial class SessionHistoryViewModel
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SessionHistoryViewModel] Failed to return to latest task.");
+            Serilog.Log.Warning(ex, "[SessionHistoryViewModel] Failed to return to latest task.");
             _logSink?.AppendLog($"[Session Error] Failed to return to latest task: {ex.Message}");
         }
     }

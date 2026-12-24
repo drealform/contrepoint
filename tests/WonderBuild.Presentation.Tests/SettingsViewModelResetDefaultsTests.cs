@@ -57,6 +57,40 @@ public sealed class SettingsViewModelResetDefaultsTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_stays_open_and_names_every_part_that_was_not_saved()
+    {
+        var failing = new FailingSections();
+        var vm = new SettingsViewModel(new LlmServiceFactory(Manager), new ISettingsSectionViewModel[] { failing.Workspace, failing.Key, _pipeline, _prompts, _profiles }, Manager);
+        int closed = 0;
+        vm.RequestClose += _ => closed++;
+
+        await ((AsyncRelayCommand)vm.SaveCommand).ExecuteAsync();
+        Assert.Equal(0, closed);
+        Assert.Contains("the scopes were not", vm.SaveError);
+        Assert.Contains("no keyring", vm.SaveError);
+
+        failing.Workspace.Error = failing.Key.Error = null;
+        await ((AsyncRelayCommand)vm.SaveCommand).ExecuteAsync();
+        Assert.Equal(1, closed);
+        Assert.False(vm.HasSaveError);
+    }
+
+    private sealed class FailingSections
+    {
+        public Section Workspace { get; } = new() { Error = new SettingsSaveException("the scopes were not: disk full", new IOException()) };
+        public Section Key { get; } = new() { Error = new WonderBuild.Core.Configuration.Secrets.SecretStoreException("no keyring") };
+
+        public sealed class Section : AutoSettingsSectionViewModel
+        {
+            public Exception? Error { get; set; }
+            public override string SectionTitle => "Failing";
+            public override void LoadFrom(UserSettings settings) { }
+            public override void SaveTo(UserSettings settings) { }
+            public override Task SaveSecretsOrSideEffectsAsync() => Error == null ? Task.CompletedTask : Task.FromException(Error);
+        }
+    }
+
+    [Fact]
     public async Task Declined_changes_nothing_and_asks_once_with_the_title()
     {
         _dialogs.ConfirmAnswer = false;

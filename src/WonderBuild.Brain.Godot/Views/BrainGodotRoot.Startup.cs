@@ -115,6 +115,7 @@ public partial class BrainGodotRoot
         // The bound app (and the frame) are drawn under the splash once before it fades, so neither shows half done.
         await WaitForDrawnFrameAsync(cancellationToken);
         DismissStartupSplash(fade: VisualEffects.IsEnabled(UserSettingsManager.Instance.Current));
+        AttachAutomationAgent(options);
 
         if (options.IsSelfTest) await RunSelfTestAsync(options.SelfTestSkipsKeyStore, cancellationToken);
     }

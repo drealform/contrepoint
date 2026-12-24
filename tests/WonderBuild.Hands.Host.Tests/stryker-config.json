@@ -3,7 +3,7 @@
     "project": "WonderBuild.Hands.Host.csproj",
     "test-projects": [ "WonderBuild.Hands.Host.Tests.csproj" ],
     "mutate": [ "**/Core/**/*.cs" ],
-    "test-case-filter": "FullyQualifiedName~WonderBuild.Hands.Host.Tests.Core&Category!=Git&FullyQualifiedName!~OnASample",
+    "test-case-filter": "FullyQualifiedName~WonderBuild.Hands.Host.Tests.Core&Category!=Git",
     "coverage-analysis": "perTest",
     "mutation-level": "Standard",
     "concurrency": 11,

@@ -48,6 +48,11 @@ public sealed class UserSettingsManager : IUserSettingsSource
     }
     public string AppFolder => _appFolder;
 
+    /// <summary>The history file: the configured one, or history.db in <see cref="AppFolder"/>.</summary>
+    public string HistoryDatabaseFile => !string.IsNullOrWhiteSpace(Current.HistoryDatabasePath)
+        ? Current.HistoryDatabasePath
+        : Path.Combine(AppFolder, "history.db");
+
     /// <param name="customRoot">The profile root; null for the user's default profile.</param>
     /// <param name="secretStore">Where API keys are kept; by default the platform's store (<see cref="SecretStores"/>).</param>
     public UserSettingsManager(string? customRoot = null, ISecretStore? secretStore = null)
@@ -244,7 +249,7 @@ public sealed class UserSettingsManager : IUserSettingsSource
     private static StringComparer SecretAccountComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    public void SetProfileApiKey(string profileName, string value)
+    public void SetProfileApiKey(string profileName, string value) => NamingItsVariable(profileName, () =>
     {
         string account = ProfileApiKeyNames.Keyring(profileName);
         if (!string.IsNullOrWhiteSpace(value)) SetSecret(account, value);
@@ -255,6 +260,23 @@ public sealed class UserSettingsManager : IUserSettingsSource
         }
 
         if (string.IsNullOrWhiteSpace(value)) _secrets.Delete(account);
+        return true;
+    });
+
+    /// <summary>
+    /// A store's error names the entry it was given, which for a profile is a hash nothing reads from the environment:
+    /// the user is told the profile's own variable instead (<see cref="FindProfileKeyEnvironmentVariable"/> reads it).
+    /// </summary>
+    private static T NamingItsVariable<T>(string profileName, Func<T> useStore)
+    {
+        try
+        {
+            return useStore();
+        }
+        catch (SecretStoreException ex) when (ex.Message.Contains(ProfileApiKeyNames.Keyring(profileName), StringComparison.Ordinal))
+        {
+            throw new SecretStoreException(ex.Message.Replace(ProfileApiKeyNames.Keyring(profileName), ProfileApiKeyNames.Stored(profileName)), ex);
+        }
     }
 
     public void DiscardResolvedProfileKeyAliases(IEnumerable<string> previousProfiles, IEnumerable<string> nextProfiles)
@@ -285,10 +307,7 @@ public sealed class UserSettingsManager : IUserSettingsSource
             throw new SecretStoreException($"Multiple profiles are named '{profileName}'. Give each profile a distinct name in Settings.");
 
         string name = ProfileApiKeyNames.Keyring(profileName);
-        string? stored = _secrets.Get(name);
-        if (stored != null) return stored;
-
-        return ReadHistoricalProfileKey(profileName, name, names);
+        return NamingItsVariable(profileName, () => _secrets.Get(name) ?? ReadHistoricalProfileKey(profileName, name, names));
     }
 
     private string? ReadHistoricalProfileKey(string profileName, string account, string[] profileNames)

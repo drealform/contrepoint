@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using Microsoft.Extensions.Logging;
 using WonderBuild.Core.Attributes;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Core.History;
@@ -134,7 +133,7 @@ public sealed partial class SessionHistoryViewModel
             {
                 // Followed once the gate reopens (OnGateStateChanged), so the next task is never recorded in the old workspace's session.
                 _workspaceFollowPending = true;
-                _logSink?.AppendLog($"[Session] Workspace changed while busy ({_historyBridge.Gate.LockReason ?? "Running"}); the session follows when the run ends.");
+                LogSession($"[Session] Workspace changed while busy ({_historyBridge.Gate.LockReason ?? "Running"}); the session follows when the run ends.");
             }
             else
             {
@@ -149,7 +148,12 @@ public sealed partial class SessionHistoryViewModel
                 if (switched)
                 {
                     await RefreshTaskTabsAsync();
-                    _logSink?.AppendLog($"[Session] Workspace changed; active session is now '{_historyBridge.Service.ActiveSession?.Title}'");
+                    LogSession($"[Session] Workspace changed; active session is now '{_historyBridge.Service.ActiveSession?.Title}'");
+                }
+                else
+                {
+                    // SwitchToWorkspaceAsync is false only when the active session already belongs to the workspace.
+                    LogSession($"[Session] Workspace changed; no switch, the active session '{_historyBridge.Service.ActiveSession?.Title}' already belongs to it.");
                 }
             }
         }
@@ -172,13 +176,47 @@ public sealed partial class SessionHistoryViewModel
         foreach (var tab in TaskTabs) tab.RefreshDecorators();
     }    
 
+    public const string SaveFailedTitle = "History is not being saved";
+
+    public static string SaveFailedMessage(string reason) =>
+        "You can go on working, but tasks from now on may be missing after you close Contrepoint.\n\n" +
+        "Check that the disk is not full and that no other program is using the file, then restart Contrepoint.\n\n" +
+        $"Reason: {reason}";
+
+    public const string UnreadableTitle = "History could not be opened";
+    public const string OpenBackupsChoice = "Open backups";
+
+    public static string UnreadableMessage(string? reason) =>
+        "The history file may be damaged. Contrepoint works, but nothing from this run is kept.\n\n" +
+        "To go back to a backup: close Contrepoint, move history.db and history-log.db away, and rename the newest " +
+        "history-backup file to history.db.\n\n" +
+        $"Reason: {reason}";
+
+    private void OnSaveFailed(Exception error) => ShowHistoryError(SaveFailedTitle, SaveFailedMessage(error.GetBaseException().Message));
+
+    /// <summary>
+    /// Tells the user about the history file, with a button that opens the backups when there are any. Shown from another
+    /// thread: a failed save is raised under the history's lock, which must not wait for the dialog.
+    /// </summary>
+    private void ShowHistoryError(string title, string message)
+    {
+        if (_confirmationService is not { } dialogs) return;
+        SafeFireAndForget(Task.Run(async () =>
+        {
+            bool canOpen = _shell != null && _backups?.Find().Count > 0;
+            string[] choices = canOpen ? [OpenBackupsChoice, HostAttachPolicy.OkChoice] : [HostAttachPolicy.OkChoice];
+            int choice = await dialogs.ChooseAsync(title, message, choices);
+            if (canOpen && choice == 0) _shell!.OpenFolder(_backups!.Folder);
+        }));
+    }
+
     private void SafeFireAndForget(Task task)
     {
         task.ContinueWith(t =>
         {
             if (t.IsFaulted && t.Exception != null)
             {
-                _logger?.LogError(t.Exception, "[SessionHistoryViewModel] Unobserved background operation failed.");
+                Serilog.Log.Error(t.Exception, "[SessionHistoryViewModel] Unobserved background operation failed.");
                 _logSink?.AppendLog($"[Session Error] Background operation failed: {t.Exception.GetBaseException().Message}");
             }
         }, TaskContinuationOptions.OnlyOnFaulted);

@@ -93,8 +93,8 @@ public partial class DagEdgeRendererNode
         {
             foreach (var seg in _segments)
             {
-                // An implied need stays bound and shows on hover; it has no reveal of its own.
-                if (seg.Edge is { IsImpliedNeed: true } || EdgeKey(seg) is not { } key) continue;
+                // An implied or folded need stays bound and shows on hover; it has no reveal of its own.
+                if (seg.Edge is { IsHoverOnlyNeed: true } || EdgeKey(seg) is not { } key) continue;
                 if (!_boundKeys.Contains(key)) _revealStarts[key] = now;
             }
 

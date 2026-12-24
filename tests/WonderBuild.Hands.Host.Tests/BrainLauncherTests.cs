@@ -129,19 +129,19 @@ public sealed class BrainLauncherTests : IDisposable
     }
 
     [Fact]
-    public async Task Knowledge_files_from_the_editors_settings_are_read_too()
+    public void The_terminal_is_the_one_beside_the_users_app_then_the_repositorys_then_the_downloaded_one()
     {
-        _editor.Write("CONTREPOINT.md", "rules");
-        _editor.Write("docs/style.md", "style");
-        using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true))
-        {
-            KnowledgeFiles = () => new[] { "docs/style.md" },
-        };
-        var router = hands.CreateRouter();
+        var settings = new BrainSettings("terminal");
+        var launcher = new BrainLauncher(() => settings, null, _editor.Root, _ => { }, _ => null, host => host == "terminal" ? "downloaded.exe" : null);
+        Assert.Equal("terminal", launcher.Host);
+        Assert.Equal("downloaded.exe", launcher.Resolve()?.Executable);
 
-        string reply = (await router.AnswerAsync("""{"jsonrpc":"2.0","id":"1","method":"workspace/getKnowledge"}""", CancellationToken.None))!;
-        var files = JsonDocument.Parse(reply).RootElement.GetProperty("result").GetProperty("files").EnumerateArray().Select(f => f.GetProperty("relativePath").GetString());
-        Assert.Equal(new[] { "CONTREPOINT.md", "docs/style.md" }, files);
+        string built = _editor.Write("src/WonderBuild.Brain.Terminal/bin/Debug/Contrepoint.Terminal.exe", "");
+        Assert.Equal(built, launcher.Resolve()?.Executable);
+
+        string beside = _editor.Write("own/Contrepoint.Terminal.exe", "");
+        settings = new BrainSettings("terminal", BrainExecutablePath: _editor.PathOf("own/Contrepoint.Wpf.exe"));
+        Assert.Equal(beside, launcher.Resolve()?.Executable);
     }
 
     [Fact]
