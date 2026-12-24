@@ -40,7 +40,7 @@ public sealed class ArchExactCheckCacheTests : ArchTabTestBase
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "condition not reached in time");

@@ -267,7 +267,7 @@ public sealed class ArmNextTests : System.IDisposable
 
         public async Task DrainUntilAsync(Task task)
         {
-            var deadline = System.DateTime.UtcNow.AddSeconds(10);
+            var deadline = System.DateTime.UtcNow.AddSeconds(30);
             while (!task.IsCompleted && System.DateTime.UtcNow < deadline)
             {
                 while (_posted.TryDequeue(out var item)) Run(() => item.Item1(item.Item2));

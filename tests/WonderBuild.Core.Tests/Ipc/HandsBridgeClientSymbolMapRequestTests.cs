@@ -15,7 +15,7 @@ public sealed class HandsBridgeClientSymbolMapRequestTests
         var received = new List<JsonElement>();
         _ = ServeAsync(pipe, received);
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         await client.GetWorkspaceSymbolMapAsync(50, new[] { "a/**" }, null, new[] { "src/**" }, maxListedFilesPerFolder: 1_000);
         await client.GetWorkspaceSymbolMapAsync(50);

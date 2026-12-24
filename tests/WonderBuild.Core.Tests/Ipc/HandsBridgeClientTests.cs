@@ -31,7 +31,7 @@ public sealed class HandsBridgeClientTests
         string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, method => method is "host/getInfo" or "workspace/getActiveFile" ? MethodNotFound(method) : null);
         await using var client = new HandsBridgeClient(pipe) { EditCommandTimeoutMs = 150 };
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var result = await client.ApplyMutationAsync(new LocateMutationPayload("m1", @"C:\Work\A.cs", MutationAction.ReplaceBlock));
 
@@ -49,7 +49,7 @@ public sealed class HandsBridgeClientTests
             ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Reason + "\"}}"
             : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var result = await client.LocateMutationWithTextAsync(new LocateMutationPayload("m1", @"C:\Work\A.cs", MutationAction.ReplaceBlock));
 
@@ -107,7 +107,7 @@ public sealed class HandsBridgeClientErrorAnswerTests
             ? id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"" + Refusal + "\"}}"
             : HandsBridgeClientTests.MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var warnings = new WarningCollector();
         var previousLogger = Serilog.Log.Logger;

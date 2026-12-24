@@ -348,7 +348,7 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         Assert.Contains("should not depend on", rule.Text);
         Assert.Equal("Remove rule", Assert.Single(rule.Actions).Label);
         rule.Actions[0].Command.Execute(null);
-        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.DoesNotContain(vm.Issues, i => i.Kind == ArchIssueKind.ForbiddenRule);
 
         // The old banner properties keep working.
@@ -612,17 +612,17 @@ public sealed partial class ArchTabShellTests : ArchTabTestBase
         var map = CreateSampleSymbolMap();
 
         var first = vm.RefreshWithSymbolMapAsync(map);
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var second = vm.RefreshWithSymbolMapAsync(map); // cancels the first
-        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsBusy);
 
         firstGate.SetResult();
-        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsBusy); // the newer refresh still runs
 
         secondGate.SetResult();
-        await second.WaitAsync(TimeSpan.FromSeconds(10));
+        await second.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.IsBusy);
         Assert.NotNull(vm.CurrentArchitecture);
     }

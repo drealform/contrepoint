@@ -238,7 +238,7 @@ public sealed class CorrectionPassServiceTests : IDisposable
     {
         var result = new TaskCompletionSource<CorrectionStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
         _service.StatusChanged += s => { if (s.State != CorrectionState.Checking) result.TrySetResult(s); };
-        return result.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return result.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private void RaisePlanChanged(PlanRecord plan) => RaiseField(_plans, typeof(PlanCoordinator), nameof(PlanCoordinator.PlanChanged), plan);

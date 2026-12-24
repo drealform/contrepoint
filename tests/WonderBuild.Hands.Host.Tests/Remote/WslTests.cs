@@ -97,6 +97,15 @@ public sealed class WslTests : IDisposable
     }
 
     [Fact]
+    public void A_file_another_program_still_holds_open_is_read()
+    {
+        string file = Write("held.json", """{ "port": 5000, "token": "0123456789abcdef0123456789abcdef", "distro": "Ubuntu" }""");
+        using var held = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.Equal(5000, WslEditorEndpoint.TryRead(file)?.Port);
+    }
+
+    [Fact]
     public async Task The_watcher_sees_a_file_written_then_renamed_and_reports_it_once()
     {
         var found = new List<WslEditorEndpoint>();
@@ -151,13 +160,13 @@ public sealed class WslTests : IDisposable
         probe.Stop();
         var endpoint = new WslEditorEndpoint("x.json", port, new string('a', 32), "Ubuntu", 1, 1);
 
-        var connecting = endpoint.ConnectAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        var connecting = endpoint.ConnectAsync(TimeSpan.FromMinutes(1), CancellationToken.None);
         await Task.Delay(600);
         var listener = new TcpListener(IPAddress.Loopback, port);
         listener.Start();
         try
         {
-            using var accepted = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            using var accepted = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(30));
             await using var stream = await connecting;
             Assert.NotNull(stream);
         }
@@ -179,7 +188,7 @@ public sealed class WslTests : IDisposable
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException();

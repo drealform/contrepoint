@@ -155,7 +155,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         string key = ArchForbiddenEdges.Key(source.NodeId, target.NodeId);
         vm.UnforbidEdge(key);
-        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(ArchForbiddenEdges.IsForbidden(vm.CurrentArchitecture, source.NodeId, target.NodeId));
         // Lifting a rule draws the pair again when the code has it, and that is not a new dependency.
         Assert.DoesNotContain(vm.Issues, i => i.Kind == ArchIssueKind.NewDependency);
@@ -191,7 +191,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
         await vm.RefreshWithSymbolMapAsync(changed);
         Assert.Single(vm.Issues, i => i.Kind == ArchIssueKind.NewDependency).Actions.Single(a => a.Label == "Avoid").Command.Execute(null);
-        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(ArchForbiddenEdges.IsForbidden(vm.CurrentArchitecture, coreId, orchId));
         Assert.DoesNotContain(vm.Issues, i => i.Kind == ArchIssueKind.NewDependency);
     }
@@ -211,7 +211,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         var gate = git.BlockHeadLookup();
         var refresh = Task.Run(() => vm.RefreshWithSymbolMapAsync(map));
-        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The user drags a card and edits its note while the refresh is parked on git.
         dispatcher.Invoke(() =>
@@ -222,7 +222,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         long versionBeforeRefreshCommit = vm.ArchitectureVersion;
 
         gate.SetResult();
-        await refresh.WaitAsync(TimeSpan.FromSeconds(10));
+        await refresh.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(vm.ArchitectureVersion > versionBeforeRefreshCommit);
         var arch = vm.CurrentArchitecture!;
@@ -231,7 +231,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         Assert.Equal(654.0, core.SavedY);
         Assert.Equal("Edited mid-refresh", core.InvariantNote);
 
-        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(30));
         var saved = harness.Repo.LastSaved!;
         Assert.Same(arch, saved);
         Assert.Equal(321.0, saved.Subsystems.Single(s => s.Id == coreId).SavedX);
@@ -267,15 +267,15 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
             .ToList();
 
         queue.Enqueue(records[0]);
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         for (int i = 1; i <= 20; i++) queue.Enqueue(records[i]);
         firstGate.SetResult();
 
-        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         for (int i = 21; i < records.Count; i++) queue.Enqueue(records[i]);
         secondGate.SetResult();
 
-        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, repo.MaxConcurrentSaves);
         Assert.Same(records[^1], repo.LastSaved);
@@ -296,15 +296,15 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         var record = WorkspaceArchitectureRecord.Empty("ws-test");
 
         queue.Enqueue(record);
-        var error = await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+        var error = await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Contains("disk full", error.Message);
         Assert.Null(repo.LastSaved);
 
         fail = false;
-        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Same(record, repo.LastSaved);
-        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)); // nothing left: no error, no save
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30)); // nothing left: no error, no save
         Assert.Single(repo.SavedHistory);
     }
 
@@ -325,7 +325,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         var record = WorkspaceArchitectureRecord.Empty("ws-test");
 
         queue.Enqueue(record);
-        await firstTry.Task.WaitAsync(TimeSpan.FromSeconds(10)); // the save is running (and failing) when the app closes
+        await firstTry.Task.WaitAsync(TimeSpan.FromSeconds(30)); // the save is running (and failing) when the app closes
         queue.Dispose();
 
         Assert.Same(record, repo.LastSaved);
@@ -355,11 +355,11 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         queue.Enqueue(failing);
         queue.Enqueue(other);
-        await otherEntered.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 'failing' already failed in this pass
+        await otherEntered.Task.WaitAsync(TimeSpan.FromSeconds(30)); // 'failing' already failed in this pass
         fail = false;
         var flush = queue.FlushAsync();
         otherGate.SetResult();
-        await flush.WaitAsync(TimeSpan.FromSeconds(10));
+        await flush.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Contains(repo.SavedHistory, r => ReferenceEquals(r, failing));
         Assert.Contains(repo.SavedHistory, r => ReferenceEquals(r, other));
@@ -378,12 +378,12 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         queue.Enqueue(failing);
         queue.Enqueue(other);
-        await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAsync<IOException>(() => queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Same(other, Assert.Single(repo.SavedHistory));
 
         var newer = failing with { UpdatedAtUtc = DateTime.UnixEpoch.AddSeconds(9) };
         queue.Enqueue(newer);
-        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Same(newer, repo.LastSaved);
     }
 
@@ -400,7 +400,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         queue.Enqueue(previous);
         queue.Enqueue(next);
         queue.Enqueue(nextEdited);
-        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await queue.FlushAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         var saved = repo.SavedHistory;
         Assert.Equal(2, saved.Count);
@@ -430,15 +430,15 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         var vm = harness.ViewModel;
 
         await vm.RefreshWithSymbolMapAsync(CreateSampleSymbolMap());
-        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(30));
         var coreId = vm.ArchitectureGraph!.Vertices.OfType<ArchSubsystemVertex>().Single(v => v.Title.Contains("Core")).NodeId;
 
         gateNextSave = true;
         vm.SaveNodePosition(coreId, 0, 0);
-        await editEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await editEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         for (int i = 1; i < 6; i++) vm.SaveNodePosition(coreId, i * 10, i * 20);
         editGate.SetResult();
-        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         for (int i = 6; i < 12; i++) vm.SaveNodePosition(coreId, i * 10, i * 20);
 
@@ -477,7 +477,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         Assert.True(harness.Bridge.SyncThreadIds.Count >= 3);
         Assert.All(harness.Bridge.SyncThreadIds, id => Assert.Equal(dispatcher.ThreadId, id));
 
-        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.FlushPendingSavesAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(ArchNodeScopeMode.StrictNode, harness.Repo.LastSaved!.NodeScopeMode);
     }
 
@@ -519,16 +519,16 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         harness.Peripheral.SymbolMapSource = _ => Task.FromException<WorkspaceSymbolMapPayload?>(new InvalidOperationException("outline pipe broke"));
         using var vm = harness.ViewModel;
 
-        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Contains("outline pipe broke", vm.StatusMessage);
         Assert.False(vm.IsBusy);
 
         vm.StatusMessage = string.Empty;
-        await vm.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Contains("outline pipe broke", vm.StatusMessage);
 
         vm.StatusMessage = string.Empty;
-        await vm.RefreshCommandAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.RefreshCommandAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Contains("outline pipe broke", vm.StatusMessage);
         Assert.Equal(3, harness.Peripheral.SymbolMapCalls);
     }
@@ -541,11 +541,11 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(CreateSampleSymbolMap());
         using var vm = harness.ViewModel;
-        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("ws-test", vm.CurrentArchitecture!.WorkspaceKey);
 
         harness.Bridge.WorkspaceKey = "ws-other";
-        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal("ws-other", vm.CurrentArchitecture!.WorkspaceKey);
         Assert.Equal(2, harness.Peripheral.SymbolMapCalls);
@@ -558,7 +558,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         harness.Peripheral.IsConnected = true;
         harness.Peripheral.SymbolMapSource = _ => Task.FromResult<WorkspaceSymbolMapPayload?>(CreateSampleSymbolMap());
         using var vm = harness.ViewModel;
-        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         harness.Bridge.RaiseWorkspaceChanged(); // the same workspace: nothing to do
         Assert.Equal(1, harness.Peripheral.SymbolMapCalls);
@@ -582,11 +582,11 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
 
         // The first load has read ws-test's key and files when it asks for the commit.
         var first = vm.EnsureLoadedAsync();
-        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await git.HeadLookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         harness.Bridge.WorkspaceKey = "ws-other";
         harness.Bridge.RaiseWorkspaceChanged();
         headGate.SetResult();
-        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
 
         await WaitForWorkspaceAsync(vm, "ws-other");
         Assert.Equal("ws-other", vm.CurrentArchitecture?.WorkspaceKey);
@@ -611,13 +611,13 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         var first = vm.EnsureLoadedAsync();
         var second = vm.EnsureLoadedAsync();
         firstFetch.SetResult(CreateSampleSymbolMap());
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, harness.Peripheral.SymbolMapCalls);
         Assert.NotNull(vm.CurrentArchitecture);
 
         // Once loaded, opening the tab again does not fetch.
-        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.EnsureLoadedAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(1, harness.Peripheral.SymbolMapCalls);
 
         // Three refresh requests while one runs: the running one plus a single coalesced follow-up.
@@ -625,7 +625,7 @@ public sealed partial class ArchTabViewModelTests : ArchTabTestBase
         var r2 = vm.RefreshAsync();
         var r3 = vm.RefreshAsync();
         secondFetch.SetResult(CreateSampleSymbolMap());
-        await Task.WhenAll(r1, r2, r3).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(r1, r2, r3).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(3, harness.Peripheral.SymbolMapCalls);
     }

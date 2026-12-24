@@ -24,7 +24,7 @@ public sealed class HandsBridgeClientHostInfoTests
         string? status = null;
         client.ConnectionStatusChanged += (text, _) => status = text;
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Equal("cursor", client.HostInfo.HostKind);
         Assert.Equal(4242, client.HostInfo.Pid);
@@ -45,7 +45,7 @@ public sealed class HandsBridgeClientHostInfoTests
         _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(info) : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Equal("cursor", client.HostInfo.HostKind);
         Assert.Null(client.HostInfo.Keys);
@@ -59,7 +59,7 @@ public sealed class HandsBridgeClientHostInfoTests
         _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result(info) : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Equal(new EditorKeys("p", ":w", "d"), client.HostInfo.Keys);
     }
@@ -73,7 +73,7 @@ public sealed class HandsBridgeClientHostInfoTests
             (method, @params) => { if (method == "host/getInfo") sent = @params.Clone(); });
         await using var client = new HandsBridgeClient(pipe);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.NotNull(sent);
         Assert.Equal(BuildInfo.GetVersion(), sent.Value.GetProperty("appVersion").GetString());
@@ -88,7 +88,7 @@ public sealed class HandsBridgeClientHostInfoTests
         _ = ServeAsync(pipe, MethodNotFound);
         await using var client = new HandsBridgeClient(pipe);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.True(client.IsConnected);
         Assert.Same(HandsProtocol.LegacyVsCodeHost, client.HostInfo);
@@ -102,7 +102,7 @@ public sealed class HandsBridgeClientHostInfoTests
         _ = ServeAsync(pipe, method => method == "host/getInfo" ? Result("""{"success":true}""") : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Same(HandsProtocol.LegacyVsCodeHost, client.HostInfo);
     }

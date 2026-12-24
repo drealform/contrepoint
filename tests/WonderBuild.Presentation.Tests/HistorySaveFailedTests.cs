@@ -27,7 +27,7 @@ public sealed class HistorySaveFailedTests
 
         for (int i = 0; i < 2; i++) await Assert.ThrowsAsync<IOException>(() => history.RenameSessionAsync(history.ActiveSession!.Id, $"name {i}"));
 
-        string message = await dialogs.First.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        string message = await dialogs.First.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Contains("The disk is full.", message);
         await Task.Delay(100); // a second dialog would come from another thread
         Assert.Equal(1, dialogs.Count);
@@ -54,9 +54,9 @@ public sealed class HistorySaveFailedTests
 
             await services.GetRequiredService<SessionHistoryViewModel>().InitializeAsync();
 
-            Assert.Contains("not a database", await dialogs.First.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Contains("not a database", await dialogs.First.Task.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal(hasBackup ? ["Open backups", "OK"] : ["OK"], dialogs.Choices);
-            if (hasBackup) Assert.Equal(folder, await shell.Opened.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            if (hasBackup) Assert.Equal(folder, await shell.Opened.Task.WaitAsync(TimeSpan.FromSeconds(30)));
         }
         finally
         {

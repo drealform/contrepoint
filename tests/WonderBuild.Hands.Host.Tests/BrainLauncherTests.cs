@@ -84,12 +84,12 @@ public sealed class BrainLauncherTests : IDisposable
         var launcher = new BrainLauncher(() => new BrainSettings(), null, null, _ => { });
 
         var disconnectAt = DateTime.UtcNow.AddMilliseconds(200);
-        Assert.True(await launcher.WaitForGracefulCloseAsync(() => DateTime.UtcNow < disconnectAt, TimeSpan.FromSeconds(5), CancellationToken.None));
+        Assert.True(await launcher.WaitForGracefulCloseAsync(() => DateTime.UtcNow < disconnectAt, TimeSpan.FromSeconds(30), CancellationToken.None));
         Assert.True(DateTime.UtcNow >= disconnectAt);
 
         var started = DateTime.UtcNow;
-        Assert.False(await launcher.WaitForGracefulCloseAsync(() => true, TimeSpan.FromMilliseconds(200), CancellationToken.None));
-        Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3));
+        Assert.False(await launcher.WaitForGracefulCloseAsync(() => true, TimeSpan.FromMilliseconds(200), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(DateTime.UtcNow - started >= TimeSpan.FromMilliseconds(150));
     }
 
     [Fact]

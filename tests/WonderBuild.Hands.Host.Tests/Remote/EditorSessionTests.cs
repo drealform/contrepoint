@@ -216,14 +216,14 @@ public sealed class EditorSessionTests : IAsyncDisposable
         remote.DocumentClosed += p => closed.TrySetResult(p);
 
         _editor.UserEdit(path, new TextRange(new TextPosition(0, 1), new TextPosition(0, 2)), "Z");
-        var change = await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var change = await changed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal((path, 2, "aZc"), (change.FilePath, change.VersionAfter, change.TextAfter()));
         Assert.Equal(new TextPosition(0, 1), change.Edits.Single().Range.Start);
 
         _editor.UserSave(path);
-        Assert.Equal("aZc", await saved.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("aZc", await saved.Task.WaitAsync(TimeSpan.FromSeconds(30)));
         _editor.UserClose(path);
-        Assert.Equal(path, await closed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(path, await closed.Task.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
 
         await using var brain = await HandsClient.ConnectAsync(session.HandsPipeName);
         string[] SymbolMaps() { lock (Log) return Log.Where(l => l.StartsWith("Symbol map:", StringComparison.Ordinal)).ToArray(); }
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (SymbolMaps().Length == 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
 
         Assert.Contains("1 outlines built", Assert.Single(SymbolMaps()));
@@ -334,8 +334,8 @@ public sealed class EditorSessionTests : IAsyncDisposable
         // The Hands pipe has no buffer: the notification arrives while the app reads, as the app always does.
         var detaching = brain.WaitForNotificationAsync("window/hostDetaching");
         await plugin.DisposeAsync();
-        await detaching.WaitAsync(TimeSpan.FromSeconds(5));
-        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await detaching.WaitAsync(TimeSpan.FromSeconds(30));
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -350,8 +350,8 @@ public sealed class EditorSessionTests : IAsyncDisposable
         // A crashed or killed editor, or a plugin older than editor/leaving.
         var seen = brain.ReadUntilClosedAsync();
         await plugin.DisposeAsync();
-        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.DoesNotContain("window/hostDetaching", await seen.WaitAsync(TimeSpan.FromSeconds(5)));
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.DoesNotContain("window/hostDetaching", await seen.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Null(session.LeavingReason);
     }
 
@@ -364,12 +364,12 @@ public sealed class EditorSessionTests : IAsyncDisposable
 
         var detaching = brain.WaitForNotificationAsync("window/hostDetaching");
         await session.CloseAsync();
-        await detaching.WaitAsync(TimeSpan.FromSeconds(5));
+        await detaching.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (!condition())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException("The condition did not come true in time.");
@@ -388,7 +388,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         var attach = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.AttachRequested += _ => attach.TrySetResult();
         plugin.Notify(EditorProtocol.Attach, new System.Text.Json.Nodes.JsonObject { ["reason"] = "command" });
-        await attach.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await attach.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Theory]
@@ -469,7 +469,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
 
     private static async Task<string[]> NextWatchAsync(FakePlugin plugin)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
             if (plugin.WatchRequests.TryDequeue(out var paths)) return paths;
@@ -509,7 +509,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         public static async Task<HandsClient> ConnectAsync(string pipeName)
         {
             var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await pipe.ConnectAsync(5000);
+            await pipe.ConnectAsync(30_000);
             return new HandsClient(pipe);
         }
 

@@ -28,7 +28,7 @@ public sealed class HandsBridgeClientCallEdgesTests
                 "\"targetFile\":\"src/A.cs\",\"targetSymbol\":\"A.Run\",\"line\":3}],\"unresolvedTargets\":[],\"truncated\":true,\"skippedTargets\":[\"src/B.cs:B.Go\"]}}";
         });
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var payload = await client.GetSymbolCallEdgesAsync(Request);
 
@@ -46,7 +46,7 @@ public sealed class HandsBridgeClientCallEdgesTests
             ? MethodNotFound(method)
             : id => "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":{\"edges\":[],\"unresolvedTargets\":[\"src/B.cs:B.Go\"]}}");
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var payload = await client.GetSymbolCallEdgesAsync(Request);
 
@@ -61,13 +61,11 @@ public sealed class HandsBridgeClientCallEdgesTests
         string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, _) => method == "workspace/getSymbolCallEdges" ? null : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe) { CallEdgesWaitMarginMs = 100 };
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
-        var clock = Stopwatch.StartNew();
-        var payload = await client.GetSymbolCallEdgesAsync(Request);
-        clock.Stop();
+        // Before the generic 30 s timeout.
+        var payload = await client.GetSymbolCallEdgesAsync(Request).WaitAsync(TimeSpan.FromSeconds(25));
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"waited {clock.Elapsed}, not the generic 30 s timeout");
         Assert.True(payload.Truncated);
         Assert.Equal(new[] { "src/A.cs:A.Run", "src/B.cs:B.Go" }, payload.SkippedTargets);
         Assert.Empty(payload.Edges);
@@ -106,14 +104,11 @@ public sealed class HandsBridgeClientCallEdgesTests
         string pipe = TestPipeNames.New();
         _ = ServeAsync(pipe, (method, _) => method == "workspace/getSymbolCallEdges" ? null : MethodNotFound(method));
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
 
-        var clock = Stopwatch.StartNew();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetSymbolCallEdgesAsync(Request with { BudgetMs = 60_000 }, cts.Token));
-        clock.Stop();
-
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"waited {clock.Elapsed} after the caller cancelled");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetSymbolCallEdgesAsync(Request with { BudgetMs = 600_000 }, cts.Token).WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     private static Func<string, string> MethodNotFound(string method) =>

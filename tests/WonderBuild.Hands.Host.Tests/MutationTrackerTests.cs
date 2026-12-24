@@ -75,7 +75,7 @@ public sealed class MutationTrackerTests : IDisposable
         });
         _editor.UserEdit(path, Highlight, "return sum * 2;");
         _editor.UserSave(path);
-        await checkStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await checkStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         _tracker.Arm(Change("new", path), Highlight); // the user armed another change while the save was checked
         release.TrySetResult();
@@ -379,7 +379,7 @@ public sealed class MutationTrackerTests : IDisposable
         });
         _editor.UserEdit(path, Highlight, "return sum * 2;");
         _editor.UserSave(path);
-        await checkStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await checkStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Queued behind the check: an edit that takes the anchor away, whose check would wait for typing to pause.
         _editor.UserEdit(path, new TextRange(new TextPosition(0, 0), new TextPosition(3, 1)), "");

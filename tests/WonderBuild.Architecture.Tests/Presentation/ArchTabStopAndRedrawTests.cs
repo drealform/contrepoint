@@ -30,11 +30,11 @@ public sealed class ArchTabStopAndRedrawTests : ArchTabTestBase
         await vm.RefreshWithSymbolMapAsync(map);
 
         var mapping = vm.MapLevel1Async(coreId);
-        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsModelBusy);
 
         vm.StopModelCallCommand.Execute(null);
-        await mapping.WaitAsync(TimeSpan.FromSeconds(10));
+        await mapping.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(vm.IsModelBusy);
         Assert.Equal(new[] { "step:sub:src/core:run" }, vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Select(s => s.Id));
@@ -60,10 +60,10 @@ public sealed class ArchTabStopAndRedrawTests : ArchTabTestBase
         await vm.RefreshWithSymbolMapAsync(map);
 
         var mapping = vm.MapLevel1Async(coreId);
-        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         vm.StopModelCallCommand.Execute(null);
         release.SetResult();
-        await mapping.WaitAsync(TimeSpan.FromSeconds(10));
+        await mapping.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(vm.IsModelBusy);
         Assert.DoesNotContain("Stopped", vm.StatusMessage ?? string.Empty, StringComparison.Ordinal);
@@ -90,9 +90,9 @@ public sealed class ArchTabStopAndRedrawTests : ArchTabTestBase
         using var appClosing = new CancellationTokenSource();
 
         var mapping = vm.MapLevel1Async(coreId, appClosing.Token);
-        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         appClosing.Cancel();
-        await mapping.WaitAsync(TimeSpan.FromSeconds(10));
+        await mapping.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(vm.IsModelBusy);
         Assert.Equal(new[] { "step:sub:src/core:run" }, vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!.Steps.Select(s => s.Id));

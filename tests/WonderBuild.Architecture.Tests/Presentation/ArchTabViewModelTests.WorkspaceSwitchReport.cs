@@ -21,24 +21,24 @@ public sealed partial class ArchTabViewModelTests
         var edge = vm.ArchitectureGraph!.Edges.OfType<StagingEdge>().First(e => e.ArchEdgeId?.StartsWith("dep:", StringComparison.Ordinal) == true);
         Assert.True(ArchEdgeIds.TryParseDependency(edge.ArchEdgeId!, out string source, out string target));
         vm.ForbidEdge(source, target);
-        await first.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.Entered.WaitAsync(TimeSpan.FromSeconds(30));
         var oldPass = vm.PendingReevaluation;
 
         // The editor switches workspaces; the new workspace's own pass is still waiting too.
         var second = actions.HoldNext();
         harness.Bridge.WorkspaceKey = "ws-other";
         var switched = vm.RefreshWithSymbolMapAsync(CreateGroupedSymbolMap());
-        await second.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        await second.Entered.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("ws-other", vm.CurrentArchitecture!.WorkspaceKey);
 
         // The old pass ends first: its report is of the previous workspace's projects and must not be applied.
         var shown = vm.LastReport;
         first.Release();
-        await oldPass.WaitAsync(TimeSpan.FromSeconds(10));
+        await oldPass.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Same(shown, vm.LastReport);
 
         second.Release();
-        await switched.WaitAsync(TimeSpan.FromSeconds(10));
+        await switched.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("ws-other", vm.CurrentArchitecture!.WorkspaceKey);
         Assert.DoesNotContain(vm.LastReport.SubsystemResults.Keys, before.Contains);
         Assert.NotEmpty(vm.LastReport.SubsystemResults);

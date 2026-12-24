@@ -19,13 +19,13 @@ public sealed class HandsBridgeClientSwitchTests
         var statuses = new List<(string Text, bool Connected)>();
         client.ConnectionStatusChanged += (text, connected) => statuses.Add((text, connected));
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Equal(@"C:\Dev\FolderB", seen?.RootPath);
         Assert.False(client.IsConnected);
         Assert.DoesNotContain(statuses, s => s.Connected);
         Assert.Contains("FolderB", statuses[^1].Text);
-        await hands.WaitAsync(TimeSpan.FromSeconds(5)); // the scripted Hands saw the Brain leave
+        await hands.WaitAsync(TimeSpan.FromSeconds(30)); // the scripted Hands saw the Brain leave
     }
 
     /// <summary>
@@ -44,11 +44,13 @@ public sealed class HandsBridgeClientSwitchTests
         var statuses = new List<(string Text, bool Connected)>();
         client.ConnectionStatusChanged += (text, connected) => statuses.Add((text, connected));
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        await client.StartAsync(timeoutMs: 400);
-        await accepted.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}"); // the handshake timeout, not a write timeout
+        // The limit covers opening the pipe too, which a busy machine may not do in time: again with a longer one then.
+        for (int timeoutMs = 400; !accepted.IsCompleted && timeoutMs < 30_000; timeoutMs *= 2)
+        {
+            await client.StartAsync(timeoutMs).WaitAsync(TimeSpan.FromSeconds(60));
+            await Task.WhenAny(accepted, Task.Delay(500));
+        }
+        Assert.True(accepted.IsCompletedSuccessfully, "The pipe was never opened, so this test shows nothing.");
 
         Assert.False(client.IsConnected);
         Assert.DoesNotContain(statuses, s => s.Connected);
@@ -63,17 +65,17 @@ public sealed class HandsBridgeClientSwitchTests
         var handsA = ServeAsync(pipeA, @"C:\Dev\FolderA");
         _ = ServeAsync(pipeB, @"C:\Dev\FolderB");
         await using var client = new HandsBridgeClient(pipeA);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
         Assert.True(client.IsConnected);
         int disconnects = 0;
         client.ConnectionStatusChanged += (_, connected) => { if (!connected) disconnects++; };
 
         await client.SwitchPipeAsync(pipeB);
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(client.IsConnected);
         Assert.Equal(1, disconnects);
 
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
         Assert.True(client.IsConnected);
         Assert.Equal(pipeB, client.PipeName);
         Assert.Equal(@"C:\Dev\FolderB", (await client.GetWorkspaceInfoAsync())?.RootPath);

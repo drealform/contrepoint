@@ -267,7 +267,7 @@ public sealed class WorkspaceRulesTests : IDisposable
             _ => { },
             new LanguageIndexTiming(grace, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)));
         watch.Start();
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var incomplete = watch.Incomplete;
         watch.Dispose();
         lock (sent) lock (warnings) return new WatchRun(sent.ToList(), warnings.ToList(), incomplete);
@@ -328,13 +328,13 @@ public sealed class WorkspaceRulesTests : IDisposable
             _ => { }, (_, _) => Task.CompletedTask, _ => { },
             new LanguageIndexTiming(TimeSpan.Zero, TimeSpan.FromHours(1), TimeSpan.FromHours(1)));
         hands.LanguageIndex.Start();
-        await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => hands.LanguageIndex.Incomplete != null);
 
         var result = await ResultAsync(hands, "workspace/findReferenceExcerpts", new { symbols = new[] { "Nope.Missing" }, contextLines = 1, maxPerSymbol = 5 });
 
         Assert.Equal(1, result.GetProperty("languageIndex").GetProperty("unloadedProjects").GetArrayLength());
-        await again.Task.WaitAsync(TimeSpan.FromSeconds(10)); // checked again soon, not after the hour
+        await again.Task.WaitAsync(TimeSpan.FromSeconds(30)); // checked again soon, not after the hour
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed class WorkspaceRulesTests : IDisposable
             _ => { },
             new LanguageIndexTiming(TimeSpan.Zero, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)));
         watch.Start();
-        await warning.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await warning.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // A recheck every millisecond, but the first check's report is still under way: no second check meanwhile.
         watch.RecheckSoon();
@@ -397,7 +397,7 @@ public sealed class WorkspaceRulesTests : IDisposable
         Assert.Equal(1, Volatile.Read(ref checks));
 
         watch.Dispose();
-        await warningCancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await warningCancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(50);
         Assert.Equal(1, Volatile.Read(ref checks));
     }
@@ -523,7 +523,7 @@ public sealed class WorkspaceRulesTests : IDisposable
         // A detection that hangs: the caller's token ends its wait.
         var hanging = new RepositoryContext(editor, () => store, _ => { }, git: (_, _) => { gitBlocks.Wait(TimeSpan.FromSeconds(30)); return null; });
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.KnowledgeAsync(cancel.Token)).WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.KnowledgeAsync(cancel.Token)).WaitAsync(TimeSpan.FromSeconds(30));
         gitBlocks.Set();
     }
 
@@ -802,7 +802,7 @@ public sealed class WorkspaceRulesTests : IDisposable
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (!condition())
         {
             if (DateTime.UtcNow > until) throw new TimeoutException("The condition never held.");

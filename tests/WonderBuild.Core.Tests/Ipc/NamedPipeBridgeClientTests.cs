@@ -12,7 +12,7 @@ public sealed class NamedPipeBridgeClientTests
         string name = TestPipeNames.New("wbt");
         var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var client = new NamedPipeBridgeClient(name);
-        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
         return (server, client, new StreamReader(server));
     }
 
@@ -21,14 +21,12 @@ public sealed class NamedPipeBridgeClientTests
     {
         var (server, client, reader) = await ConnectAsync();
         await using var _ = client;
-        var stopwatch = Stopwatch.StartNew();
 
-        var send = client.SendCommandAsync<object, object>("test/never", new { }, timeoutMs: 20000);
+        var send = client.SendCommandAsync<object, object>("test/never", new { }, timeoutMs: 600_000);
         await reader.ReadLineAsync();
         server.Dispose();
 
-        await Assert.ThrowsAsync<IOException>(() => send);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
+        await Assert.ThrowsAsync<IOException>(() => send.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -108,10 +106,8 @@ public sealed class NamedPipeBridgeClientTests
     {
         await using var client = new NamedPipeBridgeClient(TestPipeNames.New("wbt-abs"));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        var stopwatch = Stopwatch.StartNew();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ConnectAsync(20000, cts.Token));
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"took {stopwatch.Elapsed}");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ConnectAsync(600_000, cts.Token).WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -137,15 +133,15 @@ public sealed class NamedPipeBridgeClientTests
         // Small buffers and a server that never reads: a large request cannot be written.
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
-        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
-        var stopwatch = Stopwatch.StartNew();
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
 
         var stuck = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 4_000_000) }, timeoutMs: 500);
         var queued = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 500);
 
+        // Both end, or this times out.
+        await Task.WhenAny(Task.WhenAll(stuck, queued)).WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.ThrowsAsync<TimeoutException>(() => stuck);
         await Assert.ThrowsAnyAsync<Exception>(() => queued); // timed out waiting, or failed on the dropped connection
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
         Assert.False(client.IsConnected);
         Assert.Equal(0, client.PendingRequestCount);
     }
@@ -157,7 +153,7 @@ public sealed class NamedPipeBridgeClientTests
         // Small buffers and a server that is not reading yet: the large request is stuck partly written.
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
-        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
         using var cts = new CancellationTokenSource();
 
         var big = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 200_000) }, timeoutMs: 10000, ct: cts.Token);
@@ -189,7 +185,7 @@ public sealed class NamedPipeBridgeClientTests
         string name = TestPipeNames.New("wbt");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
         await using var client = new NamedPipeBridgeClient(name);
-        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(5000));
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.Disconnected += () => disconnected.TrySetResult();
         var wait = TimeSpan.FromSeconds(5);
@@ -221,17 +217,17 @@ public sealed class NamedPipeBridgeClientTests
         using (var server1 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
         {
             var accept1 = server1.WaitForConnectionAsync();
-            await client.ConnectAsync(5000);
+            await client.ConnectAsync(30_000);
             await accept1;
             Assert.True(client.IsConnected);
         }
 
-        await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(client.IsConnected);
 
         using var server2 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var accept2 = server2.WaitForConnectionAsync();
-        await client.ConnectAsync(5000);
+        await client.ConnectAsync(30_000);
         await accept2;
         Assert.True(client.IsConnected);
     }

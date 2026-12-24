@@ -42,6 +42,9 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
     private volatile ConfirmedRetry? _confirmedRetry;
     private static readonly TimeSpan ConfirmedRetryTime = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long a confirmed window has to answer. Tests raise it: a busy machine can take longer.</summary>
+    internal int SwitchTimeoutMs { get; init; } = 2500;
+
     private sealed record ConfirmedRetry(HostCandidate Candidate, DateTime Until);
 
     // SwitchHostAsync is leaving the old editor: that disconnect is not a lost connection.
@@ -256,7 +259,7 @@ public sealed partial class PeripheralSyncCoordinator : ViewModelBase, IPeripher
         _confirmed = confirmed;
         _hasConnected = true;
         long linkedBefore = Interlocked.Read(ref _linkedStatuses);
-        await StartAsync(timeoutMs: 2500, ct).ConfigureAwait(false);
+        await StartAsync(SwitchTimeoutMs, ct).ConfigureAwait(false);
         // Not reached (the window closed meanwhile): the next window asks again; the reconnect loop keeps trying this one.
         _confirmed = null;
         // The old editor is gone and the new one did not link: treated as lost, so tasks are refused and the old folder

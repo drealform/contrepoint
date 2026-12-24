@@ -17,7 +17,7 @@ public sealed class HandsBridgeClientReferenceExcerptsTests
         _ = ServeAsync(pipe, (method, id) =>
             "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}");
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         await Assert.ThrowsAsync<NotSupportedException>(() => client.GetReferenceExcerptsAsync(Request));
     }
@@ -29,7 +29,7 @@ public sealed class HandsBridgeClientReferenceExcerptsTests
         _ = ServeAsync(pipe, (_, id) =>
             "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32603,\"message\":\"reference provider crashed\"}}");
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetReferenceExcerptsAsync(Request));
         Assert.Contains("reference provider crashed", ex.Message);

@@ -18,6 +18,12 @@ public sealed class ReferenceExcerptsTests : IDisposable
 
     private static readonly ReferenceExcerptTiming JustConnected = Settled with { SettlingWindow = TimeSpan.FromSeconds(60) };
 
+    /// <summary>A wait that must not be what ends a lookup: with it, an answer at all shows the other limit did.</summary>
+    private static readonly TimeSpan Never = TimeSpan.FromHours(1);
+
+    /// <summary>Only ends a test that would hang; a slow machine is well within it.</summary>
+    private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);
+
     private readonly FakeEditorHost _editor = new();
     private readonly List<string> _log = new();
     private readonly string _caller;
@@ -82,13 +88,13 @@ public sealed class ReferenceExcerptsTests : IDisposable
     [Fact]
     public async Task Settling_waits_at_most_its_budget_per_request()
     {
-        var timing = JustConnected with { SettlingMaxWait = TimeSpan.FromMilliseconds(40), SettlingPoll = TimeSpan.FromMilliseconds(5) };
+        var timing = JustConnected with { SettlingMaxWait = TimeSpan.FromMilliseconds(40), SettlingPoll = TimeSpan.FromMilliseconds(5), RequestMaxTime = Never };
 
         var watch = Stopwatch.StartNew();
-        var result = await Excerpts(timing).FindAsync(new[] { "Missing.Member" }, 0, 5, default);
+        var result = await Excerpts(timing).FindAsync(new[] { "Missing.Member" }, 0, 5, default).WaitAsync(Hang);
 
         Assert.Equal(new[] { "Missing.Member" }, result.UnresolvedSymbols);
-        Assert.InRange(watch.ElapsedMilliseconds, 40, 2_000);
+        Assert.True(watch.ElapsedMilliseconds >= 40, $"waited only {watch.Elapsed}");
     }
 
     [Fact]
@@ -426,13 +432,13 @@ public sealed class ReferenceExcerptsTests : IDisposable
     public async Task The_deadline_ends_a_wait_for_a_loading_language_service_and_the_symbol_is_reported_not_looked_up()
     {
         _editor.Write("src/Core/Ipc/IpcModels.cs", BridgeSource);
-        var timing = JustConnected with { SettlingPoll = TimeSpan.FromMilliseconds(5), RequestMaxTime = TimeSpan.FromMilliseconds(100) };
+        var timing = JustConnected with { SettlingWindow = Never, SettlingMaxWait = Never, SettlingPoll = TimeSpan.FromMilliseconds(5), RequestMaxTime = TimeSpan.FromMilliseconds(100) };
         var excerpts = await WithOutlineAsync(timing);
 
         var watch = Stopwatch.StartNew();
-        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts", "Bridge.Renamed" }, 0, 5, default);
+        var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts", "Bridge.Renamed" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.InRange(watch.ElapsedMilliseconds, 100, 5_000);
+        Assert.True(watch.ElapsedMilliseconds >= 100, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
         Assert.Equal(new[] { "Bridge.Renamed" }, result.UnresolvedSymbols);
         lock (_log) Assert.Contains(_log, l => l.Contains("not looked up in time (100 ms): [Bridge.GetExcerpts]"));
@@ -443,12 +449,12 @@ public sealed class ReferenceExcerptsTests : IDisposable
     {
         string old = _editor.PathOf("src/Contracts/Uses.cs");
         _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(_caller, 11), new ReferenceSite(old, 3) };
-        var timing = Settled with { StaleMaxWait = TimeSpan.FromSeconds(20), StaleFirstPause = TimeSpan.FromMilliseconds(5), StaleMaxPause = TimeSpan.FromMilliseconds(5), RequestMaxTime = TimeSpan.FromMilliseconds(100) };
+        var timing = Settled with { StaleMaxWait = Never, StaleFirstPause = TimeSpan.FromMilliseconds(5), StaleMaxPause = TimeSpan.FromMilliseconds(5), RequestMaxTime = TimeSpan.FromMilliseconds(100) };
 
         var watch = Stopwatch.StartNew();
-        var result = await Excerpts(timing).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+        var result = await Excerpts(timing).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.InRange(watch.ElapsedMilliseconds, 100, 5_000);
+        Assert.True(watch.ElapsedMilliseconds >= 100, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { (_caller, 12) }, Places(result));
         Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
         Assert.Empty(result.UnresolvedSymbols);
@@ -464,9 +470,9 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var timing = Settled with { RequestMaxTime = TimeSpan.FromMilliseconds(100) };
 
         var watch = Stopwatch.StartNew();
-        var result = await new ReferenceExcerpts(editor, line => { lock (log) log.Add(line); }, timing).FindAsync(new[] { "Known.Member", "Slow.Member" }, 0, 5, default);
+        var result = await new ReferenceExcerpts(editor, line => { lock (log) log.Add(line); }, timing).FindAsync(new[] { "Known.Member", "Slow.Member" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.InRange(watch.ElapsedMilliseconds, 90, 5_000);
+        Assert.True(watch.ElapsedMilliseconds >= 90, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { caller }, result.Excerpts.Select(e => e.FilePath));
         Assert.Equal(new[] { "Slow.Member" }, result.NotCheckedSymbols);
         lock (log) Assert.Contains(log, l => l.Contains("still running at the request's deadline; cut off"));

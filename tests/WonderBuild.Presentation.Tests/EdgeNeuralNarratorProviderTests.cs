@@ -141,7 +141,7 @@ public sealed class EdgeNeuralNarratorProviderTests
             (delay, ct) => Task.CompletedTask);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(10)));
+            () => provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.Equal("audio device lost", error.Message);
         Assert.False(provider.IsSpeaking);
@@ -156,7 +156,7 @@ public sealed class EdgeNeuralNarratorProviderTests
             async (request, output, ct) => await output.WriteAsync(new byte[] { 1 }, ct),
             (delay, ct) => Task.CompletedTask);
 
-        await provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(10)); // ends as a stop, without hanging
+        await provider.SpeakAsync(text).WaitAsync(TimeSpan.FromSeconds(30)); // ends as a stop, without hanging
 
         Assert.False(provider.IsSpeaking);
     }
@@ -181,16 +181,16 @@ public sealed class EdgeNeuralNarratorProviderTests
             (delay, ct) => Task.CompletedTask);
 
         var first = provider.SpeakAsync("One.");
-        var firstPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        var firstPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         // What the Narrator does for a new Read Aloud: Stop, then SpeakAsync, while the first reading still unwinds.
         provider.Stop();
         var second = provider.SpeakAsync("Two.");
-        var secondPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        var secondPlay = await player.Started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         int stopsBefore = player.StopCount;
 
         firstPlay.Release.SetResult();
-        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(200); // temp files are deleted in the background
 
         Assert.False(secondPlay.Token.IsCancellationRequested);
@@ -200,7 +200,7 @@ public sealed class EdgeNeuralNarratorProviderTests
         Assert.True(File.Exists(secondPlay.File));
 
         secondPlay.Release.SetResult();
-        await second.WaitAsync(TimeSpan.FromSeconds(10));
+        await second.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(provider.IsSpeaking);
     }
 

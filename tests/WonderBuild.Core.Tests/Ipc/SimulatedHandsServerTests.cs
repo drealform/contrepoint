@@ -19,7 +19,7 @@ public sealed class SimulatedHandsServerTests
         await using var server = new SimulatedHandsServer(pipe);
         await server.StartAsync();
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         var excerpts = await client.GetReferenceExcerptsAsync(new ReferenceExcerptsRequest(new[] { "OrderProcessingService.ExecuteOrderBatchAsync" }, 6, 8));
         var diagnostics = await client.GetDiagnosticsAsync(new DiagnosticsRequest(new[] { "OrderProcessingService.cs" }));
@@ -36,7 +36,7 @@ public sealed class SimulatedHandsServerTests
         await using var server = new SimulatedHandsServer(pipe);
         await server.StartAsync();
         await using var client = new HandsBridgeClient(pipe);
-        await client.StartAsync(timeoutMs: 5000);
+        await client.StartAsync(timeoutMs: 30_000);
 
         Assert.Equal("simulator", client.HostInfo.HostKind);
         Assert.Equal(HandsProtocol.Version, client.HostInfo.ProtocolVersion);

@@ -128,8 +128,8 @@ public sealed class ArchTabFreshInputsTests : ArchTabTestBase
 
     private static async Task Until(Func<bool> reached)
     {
-        for (int i = 0; i < 100 && !reached(); i++) await Task.Delay(50);
-        Assert.True(reached(), "The awaited state was not reached in 5 seconds.");
+        for (int i = 0; i < 600 && !reached(); i++) await Task.Delay(50);
+        Assert.True(reached(), "The awaited state was not reached in 30 seconds.");
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class ArchTabFreshInputsTests : ArchTabTestBase
         };
 
         vm.ZoomInSubsystem(coreId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsRunningExactCheck);
         vm.NavigateToLevel0();
 

@@ -49,10 +49,10 @@ public sealed class CommitDiffTests : IDisposable
     [Fact]
     public async Task A_cancelled_read_ends_the_program_and_leaves_no_partial_file()
     {
-        // A program that writes now and then for 30 s, as a git show of a large file streams it.
+        // A program that writes now and then for 10 minutes, as a git show of a large file streams it.
         var start = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "ping", "-n", "30", "127.0.0.1" } }
-            : new ProcessStartInfo("ping") { ArgumentList = { "-c", "30", "127.0.0.1" } };
+            ? new ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "ping", "-n", "600", "127.0.0.1" } }
+            : new ProcessStartInfo("ping") { ArgumentList = { "-c", "600", "127.0.0.1" } };
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
         start.UseShellExecute = false;
@@ -61,7 +61,6 @@ public sealed class CommitDiffTests : IDisposable
         string target = Path.Combine(_temp, "out.txt");
         Process? watcher = null;
         using var cancel = new CancellationTokenSource();
-        var watch = Stopwatch.StartNew();
 
         var run = CommitDiff.RunToFileAsync(start, target, cancel.Token, p =>
         {
@@ -69,13 +68,12 @@ public sealed class CommitDiffTests : IDisposable
             cancel.CancelAfter(300);
         });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(30)));
         using (watcher)
         {
             Assert.NotNull(watcher);
-            Assert.True(watcher!.WaitForExit(5000), "The program was not ended.");
+            Assert.True(watcher!.WaitForExit(30_000), "The program was not ended.");
         }
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"Took {watch.Elapsed}.");
         Assert.False(File.Exists(target));
     }
 

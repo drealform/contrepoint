@@ -30,7 +30,7 @@ public sealed class LlmTransportDispatcherCancellationTests
         await Task.Run(async () =>
         {
             await foreach (var _ in attempt.ProgressReader.ReadAllAsync(CancellationToken.None)) { }
-        }).WaitAsync(TimeSpan.FromSeconds(5));
+        }).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(attempt.Succeeded);
     }

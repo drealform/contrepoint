@@ -143,7 +143,7 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
 
         plugin.Notify(EditorProtocol.DocumentSaved, new JsonObject { ["filePath"] = path, ["text"] = "class A {}\n", ["advance"] = true });
         plugin.Notify(EditorProtocol.DocumentSaved, new JsonObject { ["filePath"] = path, ["text"] = "class A {}\n" });
-        await plain.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await plain.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(new[] { true, false }, saves.Select(s => s.Advance));
         Assert.Equal(new DocumentSave(path, "class A {}\n", true), saves[0]);

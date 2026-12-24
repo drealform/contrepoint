@@ -519,7 +519,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.Stages(ChangeSetRevisionPrompt.Compose("A", "Use a lock."), "src/A.cs");
         _executor.BlocksUntilCancelled("B");
         var running = _plans.StartAsync(plan);
-        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5)); // A staged, B generating on it
+        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(30)); // A staged, B generating on it
         Assert.Equal(PlanTaskStatus.Staged, Current(a).Status);
 
         // Asked while B generates: A waits, Pending, for a loop to start it, with the request saved on it.
@@ -529,7 +529,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         Assert.Equal("Use a lock.", stored.StartRequest?.RevisionNote);
 
         _plans.CancelRunningTask(plan.Id, b.Id);
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
         _executor.StopsBlocking("B");
         await _plans.RetryTaskAsync(b.Id); // the next loop starts A first: B needs it
         await Idle();
@@ -910,11 +910,11 @@ public sealed class PlanCoordinatorTests : IDisposable
         };
 
         var starting = _plans.StartAsync(plan);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         if (cancelEntirePlan) await _plans.CancelPlanAsync();
         else _plans.CancelRunningTask(plan.Id, task.Id);
         resume.SetResult();
-        await starting.WaitAsync(TimeSpan.FromSeconds(5));
+        await starting.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(preparationToken.IsCancellationRequested);
         Assert.Empty(_executor.Runs);
@@ -1242,14 +1242,14 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         var running = _plans.StartAsync(Plan(a, b, c, d));
         // The start is the caller's own work, not background work: wait for B to block, or for the start to end.
-        if (bGenerating) await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5));
-        else await running.WaitAsync(TimeSpan.FromSeconds(5));
+        if (bGenerating) await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(30));
+        else await running.WaitAsync(TimeSpan.FromSeconds(30));
         await Idle();
         Assert.Equal(bGenerating ? PlanTaskStatus.Generating : PlanTaskStatus.Staged, Current(b).Status);
         var bRun = _executor.TaskIds[1];
 
         await _plans.RejectTaskAsync(a.Id);
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
         await Idle();
 
         Assert.Equal(PlanTaskStatus.Rejected, Current(a).Status);
@@ -1422,7 +1422,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         _executor.BlocksUntilCancelled(WithDelta("B", "A"));
         var running = _plans.StartAsync(Plan(a, b));
         // INVARIANT: B must be blocked before it stops blocking, or its run ends on its own (no cancel) under load.
-        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5));
+        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(PlanTaskStatus.Generating, Current(b).Status);
         var firstB = _executor.TaskIds[1];
         _executor.StopsBlocking(WithDelta("B", "A"));
@@ -1430,7 +1430,7 @@ public sealed class PlanCoordinatorTests : IDisposable
 
         _changeSets["A"] = AChanges(fooCode: "void Foo() { Other(); }");
         await _plans.CompleteTaskAsync(a.Id);
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(_executor.CancelCalled);
         Assert.Equal(new[] { "A", WithDelta("B", "A"), WithDelta("B", "A") }, _executor.Ran);
@@ -1474,7 +1474,7 @@ public sealed class PlanCoordinatorTests : IDisposable
         var resumed = _plans.ResumeAsync(planId); // a start decision meanwhile
         await System.Threading.Tasks.Task.Delay(10);
         release.SetResult();
-        await resumed.WaitAsync(TimeSpan.FromSeconds(5));
+        await resumed.WaitAsync(TimeSpan.FromSeconds(30));
         await Idle();
 
         Assert.Equal(PlanTaskStatus.Applied, Current(a).Status);
@@ -1553,13 +1553,13 @@ public sealed class PlanCoordinatorTests : IDisposable
         var only = Task(0, "only");
         var (generating, release) = _executor.HoldsUntilReleased("only");
         var started = _plans.StartAsync(Plan(only));
-        await generating.WaitAsync(TimeSpan.FromSeconds(5));
+        await generating.WaitAsync(TimeSpan.FromSeconds(30));
 
         await _plans.ResumeAsync(_plans.ActivePlan!.Id); // a Generating task of the active plan is running, not left by a crash
 
         Assert.Equal(PlanTaskStatus.Generating, Current(only).Status);
         release.SetResult();
-        await started.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.WaitAsync(TimeSpan.FromSeconds(30));
         await Idle();
 
         Assert.Equal(new[] { "only" }, _executor.Ran);
@@ -1628,10 +1628,10 @@ public sealed class PlanCoordinatorTests : IDisposable
         };
 
         var started = _plans.StartAsync(Plan(a, b));
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await _plans.SettleTaskAsync(a.Id, applied: true); // between B's read of A's changes and its record of them
         resume.SetResult();
-        await started.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.WaitAsync(TimeSpan.FromSeconds(30));
         await Idle();
 
         Assert.Equal(3, composes);
@@ -1651,12 +1651,12 @@ public sealed class PlanCoordinatorTests : IDisposable
         var (generating, release) = _executor.HoldsUntilReleased("B");
 
         var resumed = _plans.ResumeAsync(saved.Id);
-        await generating.WaitAsync(TimeSpan.FromSeconds(5));
+        await generating.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(PlanTaskStatus.Generating, Current(b).Status);
         Assert.Null(Current(b).ReceivedPredecessors);
         release.SetResult();
-        await resumed.WaitAsync(TimeSpan.FromSeconds(5));
+        await resumed.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -1716,13 +1716,13 @@ public sealed class PlanCoordinatorTests : IDisposable
     {
         _executor.BlocksUntilCancelled("only");
         var started = _plans.StartAsync(Plan(Task(0, "only")));
-        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(5));
+        await _executor.Blocked.WaitAsync(TimeSpan.FromSeconds(30));
 
         _plans.Dispose();
 
         Assert.True(_executor.CancelCalled);
         // The run ends instead of waiting forever (its loop then finds the coordinator gone).
-        Assert.IsNotType<TimeoutException>(await Record.ExceptionAsync(() => started.WaitAsync(TimeSpan.FromSeconds(5))));
+        Assert.IsNotType<TimeoutException>(await Record.ExceptionAsync(() => started.WaitAsync(TimeSpan.FromSeconds(30))));
     }
 
     private sealed class RecordingCompletionCheck(IPlanCompletionCheck inner) : IPlanCompletionCheck

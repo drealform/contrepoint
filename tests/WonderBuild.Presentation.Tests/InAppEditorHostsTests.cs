@@ -26,7 +26,7 @@ public sealed class InAppEditorHostsTests
         hosts.Start(pipe, requests.Add, wslFolder: null);
 
         await using var plugin = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await plugin.ConnectAsync(5000);
+        await plugin.ConnectAsync(30_000);
         using var reader = new StreamReader(plugin, new UTF8Encoding(false), leaveOpen: true);
         string root = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
 
@@ -73,7 +73,7 @@ public sealed class InAppEditorHostsTests
 
         // The session's Hands pipe answers as an editor's would.
         await using var brain = new NamedPipeClientStream(".", request.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await brain.ConnectAsync(5000);
+        await brain.ConnectAsync(30_000);
         await brain.WriteAsync(Encoding.UTF8.GetBytes("""{"jsonrpc":"2.0","id":"1","method":"host/getInfo"}""" + "\n"));
         await brain.FlushAsync();
         using var brainReader = new StreamReader(brain, new UTF8Encoding(false));
@@ -92,7 +92,7 @@ public sealed class InAppEditorHostsTests
         Assert.False(hosts.IsSessionGone(request.PipeName));
         Assert.False(hosts.IsSessionGone("WonderBuildBridge-not-ours"));
         await plugin.DisposeAsync();
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!hosts.IsSessionGone(request.PipeName) && DateTime.UtcNow < deadline) await Task.Delay(20);
         Assert.True(hosts.IsSessionGone(request.PipeName));
     }
@@ -195,9 +195,9 @@ public sealed class InAppEditorHostsTests
     private static async Task<string?> HelloTokenAsync(string pipe)
     {
         await using var plugin = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await plugin.ConnectAsync(5000);
+        await plugin.ConnectAsync(30_000);
         using var reader = new StreamReader(plugin, new UTF8Encoding(false), leaveOpen: true);
-        using var hello = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)))!);
+        using var hello = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)))!);
         return hello.RootElement.GetProperty("params").TryGetProperty(EditorPipeToken.HelloParam, out var token) ? token.GetString() : null;
     }
 
@@ -253,7 +253,7 @@ public sealed class InAppEditorHostsTests
         await using var hosts = new InAppEditorHosts();
         hosts.Start(pipe, _ => { }, wslFolder: null);
         await using var plugin = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await plugin.ConnectAsync(5000);
+        await plugin.ConnectAsync(30_000);
         using var reader = new StreamReader(plugin, new UTF8Encoding(false), leaveOpen: true);
         using var hello = JsonDocument.Parse((await reader.ReadLineAsync())!);
         Assert.False(hello.RootElement.GetProperty("params").TryGetProperty(EditorPipeToken.HelloParam, out _));
@@ -284,7 +284,7 @@ public sealed class InAppEditorHostsTests
     private static async Task<IAsyncDisposable> ConnectPluginAsync(string pipe, string root, int pid)
     {
         var plugin = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await plugin.ConnectAsync(5000);
+        await plugin.ConnectAsync(30_000);
         var reader = new StreamReader(plugin, new UTF8Encoding(false), leaveOpen: true);
         using var hello = JsonDocument.Parse((await reader.ReadLineAsync())!);
         Assert.Equal("editor/hello", hello.RootElement.GetProperty("method").GetString());

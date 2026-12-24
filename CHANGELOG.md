@@ -51,6 +51,7 @@ What changed in each version of Contrepoint, newest first. The same text is the 
   - Updating a map's steps could lose steps and links to other projects.
   - Files that could not be read, and settings that could not be saved, are now told.
   - VS Code stayed on the previous folder when it changed twice in quick succession.
+  - Neovim in WSL could stay unfound when it started while Contrepoint was already open.
   - Scrolling a Settings page in the cross-platform app changed the slider under the pointer.
   - Screen readers found nothing inside the tabs of the Windows app.
 

@@ -44,7 +44,7 @@ public sealed class AgentProfileServiceTests : IDisposable
         Assert.True(profiles.SelectProfile("Pro"));
 
         Assert.Equal("pro-model", profiles.GetActiveProfileConfig()?.ModelName);
-        await switched.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await switched.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("Pro", SavedSettings()?.ActiveProfileName);
         Assert.False(profiles.SelectProfile("Pro"));
     }

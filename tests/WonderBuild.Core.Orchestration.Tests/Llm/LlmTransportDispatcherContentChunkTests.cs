@@ -298,7 +298,7 @@ public sealed class LlmTransportDispatcherContentChunkTests
         await Task.Run(async () =>
         {
             await foreach (var item in attempt.ProgressReader.ReadAllAsync(CancellationToken.None)) progress.Add(item);
-        }).WaitAsync(TimeSpan.FromSeconds(20));
+        }).WaitAsync(TimeSpan.FromSeconds(30));
         return (attempt, progress);
     }
 

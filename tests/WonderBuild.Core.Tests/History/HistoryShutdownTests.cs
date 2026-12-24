@@ -30,13 +30,13 @@ public sealed class HistoryShutdownTests : IDisposable
 
         gated.Hold(nameof(ISessionRepository.SaveSessionAsync));
         var rename = service.RenameSessionAsync(service.ActiveSession!.Id, "written while the app closes");
-        await gated.Reached.WaitAsync(TimeSpan.FromSeconds(5));
+        await gated.Reached.WaitAsync(TimeSpan.FromSeconds(30));
 
-        await service.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await service.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(gated.WasDisposed);
 
         gated.Release();
-        await rename.WaitAsync(TimeSpan.FromSeconds(5));
+        await rename.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("written while the app closes", (await store.GetSessionAsync(service.ActiveSession!.Id))!.Title);
     }
 

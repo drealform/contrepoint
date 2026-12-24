@@ -21,7 +21,10 @@ public sealed record WslEditorEndpoint(string FilePath, int Port, string Token, 
         if (!filePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return null;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+            // Shared with everyone: the program that renamed the file here may still hold it when the watcher's event
+            // arrives, and a read refused then was never tried again (no second event), so the editor was never found.
+            using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var document = JsonDocument.Parse(file);
             var root = document.RootElement;
             int? port = RemoteEditorHost.Int(root, "port");
             string? token = RemoteEditorHost.String(root, "token");

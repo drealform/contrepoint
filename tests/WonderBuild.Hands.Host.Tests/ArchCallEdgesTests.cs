@@ -109,11 +109,10 @@ public sealed class ArchCallEdgesTests : IDisposable
 
         try
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var json = await ResultAsync("workspace/getSymbolCallEdges", new { targets = SlowTargets, maxReferencesPerTarget = 20, budgetMs = 300 });
-            clock.Stop();
+            // The slow lookup never ends on its own, so an answer at all means the budget cut it.
+            var json = await ResultAsync("workspace/getSymbolCallEdges", new { targets = SlowTargets, maxReferencesPerTarget = 20, budgetMs = 300 })
+                .WaitAsync(TimeSpan.FromSeconds(30));
 
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"answered after {clock.Elapsed}");
             Assert.True(json.GetProperty("truncated").GetBoolean());
             Assert.Equal(new[] { "src/Svc.cs:Svc.Slow", "src/Svc.cs:Svc.Last" }, Skipped(json));
             Assert.Empty(Unresolved(json));

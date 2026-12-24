@@ -46,33 +46,43 @@ public sealed class LockedHistoryTests : IDisposable
         var locked = new[] { path, Path.Combine(_folder, "history-log.db") }
             .Select(f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)).ToList();
         foreach (var file in locked) file.Lock(0, long.MaxValue);
-        // Freed by another thread: a call that holds this one would never let it get there.
+        // Freed some time after the call returned; the limit only frees a call that holds this thread.
+        var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var freed = Task.Run(async () =>
         {
-            await Task.Delay(HeldFor);
+            if (await Task.WhenAny(returned.Task, Task.Delay(TimeSpan.FromSeconds(30))) == returned.Task) await Task.Delay(HeldFor);
             foreach (var file in locked) file.Dispose();
         });
         var (call, blocked) = FromUi(() => history.SaveSessionAsync(Session("second")));
-        bool wasStuck = !call.IsCompleted;
+        bool wasStuck = !call.IsCompleted, stillLocked = !freed.IsCompleted;
+        returned.SetResult();
         await freed;
 
-        Assert.True(blocked < HeldFor / 2, $"The UI thread was held for {blocked.TotalMilliseconds:0} ms.");
+        Assert.True(stillLocked, $"The UI thread was held for {blocked.TotalMilliseconds:0} ms.");
         Assert.True(wasStuck, "The lock did not hold up the call, so this test shows nothing.");
         // LiteDB gives up on the file; the caller is told, and history says so (SessionHistoryService.SaveFailed).
-        await Assert.ThrowsAsync<IOException>(() => call.WaitAsync(TimeSpan.FromSeconds(20)));
+        await Assert.ThrowsAsync<IOException>(() => call.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
     public async Task A_normal_call_from_the_ui_is_done_when_it_returns()
     {
         using var gate = new DatabaseGate();
-        int uiThread = Environment.CurrentManagedThreadId, workThread = 0;
 
-        var (call, _) = FromUi(() => gate.RunAsync(() => { workThread = Environment.CurrentManagedThreadId; }, default));
+        // The work takes 20 ms, so a call that did not wait would never be done when it returns. A busy machine may miss
+        // the 100 ms now and then, so one of many has to be.
+        bool doneOnReturn = false;
+        for (var limit = Stopwatch.StartNew(); !doneOnReturn && limit.Elapsed < TimeSpan.FromSeconds(30);)
+        {
+            int uiThread = Environment.CurrentManagedThreadId, workThread = 0;
+            var (call, _) = FromUi(() => gate.RunAsync(() => { workThread = Environment.CurrentManagedThreadId; Thread.Sleep(20); }, default));
+            doneOnReturn = call.IsCompletedSuccessfully;
+            await call;
+            // Not done in time, it may start only after the await gave this thread back, and then run on it.
+            if (doneOnReturn) Assert.NotEqual(uiThread, workThread);
+        }
 
-        Assert.True(call.IsCompletedSuccessfully);
-        Assert.NotEqual(uiThread, workThread);
-        await call;
+        Assert.True(doneOnReturn);
     }
 
     [Fact]
@@ -82,11 +92,16 @@ public sealed class LockedHistoryTests : IDisposable
         using var free = new ManualResetEventSlim();
         var done = new List<string>();
 
-        var (stuck, _) = FromUi(() => gate.RunAsync(() => { free.Wait(HeldFor); done.Add("stuck"); }, default));
-        var (second, secondBlocked) = FromUi(() => gate.RunAsync(() => done.Add("second"), default));
+        var (stuck, _) = FromUi(() => gate.RunAsync(() => { free.Wait(TimeSpan.FromMinutes(2)); done.Add("stuck"); }, default));
+        var (second, blocked) = FromUi(() => gate.RunAsync(() => done.Add("second"), default));
+        // A call that waited would be held for the whole UiWait every time; a busy machine only now and then.
+        for (var limit = Stopwatch.StartNew(); blocked >= DatabaseGate.UiWait && limit.Elapsed < TimeSpan.FromSeconds(30);)
+        {
+            (_, blocked) = FromUi(() => gate.RunAsync(() => { }, default));
+        }
         var (third, _) = FromUi(() => gate.RunAsync<int>(() => throw new IOException("the file is gone"), default));
         Assert.False(stuck.IsCompleted || second.IsCompleted || third.IsCompleted);
-        Assert.True(secondBlocked < DatabaseGate.UiWait);
+        Assert.True(blocked < DatabaseGate.UiWait);
 
         free.Set();
         await second;

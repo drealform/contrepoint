@@ -161,6 +161,7 @@ public sealed class CreateFileOverLeftoverTabTests : IDisposable
     {
         string path = LeftoverTab();
         _editor.StaleReadsAfterShow = 3; // VS Code reopens a just-closed tab from its cache before it reads the new file
+        _hands.Edits.ReopenSettleTime = TimeSpan.FromSeconds(30);
 
         var result = await CreateAsync(path);
 

@@ -42,18 +42,18 @@ public sealed class CurrentUserPipeTests
         var waiting = server.WaitForConnectionAsync();
         using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(3000);
-        await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The pipe has no buffer (as .NET's own): a write completes once the other side reads, so the read starts first.
         var buffer = new byte[16];
         var read = server.ReadAsync(buffer).AsTask();
-        await client.WriteAsync(Encoding.UTF8.GetBytes("ping\n")).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-        int n = await read.WaitAsync(TimeSpan.FromSeconds(3));
+        await client.WriteAsync(Encoding.UTF8.GetBytes("ping\n")).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        int n = await read.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("ping\n", Encoding.UTF8.GetString(buffer, 0, n));
 
         var answered = client.ReadAsync(buffer).AsTask();
-        await server.WriteAsync(Encoding.UTF8.GetBytes("pong\n")).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-        n = await answered.WaitAsync(TimeSpan.FromSeconds(3));
+        await server.WriteAsync(Encoding.UTF8.GetBytes("pong\n")).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        n = await answered.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("pong\n", Encoding.UTF8.GetString(buffer, 0, n));
     }
 
@@ -74,7 +74,7 @@ public sealed class CurrentUserPipeTests
             using var remote = new NamedPipeClientStream("127.0.0.1", name, PipeDirection.InOut);
             remote.Connect(3000);
         });
-        await Assert.ThrowsAnyAsync<Exception>(() => attempt.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<Exception>(() => attempt.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.False(server.IsConnected);
     }
 }

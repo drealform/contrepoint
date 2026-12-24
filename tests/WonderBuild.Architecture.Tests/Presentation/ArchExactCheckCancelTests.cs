@@ -31,12 +31,12 @@ public sealed class ArchExactCheckCancelTests : ArchTabTestBase
         };
 
         vm.OpenFlow(coreId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsRunningExactCheck);
 
         vm.OpenStructuralView(coreId); // leaves the flow: cancels the check
 
-        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.IsRunningExactCheck);
     }
 
@@ -67,12 +67,12 @@ public sealed class ArchExactCheckCancelTests : ArchTabTestBase
         };
 
         vm.OpenFlow(coreId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.IsRunningExactCheck);
 
         vm.OpenStructuralView(coreId); // cancels the check; the editor call is still blocked
 
-        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.IsRunningExactCheck);
         Assert.False(release.Task.IsCompleted);
 
@@ -86,7 +86,7 @@ public sealed class ArchExactCheckCancelTests : ArchTabTestBase
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "condition not reached in time");

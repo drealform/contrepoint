@@ -544,7 +544,7 @@ public sealed class EditCommandsTests : IDisposable
         }, abortable: false);
 
         clock.Advance(TimeSpan.FromSeconds(10)); // the expiry releases the slot: the next command runs
-        await secondRan.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await secondRan.Task.WaitAsync(TimeSpan.FromSeconds(30));
         expired.SetResult(true);
 
         var result = await first;

@@ -246,21 +246,21 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         var requests = new List<HostCandidate>();
         sync.WorkspaceSwitchRequested += requests.Add;
 
         // First editor: FolderA is linked (the Brain had no workspace yet).
         var handsA = await ListenAsync(pipe, RootA);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
         Assert.Equal(KeyA, sync.WorkspaceKey);
         await peripheral.SwitchPipeAsync(pipe); // the editor goes away
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The same pipe now serves FolderB: refused and reported, the Brain stays on FolderA.
         await ListenAsync(pipe, RootB);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.False(sync.IsConnected);
         Assert.Equal(KeyA, sync.WorkspaceKey);
         var request = Assert.Single(requests);
@@ -280,16 +280,16 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         var requests = new List<HostCandidate>();
         sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
 
         var handsA = await ListenAsync(pipe, RootA);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         await peripheral.SwitchPipeAsync(pipe); // the editor goes away
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await ListenAsync(pipe, RootB);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         lock (requests) Assert.Single(requests);
         return (peripheral, sync, requests, pipe);
     }
@@ -310,7 +310,7 @@ public sealed class HostAttachTests
 
         // The window answers now (the reconnect loop's next try, or this one): linked on the same yes.
         await ListenAsync(pipe, RootB);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
         Assert.Equal(WorkspaceInfoPayload.ComputeWorkspaceKey(RootB), sync.WorkspaceKey);
         lock (requests) Assert.Single(requests);
@@ -329,7 +329,7 @@ public sealed class HostAttachTests
 
         // Another folder answers on the pipe: not the confirmed one, so not linked, and the user is asked.
         await ListenAsync(pipe, RootA);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.False(sync.IsConnected);
         lock (requests)
         {
@@ -344,7 +344,7 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         var requests = new List<HostCandidate>();
         int lost = 0;
         sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
@@ -357,12 +357,12 @@ public sealed class HostAttachTests
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
 
         // The editor goes away on its own: lost, reported once; tasks wait.
         closeA.SetResult();
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30)); // raised after IsConnectionLost is set
         Assert.True(sync.IsConnectionLost);
         Assert.Equal(1, lost);
@@ -370,13 +370,13 @@ public sealed class HostAttachTests
 
         // The window comes back without a folder: not linked, nobody asked.
         await ListenAsync(pipe, null);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.False(sync.IsConnected);
         lock (requests) Assert.Empty(requests);
 
         // The same folder comes back: still not linked, the user is asked.
         await ListenAsync(pipe, RootA);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.False(sync.IsConnected);
         HostCandidate request;
         lock (requests) request = Assert.Single(requests);
@@ -403,18 +403,18 @@ public sealed class HostAttachTests
         string pipe = TestPipeNames.New();
         string pipeB = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         int lost = 0;
         sync.ConnectionLost += () => Interlocked.Increment(ref lost);
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
 
         sync.ExpectReopen(pipe, TimeSpan.FromMinutes(2));
         closeA.SetResult();
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => !sync.IsConnected);
         Assert.False(sync.IsConnectionLost);
 
@@ -430,18 +430,18 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         sync.ConnectionLost += () => connectionLost.TrySetResult();
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
 
         sync.ExpectReopen(pipe, TimeSpan.FromSeconds(1));
         closeA.SetResult();
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => !sync.IsConnected);
         Assert.False(sync.IsConnectionLost);
 
@@ -456,7 +456,7 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         int lost = 0;
         sync.ConnectionLost += () => Interlocked.Increment(ref lost);
         var dialog = new ScriptedChoice(0);
@@ -464,12 +464,12 @@ public sealed class HostAttachTests
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task, detachOnClose: true);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
 
         // The folder closes: the editor says it leaves, then drops. Not lost; runs wait for an editor.
         closeA.SetResult();
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => !sync.IsConnected && sync.HasEditorLeft);
         Assert.False(sync.IsConnectionLost);
         Assert.Equal(PeripheralSyncCoordinator.EditorLeftStatus, sync.ConnectionStatus);
@@ -486,7 +486,7 @@ public sealed class HostAttachTests
 
         // It leaves again, and another folder opens: the usual question, then the switch.
         closeA2.SetResult();
-        await handsA2.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA2.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => !sync.IsConnected && sync.HasEditorLeft);
         string pipeB = TestPipeNames.New();
         await ListenAsync(pipeB, RootB);
@@ -504,7 +504,7 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         int lost = 0;
         sync.ConnectionLost += () => Interlocked.Increment(ref lost);
 
@@ -574,7 +574,7 @@ public sealed class HostAttachTests
     {
         string pipe = TestPipeNames.New();
         var peripheral = new HandsBridgeClient(pipe);
-        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher());
+        await using var sync = new PeripheralSyncCoordinator(peripheral, new NoWorkflowEngine(), new ImmediateUiDispatcher()) { SwitchTimeoutMs = 30_000 };
         var requests = new List<HostCandidate>();
         sync.WorkspaceSwitchRequested += c => { lock (requests) requests.Add(c); };
         var connectionLost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -582,15 +582,15 @@ public sealed class HostAttachTests
 
         var closeA = new TaskCompletionSource();
         var handsA = await ListenAsync(pipe, RootA, closeA.Task);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
         closeA.SetResult();
-        await handsA.WaitAsync(TimeSpan.FromSeconds(5));
+        await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The window is back but its workspace request fails: not linked, and the user is not asked about it.
         await ListenAsync(pipe, RootA, failWorkspaceInfo: true);
-        await sync.StartAsync(timeoutMs: 5000);
+        await sync.StartAsync(timeoutMs: 30_000);
         Assert.False(sync.IsConnected);
         Assert.True(sync.IsConnectionLost);
         Assert.Equal(KeyA, sync.WorkspaceKey);
@@ -636,7 +636,7 @@ public sealed class HostAttachTests
     {
         // The previous fake editor may still be closing the pipe's one instance: retry until it is free.
         NamedPipeServerStream? created = null;
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (created == null)
         {
             try

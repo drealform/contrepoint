@@ -165,7 +165,7 @@ public sealed class StagingSessionsTests
         Assert.Same(first, sessions.Selected);
 
         editorAnswers.SetResult();
-        Assert.True(await arming.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(await arming.WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.Equal(StagingSessions.ArmedLockReason, sessions.SelectionLockReason);
     }

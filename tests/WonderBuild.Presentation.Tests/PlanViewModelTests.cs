@@ -631,7 +631,7 @@ public sealed class PlanViewModelTests : IDisposable
         Assert.Equal(plan.Id, _vm.PlanId);
 
         var marking = _vm.Tasks[0].MarkAppliedAsync();
-        await check.Started.WaitAsync(TimeSpan.FromSeconds(5));
+        await check.Started.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(PlanTaskStatus.Applied, _vm.Tasks[0].Status);
         Assert.False(_vm.CanResume);
@@ -640,7 +640,7 @@ public sealed class PlanViewModelTests : IDisposable
         Assert.Empty(_executor.Ran);
 
         check.Finish("1 new error(s)");
-        await marking.WaitAsync(TimeSpan.FromSeconds(5));
+        await marking.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(_vm.Tasks[0].HoldsPlan);
         Assert.Contains(_vm.Tasks[0].RunActions, a => a.Label == "Continue");
@@ -1023,7 +1023,7 @@ public sealed class PlanViewModelTests : IDisposable
 
         history.ActiveSessionId = a;
         history.RaiseSessionChanged();
-        await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10)); // the look-up for A is still running
+        await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30)); // the look-up for A is still running
         history.ActiveSessionId = b;
         history.RaiseSessionChanged();
         for (int i = 0; i < 500 && vm.PlanId != planB.Id; i++) await Task.Delay(10);

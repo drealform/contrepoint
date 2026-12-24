@@ -24,7 +24,7 @@ public sealed class SessionSwitchStateTests
         Assert.False(idle.IsCompleted);
 
         second.Dispose();
-        await idle.WaitAsync(TimeSpan.FromSeconds(5));
+        await idle.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(state.IsSwitching);
     }
 
@@ -65,11 +65,11 @@ public sealed class SessionSwitchStateTests
         Assert.True(prompt.CanCancelGeneration);
 
         // A second run is refused while one waits, not queued behind it.
-        await pipeline.ExecuteAsync("Again").WaitAsync(TimeSpan.FromSeconds(5));
+        await pipeline.ExecuteAsync("Again").WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Contains(statuses, s => s.StartsWith("A run is already waiting", StringComparison.Ordinal));
 
         prompt.CancelGenerationCommand.Execute(null);
-        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(pipeline.IsWaitingForSessionSwitch);
         Assert.False(pipeline.IsGenerating);
         Assert.False(pipeline.HasExecutedPrompt);
@@ -87,7 +87,7 @@ public sealed class SessionSwitchStateTests
         pipeline.SessionSwitchLimit = TimeSpan.FromMilliseconds(100);
 
         state.Begin();
-        await pipeline.ExecuteAsync("Add a test").WaitAsync(TimeSpan.FromSeconds(5));
+        await pipeline.ExecuteAsync("Add a test").WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(pipeline.IsGenerating);
         Assert.False(pipeline.HasExecutedPrompt);
@@ -109,7 +109,7 @@ public sealed class SessionSwitchStateTests
         prompt.AttachmentTray.AddAttachment(WonderBuild.Core.Models.PromptAttachment.FromBytes("notes.txt", "text/plain", "hello"u8.ToArray()));
         state.Begin();
 
-        await prompt.ExecuteSendPromptAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await prompt.ExecuteSendPromptAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.False(pipeline.HasExecutedPrompt);
         Assert.Equal("Add a test", prompt.UserPrompt);

@@ -204,7 +204,7 @@ public sealed partial class ArchTabRoomsTests : ArchTabTestBase
         await ((AsyncRelayCommand)removeRoom.Command).ExecuteAsync();
         var graph = vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph!;
         Assert.DoesNotContain(graph.Steps, s => s.Id is "step:sub:src/core:retry" or "step:sub:src/core:backoff");
-        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(vm.LastReport.SubsystemResults.TryGetValue(coreId, out var result));
         Assert.DoesNotContain(result!.StepResults.Keys, id => id is "step:sub:src/core:retry" or "step:sub:src/core:backoff");
         Assert.Empty(graph.SafeFlows);
@@ -220,7 +220,7 @@ public sealed partial class ArchTabRoomsTests : ArchTabTestBase
         _confirmation.Answers.Enqueue(0);
         await ((AsyncRelayCommand)removeFlowAgain.Command).ExecuteAsync();
         Assert.Null(vm.CurrentArchitecture!.Subsystems.Single(s => s.Id == coreId).Level1Graph);
-        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.PendingReevaluation.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.LastReport.SubsystemResults.TryGetValue(coreId, out var left) && left.StepResults.Count > 0);
         Assert.Equal(ArchViewLevel.Level1, vm.ViewLevel);
         Assert.StartsWith(ArchLlmActions.MapFlowLabel + " (~", vm.PrimaryAction?.Label);

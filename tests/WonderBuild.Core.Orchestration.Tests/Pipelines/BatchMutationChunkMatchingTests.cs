@@ -49,7 +49,7 @@ public sealed class BatchMutationChunkMatchingTests
             int now = Interlocked.Increment(ref running);
             lock (chunks) peak = Math.Max(peak, now);
             if (now == 3) gate.TrySetResult(); // the first three are in flight together
-            await gate.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            await gate.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             Interlocked.Decrement(ref running);
             yield return new PromptExecutionProgress(chunk[0].Id);
         }
@@ -180,8 +180,8 @@ public sealed class BatchMutationChunkMatchingTests
         {
             string id = chunk[0].Id;
             lock (order) order.Add("start " + id);
-            if (id == "other") { otherRunning.TrySetResult(); await releaseOther.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); }
-            if (id == "node") { await otherRunning.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); await Task.Delay(50, ct); }
+            if (id == "other") { otherRunning.TrySetResult(); await releaseOther.Task.WaitAsync(TimeSpan.FromSeconds(30), ct); }
+            if (id == "node") { await otherRunning.Task.WaitAsync(TimeSpan.FromSeconds(30), ct); await Task.Delay(50, ct); }
             lock (order) order.Add("end " + id);
             if (id == "parser") releaseOther.TrySetResult();
             yield return new PromptExecutionProgress(id);

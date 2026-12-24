@@ -25,7 +25,7 @@ public sealed class DebouncedSaveTests
         saver.Schedule();
 
         // Wait for the save itself, not a fixed time: a loaded machine may fire the timer late.
-        await saved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await saved.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await saver.FlushAsync(); // nothing pending: waits for any save still running
 
         // The two earlier waits were cancelled when the next change came, so they can never save.
@@ -129,14 +129,14 @@ public sealed class DebouncedSaveTests
         }, TimeSpan.FromMilliseconds(1), _ => { });
 
         saver.Schedule();
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var discard = Task.Run(() => saver.DiscardPendingAsync());
         await Task.Delay(50);
         Assert.False(discard.IsCompleted); // still waiting for the save
 
         release.SetResult();
-        await discard.WaitAsync(TimeSpan.FromSeconds(10));
+        await discard.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(finished);
     }
 
@@ -154,7 +154,9 @@ public sealed class DebouncedSaveTests
             Interlocked.Decrement(ref running);
         }, TimeSpan.FromMilliseconds(1), _ => Interlocked.Increment(ref exceptions));
 
-        var stop = DateTime.UtcNow.AddMilliseconds(500);
+        // Half a second, and on a busy machine until one save got through between the discards.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool GoOn() => clock.ElapsedMilliseconds < 500 || (Volatile.Read(ref saves) == 0 && clock.Elapsed < TimeSpan.FromSeconds(20));
         var workers = new Task[6];
         for (int w = 0; w < workers.Length; w++)
         {
@@ -162,7 +164,7 @@ public sealed class DebouncedSaveTests
             workers[w] = Task.Run(async () =>
             {
                 var rng = new Random(id);
-                while (DateTime.UtcNow < stop)
+                while (GoOn())
                 {
                     try
                     {
@@ -208,6 +210,6 @@ public sealed class DebouncedSaveTests
         Assert.False(discard.IsCompleted);
 
         earlierSave.SetResult();
-        await Task.WhenAll(flush, discard).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(flush, discard).WaitAsync(TimeSpan.FromSeconds(30));
     }
 }

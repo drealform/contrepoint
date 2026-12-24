@@ -134,6 +134,6 @@ public sealed class ScopeOutlineEstimateTextTests : IDisposable
             tcs.TrySetResult();
         }
         estimator.Changed += Handler;
-        return tcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return tcs.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 }

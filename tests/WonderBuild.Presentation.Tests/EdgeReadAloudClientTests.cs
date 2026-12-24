@@ -229,11 +229,21 @@ internal sealed class EdgeReadAloudTestServer : IAsyncDisposable
 
     public static EdgeReadAloudTestServer Start(Func<WebSocket, List<string>, Task>? handler, int? refuseWithStatus = null)
     {
-        int port = FreePort();
-        var listener = new HttpListener();
-        listener.Prefixes.Add($"http://localhost:{port}/");
-        listener.Start();
-        return new EdgeReadAloudTestServer(listener, port, handler, refuseWithStatus);
+        for (int tries = 1; ; tries++)
+        {
+            int port = FreePort();
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            try
+            {
+                listener.Start();
+            }
+            catch (HttpListenerException) when (tries < 20)
+            {
+                continue; // another program took the port in between
+            }
+            return new EdgeReadAloudTestServer(listener, port, handler, refuseWithStatus);
+        }
     }
 
     public static byte[] AudioFrame(byte[] payload)
@@ -300,7 +310,7 @@ internal sealed class EdgeReadAloudTestServer : IAsyncDisposable
             // Disposing at once would reset the connection and drop what the client has not read yet.
             if (socket.State == WebSocketState.Open)
             {
-                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 var buffer = new byte[1024];
                 while ((await socket.ReceiveAsync(buffer, wait.Token)).MessageType != WebSocketMessageType.Close) { }
             }
@@ -326,7 +336,7 @@ internal sealed class EdgeReadAloudTestServer : IAsyncDisposable
         _listener.Close();
         try
         {
-            await _serving.WaitAsync(TimeSpan.FromSeconds(5));
+            await _serving.WaitAsync(TimeSpan.FromSeconds(30));
         }
         catch (Exception)
         {

@@ -44,14 +44,14 @@ public sealed class LanguageIndexWatchTimingTests
             _ => firstReported.TrySetResult(), (_, _) => Task.CompletedTask, _ => { },
             new LanguageIndexTiming(TimeSpan.Zero, TimeSpan.FromHours(1), TimeSpan.FromHours(1)));
         watch.Start();
-        await firstRunning.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstRunning.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         watch.RecheckSoon(); // a lookup found nothing while the check runs
         releaseFirst.TrySetResult();
 
         // The first check reports, then schedules the next one: soon, for the recheck asked for, not after the hour.
         // Waited for step by step, so a slow step is named by the line that fails.
-        await firstReported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstReported.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 }

@@ -118,9 +118,9 @@ public sealed class ArchExactCallEdgesBudgetTests
         using var cts = new CancellationTokenSource();
 
         var fetch = evaluator.FetchLevel1ExactCallEdgesWithStatusAsync(Level1, Map, cts.Token);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 }

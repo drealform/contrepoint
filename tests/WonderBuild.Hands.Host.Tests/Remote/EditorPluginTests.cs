@@ -66,7 +66,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
             pipeName: TestPipeNames.New("WonderBuildBridge-test"));
         _cleanup.Add(session.CloseAsync);
-        await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(5));
+        await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(30));
         return (plugin, session);
     }
 
@@ -360,11 +360,11 @@ public sealed class EditorPluginTests : IAsyncDisposable
         remote.DocumentClosed += p => closed.TrySetResult(p);
         remote.ProblemsChanged += () => problems.TrySetResult();
         _editor.UserSave(watched);
-        Assert.Equal(_editor.TextOf(watched), await saved.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(_editor.TextOf(watched), await saved.Task.WaitAsync(TimeSpan.FromSeconds(30)));
         _editor.UserClose(other);
-        Assert.Equal(other, await closed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(other, await closed.Task.WaitAsync(TimeSpan.FromSeconds(30)));
         _editor.RaiseProblemsChanged();
-        await problems.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await problems.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -381,19 +381,19 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await brain.CallAsync("host/getInfo");
 
         await plugin.AttachAsync();
-        await attach.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await attach.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await plugin.FocusAppAsync();
         await brain.WaitForNotificationAsync("window/focusBrain");
 
         var closing = plugin.CloseAppAsync(default);
         await brain.WaitForNotificationAsync("window/closeBrain");
         await brain.CallAsync("window/closeAnswer", new { closing = false });
-        Assert.Equal(CloseOutcome.Cancelled, await closing.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(CloseOutcome.Cancelled, await closing.WaitAsync(TimeSpan.FromSeconds(30)));
 
         closing = plugin.CloseAppAsync(default);
         await brain.WaitForNotificationAsync("window/closeBrain");
         await brain.CallAsync("window/closeAnswer", new { closing = true });
-        Assert.Equal(CloseOutcome.Closing, await closing.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(CloseOutcome.Closing, await closing.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -412,8 +412,8 @@ public sealed class EditorPluginTests : IAsyncDisposable
         client.Connected += c => connected.TrySetResult(c);
         client.Start();
 
-        var connection = await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        var connection = await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Same(connection, client.Connection);
         var session = sessions.Single();
         _cleanup.Add(session.CloseAsync);
@@ -422,7 +422,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var attach = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.AttachRequested += _ => attach.TrySetResult();
         Assert.Same(connection, await client.ConnectAsync(EditorProtocol.ReasonCommand, TimeSpan.Zero, default));
-        await attach.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await attach.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The app leaves: the client is disconnected.
         await session.CloseAsync();
@@ -440,7 +440,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
         var firstEnded = EndedAsync(first);
@@ -454,7 +454,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         Assert.False(await client.FollowWorkspaceAsync(default));
         Assert.Null(client.Connection);
         // Ended, not HasEnded: the test server below takes the pipe's one instance, which the session lets go last.
-        await firstEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstEnded.WaitAsync(TimeSpan.FromSeconds(30));
         // On purpose: the app hears the editor left, not that it was lost.
         Assert.Equal(EditorProtocol.LeavingFolderClosed, first.LeavingReason);
         Assert.False(await client.FollowWorkspaceAsync(default));
@@ -463,7 +463,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         _editor.NoFolder = false;
         var again = ServeOneAsync(pipe, sessions, pipeToken);
         Assert.True(await client.FollowWorkspaceAsync(default));
-        await again.WaitAsync(TimeSpan.FromSeconds(10));
+        await again.WaitAsync(TimeSpan.FromSeconds(30));
         var second = sessions.Last();
         _cleanup.Add(second.CloseAsync);
         Assert.NotSame(first, second);
@@ -509,7 +509,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
         editor.Folder = Path.Combine(editor.Root, "B");
         Assert.True(await client.FollowWorkspaceAsync(default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var second = sessions.Last();
         _cleanup.Add(second.CloseAsync);
 
@@ -533,14 +533,14 @@ public sealed class EditorPluginTests : IAsyncDisposable
         _cleanup.Add(() => { closing.Dispose(); return Task.CompletedTask; });
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
         Assert.NotNull(await closing.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
         var firstEnded = EndedAsync(first);
         await closing.LeaveAsync(EditorProtocol.LeavingWindowClosing);
         Assert.Null(closing.Connection);
         // Ended, not HasEnded: the test server below takes the pipe's one instance, which the session lets go last.
-        await firstEnded.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstEnded.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(EditorProtocol.LeavingWindowClosing, first.LeavingReason);
 
         // A connection that just drops (a crash, or a client disposed without leaving) says nothing: the app sees a loss.
@@ -548,7 +548,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         _cleanup.Add(() => { dropping.Dispose(); return Task.CompletedTask; });
         serving = ServeOneAsync(pipe, sessions, pipeToken);
         Assert.NotNull(await dropping.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var second = sessions.Last();
         _cleanup.Add(second.CloseAsync);
         dropping.Dispose();
@@ -587,8 +587,8 @@ public sealed class EditorPluginTests : IAsyncDisposable
         Assert.Equal(a, first.Hello.Workspace.Roots.Single());
 
         Assert.NotNull(follow);
-        Assert.True(await follow!.WaitAsync(TimeSpan.FromSeconds(20)));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(await follow!.WaitAsync(TimeSpan.FromSeconds(30)));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var second = sessions.Last();
         _cleanup.Add(second.CloseAsync);
 
@@ -610,7 +610,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
 
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var session = sessions.Single();
         _cleanup.Add(session.CloseAsync);
 
@@ -669,7 +669,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             _cleanup.Add(() => { refused.Dispose(); return Task.CompletedTask; });
             await Assert.ThrowsAnyAsync<IOException>(() => EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
                 pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: sent));
-            var why = await Assert.ThrowsAsync<EditorPipeTokenException>(() => refused.Ready.WaitAsync(TimeSpan.FromSeconds(5)));
+            var why = await Assert.ThrowsAsync<EditorPipeTokenException>(() => refused.Ready.WaitAsync(TimeSpan.FromSeconds(30)));
             // No token at all is an app older than the plugin: its user hears so (EditorPluginClient.AppTooOld).
             Assert.Equal(sent == null, why.AppTooOld);
             Assert.False(refused.IsOpen);
@@ -685,7 +685,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             asking.Start();
             var error = await Record.ExceptionAsync(() => asking.RequestAsync(method, new { }, TimeSpan.FromSeconds(5), default));
             Assert.IsAssignableFrom<IOException>(error);
-            await Assert.ThrowsAsync<EditorPipeTokenException>(() => early.Ready.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<EditorPipeTokenException>(() => early.Ready.WaitAsync(TimeSpan.FromSeconds(30)));
         }
 
         // A notification, a response or a line that is not JSON first, then the right hello: closed, the hello unanswered.
@@ -698,8 +698,8 @@ public sealed class EditorPluginTests : IAsyncDisposable
             byte[] lines = Encoding.UTF8.GetBytes(first + "\n" + hello + "\n");
             await app.WriteAsync(lines);
             await app.FlushAsync();
-            await Assert.ThrowsAsync<EditorPipeTokenException>(() => early.Ready.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.Equal(0, await app.ReadAsync(new byte[256]).AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<EditorPipeTokenException>(() => early.Ready.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.Equal(0, await app.ReadAsync(new byte[256]).AsTask().WaitAsync(TimeSpan.FromSeconds(30)));
         }
     }
 
@@ -715,7 +715,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         gated.Start();
         await b.WriteAsync(Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"method\":\"x/early\"}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x/echo\"}\n"));
         await b.FlushAsync();
-        Assert.Equal(0, await b.ReadAsync(new byte[64]).AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, await b.ReadAsync(new byte[64]).AsTask().WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.False(gated.IsOpen);
         Assert.Empty(handled);
 
@@ -747,7 +747,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var session = await EditorSession.StartAsync(appSide, EditorPathMapper.Native, null, App, Locator, null, CancellationToken.None,
             pipeName: TestPipeNames.New("WonderBuildBridge-test"), pipeToken: sent);
         _cleanup.Add(session.CloseAsync);
-        await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(5));
+        await plugin.Ready.WaitAsync(TimeSpan.FromSeconds(30));
         return (plugin, session);
     }
 
@@ -776,7 +776,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         {
             var refused = ServeOneAsync(pipe, sessions, pipeToken: new string('f', 64));
             Assert.Null(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.Zero, default));
-            await Assert.ThrowsAnyAsync<IOException>(() => refused.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<IOException>(() => refused.WaitAsync(TimeSpan.FromSeconds(30)));
         }
         Assert.Single(log, line => line.Contains("Not connecting to the pipe", StringComparison.Ordinal));
         // Another token is no old app: the user is not told to update.
@@ -785,7 +785,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         // The app's own token: connected.
         var serving = ServeOneAsync(pipe, sessions, pipeToken: token);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         await first.CloseAsync();
         await WaitUntilAsync(() => Task.FromResult(client.Connection == null));
@@ -795,7 +795,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         Assert.NotEqual(token, next);
         serving = ServeOneAsync(pipe, sessions, pipeToken: next);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         _cleanup.Add(sessions.Last().CloseAsync);
         await sessions.Last().CloseAsync();
         await WaitUntilAsync(() => Task.FromResult(client.Connection == null));
@@ -807,7 +807,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         {
             var unanswered = ServeOneAsync(pipe, sessions);
             Assert.Null(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.Zero, default));
-            await Assert.ThrowsAnyAsync<IOException>(() => unanswered.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<IOException>(() => unanswered.WaitAsync(TimeSpan.FromSeconds(30)));
         }
         Assert.Equal(new[] { EditorPipeToken.UpdateOrRestartMessage }, told);
         Assert.Single(log, line => line.Contains("there is no token file", StringComparison.Ordinal));
@@ -815,7 +815,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         string written = EditorPipeToken.Write(client.PipeTokenFile!);
         serving = ServeOneAsync(pipe, sessions, pipeToken: written);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         _cleanup.Add(sessions.Last().CloseAsync);
         Assert.Single(told);
     }
@@ -830,7 +830,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var client = new EditorPluginClient(pipe, _editor, Caps, log.Enqueue, retryInterval: TimeSpan.FromMinutes(5), profileRoot: profile)
         {
-            TokenRefusalGrace = TimeSpan.FromMilliseconds(300),
+            TokenRefusalGrace = TimeSpan.FromHours(1), // these attempts are within it, however slow the machine
         };
         _cleanup.Add(() => { client.Dispose(); return Task.CompletedTask; });
         var told = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -841,7 +841,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         {
             var unanswered = ServeOneAsync(pipe, sessions, pipeToken);
             Assert.Null(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.Zero, default));
-            await Assert.ThrowsAnyAsync<IOException>(() => unanswered.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<IOException>(() => unanswered.WaitAsync(TimeSpan.FromSeconds(30)));
         }
 
         // Connected while the app was still writing its token: no file, then the old token, then the app's own.
@@ -853,7 +853,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         File.WriteAllText(client.PipeTokenFile!, token);
         var serving = ServeOneAsync(pipe, sessions, pipeToken: token);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Empty(told);
         Assert.DoesNotContain(log, line => line.Contains("Not answering", StringComparison.Ordinal) || line.Contains("Not connecting", StringComparison.Ordinal));
         await sessions.Last().CloseAsync();
@@ -863,6 +863,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         File.Delete(client.PipeTokenFile!);
         await RefusedAsync(null);
         Assert.Empty(told);
+        client.TokenRefusalGrace = TimeSpan.FromMilliseconds(300);
         await Task.Delay(350);
         await RefusedAsync(null);
         Assert.Equal(new[] { EditorPipeToken.UpdateOrRestartMessage }, told);
@@ -912,7 +913,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
                 });
                 await Task.Delay(200);
                 reading.Dispose();
-                Assert.Equal(await writing.WaitAsync(TimeSpan.FromSeconds(5)), EditorPipeToken.Read(file));
+                Assert.Equal(await writing.WaitAsync(TimeSpan.FromSeconds(30)), EditorPipeToken.Read(file));
             }
             Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         }
@@ -1001,7 +1002,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
             if (await condition()) return;

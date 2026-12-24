@@ -103,7 +103,7 @@ public sealed class BrainControlServerTests
         }
     }
 
-    private static async Task<string> SendAsync(string pipe, string line, int connectTimeoutMs = 5000)
+    private static async Task<string> SendAsync(string pipe, string line, int connectTimeoutMs = 30_000)
     {
         await using var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(connectTimeoutMs);
@@ -111,7 +111,7 @@ public sealed class BrainControlServerTests
         await client.WriteAsync(bytes);
         await client.FlushAsync();
         using var reader = new StreamReader(client, new UTF8Encoding(false), leaveOpen: true);
-        using var cts = new CancellationTokenSource(5000);
+        using var cts = new CancellationTokenSource(30_000);
         return await reader.ReadLineAsync(cts.Token) ?? throw new InvalidOperationException("no answer");
     }
 }
