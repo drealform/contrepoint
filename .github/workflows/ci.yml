@@ -110,14 +110,15 @@ jobs:
 
   # The Godot Brain's platforms (decision 1): the cross-platform libraries and their tests, the Godot project's build,
   # and the extension's tests, where the Linux and macOS code paths (key stores, paths, process cleanup) run for real.
-  # macOS on every push, nightly and by hand, not on a pull request (see the top).
+  # macOS on every push, nightly and by hand, not on a pull request (see the top). On the Intel pool, as the Godot export
+  # (godot.yml): Apple Silicon runners often find no machine. GitHub drops Intel macOS runners in fall 2027.
   cross-platform:
     name: Cross-platform tests (${{ matrix.os }})
     if: github.repository == 'drealform/contrepoint'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-15-intel"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
