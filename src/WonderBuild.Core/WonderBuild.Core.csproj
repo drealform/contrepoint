@@ -9,7 +9,7 @@
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
     <PackageReference Include="Riok.Mapperly" Version="4.3.1" />
-    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
 
     <!-- Serilog Logging Infrastructure -->
     <PackageReference Include="Serilog" Version="3.1.1" />
