@@ -60,6 +60,10 @@ public static class SettingPropertyInspector
         }
 
         var sorted = list.OrderBy(x => x.Order).ToList();
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            if (i == 0 || sorted[i].Category != sorted[i - 1].Category) sorted[i].Heading = sorted[i].Category;
+        }
         var collection = new ObservableCollection<SettingPropertyItemViewModel>(sorted);
 
         if (notifier != null)

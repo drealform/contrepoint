@@ -34,16 +34,18 @@ function editor(options: { automationWindow?: boolean; appInTerminal?: boolean }
   const sent: [string, unknown][] = [];
   const events = new EditorEvents((m, p) => sent.push([m, p]));
   const armed = new ArmedChange();
+  let shown = 0;
   const side = new VsCodeEditor({
     automationWindow: options.automationWindow ?? false,
     highlights: {} as Highlights,
     armed,
     events,
     appInTerminal: () => options.appInTerminal ?? false,
+    showApp: () => { shown++; },
     log: () => {}
   });
   const call = (method: string, params: unknown) => side.handler(method)!(params);
-  return { side, call, events, armed, sent };
+  return { side, call, events, armed, sent, timesShown: () => shown };
 }
 
 describe('quiet notices', () => {
@@ -446,6 +448,14 @@ describe('VS Code editor side', () => {
     side.notified('editor/setArmedChange', null);
     assert.equal(armed.state, null);
   });
+
+  it('shows the terminal the app runs in when the app is next', () => {
+    const { side, timesShown } = editor({ appInTerminal: true });
+    side.notified('editor/setArmedChange', null);
+    assert.equal(timesShown(), 0);
+    side.notified('editor/showApp', {});
+    assert.equal(timesShown(), 1);
+  });
 });
 
 describe('editor events', () => {
@@ -506,6 +516,28 @@ describe('review fixes', () => {
       return undefined;
     });
     assert.equal(await call('editor/findReferences', { symbol: 'Order.Place' }), null);
+  });
+
+  it('says when VS Code saved by itself, and never for the next save of the user', () => {
+    const sent: any[] = [];
+    let willSave: (e: any) => void = () => {};
+    let didSave: (document: any) => void = () => {};
+    stub(mockVscode.workspace, 'onWillSaveTextDocument' as any, (l: any) => { willSave = l; return { dispose: () => {} }; });
+    stub(mockVscode.workspace, 'onDidSaveTextDocument' as any, (l: any) => { didSave = l; return { dispose: () => {} }; });
+    const events = new EditorEvents((_method, params) => sent.push(params));
+    events.register();
+    const document = createMockDocument('x', '/w/a.ts') as any;
+    const save = (reason?: vscode.TextDocumentSaveReason) => {
+      if (reason !== undefined) willSave({ document, reason });
+      didSave(document);
+    };
+    save(vscode.TextDocumentSaveReason.AfterDelay);
+    save(vscode.TextDocumentSaveReason.FocusOut);
+    save(vscode.TextDocumentSaveReason.Manual);
+    save(vscode.TextDocumentSaveReason.AfterDelay);
+    save(); // Ctrl+S with nothing to write may come without the first event
+    assert.deepEqual(sent.map((p) => p.automatic), [true, true, undefined, true, undefined]);
+    events.dispose();
   });
 
   it('clears the armed advance when save() rejects', async () => {

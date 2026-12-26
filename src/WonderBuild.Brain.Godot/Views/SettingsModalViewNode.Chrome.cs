@@ -13,9 +13,9 @@ public partial class SettingsModalViewNode : Control
         SetTabTitle("General & UI", "General", "Settings.GeneralTab", SettingsTabIcons.General);
         SetTabTitle("Agent Profiles", "Models", "Settings.ModelsTab", SettingsTabIcons.Models);
         SetTabTitle("Pipeline", "Pipeline", "Settings.PipelineTab", SettingsTabIcons.Pipeline);
-        SetTabTitle("Audio", "Audio & Notifications", "Settings.AudioTab", SettingsTabIcons.Audio);
         SetTabTitle("Workspace AST", "Workspace", "Settings.WorkspaceTab", SettingsTabIcons.Workspace);
         SetTabTitle("Appearance", "Appearance", "Settings.AppearanceTab", SettingsTabIcons.Appearance);
+        SetTabTitle("Audio", "Audio & Notifications", "Settings.AudioTab", SettingsTabIcons.Audio);
         SetTabTitle("Licence", "Licence", "Settings.LicenceTab", SettingsTabIcons.Licence);
         SetTabTitle("WhatsNew", "What's new", "Settings.WhatsNewTab", SettingsTabIcons.WhatsNew);
         SetTabTitle("About", "About", "Settings.AboutTab", SettingsTabIcons.About);
@@ -86,6 +86,11 @@ public partial class SettingsModalViewNode : Control
             scopesHeaderCard.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBadgeStyle(cardBg, cardBorder, 4, 14, 12));
         }
 
+        if (GetNodeOrNull<PanelContainer>("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard") is { } limitsCard)
+        {
+            limitsCard.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBadgeStyle(cardBg, cardBorder, 4, 14, 12));
+        }
+
         if (GetNodeOrNull<PanelContainer>("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard") is { } manifestoCard)
         {
             var manifestoStyle = new StyleBoxFlat
@@ -119,14 +124,14 @@ public partial class SettingsModalViewNode : Control
         _whatsNewText.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/ManifestoCard/ManifestoVBox/ManifestoSummaryLabel", WpfColors.TextPrimary);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow/Label", WpfColors.TextPrimary);
-        SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow/Label", WpfColors.TextPrimary);
+        SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox/ThresholdRow/Label", WpfColors.TextPrimary);
 
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/DisclaimerLabel", WpfColors.TextMuted);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/LicenceLabel", WpfColors.TextMuted);
         SetLabelColor(ApiKeyNotePath, WpfColors.TextMuted);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/About/AboutRoot/LibsSubtitle", WpfColors.TextMuted);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/DescLabel", WpfColors.TextMuted);
-        SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdHintLabel", WpfColors.TextMuted);
+        SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox/ThresholdHintLabel", WpfColors.TextMuted);
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ScopesHeaderCard/ScopesHeaderBox/ScopesTopRow/ScopesTitleVBox/ScopesDescLabel", WpfColors.TextMuted);
 
         SetLabelColor("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow/AstTokenEstimateLabel", WpfColors.AccentSuccess);

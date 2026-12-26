@@ -49,7 +49,19 @@ if ($LASTEXITCODE -ne 0) { throw "The VSIX did not build (MSBuild exit code $LAS
 
 $vsix = Join-Path (Split-Path -Parent $project) "bin\$Configuration\net472\WonderBuild.Hands.VisualStudio.vsix"
 Write-Host "VSIX: $vsix"
-if ($DeployTo) { Write-Host "Deployed to Visual Studio root suffix '$DeployTo'." }
+if ($DeployTo) {
+    # MSBuild can succeed without deploying (the hive's extension folder was once left empty), so the DLLs built now are
+    # looked for there.
+    $output = Split-Path -Parent $vsix
+    $extensions = Join-Path $env:LOCALAPPDATA "Microsoft\VisualStudio\*$DeployTo\Extensions"
+    foreach ($name in 'WonderBuild.Hands.VisualStudio.dll', 'WonderBuild.Hands.Plugin.dll') {
+        $hash = (Get-FileHash (Join-Path $output $name)).Hash
+        $deployed = Get-ChildItem $extensions -Recurse -Filter $name -ErrorAction SilentlyContinue |
+            Where-Object { (Get-FileHash $_.FullName).Hash -eq $hash } | Select-Object -First 1
+        if (-not $deployed) { throw "MSBuild reported success, but the $name built now is not in Visual Studio root suffix '$DeployTo'." }
+    }
+    Write-Host "Deployed to Visual Studio root suffix '$DeployTo': $($deployed.DirectoryName)"
+}
 
 if ($Install) {
     $installPath = & $vswhere -latest -prerelease -property installationPath

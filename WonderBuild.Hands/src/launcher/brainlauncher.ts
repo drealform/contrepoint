@@ -67,9 +67,24 @@ export async function waitForProcessExit(
 }
 
 /** Brings the terminal front end's terminal forward; false when it is not the app this window started. */
-export function showBrainTerminal(): boolean {
-    brainTerminal?.show();
+export function showBrainTerminal(preserveFocus = false): boolean {
+    brainTerminal?.show(preserveFocus);
     return brainTerminal !== null;
+}
+
+/**
+ * Finds the terminal this window's extension opened before it was restarted: VS Code restarts the extensions after an
+ * update and leaves the terminals open, so the app goes on there. Called once, as the extension starts.
+ */
+export function findBrainTerminal(log: (msg: string) => void, terminals: readonly vscode.Terminal[] = vscode.window.terminals): void {
+    const programs = [terminalName('win-x64'), terminalName('linux-x64')];
+    const found = terminals.find((terminal) => {
+        const shellPath = (terminal.creationOptions as vscode.TerminalOptions).shellPath;
+        return terminal.exitStatus === undefined && !!shellPath && programs.includes(path.basename(shellPath));
+    });
+    if (brainTerminal || !found) return;
+    log('The app still runs in its terminal from before the extension restarted.');
+    keepTerminal(found, log);
 }
 
 /** Whether the app runs in a terminal of this window. */
@@ -214,6 +229,9 @@ export function resolveGodotLaunch(
     }
 
     const project = resolveGodotProject(context, source);
+    // A source run is plausible with a checkout's project, a configured one or a development host: only then is what it
+    // misses said. A user's install has none of them, even with the GODOT variable a Godot developer has set.
+    const isSourceRun = !!project || !!source.get('godotProjectPath')?.trim() || context.extensionMode === vscode.ExtensionMode.Development;
     const editorSetting = source.get('godotEditorPath')?.trim();
     const editor = editorSetting || source.env[GODOT_ENV]?.trim();
     if (editor && project) {
@@ -223,11 +241,9 @@ export function resolveGodotLaunch(
             return { host: 'godot', exe: resolvedEditor, args: ['--path', project, '--', GODOT_BRAIN_ARG], cwd: project };
         }
         log(`The Godot editor ${editorSetting ? 'in wb.godotEditorPath' : `in ${GODOT_ENV}`} does not exist: ${resolvedEditor}`);
-    } else if (editor) {
+    } else if (editor && isSourceRun) {
         log('No Godot project: set wb.godotProjectPath or rerun scripts/reinstall-extension.bat.');
-    } else if (project || source.get('godotProjectPath')?.trim() || context.extensionMode === vscode.ExtensionMode.Development) {
-        // A source run is plausible here (a checkout's project, a configured one, a development host): say what is missing.
-        // A user's install has neither, and is not sent toward a Godot editor that only a source checkout uses.
+    } else if (!editor && isSourceRun) {
         log(`No Godot editor: set wb.godotEditorPath or the ${GODOT_ENV} environment variable.`);
     }
 
@@ -424,6 +440,11 @@ function openInTerminal(launch: BrainLaunch, args: string[], env: Record<string,
         // Not brought back by the next VS Code start: that would be an app nobody asked for.
         isTransient: true
     });
+    keepTerminal(terminal, log);
+    terminal.show();
+}
+
+function keepTerminal(terminal: vscode.Terminal, log: (msg: string) => void): void {
     const closed = vscode.window.onDidCloseTerminal((other) => {
         if (other !== terminal) return;
         closed.dispose();
@@ -434,7 +455,6 @@ function openInTerminal(launch: BrainLaunch, args: string[], env: Record<string,
     });
     brainTerminal = terminal;
     brainEverConnected = false;
-    terminal.show();
 }
 
 function appLaunch(host: BrainHost, program: string): BrainLaunch {

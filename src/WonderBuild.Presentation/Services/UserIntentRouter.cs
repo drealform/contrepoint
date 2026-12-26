@@ -199,12 +199,21 @@ public sealed class UserIntentRouter : IUserIntentRouter
                 Shortcuts = [new(AppKey.X), new(AppKey.Delete), new(AppKey.S)]
             },
 
+            // The shown plan's next step, as the strip above the prompt offers it: Approve and run, or Continue
+            new()
+            {
+                Action = UserIntentAction.RunPlanStep,
+                Command = _armingHud.RunPlanStepCommand,
+                IsActive = () => !_focusModal.IsFocusModeActive && _armingHud.HasPlanStep,
+                Shortcuts = [new(AppKey.Space, KeyModifier.Ctrl | KeyModifier.Shift)]
+            },
+
             // Arm & Locate without Inspection Focus: the shown task's next change (Inspect has Space for this)
             new()
             {
                 Action = UserIntentAction.ArmNext,
                 Command = _armingHud.ArmNextCommand,
-                IsActive = () => !_focusModal.IsFocusModeActive,
+                IsActive = () => !_focusModal.IsFocusModeActive && !_armingHud.HasPlanStep,
                 Shortcuts = [new(AppKey.Space, KeyModifier.Ctrl | KeyModifier.Shift)]
             },
             // The graph's Space, as in Inspect: to the armed change in the editor, or arms the next one the HUD offers.

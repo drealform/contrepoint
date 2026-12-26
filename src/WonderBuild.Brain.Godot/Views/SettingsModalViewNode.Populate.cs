@@ -79,7 +79,6 @@ public partial class SettingsModalViewNode : Control
         {
             ClearDynamicSectionSubscriptions();
             RenderDynamicSectionProperties(_generalStack, _viewModel.GeneralSection.SectionTitle, _viewModel.GeneralSection.PropertyItems);
-            _generalStack.AddChild(CreatePropertyCard(_viewModel.GeneralSection.GlobalFontSizeSetting));
             if (_viewModel.HistorySection is { } history) _generalStack.AddChild(CreateHistoryCard(history));
             RenderDynamicSectionProperties(_pipelineStack, null, _viewModel.PipelineSection.PropertyItems);
             _pipelineStack.AddChild(CreatePromptsCard(_viewModel.PromptsSection));

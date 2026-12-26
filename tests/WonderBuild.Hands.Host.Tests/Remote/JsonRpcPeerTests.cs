@@ -116,21 +116,23 @@ public sealed class JsonRpcPeerTests
 
     /// <summary>A line that never ends used to grow in memory without limit; past the limit the connection closes.</summary>
     [Fact]
-    public async Task A_line_past_the_limit_closes_the_connection_and_shorter_lines_are_read()
+    public async Task A_line_past_the_limit_closes_the_connection_says_why_and_shorter_lines_are_read()
     {
+        var log = new List<string>();
         var notes = new List<string>();
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
             "{\"jsonrpc\":\"2.0\",\"method\":\"editor/a\"}\r\n" +
             "{\"jsonrpc\":\"2.0\",\"method\":\"editor/b\",\"params\":{\"t\":\"" + new string('x', 60) + "\"}}\n" +
             new string('y', 500)));
-        using var peer = new JsonRpcPeer(input, maxLineLength: 200);
+        using var peer = new JsonRpcPeer(input, line => { lock (log) log.Add(line); }, maxLineLength: 200);
         peer.Notified += (method, _) => { lock (notes) notes.Add(method); };
         peer.Closed += () => closed.TrySetResult();
         peer.Start();
 
         Assert.Same(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(5))));
         lock (notes) Assert.Equal(new[] { "editor/a", "editor/b" }, notes);
+        lock (log) Assert.Contains(log, line => line.Contains("longer than 200 characters"));
         Assert.False(peer.IsOpen);
     }
 

@@ -129,6 +129,17 @@ public sealed class BrainLauncherTests : IDisposable
     }
 
     [Fact]
+    public void An_install_without_the_godot_project_is_not_told_to_set_a_godot_editor()
+    {
+        var logs = new List<string>();
+        var launcher = new BrainLauncher(() => new BrainSettings("godot"), null, null, logs.Add, _ => null, _ => "downloaded.exe");
+
+        Assert.Equal("downloaded.exe", launcher.Resolve()?.Executable);
+
+        Assert.DoesNotContain(logs, line => line.Contains("Godot editor"));
+    }
+
+    [Fact]
     public void The_terminal_is_the_one_beside_the_users_app_then_the_repositorys_then_the_downloaded_one()
     {
         var settings = new BrainSettings("terminal");

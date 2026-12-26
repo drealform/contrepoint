@@ -106,6 +106,63 @@
             </StackPanel>
           </Grid>
 
+          <!-- ================= LOGICAL BLOCK: PLAN STEP ROW (a draft to approve, a stopped plan to continue) ================= -->
+          <DockPanel LastChildFill="True" Visibility="{Binding HasPlanStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Button AutomationProperties.AutomationId="ArmingHud.PlanStep" DockPanel.Dock="Right" Command="{Binding RunPlanStepCommand}"
+                    ToolTip="{Binding PlanStepToolTip}"
+                    ToolTipService.ShowOnDisabled="True"
+                    Style="{DynamicResource PrimaryDarkButtonStyle}"
+                    Height="26"
+                    Padding="12,0"
+                    Margin="12,0,0,0"
+                    FontSize="{DynamicResource AppFontSize.11}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="[Ctrl+Shift+Space] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource AccentLightBrush}" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding PlanStepAction}" FontWeight="Bold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Border DockPanel.Dock="Left"
+                    BorderBrush="{DynamicResource PlanTaskAccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="6,2"
+                    Margin="0,0,10,0"
+                    VerticalAlignment="Center">
+                <TextBlock AutomationProperties.AutomationId="ArmingHud.PlanStep.Badge"
+                           Text="{Binding PlanStepBadge}"
+                           Foreground="{DynamicResource PlanTaskAccentBrush}"
+                           FontWeight="Bold"
+                           FontSize="{DynamicResource AppFontSize.10}"
+                           FontFamily="Segoe UI"/>
+            </Border>
+            <TextBlock AutomationProperties.AutomationId="ArmingHud.PlanStep.Summary" DockPanel.Dock="Left"
+                       Text="{Binding PlanStepSummary}"
+                       Foreground="{DynamicResource TextBrightBrush}"
+                       FontWeight="SemiBold"
+                       FontSize="{DynamicResource AppFontSize.12.5}"
+                       VerticalAlignment="Center"/>
+            <!-- Why Approve is disabled -->
+            <TextBlock AutomationProperties.AutomationId="ArmingHud.PlanStep.Blocked"
+                       Text="{Binding PlanStepBlockedReason}"
+                       ToolTip="{Binding PlanStepBlockedReason}"
+                       Foreground="{DynamicResource AccentWarningBrush}"
+                       FontSize="{DynamicResource AppFontSize.11.5}"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0"
+                       TextTrimming="CharacterEllipsis"
+                       Visibility="{Binding IsPlanStepBlocked, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+          </DockPanel>
+
           <!-- ================= LOGICAL BLOCK: ARMED CONTENT (collapsed unless armed) ================= -->
           <Grid Visibility="{Binding IsArmed, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.ColumnDefinitions>

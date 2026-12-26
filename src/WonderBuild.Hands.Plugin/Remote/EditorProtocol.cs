@@ -78,6 +78,12 @@ public static class EditorProtocol
     /// <summary>App → plugin notification, params <c>{}</c>: the app's Hands client left this session (after <see cref="Attached"/>).</summary>
     public const string Detached = "editor/detached";
 
+    /// <summary>
+    /// App → plugin notification, params <c>{}</c>: the user saved the armed change, so the app is next. An editor whose
+    /// own terminal runs the app shows that terminal and gives it the keyboard; the apps with a window raise it themselves.
+    /// </summary>
+    public const string ShowApp = "editor/showApp";
+
     public const string CapabilityWindowActivation = "windowActivation";
     public const string CapabilityArmedChange = "armedChange";
     public const string CapabilityShowDiffs = "showDiffs";

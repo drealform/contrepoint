@@ -36,20 +36,20 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
 
     public override string SectionTitle => "Audio & Notifications";
 
-    [SettingProperty("Use Sounds", Description = "Play short cues for dictation, Arm & Locate, returning to Inspection Focus, and when the Errors pill appears", Order = 1)]
+    [SettingProperty("Use Sounds", Description = "Play short cues for dictation, Arm & Locate, returning to Inspection Focus, and when the Errors pill appears", Order = 3)]
     [GenProp]
     private bool _useSounds = true;
 
-    [SettingProperty("Sound Theme", Description = "The instrument every cue sound is played with: Musica Universalis (Kepler's pure tones and organ), Pythagorean Monochord (plucked string), Campanile Bells (Giotto's bell tower) or Glass Armonica (Franklin's glass bowls)", Order = 2, NoteSource = nameof(SoundThemeNote))]
+    [SettingProperty("Sound Theme", Description = "The instrument every cue sound is played with: Musica Universalis (Kepler's pure tones and organ), Pythagorean Monochord (plucked string), Campanile Bells (Giotto's bell tower) or Glass Armonica (Franklin's glass bowls)", Order = 4, NoteSource = nameof(SoundThemeNote))]
     [GenProp]
     [AlsoNotify(nameof(SoundThemeNote))]
     private CueSoundTheme _soundTheme = KeyBenefits.FreeSoundTheme;
 
-    [SettingProperty("Effects Volume (%)", Description = "Volume for UI cue and sound effects (0–100%)", Order = 3, Min = UserSettings.MinimumAudioVolumePercent, Max = UserSettings.MaximumAudioVolumePercent, Step = 5)]
+    [SettingProperty("Effects Volume (%)", Description = "Volume for UI cue and sound effects (0–100%)", Order = 5, Min = UserSettings.MinimumAudioVolumePercent, Max = UserSettings.MaximumAudioVolumePercent, Step = 5)]
     [GenProp]
     private int _effectsVolume = UserSettings.DefaultEffectsVolumePercent;
 
-    [SettingProperty("Narrator Engine", Description = "Speech synthesis provider for verbal step notifications. WindowsOffline uses the voices installed in Windows, on this machine. EdgeNeural is an unofficial use of Microsoft Edge's online read-aloud service: the narrated text goes to Microsoft, and it can stop working whenever Microsoft changes the service", Order = 4, NoteSource = nameof(NarratorNote))]
+    [SettingProperty("Narrator Engine", Description = "Speech synthesis provider for verbal step notifications. WindowsOffline uses the voices installed in Windows, on this machine. EdgeNeural is an unofficial use of Microsoft Edge's online read-aloud service: the narrated text goes to Microsoft, and it can stop working whenever Microsoft changes the service", Order = 6, NoteSource = nameof(NarratorNote))]
     [GenProp]
     [AlsoNotify(nameof(IsEdgeVoiceSelectionVisible))]
     [AlsoNotify(nameof(NarratorNote))]
@@ -78,7 +78,7 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
     public ObservableCollection<string> AvailableEdgeVoiceNames { get; } =
         new(EdgeNeuralNarratorProvider.MajorVoices.Select(v => v.ShortName));
 
-    [SettingProperty("Edge Neural Voice", Description = "Voice for the EdgeNeural narrator (Microsoft Edge's online read-aloud service)", Order = 5, OptionsSource = nameof(AvailableEdgeVoiceNames))]
+    [SettingProperty("Edge Neural Voice", Description = "Voice for the EdgeNeural narrator (Microsoft Edge's online read-aloud service)", Order = 7, OptionsSource = nameof(AvailableEdgeVoiceNames))]
     public string EdgeVoiceName
     {
         get => SelectedEdgeVoice?.ShortName ?? "en-US-ChristopherNeural";
@@ -90,15 +90,15 @@ public sealed partial class AudioSettingsSectionViewModel : AutoSettingsSectionV
         }
     }
 
-    [SettingProperty("Reading Volume (%)", Description = "Volume for spoken narration and read-aloud playback (0–100%)", Order = 6, Min = UserSettings.MinimumAudioVolumePercent, Max = UserSettings.MaximumAudioVolumePercent, Step = 5)]
+    [SettingProperty("Reading Volume (%)", Description = "Volume for spoken narration and read-aloud playback (0–100%)", Order = 8, Min = UserSettings.MinimumAudioVolumePercent, Max = UserSettings.MaximumAudioVolumePercent, Step = 5)]
     [GenProp]
     private int _readingVolume = UserSettings.DefaultReadingVolumePercent;
 
-    [SettingProperty("Flash on Task Synthesized", Description = "Flash the taskbar button when Task phase 2 finishes while the app is not focused", Order = 7)]
+    [SettingProperty("Flash on Task Synthesized", Description = "Flash the taskbar button when Task phase 2 finishes while the app is not focused", Order = 1)]
     [GenProp]
     private bool _flashOnTaskSynthesized = true;
 
-    [SettingProperty("Desktop Notification on Task Synthesized", Description = "Show a desktop notification with the task name when Task phase 2 finishes while the app is not focused", Order = 8)]
+    [SettingProperty("Desktop Notification on Task Synthesized", Description = "Show a desktop notification with the task name when Task phase 2 finishes while the app is not focused", Order = 2)]
     [GenProp]
     private bool _notifyOnTaskSynthesized = true;
 

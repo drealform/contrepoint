@@ -3,6 +3,33 @@
 What changed in each version of Contrepoint, newest first. The same text is the What's new of the version's
 [GitHub release](https://github.com/drealform/contrepoint/releases).
 
+## 1.1.1
+
+- **What you save is the change.** Edit the code Contrepoint gives you as you like, before or after pasting it: the app
+  compared it with its own version, and one changed word could leave the change armed and refuse it later as a conflict.
+  Now an edit at the highlighted place, then a save, applies the change. Later tasks are told your version is the right one.
+- **Edited code no longer blocks *Arm & Locate*.** When you changed the code after the change was generated, it selects the
+  place and warns. *Refuse to Arm Edited Code* (Settings › Pipeline, off) brings the refusal back. Direct apply still refuses.
+- **VS Code's auto-save no longer finishes a change.** A pause in typing counted as your save and moved the keyboard away.
+  Only your own save counts now: `Ctrl+S` or `Ctrl+Alt+S`.
+- **Approve and run is always in reach.** The strip above the prompt shows a plan's next step on every tab: **Approve and
+  run**, or **Continue** for a stopped plan. `Ctrl+Shift+Space` runs it.
+- **The terminal shows and changes the scope.** The status line names the scope a run searches, and `/scope` changes it,
+  also for what you pinned on the Architecture map.
+- **After a save, the keyboard goes back to the terminal** when the app runs in one, in VS Code, Neovim or a console window.
+  Neovim needs contrepoint.nvim 0.1.5.
+- **Pins on the Architecture map hold from the start.** They narrowed a run only once the Architecture tab had been opened.
+- **Settings are shorter and in a better order.** Theme, text size and visual effects are in *Appearance*, and *Agent
+  Profiles* is called *Models*. Three settings are gone: *Smaller Phase 2 Context* is always on, and the attachment tray in
+  the prompt bar remembers where your attachments go.
+- **Also fixed:**
+  - Titles in the timeline keep 80 characters of your prompt instead of 28 (new runs only).
+  - The terminal's progress sign flickered, long symbol names lost the member's name, and an old "Paste to apply" message
+    stayed under the next change.
+  - Disabled buttons on a plan's card turned white in the Windows app.
+  - The cross-platform app showed two arrows on *Regenerate*.
+  - About named old versions of five libraries.
+
 ## 1.1.0
 
 - **A terminal front end.** Every app download now has `Contrepoint.Terminal` too: prompts (Task, Bug, Ask), the changes

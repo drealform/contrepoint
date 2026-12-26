@@ -26,6 +26,8 @@ export interface VsCodeEditorOptions {
   events: EditorEvents;
   /** Whether the app runs in a terminal of this window: a direct apply then leaves it the keyboard. */
   appInTerminal(): boolean;
+  /** Shows the terminal the app runs in and gives it the keyboard; nothing when the app runs elsewhere. */
+  showApp(): void;
   log(message: string): void;
   /**
    * Folders besides the workspace whose files a diff may show: where the app writes the two sides of a commit's diff
@@ -303,6 +305,7 @@ export class VsCodeEditor implements EditorSide {
 
   public notified(method: string, params: any): void {
     if (method === 'editor/setArmedChange') this.options.armed.set(params);
+    else if (method === 'editor/showApp') this.options.showApp();
     else this.options.log(`Ignored the app's '${method}'.`);
   }
 

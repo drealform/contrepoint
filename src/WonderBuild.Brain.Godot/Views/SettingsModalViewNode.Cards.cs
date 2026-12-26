@@ -62,6 +62,7 @@ public partial class SettingsModalViewNode : Control
 
         for (int p = 0; p < properties.Count; p++)
         {
+            if (properties[p].Heading is { } heading) container.AddChild(CreateCardTitle(heading, _palette.PrimaryTextHex, 14));
             container.AddChild(CreatePropertyCard(properties[p]));
         }
     }

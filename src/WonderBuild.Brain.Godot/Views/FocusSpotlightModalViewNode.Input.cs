@@ -37,7 +37,7 @@ public partial class FocusSpotlightModalViewNode : Control
 
         GodotStyleFactory.ApplyWpfButton(_retryBtn, WpfButtonKind.Primary, padX: 18, fontSize: 12, font: GodotFonts.Bold);
         _retry = new GodotKeycapButton(
-            _retryBtn, "↻ ", new Color(WpfColors.PrimaryButtonForeground, 0.85f), 12, WpfColors.PrimaryButtonForeground, 12, padX: 18);
+            _retryBtn, string.Empty, new Color(WpfColors.PrimaryButtonForeground, 0.85f), 12, WpfColors.PrimaryButtonForeground, 12, padX: 18);
         _retry.SetText("Retry");
         WireButton(_retryBtn, OnRetryPressed);
 

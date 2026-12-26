@@ -103,7 +103,7 @@ public sealed class ExpansionHydrationReportTests
 
     private static PipelineRun Run(ModelProviderConfig profile, IReadOnlyList<string>? scope = null, ArchScopeSelection? archSelection = null)
     {
-        var settings = new RunSettings(new[] { profile }, profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { profile }, profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var run = new PipelineRun(
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
             new RunSegment(R0_BaseContext: "base"),

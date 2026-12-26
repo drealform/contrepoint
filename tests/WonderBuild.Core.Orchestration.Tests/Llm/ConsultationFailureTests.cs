@@ -39,7 +39,7 @@ public sealed class ConsultationFailureTests
     public async Task TaskRunner_MarksAnAskWhoseEveryAttemptFailed_AsFailed()
     {
         var runner = new TaskRunner(Engine());
-        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, MutationSynthesisMode.Parallel, false);
 
         var outcome = await runner.RunAsync(new TaskRequest(Guid.NewGuid(), Question, settings, PromptType: PromptType.Ask));
 
@@ -58,7 +58,7 @@ public sealed class ConsultationFailureTests
 
     private async Task<List<PromptExecutionProgress>> RunAsync(PromptType type)
     {
-        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var options = new PromptExecutionOptions(Question, PromptType: type, Settings: settings);
         var progress = new List<PromptExecutionProgress>();
         await foreach (var item in Engine().ExecuteStreamAsync(options)) progress.Add(item);

@@ -2,7 +2,7 @@
   "name": "contrepoint",
   "displayName": "Contrepoint",
   "description": "An AI workbench for building software in flow: the model carries the plumbing, the decisions stay with you. This extension connects VS Code to the Contrepoint app.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "drealform",
   "license": "PolyForm-Shield-1.0.0",
   "icon": "images/icon.png",
@@ -93,7 +93,7 @@
         "wb.advanceOnSave": {
           "type": "boolean",
           "default": true,
-          "description": "Saving the file of the armed change (Ctrl+S) marks it applied and brings the Contrepoint app to the front. When off, only Contrepoint: Save and Mark Change Applied (Ctrl+Alt+S) does that; Ctrl+S just saves."
+          "description": "Saving the file of the armed change (Ctrl+S) marks it applied and brings the Contrepoint app to the front; an automatic save (files.autoSave) does not. When off, only Contrepoint: Save and Mark Change Applied (Ctrl+Alt+S) does that; Ctrl+S just saves."
         },
         "wb.autoLaunchApp": {
           "type": "boolean",
@@ -209,8 +209,8 @@
     "@types/node": "~24.13.0",
     "@types/vscode": "~1.125.0",
     "@vscode/vsce": "^4.1.1",
-    "ovsx": "1.4.0",
-    "typescript": "^7.0.2"
+    "ovsx": "1.5.0",
+    "typescript": "^7.1.2"
   },
   "repository": {
     "type": "git",

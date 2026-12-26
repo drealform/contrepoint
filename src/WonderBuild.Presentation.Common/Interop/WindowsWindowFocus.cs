@@ -56,6 +56,14 @@ public static class WindowsWindowFocus
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+
+    private const uint GaRootOwner = 3;
+
     [DllImport("user32.dll")]
     private static extern int GetWindowTextLength(IntPtr hWnd);
 
@@ -94,6 +102,20 @@ public static class WindowsWindowFocus
 
         BringWindowToTop(hWnd);
         return SetForegroundWindow(hWnd);
+    }
+
+    /// <summary>
+    /// Raises the console window this process runs in; false when it has none of its own. Windows Terminal owns the
+    /// hidden window it gives its programs, so the owner is raised; an editor's terminal owns none, and is left alone
+    /// (its plugin shows it).
+    /// </summary>
+    public static bool BringConsoleToFront()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        IntPtr console = GetConsoleWindow();
+        if (console == IntPtr.Zero) return false;
+        IntPtr window = GetAncestor(console, GaRootOwner);
+        return window != IntPtr.Zero && IsWindowVisible(window) && BringToFrontAndFocus(window);
     }
 
     public static bool BringToFrontAndFocus(IntPtr hWnd)

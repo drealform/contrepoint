@@ -324,9 +324,9 @@ public sealed class JsonRpcPeer : IDisposable
                 Handle(line);
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException or InvalidOperationException)
         {
-            // InvalidDataException (an IOException): a line past the limit.
+            // InvalidDataException: a line past the limit.
             if (IsOpen) _log($"Editor connection error: {ex.Message}");
         }
         finally

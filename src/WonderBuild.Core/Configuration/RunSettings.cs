@@ -15,7 +15,6 @@ namespace WonderBuild.Core.Configuration;
 public sealed record RunSettings(
     IReadOnlyList<ModelProviderConfig> AgentProfiles,
     string? ActiveProfileName,
-    bool NarrowPhase2Outline,
     MutationSynthesisMode MutationSynthesisMode,
     bool LimitFileInventoryToScope = true,
     bool EnableArchitectureDag = false,
@@ -31,7 +30,6 @@ public sealed record RunSettings(
         return new RunSettings(
             settings.AgentProfiles.ToList(),
             string.IsNullOrWhiteSpace(profileName) ? settings.ActiveProfileName : profileName,
-            settings.NarrowPhase2Outline,
             settings.MutationSynthesisMode,
             settings.LimitFileInventoryToScope,
             settings.EnableArchitectureDag,

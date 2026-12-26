@@ -11,7 +11,8 @@ settings and what the screens show. Most defaults are fine; these are the ones w
 | `ᛞ` Dagaz, `Ctrl+Space` | Opens Inspection Focus on the armed change, else on the change Arm next would arm. |
 | `Space` | Arm & Locate: copies the code and selects its target in VS Code. On the graph while a change is armed: goes to it in VS Code (or arms the next change the HUD offers). |
 | `Ctrl+Shift+Space`, **☞ Arm next** | Arm & Locate on the task's next change, without Inspection Focus (the root card and the HUD have the button). While a change is armed: goes to it in VS Code. |
-| `Ctrl+V`, then `Ctrl+S` | Paste and save: the change is applied, the app takes focus again and the next change is already armed for you to read. |
+| `Ctrl+Shift+Space`, **Approve and run** / **Continue** | With a plan in front and no change armed: approves the draft and runs it, or continues a plan that stopped. The strip above the prompt has the button, on every tab. |
+| `Ctrl+V`, then `Ctrl+S` | Paste, edit it as you like, and save: the change is applied (Contrepoint does not compare it with what it generated), the app takes focus again and the next change is already armed for you to read. |
 | `Ctrl+Alt+S` | Save and mark applied, for when you turned off advance-on-save. |
 | `Ctrl+Alt+D` | Jumps from VS Code back to the app. |
 | `←` `→`, `S`, `M`, `X`, `R`, `Esc` | In Inspection Focus: previous/next, skip, mark done, reject, retry, leave. |
@@ -56,36 +57,37 @@ Settings live in two places: the app (its Settings window) and the extension (VS
 
 | Tab | Setting | What it is for |
 | :--- | :--- | :--- |
-| Agent Profiles | Model, key, *Custom Base URL* | One profile per model you use; the base URL points at any OpenAI-compatible endpoint (manual, section 3). |
-| Agent Profiles | API key | Stored for your user, never in `settings.json`: encrypted with DPAPI on Windows, in the login Keychain on macOS, in the Secret Service keyring (GNOME Keyring, KWallet; needs `secret-tool` from libsecret) on Linux. With no keyring, Save keeps the other settings and shows why the key was not saved. A stored key that cannot be read (a locked keyring, or a key saved by another Windows user) leaves the box empty with the reason under it, and that profile's calls fail with the reason instead of using an environment variable; type the key again, or unlock the keyring and Save. The note under the box says where the key is kept or which environment variable to set. Clearing the box, or deleting the profile, deletes the stored key on Save. With no key stored, the key comes from an environment variable named after the profile: its name in capitals, every character other than A–Z, 0–9 and _ replaced by _, plus `_API_KEY` ("OpenAI" → `OPENAI_API_KEY`, "Claude Opus" → `CLAUDE_OPUS_API_KEY`). The box then stays empty and a note names the variable. The editor that starts the app must see the variable, and the app reads it when it starts. |
-| Agent Profiles | *Fallback Profile* | The profile a run switches to when this one keeps failing. |
-| Agent Profiles | *Discovery Profile*, *Synthesis Profile*, *Plan Thinking* | A different model or thinking level per pass (manual, section 3). |
-| Agent Profiles | *Request Preset* | How the profile asks its endpoint for structured answers, kept proxy chats and the prompt cache. Custom sets each option ([Request presets](#request-presets)). |
-| Agent Profiles | *Advanced request options* | The options a preset sets: tool call, JSON schema, *Keep proxy chats* and the two cache settings below. |
-| Agent Profiles | *Reuse the run context in Phase 2* | API: Phase 2 reuses Phase 1's run context from the prompt cache. Local proxy: Phase 2 continues the Phase 1 chat ([Prompt cache](#prompt-cache)). |
-| Agent Profiles | *Cache the Phase 0 outline across tasks* | API only: the next task's Phase 0 reuses the outline sent last time; changed files are added at its end. |
-| Agent Profiles | *Max Concurrent Requests* | How many code generation requests the profile sends at once (default 3, Phase 2 only). Set 1 if a provider objects to bursts. A yellow ⓘ shows when only the first call can continue a kept proxy chat. |
-| Agent Profiles | *Stall Timeout* | Streaming only: no answer within this many seconds and the pass switches to the fallback profile. 0 is off. |
-| Agent Profiles | Latency thresholds | Folded section: when the health instruments turn to warning and danger for this profile's calls, per pass. |
-| Pipeline | *Limit Direct Apply* | The lock on one-click apply for harder tasks: the two-second hold above Low, and no Direct Apply for Complex tasks (manual, section 4). Off, Apply is one click for every task. |
-| Pipeline | *Auto-Expand Changes*, *Default Collapse Threshold* | Which changes and challenges open by themselves (manual, section 5). |
-| Pipeline | *Start the next plan task before the previous one is applied* | Generate ahead while you apply, or keep strict order (manual, section 5). |
+| General | *Architecture Map* | The Architecture map tab and map pins, for every workspace. On by default; off, the app does no map work at all ([Architecture map tab](#architecture-map-tab)). |
+| General | *Minimize to Show the Editor* | Linux only, shown only there. On GNOME with Wayland the app minimizes itself so the editor gets the focus (on by default). Off, the app stays in front and you switch to the editor yourself. |
+| Models | Model, key, *Custom Base URL* | One profile per model you use; the base URL points at any OpenAI-compatible endpoint (manual, section 3). |
+| Models | API key | Stored for your user, never in `settings.json`: encrypted with DPAPI on Windows, in the login Keychain on macOS, in the Secret Service keyring (GNOME Keyring, KWallet; needs `secret-tool` from libsecret) on Linux. With no keyring, Save keeps the other settings and shows why the key was not saved. A stored key that cannot be read (a locked keyring, or a key saved by another Windows user) leaves the box empty with the reason under it, and that profile's calls fail with the reason instead of using an environment variable; type the key again, or unlock the keyring and Save. The note under the box says where the key is kept or which environment variable to set. Clearing the box, or deleting the profile, deletes the stored key on Save. With no key stored, the key comes from an environment variable named after the profile: its name in capitals, every character other than A–Z, 0–9 and _ replaced by _, plus `_API_KEY` ("OpenAI" → `OPENAI_API_KEY`, "Claude Opus" → `CLAUDE_OPUS_API_KEY`). The box then stays empty and a note names the variable. The editor that starts the app must see the variable, and the app reads it when it starts. |
+| Models | *Fallback Profile* | The profile a run switches to when this one keeps failing. |
+| Models | *Discovery Profile*, *Synthesis Profile*, *Plan Thinking* | A different model or thinking level per pass (manual, section 3). |
+| Models | *Request Preset* | How the profile asks its endpoint for structured answers, kept proxy chats and the prompt cache. Custom sets each option ([Request presets](#request-presets)). |
+| Models | *Advanced request options* | The options a preset sets: tool call, JSON schema, *Keep proxy chats* and the two cache settings below. |
+| Models | *Reuse the run context in Phase 2* | API: Phase 2 reuses Phase 1's run context from the prompt cache. Local proxy: Phase 2 continues the Phase 1 chat ([Prompt cache](#prompt-cache)). |
+| Models | *Cache the Phase 0 outline across tasks* | API only: the next task's Phase 0 reuses the outline sent last time; changed files are added at its end. |
+| Models | *Max Concurrent Requests* | How many code generation requests the profile sends at once (default 3, Phase 2 only). Set 1 if a provider objects to bursts. A yellow ⓘ shows when only the first call can continue a kept proxy chat. |
+| Models | *Stall Timeout* | Streaming only: no answer within this many seconds and the pass switches to the fallback profile. 0 is off. |
+| Models | Latency thresholds | Folded section: when the health instruments turn to warning and danger for this profile's calls, per pass. |
 | Pipeline | *Mutation Synthesis Mode* | How the code is generated: per change or in batches of up to 3 changes. |
-| Pipeline | *Smaller Phase 2 Context* | Code generation gets only the outline entries the plan relates to. Skipped while the run context is reused for the cache. |
+| Pipeline | *Start the next plan task before the previous one is applied* | Generate ahead while you apply, or keep strict order (manual, section 5). |
 | Pipeline | *Limit File Inventory to Scope* | With a scope chosen, the model can request only that scope's files ([Scopes](#scopes)). |
+| Pipeline | *Craft Mode* | Off by default: offers a Craft stub toggle, to keep the core algorithm of a task for yourself (manual, section 5). |
+| Pipeline | *Arm the Next Change at Once* | After an apply, arm the next change straight away (code on the clipboard, target selected). Off by default: the next change is shown and `Space` arms it. |
+| Pipeline | *Limit Direct Apply* | The lock on one-click apply for harder tasks: the two-second hold above Low, and no Direct Apply for Complex tasks (manual, section 4). Off, Apply is one click for every task. |
+| Pipeline | *Refuse to Arm Edited Code* | Off by default: Arm & Locate selects code you edited after the change was generated, and tells you. On: it reports a conflict instead, as Direct Apply always does. |
 | Pipeline | Prompts: *Open*, *Reload*, *Reset* | Your editable prompt files (manual, section 2). |
 | Workspace | *Core Knowledge Files* | The files sent in full with every request, with their size: `CONTREPOINT.md`, `AGENTS.md` and `PROJECT.md` by themselves, and those you add for this workspace. A list for the whole team goes in the workspace's `package.json`: `"wb": { "knowledgeFiles": ["docs/style.md"] }`. |
-| Workspace | Exclusion patterns | Files and folders left out of the outline: generated code, vendored libraries. |
 | Workspace | *Folder Scopes*, *Auto-Detect Scopes* | Named folders of the repository (Core, UI, tests) a task can be limited to ([Scopes](#scopes)). |
+| Workspace | Exclusion patterns | Files and folders left out of the outline: generated code, vendored libraries. |
 | Workspace | *Warning Threshold (Tokens)* | Asks before an outline larger than this many tokens is sent. |
 | Workspace | *Fold Folders Over N Path-Only Files* | A folder with more files that are neither code nor markup shows as one line in the outline (50 to 100,000; default 500). |
 | Workspace | *Reset Repository Choice* | For a folder inside a larger git repository: forgets your answer about the repository's knowledge files, so the editor asks again at its next connection. |
-| Sounds & Narrator | *Use Sounds*, *Flash*, *Desktop Notification* | How you are told a task is ready while you are in the editor (section 5). |
-| General | Theme, *Global Font Size*, *Disable Visual Effects* | The look of the app, text size, and whether anything animates. |
-| General | *Architecture Map* | The Architecture map tab and map pins, for every workspace. On by default; off, the app does no map work at all ([Architecture map tab](#architecture-map-tab)). |
-| General | *Arm the Next Change at Once* | After an apply, arm the next change straight away (code on the clipboard, target selected). Off by default: the next change is shown and `Space` arms it. |
-| General | *Minimize to Show the Editor* | Linux only, shown only there. On GNOME with Wayland the app minimizes itself so the editor gets the focus (on by default). Off, the app stays in front and you switch to the editor yourself. |
-| Appearance | *Kairos Decorator*, *Telemetry Corona*, *Spinner Intensity*, *Graph Font Family* | Decoration only: how task circles, spinners and graph text look. Nothing here changes what the app does. |
+| Appearance | Theme, *Global Font Size*, *Graph Font Family*, *Disable Visual Effects* | The look of the app, text size, and whether anything animates. |
+| Appearance | *Auto-Expand Changes*, *Default Collapse Threshold* | Which changes and challenges open by themselves (manual, section 5). |
+| Appearance | *Kairos Decorator*, *Telemetry Corona*, *Spinner Intensity* | Decoration only: how task circles and spinners look. |
+| Audio & Notifications | *Flash*, *Desktop Notification*, *Use Sounds* | How you are told a task is ready while you are in the editor (section 5). |
 
 Why exclusions, scopes and the workspace knowledge files matter: [manual](manual.md#giving-the-model-the-right-context),
 section 5.
@@ -128,7 +130,8 @@ scope picker (the same dropdown holds the *Quick mode* box). It has four parts:
 * **Next run:** one line saying what the next Task or Plan run will search and read.
 
 The chip sums it up: *Scope: Core, Hands*, *Scope: 19 folders + Auth*, *Scope: Auth · Only these · +1 planned*.
-Pins scope Task and Plan runs; an Ask uses the folder scopes only.
+Pins scope Task and Plan runs; an Ask uses the folder scopes only. Saved pins hold from the start of the app, also when the map tab
+was not opened yet; the scope button names them.
 
 | | *Look around* | *Only these* |
 | :--- | :--- | :--- |
@@ -193,7 +196,7 @@ The preset is read from the profile's options, so nothing extra is saved; option
   since then added at its end, so the whole previous outline is reused. Once the additions grow large, or the cache has
   likely expired, the outline is sent sorted again and the next task starts from that.
 * **Reuse the run context in Phase 2:** every Phase 2 call reuses what Phase 1 sent (outline, file inventory, files
-  read), and Phase 2 keeps the whole outline (*Smaller Phase 2 Context* is skipped). Phase 2 uses Phase 1's thinking
+  read), and Phase 2 keeps the whole outline. Phase 2 uses Phase 1's thinking
   level while it does, since a different level would miss the cache.
 * **Providers:**
   * Claude (`anthropic`): works with both settings.
@@ -221,7 +224,7 @@ The preset is read from the profile's options, so nothing extra is saved; option
 
 | Setting | Default | What it is for |
 | :--- | :--- | :--- |
-| `wb.advanceOnSave` | on | `Ctrl+S` on the armed change's file marks it applied. Off: only `Ctrl+Alt+S` does. |
+| `wb.advanceOnSave` | on | `Ctrl+S` on the armed change's file marks it applied; VS Code's own auto-save (`files.autoSave`) never does. Off: only `Ctrl+Alt+S` does. |
 | `wb.appKind` | `wpf` | Which app the extension starts: `wpf` (Windows app), `godot` (cross-platform app) or `terminal` (the terminal program that comes with either; see the manual). |
 | `wb.appExecutablePath`, `wb.godotAppExecutablePath` | empty | Where that app's exe is, when it is not found by itself. |
 | `wb.raiseWithCommandLine` | off | GNOME on Wayland: VS Code is brought forward with its command line (`code -r`) instead of the app stepping aside, for a mouse or keyboard action alike. Works only when VS Code runs through XWayland (started with `--ozone-platform=x11`); otherwise nothing happens, and the extension's log says why. Read when the app connects. |
@@ -332,7 +335,7 @@ hover a row to see its first five tasks.
 ### Task-ready cues
 
 Cue sounds, the taskbar flash and the desktop notification tell you a task is ready while you are in the editor. Each
-can be turned off in Settings → Sounds & Narrator.
+can be turned off in Settings → Audio & Notifications.
 
 ## 6. Platforms
 
@@ -349,7 +352,7 @@ can be turned off in Settings → Sounds & Narrator.
 > raise the window. On KDE Plasma, Sway and X11 desktops the app brings the editor forward itself (not yet tried on a
 > real one).
 > Without a graphics driver (a virtual machine, or Mesa's llvmpipe software renderer) the app turns its visual effects
-> off, since each would pause it for seconds the first time it is drawn; Settings > General says so under **Disable
+> off, since each would pause it for seconds the first time it is drawn; Settings > Appearance says so under **Disable
 > Visual Effects**. The first start can still pause a few seconds while the renderer prepares itself.
 >
 > **macOS (experimental):** each release has a macOS build (Apple Silicon and Intel), checked by CI only (it starts and

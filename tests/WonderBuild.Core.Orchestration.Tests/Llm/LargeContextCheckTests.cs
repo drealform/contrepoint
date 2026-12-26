@@ -71,7 +71,7 @@ public sealed class LargeContextCheckTests
         var progress = new List<PromptExecutionProgress>();
         await foreach (var item in engine.ExecuteStreamAsync(new PromptExecutionOptions(
             "What does Alpha do?", PromptType: type,
-            Settings: new RunSettings([profile], profile.ProfileName, false, MutationSynthesisMode.Parallel, false),
+            Settings: new RunSettings([profile], profile.ProfileName, MutationSynthesisMode.Parallel, false),
             AskContext: new AskContextRequest(mode, []),
             ConfirmLargeContext: (tokens, _) => Task.FromResult(answer(tokens))))) progress.Add(item);
         return (progress, client);

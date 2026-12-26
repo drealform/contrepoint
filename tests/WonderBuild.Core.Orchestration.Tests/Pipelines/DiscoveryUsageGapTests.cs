@@ -154,7 +154,6 @@ public sealed class DiscoveryUsageGapTests
         var settings = new RunSettings(
             AgentProfiles: new[] { Profile },
             ActiveProfileName: Profile.ProfileName,
-            NarrowPhase2Outline: true,
             MutationSynthesisMode: MutationSynthesisMode.Batch,
             LimitFileInventoryToScope: true,
             EnableArchitectureDag: false);

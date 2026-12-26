@@ -131,7 +131,8 @@ public static class PredecessorDeltaPrompt
         if (blocks.Count == 0) return null;
 
         return $"{SectionStart}, which generated these changes (each with the approach it took). A change tagged {NotApplied} "
-               + $"is not in the files you read; one tagged {Applied} is. Write this task's changes against the code as "
+               + $"is not in the files you read; one tagged {Applied} is, "
+               + "as the user saved it: where the file differs from the code here, the file is right. Write this task's changes against the code as "
                + "it will be once all of them are applied, and match its anchors to that code. Do not make these changes again.\n\n"
                + string.Join("\n\n", blocks);
     }

@@ -16,7 +16,7 @@ public sealed partial class QuickAddModelViewModel : ViewModelBase
 
     public const string FirstStartIntro =
         "Contrepoint needs a model to work with. Pick one and enter its API key; "
-        + "you can change every detail, or add more models, in Settings › Agent Profiles.";
+        + "you can change every detail, or add more models, in Settings › Models.";
 
     public const string SettingsIntro =
         "Adds a profile with the model's endpoint, default model and request preset. Every detail stays editable.";

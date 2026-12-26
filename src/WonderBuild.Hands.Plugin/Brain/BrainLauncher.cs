@@ -358,8 +358,9 @@ public sealed class BrainLauncher
             if (File.Exists(resolved)) return new BrainLaunch("godot", resolved, new[] { "--path", project, "--", GodotBrainArg }, project);
             _log($"The Godot editor does not exist: {resolved}");
         }
-        else if (string.IsNullOrEmpty(editor))
+        else if (project != null)
         {
+            // Without a project (a user's install) a Godot editor would not help, so none is asked for.
             _log($"No Godot editor: set its path in Tools > Options > Contrepoint, or the {GodotEnv} environment variable.");
         }
 

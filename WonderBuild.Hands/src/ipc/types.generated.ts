@@ -110,6 +110,7 @@ export interface LocateMutationPayload {
   expectedReplacement?: string | null;
   armSessionToken?: string | null;
   baselineText?: string | null;
+  refuseIfEdited?: boolean;
 }
 
 export interface ApplyMutationResultPayload {

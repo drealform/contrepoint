@@ -96,7 +96,7 @@ public partial class SettingsModalViewNode : Control
     [Export] private Label _whatsNewText = null!;
     [Export] private LinkButton _changelogLink = null!;
 
-    // Workspace AST Exclusions controls
+    // Workspace controls
     [Export] private OptionButton _workspaceDropdown = null!;
     [Export] private Label _workspacePathLabel = null!;
     [Export] private Label _astTokenEstimateLabel = null!;

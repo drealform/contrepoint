@@ -235,7 +235,7 @@ the language (`csharp`, `typescript`, `python`, ...).
 |---|---|---|
 | `editor/activeDocumentChanged` | `{ filePath, version }` | another buffer became current |
 | `editor/documentChanged` | `{ filePath, version, edits?, text? }` | a buffer changed. For a watched file (`editor/watchDocuments`): each change, with `edits` (`[{ range, text }]`, ranges in the text before the change; contrepoint.nvim sends one edit per notification) and `text` (after). `version` is the buffer's version when the notification is sent (Neovim's `changedtick` also counts the modified flag, so it may be past the change itself). For other files: at most every 300 ms, without either, only so the app re-reads the unsaved files |
-| `editor/documentSaved` | `{ filePath, text, advance? }` | a buffer was written. `advance: true` when the user saved with the plugin's "save and mark the change applied" command, which marks the armed change applied whatever `advanceOnSave` says |
+| `editor/documentSaved` | `{ filePath, text, advance?, automatic? }` | a buffer was written. `advance: true` when the user saved with the plugin's "save and mark the change applied" command, which marks the armed change applied whatever `advanceOnSave` says. `automatic: true` when the editor saved by itself (VS Code's `files.autoSave`, after a delay or when the focus leaves): the armed change then stays armed. A plugin that cannot tell leaves it out |
 | `editor/documentClosed` | `{ filePath }` | a buffer was deleted or unloaded |
 | `editor/problemsChanged` | — | diagnostics changed (at most every 300 ms) |
 | `window/focusBrain` | — | the user asked to go to the app |
@@ -249,6 +249,7 @@ the language (`csharp`, `typescript`, `python`, ...).
 | `editor/setArmedChange` | `{ filePath, range, expectedText }`, or null to clear | a change was armed (the range it targets and the text it expects there) or disarmed; only when the hello offered `armedChange` |
 | `editor/attached` | `{}` | the app's Hands client connected to this session: the app works with this editor now (a new client replacing one sends it again) |
 | `editor/detached` | `{}` | that Hands client left (the app closed, or went to another editor); sent after `editor/attached`, in the order the app came and went. Not sent when the session itself ends: the connection closes then |
+| `editor/showApp` | `{}` | the user saved the armed change, so the app is next. A plugin that runs the app in one of its own terminals shows that terminal and gives it the keyboard, and otherwise does nothing: an app with a window raises it itself |
 
 A plugin ignores app → plugin notifications it does not know (contrepoint.nvim logs them at debug level only).
 

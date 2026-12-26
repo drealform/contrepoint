@@ -17,7 +17,8 @@ public static partial class IpcPayloadMapper
         string anchor,
         string? expectedReplacement,
         Guid armSessionToken,
-        string? baselineText = null);
+        string? baselineText = null,
+        bool refuseIfEdited = false);
 
     [MapProperty(nameof(MutationItemState.Id), nameof(LocateMutationPayload.MutationId), Use = nameof(MapScopedIdToMutationId))]
     public static partial LocateMutationPayload ToLocatePayload(
@@ -27,7 +28,8 @@ public static partial class IpcPayloadMapper
         string anchor,
         string? expectedReplacement,
         Guid armSessionToken,
-        string? baselineText = null);
+        string? baselineText = null,
+        bool refuseIfEdited = false);
 
     private static string MapScopedIdToMutationId(ScopedMutationId id) => id.MutationId;
 }

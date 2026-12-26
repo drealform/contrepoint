@@ -15,13 +15,15 @@ function isFile(document: vscode.TextDocument): boolean {
 /**
  * VS Code's events as the editor protocol's notifications (docs/editor-protocol.md, Notifications): the active editor,
  * buffer changes (in full for the files the app watches, otherwise quietly), saves (with `advance` from Save and Mark
- * Change Applied), closes, and problems changes.
+ * Change Applied, `automatic` when VS Code saved by itself), closes, and problems changes.
  */
 export class EditorEvents implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private watched = new Set<string>();
   /** Documents whose next save says `advance` (Save and Mark Change Applied), until that save is seen or 5 s pass. */
   private readonly advanceNextSave = new Map<vscode.TextDocument, ReturnType<typeof setTimeout>>();
+  /** Documents being saved by `files.autoSave`, not by the user: known only before the save, reported after it. */
+  private readonly automaticSaves = new WeakSet<vscode.TextDocument>();
   private readonly quiet: QuietChanges;
   private readonly problems: Throttle;
 
@@ -44,12 +46,21 @@ export class EditorEvents implements vscode.Disposable {
         }
       }),
       vscode.workspace.onDidChangeTextDocument((e) => this.onChanged(e)),
+      vscode.workspace.onWillSaveTextDocument((e) => {
+        if (e.reason === vscode.TextDocumentSaveReason.Manual) this.automaticSaves.delete(e.document);
+        else this.automaticSaves.add(e.document);
+      }),
       vscode.workspace.onDidSaveTextDocument((document) => {
+        // Taken here, so a save that comes without the event above counts as the user's.
+        const automatic = this.automaticSaves.delete(document);
         if (!isFile(document)) return;
         const advance = this.takeAdvance(document);
-        this.notify('editor/documentSaved', advance
-          ? { filePath: document.uri.fsPath, text: document.getText(), advance: true }
-          : { filePath: document.uri.fsPath, text: document.getText() });
+        this.notify('editor/documentSaved', {
+          filePath: document.uri.fsPath,
+          text: document.getText(),
+          ...(advance ? { advance: true } : {}),
+          ...(automatic ? { automatic: true } : {})
+        });
       }),
       vscode.workspace.onDidCloseTextDocument((document) => {
         if (isFile(document)) this.notify('editor/documentClosed', { filePath: document.uri.fsPath });

@@ -33,6 +33,9 @@ public enum UserIntentAction
     /// <summary>Arm &amp; Locate on the shown task's next change, without Inspection Focus (Ctrl+Shift+Space).</summary>
     ArmNext,
 
+    /// <summary>The shown plan's next step: Approve and run, or Continue (Ctrl+Shift+Space while no change is armed).</summary>
+    RunPlanStep,
+
     /// <summary>Hides the next change the HUD offers after an apply (Esc).</summary>
     DismissNextArmed,
 

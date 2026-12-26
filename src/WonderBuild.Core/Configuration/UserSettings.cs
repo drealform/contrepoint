@@ -171,15 +171,15 @@ public class UserSettings
     // Phase 2 Mutation Code Generation Strategy
     public MutationSynthesisMode MutationSynthesisMode { get; set; } = MutationSynthesisMode.Batch;
 
-    // Phase 2 gets only the outline entries the plan relates to (fewer tokens, but no cached prefix shared with Phase 1)
-    public bool NarrowPhase2Outline { get; set; } = true;
-
     // Hidden kill switch, no UI: true sends OpenAI API profiles through chat completions instead of the Responses API
     // (Llm.OpenAiRouting). Read when the file is loaded.
     public bool UseOpenAiChatCompletions { get; set; } = false;
 
     // Direct Apply off for Complex tasks, and for Moderate tasks after 5 were applied in the last 30 minutes
     public bool LimitDirectApply { get; set; } = true;
+
+    // Arm & Locate refuses code edited since its change was generated; off, it selects the code and warns
+    public bool RefuseToArmEditedCode { get; set; } = false;
 
     // Short cue sounds, e.g. a distinct one when Arm & Locate selects code to delete
     public bool UseSounds { get; set; } = true;
@@ -203,26 +203,8 @@ public class UserSettings
 
     public List<ModelProviderConfig> AgentProfiles { get; set; } = new();
 
-    // Context & Hydration Settings
+    /// <summary>Which phases get the attachments: the prompt's attachment tray keeps its last choice here.</summary>
     public AttachmentPhases DefaultAttachmentPhases { get; set; } = AttachmentPhases.Default;
-
-    [JsonIgnore]
-    public bool DefaultPassAttachmentsToDiscovery
-    {
-        get => DefaultAttachmentPhases.HasFlag(AttachmentPhases.Discovery);
-        set => DefaultAttachmentPhases = value 
-            ? DefaultAttachmentPhases | AttachmentPhases.Discovery 
-            : DefaultAttachmentPhases & ~AttachmentPhases.Discovery;
-    }
-
-    [JsonIgnore]
-    public bool DefaultPassAttachmentsToCodeGen
-    {
-        get => DefaultAttachmentPhases.HasFlag(AttachmentPhases.CodeGen);
-        set => DefaultAttachmentPhases = value 
-            ? DefaultAttachmentPhases | AttachmentPhases.CodeGen 
-            : DefaultAttachmentPhases & ~AttachmentPhases.CodeGen;
-    }
 
     /// <summary>
     /// Keys of a settings file written before they moved onto each profile (ParallelSynthesisBatches and the latency

@@ -81,6 +81,12 @@ export enum ExtensionMode {
   Test = 3
 }
 
+export enum TextDocumentSaveReason {
+  Manual = 1,
+  AfterDelay = 2,
+  FocusOut = 3
+}
+
 export enum DiagnosticSeverity {
   Error = 0,
   Warning = 1,
@@ -164,7 +170,8 @@ export const mockVscode = {
   DocumentDropOrPasteEditKind,
   DocumentPasteEdit,
   languages: {
-    registerDocumentPasteEditProvider: (..._args: any[]) => ({ dispose: () => {} })
+    registerDocumentPasteEditProvider: (..._args: any[]) => ({ dispose: () => {} }),
+    onDidChangeDiagnostics: () => ({ dispose: () => {} })
   },
   TabInputText,
   TabInputTextDiff,
@@ -180,6 +187,7 @@ export const mockVscode = {
   ThemeColor,
   EndOfLine,
   DiagnosticSeverity,
+  TextDocumentSaveReason,
   ExtensionMode,
   RelativePattern,
   SymbolKind,
@@ -202,7 +210,8 @@ export const mockVscode = {
       show: () => {}
     }),
     onDidChangeTextEditorSelection: () => ({ dispose: () => {} }),
-    tabGroups: { all: [] as any[] }
+    tabGroups: { all: [] as any[] },
+    onDidChangeActiveTextEditor: () => ({ dispose: () => {} })
   },
   workspace: {
     workspaceFolders: [
@@ -216,7 +225,9 @@ export const mockVscode = {
     openTextDocument: async () => ({}),
     findFiles: async () => [],
     onDidChangeTextDocument: () => ({ dispose: () => {} }),
+    onWillSaveTextDocument: () => ({ dispose: () => {} }),
     onDidSaveTextDocument: () => ({ dispose: () => {} }),
+    onDidCloseTextDocument: () => ({ dispose: () => {} }),
     onDidDeleteFiles: () => ({ dispose: () => {} }),
     fs: {
       createDirectory: async (_uri: any) => {},

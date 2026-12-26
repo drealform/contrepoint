@@ -7,7 +7,7 @@ import { readSetting } from './utils/settings';
 import { BrainScope, resolveBrainScope } from './ipc/brainScope';
 import { HANDS_PROTOCOL_VERSION, handsVersion } from './commands/hostInfo';
 import {
-  GRACEFUL_CLOSE_TIMEOUT_MS, hasBrainEverConnected, killBrainProcess, launchBrainApp, markBrainConnected, runsInTerminal, showBrainTerminal, usesUserSetApp,
+  GRACEFUL_CLOSE_TIMEOUT_MS, hasBrainEverConnected, killBrainProcess, launchBrainApp, findBrainTerminal, markBrainConnected, runsInTerminal, showBrainTerminal, usesUserSetApp,
   waitForGracefulClose, waitForProcessExit
 } from './launcher/brainlauncher';
 import { REOPEN_ACTION, StaleAppNotice, userSetAppWarning } from './launcher/appVersionCheck';
@@ -82,7 +82,8 @@ function activateTrusted(context: vscode.ExtensionContext): void {
   // Inside WSL the app's commit diffs are in the Windows temp folder (%LOCALAPPDATA%\Temp), known once Windows answered.
   let windowsDiffFolder: string | null = null;
   const diffFolders = () => windowsDiffFolder ? [defaultDiffFolder(), windowsDiffFolder] : [defaultDiffFolder()];
-  const editor = new VsCodeEditor({ automationWindow, highlights, armed, events, appInTerminal: runsInTerminal, log, diffFolders });
+  findBrainTerminal(log);
+  const editor = new VsCodeEditor({ automationWindow, highlights, armed, events, appInTerminal: runsInTerminal, showApp: showBrainTerminal, log, diffFolders });
   context.subscriptions.push(highlights, armed, events);
 
   const roots = () => currentWorkspace().roots;
@@ -139,7 +140,7 @@ function activateTrusted(context: vscode.ExtensionContext): void {
         // The log panel comes forward once the app is in use, not in every window at startup, and never over the
         // terminal the app itself runs in.
         shownLog = true;
-        if (!showBrainTerminal()) logChannel.show(true);
+        if (!showBrainTerminal(true)) logChannel.show(true);
       }
       staleAppNotice.connected();
       // The hello names the app's version, not its Hands protocol: only the version is compared.

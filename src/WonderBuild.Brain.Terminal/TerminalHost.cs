@@ -31,8 +31,9 @@ public sealed class TerminalHost : IHostDockingService, IUserConfirmationService
     public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> choices, CancellationToken ct = default) =>
         Ask(title, message, choices).WaitAsync(ct);
 
-    // The terminal cannot raise its own window: the editor that holds it shows it.
-    public void RequestFocus() { }
+    // A console window of its own is raised here (Visual Studio opens one); an editor's terminal is shown by its plugin,
+    // which Hands asks (editor/showApp).
+    public void RequestFocus() => WindowsWindowFocus.BringConsoleToFront();
 
     public void RequestClose() => Close();
 

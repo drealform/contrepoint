@@ -60,7 +60,7 @@ is read.
 | Setting | Default | What it does |
 |---|---|---|
 | `wb.autoLaunchApp` | off | Start the app when the editor starts with a folder |
-| `wb.advanceOnSave` | on | Saving the armed change's file (Ctrl+S) marks it applied |
+| `wb.advanceOnSave` | on | Saving the armed change's file (Ctrl+S) marks it applied; an auto-save does not |
 | `wb.appExecutablePath` | none | The Windows app to start (`Contrepoint.Wpf.exe`) |
 | `wb.appKind` | `wpf` | On Windows, start the Windows app (`wpf`) or the cross-platform app (`godot`); Linux and macOS always use the cross-platform app. `terminal`, on every system: the terminal program that comes with either app, in a VS Code terminal |
 | `wb.godotEditorPath` | `GODOT` variable | The Godot 4.8 .NET editor that runs the cross-platform app from source |

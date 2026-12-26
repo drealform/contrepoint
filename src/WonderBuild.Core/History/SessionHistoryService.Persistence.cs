@@ -367,7 +367,8 @@ public sealed partial class SessionHistoryService
         return endIdx > hashIdx + 1 && int.TryParse(title[(hashIdx + 1)..endIdx], out index);
     }
 
-    private static string TruncateTitle(string prompt, int maxLength = 28)
+    /// <summary>The prompt's first line. Every view cuts it to its own width, so this only bounds what is stored.</summary>
+    private static string TruncateTitle(string prompt, int maxLength = 80)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return "New Task";
         var firstLine = prompt.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();

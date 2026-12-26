@@ -69,7 +69,8 @@ public record NavigateAndSelectPayload(
 
 /// <summary>
 /// Sent to the peripheral (VS Code / Visual Studio) to focus the document,
-/// compute strict bounds, and highlight the mutation's target area.
+/// compute strict bounds, and highlight the mutation's target area. <c>RefuseIfEdited</c>: a locate, too, refuses code
+/// edited since the change was generated (a direct apply always does).
 /// </summary>
 [GenerateTypeScript]
 public sealed record LocateMutationPayload(
@@ -80,7 +81,8 @@ public sealed record LocateMutationPayload(
     [property: JsonPropertyName("anchor")] string Anchor = "",
     [property: JsonPropertyName("expectedReplacement")] string? ExpectedReplacement = null,
     [property: JsonPropertyName("armSessionToken")] Guid? ArmSessionToken = null,
-    [property: JsonPropertyName("baselineText")] string? BaselineText = null
+    [property: JsonPropertyName("baselineText")] string? BaselineText = null,
+    [property: JsonPropertyName("refuseIfEdited")] bool RefuseIfEdited = false
 );
 
 /// <summary>

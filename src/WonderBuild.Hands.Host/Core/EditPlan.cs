@@ -8,7 +8,8 @@ using WonderBuild.Hands.Host.Core.Locator;
 namespace WonderBuild.Hands.Host.Core;
 
 /// <summary>
-/// How the plan is used. The two flows differ in three rules: Direct refuses a degraded (signature-only) location, Arm
+/// How the plan is used. The two flows differ in four rules: Direct refuses code edited since the change was generated, Arm
+/// warns (<see cref="LocateMutationPayload.RefuseIfEdited"/> makes it refuse too); Direct refuses a degraded (signature-only) location, Arm
 /// accepts it and the editor warns; Arm leaves a whole-file replacement's conflict check to the editor; Direct writes
 /// nothing for a delete, Arm keeps the aligned replacement text as the change's expected text.
 /// </summary>
@@ -76,22 +77,20 @@ public sealed record EditPlan(
 
         var locatedRange = EditSpan(document, targetRange, traits);
 
+        // Arm & Locate selects code edited since the change was generated and warns: the developer decides what to paste.
+        var warnings = new List<string>();
         bool skipDriftCheck = mode == PlanMode.Arm && traits.Action == MutationAction.ReplaceFile;
-        if (!skipDriftCheck)
+        if (!skipDriftCheck && DriftValidator.FindDrift(document, locatedRange, payload.Drift) is { } drift)
         {
-            try
+            if (mode == PlanMode.Direct || payload.RefuseIfEdited)
             {
-                DriftValidator.AssertNoDrift(document, locatedRange, payload.Drift);
+                return new EditPlanRefusal(RefusalStage.Drift, drift.Refusal, locatedRange);
             }
-            catch (Exception err)
-            {
-                return new EditPlanRefusal(RefusalStage.Drift, err.Message, locatedRange);
-            }
+            warnings.Add(drift.Warning);
         }
 
         // A replacement without the symbol's attributes/doc comment would delete them. Direct apply refuses it (the model's
         // slip is reported, not worked around); Arm & Locate selects from the declaration down instead, so they stay, and warns.
-        var warnings = new List<string>();
         var omitted = OmittedPreamble(document, locatedRange, payload, traits);
         if (omitted != null)
         {

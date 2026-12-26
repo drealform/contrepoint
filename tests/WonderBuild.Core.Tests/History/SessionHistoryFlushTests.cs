@@ -27,6 +27,18 @@ public sealed class SessionHistoryFlushTests
         Assert.Contains("kept after a failed save", (await store.GetTaskAsync(task.Id))!.GraphJson);
     }
 
+    [Fact]
+    public async Task A_run_is_saved_with_eighty_characters_of_its_first_line_for_a_title()
+    {
+        var service = WithoutDebouncedSaves(new EphemeralInMemorySessionRepository());
+        await service.InitializeAsync();
+        string line = "Show the scope in the terminal's status line and let me change it with a command";
+        Assert.Equal(80, line.Length);
+
+        Assert.Equal(line, (await service.BeginTaskAsync(NewTask(line + "\nmore"))).Title);
+        Assert.Equal(line + "...", (await service.BeginTaskAsync(NewTask(line + " please"))).Title);
+    }
+
     [Theory]
     [InlineData(false)] // the next flush saves the first task's change
     [InlineData(true)]  // switching back first shows the change, and it is saved after

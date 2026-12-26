@@ -44,6 +44,7 @@ internal sealed class ArchRefreshCoordinator : IDisposable
     private TaskCompletionSource? _activeRefresh;
     private TaskCompletionSource? _queuedRefresh;
     private volatile bool _hasLoadedOnce;
+    private volatile bool _followsStoredMap;
 
     // The unsaved files (workspace-relative) the last staleness pass used; null before one asked the editor.
     private IReadOnlySet<string>? _lastUnsavedFiles;
@@ -96,21 +97,18 @@ internal sealed class ArchRefreshCoordinator : IDisposable
 
     /// <summary>
     /// The editor linked another workspace: a tab that has loaded refreshes now, so it never shows the previous
-    /// workspace's map (a tab never opened loads on open). Never throws.
+    /// workspace's map (a tab never opened loads on open; until then only the stored map is read, for its pins, see
+    /// <see cref="FollowStoredMapAsync"/>). Never throws.
     /// </summary>
     public Task OnWorkspaceChangedAsync()
     {
         if (!_view.IsLive) return Task.CompletedTask;
         if (!_hasLoadedOnce)
         {
+            if (!IsRefreshing) return _followsStoredMap ? ReadStoredPinsAsync() : Task.CompletedTask;
             // INVARIANT: a switch is never dropped because the first load is still running. That load may already have
             // read the previous workspace's key and files and will show them, so one more refresh follows it.
-            lock (_refreshGate)
-            {
-                if (_activeRefresh == null) return Task.CompletedTask;
-            }
             _refreshedForWrite.Reset();
-
             return RequestRefresh(joinInFlight: false, CancellationToken.None);
         }
 
@@ -119,6 +117,56 @@ internal sealed class ArchRefreshCoordinator : IDisposable
         // The mark is the previous workspace's: a file there stamped in the future would hold back this one's refreshes.
         _refreshedForWrite.Reset();
         return RequestRefresh(joinInFlight: false, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// What is pinned on the stored map holds for runs before the tab is opened (never, in the terminal), now and after
+    /// each switch of the workspace. Only the stored record is read: nothing is built, checked or saved. A map the tab
+    /// has loaded, or is loading, stays. Never throws.
+    /// </summary>
+    public Task FollowStoredMapAsync()
+    {
+        _followsStoredMap = true;
+        return !_view.IsLive || _hasLoadedOnce || IsRefreshing ? Task.CompletedTask : ReadStoredPinsAsync();
+    }
+
+    private bool IsRefreshing
+    {
+        get { lock (_refreshGate) return _activeRefresh != null; }
+    }
+
+    private Task ReadStoredPinsAsync() => RunGuardedAsync("stored map", LoadStoredAsync, CancellationToken.None);
+
+    private async Task LoadStoredAsync(CancellationToken token)
+    {
+        string? key = _services.HostBridge.WorkspaceKey;
+        if (_services.Repository == null || string.IsNullOrWhiteSpace(key)) return;
+        var (stored, _) = await ReadStoredAsync(key, token).ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() => _store.CommitOnUiThread(
+            current =>
+            {
+                // Another switch meanwhile loads its own map, and a pin changed meanwhile stays changed.
+                if (!string.Equals(_services.HostBridge.WorkspaceKey, key, StringComparison.OrdinalIgnoreCase)) return current;
+                if (string.Equals(current?.WorkspaceKey, key, StringComparison.OrdinalIgnoreCase)) return current;
+                // A workspace without a map takes the previous one's pins away.
+                return stored ?? (current == null ? null : WorkspaceArchitectureRecord.Empty(key, _services.HostBridge.WorkspaceRootPath));
+            },
+            reproject: false,
+            persist: false)).ConfigureAwait(false);
+    }
+
+    /// <summary>The workspace's stored map as this version reads it, and how many old intent nodes it lost by that.</summary>
+    private async Task<(WorkspaceArchitectureRecord? Record, int StrippedNodes)> ReadStoredAsync(string workspaceKey, CancellationToken token)
+    {
+        var loaded = await _services.Repository!.GetArchitectureAsync(workspaceKey, token).ConfigureAwait(false);
+        if (loaded == null) return (null, 0);
+        // Intent nodes are gone: a stored map that still has some loses them here, before the merge, and is saved
+        // through the normal commit; the status line says so once.
+        (loaded, int strippedNodes) = ArchLegacyIntentStrip.Apply(loaded);
+        // Maps saved before step ids carried their project: every id (and what names a step by it) is rewritten here.
+        loaded = ArchStepIds.Migrate(loaded);
+        // Maps saved before error branches had their own id: a pair's two branches get distinct ids here.
+        return (ArchRecordQueries.WithUniqueEdgeIds(loaded), strippedNodes);
     }
 
     /// <summary>
@@ -393,19 +441,11 @@ internal sealed class ArchRefreshCoordinator : IDisposable
                 record != null && string.Equals(record.WorkspaceKey, wsKey, StringComparison.OrdinalIgnoreCase);
             WorkspaceArchitectureRecord? baseline = SameWorkspace(_store.Current) ? _store.Current : null;
             WorkspaceArchitectureRecord? loaded = null;
+            int strippedNodes = 0;
             if (baseline == null && _services.Repository != null)
             {
-                loaded = await _services.Repository.GetArchitectureAsync(wsKey, token).ConfigureAwait(false);
+                (loaded, strippedNodes) = await ReadStoredAsync(wsKey, token).ConfigureAwait(false);
             }
-
-            // Intent nodes are gone: a stored map that still has some loses them here, before the merge, and is saved
-            // through the normal commit; the status line says so once.
-            int strippedNodes = 0;
-            if (loaded != null) (loaded, strippedNodes) = ArchLegacyIntentStrip.Apply(loaded);
-            // Maps saved before step ids carried their project: every id (and what names a step by it) is rewritten here.
-            if (loaded != null) loaded = ArchStepIds.Migrate(loaded);
-            // Maps saved before error branches had their own id: a pair's two branches get distinct ids here.
-            if (loaded != null) loaded = ArchRecordQueries.WithUniqueEdgeIds(loaded);
 
             token.ThrowIfCancellationRequested();
 

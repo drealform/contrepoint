@@ -63,21 +63,18 @@ public class PipelineSettingsSectionViewModelTests
     {
         var vm = new PipelineSettingsSectionViewModel();
 
-        Assert.False(vm.PassAttachmentsToDiscovery);
         Assert.Equal(MutationSynthesisMode.Batch, vm.SynthesisMode);
-        Assert.True(vm.NarrowPhase2Outline);
         Assert.True(vm.LimitDirectApply);
+        Assert.False(vm.RefuseToArmEditedCode);
 
-        vm.PassAttachmentsToDiscovery = true;
         vm.SynthesisMode = MutationSynthesisMode.Parallel;
-        vm.NarrowPhase2Outline = false;
         vm.LimitDirectApply = false;
+        vm.RefuseToArmEditedCode = true;
 
         vm.ResetToDefaults();
 
-        Assert.False(vm.PassAttachmentsToDiscovery);
         Assert.Equal(MutationSynthesisMode.Batch, vm.SynthesisMode);
-        Assert.True(vm.NarrowPhase2Outline);
         Assert.True(vm.LimitDirectApply);
+        Assert.False(vm.RefuseToArmEditedCode);
     }
 }

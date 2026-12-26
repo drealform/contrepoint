@@ -77,7 +77,7 @@ public sealed class KnowledgeDocumentsTests
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: Knowledge), new RunSegment(R0_BaseContext: "base"),
             "Update the invoice rules", attachments: null, AttachmentPhases.Default, reasoningEffort: null, scopePatterns: null,
             isQuickMode: false, precomputedPhase0Ast: null,
-            new RunSettings([new ModelProviderConfig { ProfileName = "p" }], "p", false, MutationSynthesisMode.Parallel, false))
+            new RunSettings([new ModelProviderConfig { ProfileName = "p" }], "p", MutationSynthesisMode.Parallel, false))
         {
             SymbolMap = new WorkspaceSymbolMapPayload([], Root, MatchedFileCount: 0) { ListedFiles = [path] },
         };

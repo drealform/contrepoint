@@ -162,7 +162,8 @@
         "anchor": {"type":"string"},
         "expectedReplacement": {"anyOf":[{"type":"string"},{"type":"null"}]},
         "armSessionToken": {"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},
-        "baselineText": {"anyOf":[{"type":"string"},{"type":"null"}]}
+        "baselineText": {"anyOf":[{"type":"string"},{"type":"null"}]},
+        "refuseIfEdited": {"type":"boolean"}
       },
       "required": ["mutationId", "filePath", "action"],
       "additionalProperties": true

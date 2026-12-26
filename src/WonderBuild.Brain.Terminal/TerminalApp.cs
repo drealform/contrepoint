@@ -17,7 +17,9 @@ namespace WonderBuild.Brain.Terminal;
 /// </summary>
 public sealed class TerminalApp
 {
-    private const string Spinner = "✻✽✶✳✢·✢✳✶✽";
+    // Drawn at one size and weight in every terminal font. Not "·" (tiny), not "✶" (Consolas has its own, smaller than the
+    // others, which come from a fallback font), not "✳" or "✴" (some terminals draw them as emoji).
+    private const string Spinner = "✢✲✻✵✻✲";
     private static readonly TimeSpan FlashTime = TimeSpan.FromSeconds(4);
 
     private static readonly (string Name, string What)[] Commands =
@@ -27,6 +29,7 @@ public sealed class TerminalApp
         ("/timeline", "the runs of this session"),
         ("/new", "start a new session"),
         ("/model", "choose the model, or add one"),
+        ("/scope", "choose what the next runs search"),
         ("/task", "ask for a change"),
         ("/bug", "describe a bug to fix"),
         ("/ask", "ask a question, nothing is changed"),
@@ -46,6 +49,8 @@ public sealed class TerminalApp
     private readonly ChangeView _changes;
     private readonly TimelineView _timeline;
     private readonly ModelPicker _models = new();
+    private readonly ScopePicker _scopes;
+    private string _scopeBefore = string.Empty;
     private readonly FirstStartQuickAdd _quickAdd;
     private readonly Queue<Question> _questions = new();
     private readonly TaskCompletionSource _quit = new();
@@ -77,6 +82,7 @@ public sealed class TerminalApp
         _quickAdd = quickAdd;
         _changes = new ChangeView(main.FocusModal, highlighter, host);
         _timeline = new TimelineView(main.History);
+        _scopes = new ScopePicker(main.AgentConfig);
         host.Ask = AskAsync;
         host.Close = Quit;
         host.Notify = Flash;
@@ -156,9 +162,9 @@ public sealed class TerminalApp
             return;
         }
 
-        if (_models.IsOpen)
+        if (_models.IsOpen || _scopes.IsOpen)
         {
-            var picker = _models.Render(inner, height - rows.Count);
+            var picker = _models.IsOpen ? _models.Render(inner, height - rows.Count) : _scopes.Render(inner, height - rows.Count);
             int above = rows.Count;
             rows.AddRange(picker.Rows);
             _screen.DrawLive(rows, above + picker.CursorRow, picker.CursorColumn);
@@ -181,7 +187,9 @@ public sealed class TerminalApp
         }
         else
         {
-            string place = $"{(_main.PeripheralSync.IsConnected ? _main.History.WorkspaceName : "no editor connected")} │ {_main.History.SelectedSession?.Title}";
+            // The scope before the session: a narrow window cuts the end, and a narrowed run must be seen.
+            string scope = ScopePicker.StatusOf(_main.AgentConfig) is { } narrowed ? $" │ {narrowed}" : string.Empty;
+            string place = $"{(_main.PeripheralSync.IsConnected ? _main.History.WorkspaceName : "no editor connected")}{scope} │ {_main.History.SelectedSession?.Title}";
             rows.Add(ChangeView.StatusLine(Mode.ToString().ToUpperInvariant(), place, Term.CleanLine(_main.AgentConfig.SelectedProfileName ?? "no model"), inner));
             int open = OpenChanges();
             var hints = new List<string>();
@@ -225,7 +233,7 @@ public sealed class TerminalApp
         // The model and the connection have their place in the bar.
         return status.StartsWith("Ready", StringComparison.Ordinal) || status.StartsWith("Connected |", StringComparison.Ordinal)
             ? (string.Empty, false)
-            : (status, _main.IsStatusError);
+            : (IsReviewing ? _changes.MessageOf(status) : status, _main.IsStatusError);
     }
 
     private string Placeholder() => Mode switch
@@ -433,7 +441,8 @@ public sealed class TerminalApp
         string symbol = Term.CleanLine(change.TargetSymbol).Trim();
         // A change of a whole file names the file, which the first row already shows.
         if (symbol == change.FilePath || symbol == Path.GetFileName(change.FilePath)) symbol = string.Empty;
-        string target = $"{MutationBadgeFormatter.FormatScopeBadge(change.Action)}  {symbol}".TrimEnd();
+        string badge = MutationBadgeFormatter.FormatScopeBadge(change.Action);
+        string target = $"{badge}  {symbol}".TrimEnd();
         string description = Term.CleanLine(change.Description).Trim();
 
         int room = Math.Max(10, width - indent.Length);
@@ -447,9 +456,32 @@ public sealed class TerminalApp
         }
         if (Term.Width(rows[^1]) + 2 + Term.Width(file) <= room) rows[^1] += "  " + Term.Paint(Term.Dim, file);
         else rows.Add(Term.Paint(Term.Dim, file));
-        if (description.Length > 0) rows.Add(Term.Paint(Term.Dim, Term.Fit(target, room)));
+        if (description.Length > 0) rows.Add(Term.Paint(Term.Dim, Term.Fit($"{badge}  {FitSymbol(symbol, room - Term.Width(badge) - 2)}".TrimEnd(), room)));
 
         return rows.Select((row, i) => (i == 0 ? $"  {Term.Paint(Term.Dim, $"{number,3}")} {MarkOf(change)} " : indent) + row).ToList();
+    }
+
+    /// <summary>
+    /// A symbol cut to <paramref name="width"/> from the front: the namespace, the types and a signature's return type go
+    /// before the member's own name, which is what tells two changes apart.
+    /// </summary>
+    public static string FitSymbol(string symbol, int width)
+    {
+        if (Term.Width(symbol) <= width || symbol.Contains('/')) return Term.Fit(symbol, width);
+        int end = symbol.IndexOf('(');
+        if (end <= 0) end = symbol.Length;
+
+        // Where the name can start, the member's own name last. Dots and spaces inside <…> belong to a type argument.
+        var starts = new List<int>();
+        for (int i = end - 1, depth = 0; i >= 0; i--)
+        {
+            if (symbol[i] == '>') depth++;
+            else if (symbol[i] == '<') depth--;
+            else if (depth == 0 && symbol[i] is '.' or ' ' && i + 1 < end) starts.Insert(0, i + 1);
+        }
+        if (starts.Count == 0) return Term.Fit(symbol, width);
+        int start = starts.FirstOrDefault(at => Term.Width(symbol[at..]) + 1 <= width, starts[^1]);
+        return Term.Fit("…" + symbol[start..], width);
     }
 
     private static string MarkOf(IMutationVertexProjection change) =>
@@ -472,6 +504,11 @@ public sealed class TerminalApp
         else if (_models.IsOpen)
         {
             if (_models.OnKey(key) is { } pick) _ = UseModelAsync(pick);
+        }
+        else if (_scopes.IsOpen)
+        {
+            _scopes.OnKey(key);
+            if (!_scopes.IsOpen) SayScope();
         }
         else OnPromptKey(key);
         // A paste is drawn once, at its end.
@@ -551,6 +588,10 @@ public sealed class TerminalApp
                 return;
             case "/new": _ = NewSessionAsync(); return;
             case "/model": OpenModels(); return;
+            case "/scope":
+                _scopeBefore = _main.AgentConfig.ScopeChipText;
+                _scopes.Open();
+                return;
             case "/quit": _ = QuitWhenConfirmedAsync(); return;
         }
         Mode = name switch { "/ask" => PromptType.Ask, "/bug" => PromptType.Bug, _ => PromptType.Task };
@@ -615,6 +656,14 @@ public sealed class TerminalApp
     }
 
     private void OpenModels() => _models.Open(_main.AgentConfig.AvailableProfiles, _main.AgentConfig.SelectedProfileName);
+
+    private void SayScope()
+    {
+        string scope = _main.AgentConfig.ScopeChipText;
+        if (scope == _scopeBefore) return;
+        string said = $"{Term.Paint(Term.Accent, "✻")} {Term.CleanLine(scope)}{(_main.IsWorking ? ", from the next run on" : string.Empty)}";
+        _screen.Print(string.Join("\n", Term.WrapWords(said, _screen.Width - 3).Select(row => " " + row)) + "\n");
+    }
 
     /// <summary>Uses a profile, or adds one as Settings' quick add does and uses it. A run that is going keeps its own model.</summary>
     private async Task UseModelAsync(ModelPick pick)

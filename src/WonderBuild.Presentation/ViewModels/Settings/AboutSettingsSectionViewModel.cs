@@ -130,17 +130,17 @@ public sealed partial class AboutSettingsSectionViewModel : ViewModelBase, ISett
     // Godot Engine above these. THIRD-PARTY-NOTICES.md has the full list with copyrights.
     private static IReadOnlyList<ThirdPartyLibraryInfo> GetDefaultLibraries() =>
     [
-        new("Microsoft.Extensions.AI", "10.10.0", "MIT", "Standardized abstractions and middleware for Generative AI and LLM client pipelines.", "https://github.com/dotnet/extensions"),
+        new("Microsoft.Extensions.AI", "10.11.1", "MIT", "Standardized abstractions and middleware for Generative AI and LLM client pipelines.", "https://github.com/dotnet/extensions"),
         new("OpenAI .NET SDK", "2.14.0", "MIT", "Official .NET client library for OpenAI and compatible REST inference endpoints.", "https://github.com/openai/openai-dotnet"),
-        new("Anthropic .NET SDK", "13.14.0", "Apache-2.0", "Official .NET client library for the Anthropic API (Claude models).", "https://github.com/anthropics/anthropic-sdk-csharp"),
-        new("LiteDB", "5.0.17", "MIT", "Embedded serverless NoSQL document database with ACID transactions and BSON storage.", "https://github.com/mbdavid/LiteDB"),
+        new("Anthropic .NET SDK", "13.25.0", "Apache-2.0", "Official .NET client library for the Anthropic API (Claude models).", "https://github.com/anthropics/anthropic-sdk-csharp"),
+        new("LiteDB", "5.0.21", "MIT", "Embedded serverless NoSQL document database with ACID transactions and BSON storage.", "https://github.com/mbdavid/LiteDB"),
         new("QuikGraph", "2.5.0", "MS-PL", "Generic directed and undirected graph data structures and graph algorithms for .NET (SharpGraph).", "https://github.com/KeRNeLith/QuikGraph"),
         new("GraphShape", "1.2.1", "MS-PL", "Graph layout framework based on Graph# providing layout and overlap removal algorithms.", "https://github.com/KeRNeLith/GraphShape"),
         new("ColorCode.Core", "2.0.15", "MIT", "Source code colorizer and syntax highlighting engine for rich text presentation.", "https://github.com/CommunityToolkit/ColorCode-Universal"),
-        new("Serilog", "4.2.0", "Apache-2.0", "High-performance structured diagnostic logging framework for .NET applications.", "https://serilog.net/"),
+        new("Serilog", "4.4.2", "Apache-2.0", "High-performance structured diagnostic logging framework for .NET applications.", "https://serilog.net/"),
         new("Riok.Mapperly", "4.3.1", "Apache-2.0", "Compile-time source generator for zero-allocation object-to-object mapping.", "https://mapperly.riok.app/"),
         new("Whisper.net", "1.9.1", "MIT", "On-device prompt dictation for WPF and Godot, running whisper.cpp (MIT, the ggml authors) as its native speech-recognition library.", "https://github.com/sandrohanea/whisper.net"),
         new("Whisper Base model (OpenAI)", "base (ggml)", "MIT", "Speech-recognition model for dictation, downloaded on first use in whisper.cpp's ggml format.", "https://github.com/openai/whisper"),
-        new("NAudio", "2.2.1", "MIT", "Audio library for .NET: microphone capture (WASAPI) for prompt dictation, and the cross-platform app's sounds on Windows.", "https://github.com/naudio/NAudio")
+        new("NAudio", "2.4.0", "MIT", "Audio library for .NET: microphone capture (WASAPI) for prompt dictation, and the cross-platform app's sounds on Windows.", "https://github.com/naudio/NAudio")
     ];
 }

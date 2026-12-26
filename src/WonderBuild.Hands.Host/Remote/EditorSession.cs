@@ -228,7 +228,13 @@ public sealed class EditorSession
         commands.Tracker.AdvanceOnSave = () => Hello.AdvanceOnSave;
         var formatOnPaste = Hello.FormatOnPasteLanguages;
         if (formatOnPaste.Count > 0) commands.Tracker.FormatsOnPaste = languageId => formatOnPaste.Contains(languageId);
-        commands.Notify = server.Notify;
+        commands.Notify = (method, payload) =>
+        {
+            server.Notify(method, payload);
+            // A saved paste: an app with a window raises it, but the terminal front end cannot show the editor's terminal
+            // it runs in, so the plugin is asked too.
+            if (method == Editing.MutationTracker.FocusBrain) TellPlugin(EditorProtocol.ShowApp);
+        };
         server.Connected += () => _ = commands.OnBrainConnectedAsync(_stop.Token);
         // The plugin hears when the app's Hands client comes and goes (editor/attached, editor/detached).
         server.Connected += () => TellPlugin(EditorProtocol.Attached);

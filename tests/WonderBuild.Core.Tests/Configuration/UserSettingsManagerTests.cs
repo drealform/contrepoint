@@ -246,9 +246,7 @@ public sealed class UserSettingsManagerTests : IDisposable
         var defaults = await _manager.LoadAsync();
 
         Assert.Equal(AttachmentPhases.Planning, defaults.DefaultAttachmentPhases);
-        Assert.False(defaults.DefaultPassAttachmentsToDiscovery);
         Assert.Equal(MutationSynthesisMode.Batch, defaults.MutationSynthesisMode);
-        Assert.True(defaults.NarrowPhase2Outline);
         Assert.True(defaults.LimitDirectApply);
         Assert.Equal(NarratorType.WindowsOffline, defaults.SelectedNarrator);
     }

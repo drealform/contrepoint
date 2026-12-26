@@ -587,6 +587,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
             _startupPrompt = UserPrompt ?? string.Empty;
         });
+        // The first run already follows what was pinned on the map, whether or not its tab is opened.
+        if (Architecture != null) await Architecture.FollowStoredMapAsync();
         StartupTimeline.Mark("InitializeAsync done");
 
         // Not awaited: startup is done, and the dialog stays up for as long as the user takes.
@@ -872,6 +874,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             bool dagChanged = settings.EnableArchitectureDag != _architectureDagEnabled;
             _architectureDagEnabled = settings.EnableArchitectureDag;
             if (dagChanged) Architecture?.RefreshOverlaysAndStagingChips();
+            if (dagChanged && _architectureDagEnabled) _ = Architecture?.FollowStoredMapAsync();
             OnPropertyChanged(nameof(AreVisualEffectsEnabled));
         });
     }

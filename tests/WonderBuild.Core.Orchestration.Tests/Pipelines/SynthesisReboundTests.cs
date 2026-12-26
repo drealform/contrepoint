@@ -84,7 +84,7 @@ public sealed class SynthesisReboundTests
             FactoryWith(profile, client),
             profile);
 
-        var settings = new RunSettings(new[] { profile }, profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { profile }, profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var run = new PipelineRun(
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
             new RunSegment(R0_BaseContext: "base"),

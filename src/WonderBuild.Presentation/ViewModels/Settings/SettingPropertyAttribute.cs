@@ -11,6 +11,8 @@ public sealed class SettingPropertyAttribute : Attribute
 {
     public string? DisplayName { get; }
     public string? Description { get; set; }
+
+    /// <summary>The group the setting is in; settings of one group follow each other, under its heading.</summary>
     public string? Category { get; set; }
     public int Order { get; set; }
     public double Min { get; set; } = 0;

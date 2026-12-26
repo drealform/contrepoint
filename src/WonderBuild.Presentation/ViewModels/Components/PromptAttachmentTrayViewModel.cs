@@ -20,6 +20,7 @@ public sealed partial class PromptAttachmentTrayViewModel : ViewModelBase
     private readonly IAttachmentIngestionService? _ingestionService;
     private readonly IFileFolderPickerService? _filePicker;
     private readonly IDiagnosticsLogSink? _logSink;
+    private readonly UserSettingsManager _settingsManager;
 
     public event Action? AttachmentsChanged;
 
@@ -39,7 +40,7 @@ public sealed partial class PromptAttachmentTrayViewModel : ViewModelBase
     public bool CanClear => HasAttachments;
 
     public PromptAttachmentTrayViewModel(
-        IUserSettingsSource settingsSource,
+        UserSettingsManager settingsManager,
         IAttachmentIngestionService? ingestionService = null,
         IFileFolderPickerService? filePicker = null,
         IDiagnosticsLogSink? logSink = null)
@@ -48,9 +49,34 @@ public sealed partial class PromptAttachmentTrayViewModel : ViewModelBase
         _filePicker = filePicker;
         _logSink = logSink;
 
-        var settings = (settingsSource ?? throw new ArgumentNullException(nameof(settingsSource))).Current;
-        _passAttachmentsToDiscovery = settings.DefaultPassAttachmentsToDiscovery;
-        _passAttachmentsToCodeGen = settings.DefaultPassAttachmentsToCodeGen;
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
+        var phases = settingsManager.Current.DefaultAttachmentPhases;
+        _passAttachmentsToDiscovery = phases.HasFlag(AttachmentPhases.Discovery);
+        _passAttachmentsToCodeGen = phases.HasFlag(AttachmentPhases.CodeGen);
+    }
+
+    partial void OnPassAttachmentsToDiscoveryChanged(bool value) => _ = RememberPhasesAsync();
+
+    partial void OnPassAttachmentsToCodeGenChanged(bool value) => _ = RememberPhasesAsync();
+
+    /// <summary>The next prompt, and the next start, begin with the choice made last.</summary>
+    private async Task RememberPhasesAsync()
+    {
+        try
+        {
+            // Only the tray reads it: no settings broadcast. The choice is read under the lock, so the last one is kept.
+            await _settingsManager.UpdateIfChangedAsync(settings =>
+            {
+                var phases = ResolvePhases();
+                if (settings.DefaultAttachmentPhases == phases) return false;
+                settings.DefaultAttachmentPhases = phases;
+                return true;
+            }, notify: false);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Failed to save which phases get the attachments");
+        }
     }
 
     [GenCommand(nameof(CanAttachFiles), Name = "AttachFilesCommand")]

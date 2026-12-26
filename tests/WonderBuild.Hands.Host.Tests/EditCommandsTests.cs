@@ -247,52 +247,23 @@ public sealed class EditCommandsTests : IDisposable
 
     private const string Calculator = "export class Calculator {\n  add(a: number, b: number): number {\n    return a + b;\n  }\n\n  subtract(a: number, b: number): number {\n    return a - b;\n  }\n}\n";
 
-    [Fact]
-    public async Task A_paste_beside_the_highlight_that_breaks_the_file_is_a_conflict_and_a_good_paste_then_completes_it()
+    /// <summary>Found by the user (2026-12-26): code edited since it was generated was refused in Arm &amp; Locate too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Arm_and_Locate_selects_code_edited_since_and_warns_unless_the_user_wants_it_refused(bool refuse)
     {
-        // As seen live in Neovim: the selection was gone, so `p` put the code after the highlighted brace instead of over it.
-        string path = _editor.Write("src/calculator.ts", Calculator);
-        Assert.True((await ResultAsync("editor/locateMutation", Change("c1", path, "InsertBefore", "Calculator", "  subtract(a: number, b: number): number {",
-            "  multiply(a: number, b: number): number {\n    return a * b;\n  }\n", Calculator, "11111111-2222-3333-4444-555555555555"))).GetProperty("success").GetBoolean());
-        var range = _editor.Highlight!.Value.Range;
-        string clipboard = _editor.Clipboard!;
-
-        _editor.UserEdit(path, TextRange.At(new TextPosition(range.Start.Line, 2)), clipboard); // inside the line, not over it
-        _editor.UserSave(path);
-
-        var notes = await NotesAsync();
-        var status = Assert.Single(notes, n => n.Method == MutationTracker.StatusChanged).Params;
-        Assert.Equal("Conflict", status.GetProperty("state").GetString());
-        Assert.Contains("broke the file's structure", status.GetProperty("reason").GetString());
-        Assert.Equal("11111111-2222-3333-4444-555555555555", status.GetProperty("armSessionToken").GetString());
-        Assert.DoesNotContain(notes, n => n.Method == MutationTracker.FocusBrain);
-        Assert.Equal("c1", _hands.Tracker.Current?.MutationId); // still armed: fixing the paste completes it
-
-        // The user undoes the paste and pastes over the highlighted code.
-        _editor.Open(path, Calculator);
-        _editor.UserEdit(path, range, clipboard);
-        _editor.UserSave(path);
-
-        notes = await NotesAsync();
-        Assert.Equal("Applied", notes.Last(n => n.Method == MutationTracker.StatusChanged).Params.GetProperty("state").GetString());
-        Assert.Null(_hands.Tracker.Current);
-    }
-
-    [Fact]
-    public async Task A_paste_beside_the_highlighted_code_that_leaves_it_in_place_is_a_conflict()
-    {
-        // Valid code either way, so the structure check passes: the caret was at the highlight's end, not over it.
         string path = _editor.Write("src/totals.ts", Totals);
-        Assert.True((await ResultAsync("editor/locateMutation", Change("b1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals))).GetProperty("success").GetBoolean());
-        var range = _editor.Highlight!.Value.Range;
+        var change = JsonSerializer.SerializeToNode(Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals.Replace("return sum;", "return 0 + sum;")))!.AsObject();
+        change["refuseIfEdited"] = refuse;
 
-        _editor.UserEdit(path, TextRange.At(range.End), "\n  " + _editor.Clipboard!.Trim());
-        _editor.UserSave(path);
+        var answer = await CallAsync("editor/locateMutation", change);
 
-        var status = Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.StatusChanged).Params;
-        Assert.Equal("Conflict", status.GetProperty("state").GetString());
-        Assert.Contains("beside the highlighted code", status.GetProperty("reason").GetString());
-        Assert.Equal("b1", _hands.Tracker.Current?.MutationId);
+        Assert.Equal(refuse, answer.TryGetProperty("error", out _));
+
+        Assert.Equal(refuse ? null : "a1", _hands.Tracker.Current?.MutationId);
+        Assert.Equal(refuse, _editor.Highlight == null);
+        Assert.Equal(!refuse, _editor.Messages.Any(m => m.Contains("was edited after this change was generated")));
     }
 
     [Fact]
@@ -309,7 +280,7 @@ public sealed class EditCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_highlight_clear_the_editor_refuses_is_logged_and_the_Brain_still_hears_of_the_disarm()
+    public async Task A_highlight_clear_the_editor_refuses_is_logged_and_the_Brain_still_hears_of_the_save()
     {
         string path = _editor.Write("src/totals.ts", Totals);
         await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
@@ -317,8 +288,9 @@ public sealed class EditCommandsTests : IDisposable
         _editor.ClearHighlightsFailure = new InvalidOperationException("the editor is closing");
 
         _editor.UserEdit(path, range, "return total;");
+        _editor.UserSave(path);
 
-        Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.Disarmed);
+        Applied(await NotesAsync(), "a1");
 
         var log = new List<string>();
         await EditorHighlights.ClearLoggedAsync(_editor, log.Add);
@@ -326,17 +298,15 @@ public sealed class EditCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task The_arm_ends_when_its_anchor_disappears_or_its_file_closes()
+    public async Task The_arm_outlives_its_old_code_and_ends_when_its_file_closes()
     {
         string path = _editor.Write("src/totals.ts", Totals);
         await ResultAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
 
         _editor.UserEdit(path, _editor.Highlight!.Value.Range, "return total;");
 
-        var lost = Assert.Single(await NotesAsync(), n => n.Method == MutationTracker.Disarmed);
-        Assert.Equal("AnchorLost", lost.Params.GetProperty("reason").GetString());
-        Assert.Null(_hands.Tracker.Current);
-        Assert.Null(_editor.Highlight); // the released change keeps no highlight
+        Assert.DoesNotContain(await NotesAsync(), n => n.Method == MutationTracker.Disarmed);
+        Assert.Equal("a1", _hands.Tracker.Current?.MutationId);
 
         string other = _editor.Write("src/other.ts", Totals);
         await ResultAsync("editor/locateMutation", Change("a2", other, "ReplaceBlock", "other.ts", "return sum;", "return sum * 2;", Totals));

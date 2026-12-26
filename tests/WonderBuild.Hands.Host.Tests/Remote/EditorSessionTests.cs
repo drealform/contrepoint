@@ -233,7 +233,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
         string path = _editor.Write("a.cs", "class A {}");
         using var tracker = new MutationTracker(remote, Locator, (_, _) => { }, _ => { });
 
-        tracker.Arm(new ArmedChange("m1", path, MutationTraits.Of("ReplaceSymbol"), "class B {}", null, null, null, 1));
+        tracker.Arm(new ArmedChange("m1", path, MutationTraits.Of("ReplaceSymbol"), "class B {}", null, null, 1));
         Assert.Equal(new[] { path }, await NextWatchAsync(plugin));
         tracker.Disarm("m1");
         Assert.Empty(await NextWatchAsync(plugin));

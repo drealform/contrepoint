@@ -9,7 +9,7 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
 {
     private const string Intro =
         "CHANGES OF EARLIER PLAN TASKS NOT ON DISK YET: this task needs the tasks below, which generated these changes (each with the approach it took). "
-        + "A change tagged NOT APPLIED YET is not in the files you read; one tagged ALREADY APPLIED is. Write this task's "
+        + "A change tagged NOT APPLIED YET is not in the files you read; one tagged ALREADY APPLIED is, as the user saved it: where the file differs from the code here, the file is right. Write this task's "
         + "changes against the code as it will be once all of them are applied, and match its anchors to that code. "
         + "Do not make these changes again.";
 

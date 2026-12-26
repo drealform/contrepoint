@@ -234,7 +234,7 @@
   {
     "name": "drift-target-lines-edited-refused",
     "from": "textMatcherAndDrift.test.ts: refuses a change whose target lines were edited after it was generated",
-    "mode": "arm",
+    "mode": "direct",
     "document": {
       "path": "/test.ts",
       "language": "typescript",

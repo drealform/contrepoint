@@ -39,6 +39,35 @@ public sealed class TerminalPromptTests
         Assert.Contains("A run is going.", rows[1]);
     }
 
+    [Theory]
+    [InlineData(true)]  // saved: the next change comes up
+    [InlineData(false)] // disarmed: the same change stays
+    public void What_arming_said_goes_when_the_change_is_no_longer_armed(bool anotherIsShown)
+    {
+        const string paste = "[09:23:34] Paste to apply (Ctrl+V).";
+        object first = new(), next = new();
+        var message = new ArmMessage();
+
+        Assert.Equal(paste, message.Of(paste, first, isArmed: false)); // reported just before the change shows as armed
+        Assert.Equal(paste, message.Of(paste, first, isArmed: true));
+
+        object shown = anotherIsShown ? next : first;
+        Assert.Equal(string.Empty, message.Of(paste, shown, isArmed: false));
+        Assert.Equal(string.Empty, message.Of(paste, shown, isArmed: false));
+        Assert.Equal("[09:24:01] Paste to apply (Ctrl+V).", message.Of("[09:24:01] Paste to apply (Ctrl+V).", shown, isArmed: true));
+    }
+
+    [Fact]
+    public void A_message_that_came_with_the_end_of_the_arm_or_without_one_stays()
+    {
+        object first = new(), next = new();
+        var message = new ArmMessage();
+        message.Of("Paste to apply.", first, isArmed: true);
+
+        Assert.Equal("The paste broke the file.", message.Of("The paste broke the file.", first, isArmed: false));
+        Assert.Equal("The paste broke the file.", message.Of("The paste broke the file.", next, isArmed: false));
+    }
+
     private static string Plain(string row) => Regex.Replace(row, "\x1b\\[[0-9;]*m", string.Empty);
 
     private static MutationVertex Change(string description, bool hasCode) => new()
@@ -100,6 +129,16 @@ public sealed class TerminalPromptTests
         Assert.Equal(new[] { "    1 ○ Insert Divide method  Calc.cs", "        ↑ Insert before  int Add(int a, int b)" },
             Listed("Insert Divide method", "int Add(int a, int b)", MutationAction.InsertBefore));
     }
+
+    [Theory]
+    [InlineData("TerminalApp.ChangeRows", 40, "TerminalApp.ChangeRows")]
+    [InlineData("WonderBuild.Brain.Terminal.TerminalApp.ChangeRows", 25, "…TerminalApp.ChangeRows")]
+    [InlineData("WonderBuild.Brain.Terminal.TerminalApp.ChangeRows", 12, "…ChangeRows")]
+    [InlineData("public static Dictionary<string, List<int>> GroupByLength(string text)", 30, "…GroupByLength(string text)")]
+    [InlineData("My.Name.Space.Cache<System.Guid, int>.Add(System.Guid key)", 45, "…Cache<System.Guid, int>.Add(System.Guid key)")]
+    [InlineData("AVeryLongMemberNameWithoutAnyNamespace", 12, "AVeryLongMe…")]
+    public void A_long_symbol_loses_its_front_and_keeps_the_members_name(string symbol, int width, string shown) =>
+        Assert.Equal(shown, Plain(TerminalApp.FitSymbol(symbol, width)));
 
     [Fact]
     public void A_description_of_two_rows_is_shown_in_full_under_itself()

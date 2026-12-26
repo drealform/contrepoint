@@ -144,6 +144,31 @@ public class AboutSettingsSectionViewModelTests
         }
     }
 
+    /// <summary>The notices are generated from what the apps ship, and CI keeps them current; About's list is written by hand.</summary>
+    [Fact]
+    public void Libraries_NameTheVersionsOfTheThirdPartyNotices()
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder != null && !File.Exists(Path.Combine(folder, "THIRD-PARTY-NOTICES.md"))) folder = Path.GetDirectoryName(folder);
+        Assert.NotNull(folder);
+        var shipped = File.ReadLines(Path.Combine(folder!, "THIRD-PARTY-NOTICES.md"))
+            .Select(line => System.Text.RegularExpressions.Regex.Match(line, @"^\| \[([^\]]+)\]\([^)]*\) \| ([^|]+) \|"))
+            .Where(match => match.Success)
+            .ToLookup(match => match.Groups[1].Value, match => match.Groups[2].Value.Trim());
+
+        foreach (var library in new AboutSettingsSectionViewModel().Libraries.Where(l => !l.Name.StartsWith("Whisper Base", StringComparison.Ordinal)))
+        {
+            string package = library.Name switch
+            {
+                "OpenAI .NET SDK" => "OpenAI",
+                "Anthropic .NET SDK" => "Anthropic",
+                "NAudio" => "NAudio.Core",
+                var name => name,
+            };
+            Assert.True(shipped[package].Contains(library.Version), $"About says {library.Name} {library.Version}; the notices have {string.Join(", ", shipped[package])}.");
+        }
+    }
+
     [Theory]
     [InlineData("https://serilog.net/", true)]
     [InlineData("   ", false)]

@@ -184,32 +184,12 @@ public sealed class EditCommands
         await ShowWarningsAsync(change, messages, ct).ConfigureAwait(false);
 
         var armedAt = await _editor.GetOpenDocumentAsync(path, ct).ConfigureAwait(false);
-        var armed = Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version);
-        if (!change.Traits.IsInsert)
-        {
-            // What the paste must replace, so a paste beside it (the old code left in place) is caught at the save.
-            string highlighted = MutationTracker.TextIn(document.Text, plan.EditRange);
-            armed = armed with { HighlightedText = highlighted, HighlightedCount = MutationTracker.CountSquashed(document.Text, highlighted) };
-        }
-        _tracker.Arm(armed, plan.EditRange, (saved, checkCt) => CheckSavedPasteAsync(path, plan, change, document, symbols, saved, checkCt));
+        // The file as it is armed; one edited since the change was located is followed from what was located.
+        var armed = Armed(change, path, plan.Text, plan.NextBaselineText, armedAt?.Version ?? document.Version, document.Text);
+        _tracker.Arm(armed, plan.EditRange);
         _tracker.OnApplied(change.MutationId, ClearHighlights);
         _log($"Armed [{change.MutationId}] in {path} at lines {plan.EditRange.Start.Line + 1}-{plan.EditRange.End.Line + 1} ({plan.Source}).");
         return change.Traits.IsInsert ? null : MutationTracker.TextIn(document.Text, plan.EditRange);
-    }
-
-    /// <summary>
-    /// The saved file after the user's paste, checked as a direct apply is (locator/verifyEdit): null when the file keeps
-    /// its structure, else why not. It catches what an editor without a language server never reports, such as the code
-    /// put beside the highlighted range instead of over it.
-    /// </summary>
-    private async Task<string?> CheckSavedPasteAsync(string path, Plan plan, Change change, OpenDocument before,
-        IReadOnlyList<DocumentSymbol>? symbolsBefore, string savedText, CancellationToken ct)
-    {
-        var symbolsAfter = await SymbolMap.DocumentSymbolsAsync(_editor, path, savedText, ct, waitForServer: false).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        var verification = _locator.VerifyEdit(plan.Core!, change.Payload, before.LanguageId, before.Text, symbolsBefore, savedText, symbolsAfter);
-        if (verification.Valid) return null;
-        return verification.Reason ?? "Verification failed.";
     }
 
     private async Task ArmCreateFileAsync(Change change, CancellationToken ct)
@@ -226,7 +206,7 @@ public sealed class EditCommands
         await _editor.SelectAsync(path, TextRange.At(new TextPosition(0, 0)), ct).ConfigureAwait(false);
 
         string content = change.ExpectedReplacement ?? "";
-        _tracker.Arm(Armed(change, path, content, null, document.Version));
+        _tracker.Arm(Armed(change, path, content, null, document.Version, document.Text));
         if (content.Trim().Length == 0)
         {
             // Nothing to paste: creating the empty file is the whole change, and the clipboard is left alone.
@@ -682,8 +662,8 @@ public sealed class EditCommands
 
     private void ClearHighlights() => _ = EditorHighlights.ClearLoggedAsync(_editor, _log);
 
-    private static ArmedChange Armed(Change change, string path, string expected, string? nextBaseline, int version) =>
-        new(change.MutationId, path, change.Traits, expected, change.Anchor, change.ArmSessionToken, nextBaseline, version);
+    private static ArmedChange Armed(Change change, string path, string expected, string? nextBaseline, int version, string? textBefore = null) =>
+        new(change.MutationId, path, change.Traits, expected, change.ArmSessionToken, nextBaseline, version, textBefore);
 
     private static TextRange WholeDocument(string text)
     {
@@ -728,7 +708,8 @@ public sealed class EditCommands
             string? expectedReplacement = p.OptionalString("expectedReplacement");
             string? armSessionToken = p.OptionalString("armSessionToken");
             string? baselineText = p.OptionalString("baselineText");
-            var payload = new LocateMutationPayload(id, filePath, action, targetSymbol, anchor, expectedReplacement, armSessionToken, baselineText);
+            var payload = new LocateMutationPayload(id, filePath, action, targetSymbol, anchor, expectedReplacement, armSessionToken, baselineText,
+                p.OptionalBool("refuseIfEdited"));
             return new Change(payload, id, filePath, traits, targetSymbol, anchor, expectedReplacement, armSessionToken, baselineText);
         }
     }

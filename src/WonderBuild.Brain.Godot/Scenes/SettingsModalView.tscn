@@ -221,7 +221,7 @@ _changelogLink = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/WhatsNew/WhatsNew
 _workspaceDropdown = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspaceRow/WorkspaceDropdown")
 _workspacePathLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/WorkspacePathLabel")
 _astTokenEstimateLabel = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow/AstTokenEstimateLabel")
-_largeAstThresholdSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow/ThresholdSpin")
+_largeAstThresholdSpin = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox/ThresholdRow/ThresholdSpin")
 _exclusionListStack = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/Scroll/ExclusionListStack")
 _newExclusionInput = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow/NewExclusionInput")
 _addExclusionBtn = NodePath("OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow/AddExclusionButton")
@@ -705,27 +705,6 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="Audio" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
-visible = false
-layout_mode = 2
-horizontal_scroll_mode = 0
-
-[node name="AudioRoot" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 14
-
-[node name="AudioSectionLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.831373, 0.686275, 0.215686, 1)
-theme_override_font_sizes/font_size = 13
-text = "AUDIO & NOTIFICATIONS"
-
-[node name="AudioStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 12
-
 [node name="Workspace AST" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
 visible = false
 layout_mode = 2
@@ -748,7 +727,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
 theme_override_font_sizes/font_size = 16
-text = "Workspace AST Exclusions"
+text = "Workspace"
 
 [node name="AstTokenEstimateLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/TitleRow"]
 layout_mode = 2
@@ -762,7 +741,7 @@ theme_override_font_sizes/font_size = 12
 layout_mode = 2
 theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
 theme_override_font_sizes/font_size = 12
-text = "Manage files, directories, and glob patterns excluded from AST symbol generation and context cache for this workspace."
+text = "What the model is given of this workspace. Kept for each workspace separately."
 autowrap_mode = 3
 
 [node name="WorkspaceRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
@@ -787,34 +766,6 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.305882, 0.788235, 0.690196, 1)
 theme_override_font_sizes/font_size = 10
 
-[node name="ThresholdRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
-layout_mode = 2
-
-[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow"]
-custom_minimum_size = Vector2(240, 0)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
-theme_override_font_sizes/font_size = 12
-text = "Warning Threshold (Tokens):"
-
-[node name="ThresholdSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox/ThresholdRow"]
-custom_minimum_size = Vector2(140, 28)
-layout_mode = 2
-tooltip_text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
-min_value = 1000.0
-max_value = 1000000.0
-step = 1000.0
-value = 10000.0
-alignment = 2
-metadata/automation_id = "Settings.LargeOutlineThreshold"
-
-[node name="ThresholdHintLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/HeaderCard/HeaderBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
-theme_override_font_sizes/font_size = 11
-text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
-autowrap_mode = 3
-
 [node name="WorkspaceScroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST"]
 layout_mode = 2
 size_flags_vertical = 3
@@ -825,77 +776,6 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 10
-
-[node name="ExclusionsTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
-theme_override_font_sizes/font_size = 13
-text = "Exclusion Patterns"
-
-[node name="Scroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
-custom_minimum_size = Vector2(0, 72)
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="ExclusionListStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/Scroll"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 4
-
-[node name="InputRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="NewExclusionInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 11
-placeholder_text = "e.g. **/temp/**, app.js, *.min.js"
-metadata/automation_id = "Settings.ExclusionInput"
-
-[node name="AddExclusionButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
-custom_minimum_size = Vector2(0, 28)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_add_btn")
-text = "+ Add Pattern"
-metadata/automation_id = "Settings.AddExclusion"
-
-[node name="ActionRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="BrowseFileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
-custom_minimum_size = Vector2(0, 28)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
-text = "Browse File..."
-metadata/automation_id = "Settings.BrowseFile"
-
-[node name="BrowseFolderButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
-custom_minimum_size = Vector2(0, 28)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
-text = "Browse Folder..."
-metadata/automation_id = "Settings.BrowseFolder"
-
-[node name="Spacer" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="ResetWorkspaceDefaultsButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
-custom_minimum_size = Vector2(0, 28)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_reset_btn")
-text = "Reset Defaults"
-metadata/automation_id = "Settings.ResetWorkspace"
 
 [node name="ScopesHeaderCard" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
 layout_mode = 2
@@ -993,12 +873,140 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
 text = "Clear"
 metadata/automation_id = "Settings.ClearScope"
 
+[node name="ExclusionsTitleLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.666667, 1)
+theme_override_font_sizes/font_size = 13
+text = "Exclusion Patterns"
+
+[node name="Scroll" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ExclusionListStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="InputRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NewExclusionInput" type="LineEdit" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 11
+placeholder_text = "e.g. **/temp/**, app.js, *.min.js"
+metadata/automation_id = "Settings.ExclusionInput"
+
+[node name="AddExclusionButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/InputRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_add_btn")
+text = "+ Add Pattern"
+metadata/automation_id = "Settings.AddExclusion"
+
+[node name="ActionRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="BrowseFileButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Browse File..."
+metadata/automation_id = "Settings.BrowseFile"
+
+[node name="BrowseFolderButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_browse_btn")
+text = "Browse Folder..."
+metadata/automation_id = "Settings.BrowseFolder"
+
+[node name="Spacer" type="Control" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ResetWorkspaceDefaultsButton" type="Button" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/ActionRow"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset_btn")
+text = "Reset Defaults"
+metadata/automation_id = "Settings.ResetWorkspace"
+
+[node name="LimitsCard" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_ws_card")
+
+[node name="LimitsBox" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="ThresholdRow" type="HBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox/ThresholdRow"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.796078, 0.835294, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "Warning Threshold (Tokens):"
+
+[node name="ThresholdSpin" type="SpinBox" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox/ThresholdRow"]
+custom_minimum_size = Vector2(140, 28)
+layout_mode = 2
+tooltip_text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
+min_value = 1000.0
+max_value = 1000000.0
+step = 1000.0
+value = 10000.0
+alignment = 2
+metadata/automation_id = "Settings.LargeOutlineThreshold"
+
+[node name="ThresholdHintLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Workspace AST/WorkspaceScroll/WorkspaceBody/LimitsCard/LimitsBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545098, 0.580392, 0.619608, 1)
+theme_override_font_sizes/font_size = 11
+text = "Prompts alert for user confirmation when workspace AST symbols exceed this limit."
+autowrap_mode = 3
+
 [node name="Appearance" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
 visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
 
 [node name="AppearanceStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Appearance"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Audio" type="ScrollContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="AudioRoot" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 14
+
+[node name="AudioSectionLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.686275, 0.215686, 1)
+theme_override_font_sizes/font_size = 13
+text = "AUDIO & NOTIFICATIONS"
+
+[node name="AudioStack" type="VBoxContainer" parent="OuterMargin/ModalCard/RootVBox/Tabs/Audio/AudioRoot"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12

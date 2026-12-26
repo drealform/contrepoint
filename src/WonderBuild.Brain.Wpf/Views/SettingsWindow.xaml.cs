@@ -17,10 +17,7 @@ public partial class SettingsWindow : Window
         DataContext = viewModel;
         // Built here with its DataContext set directly: as Footer content it is outside the tree an ancestor binding walks.
         PipelineSectionView.Footer = new Views.Settings.PromptsSettingsView { DataContext = viewModel.PromptsSection };
-        var generalFooter = new System.Windows.Controls.StackPanel();
-        generalFooter.Children.Add(new System.Windows.Controls.ContentPresenter { Content = viewModel.GeneralSection.GlobalFontSizeSetting });
-        if (viewModel.HistorySection is { } history) generalFooter.Children.Add(new Views.Settings.HistorySettingsView { DataContext = history });
-        GeneralSectionView.Footer = generalFooter;
+        if (viewModel.HistorySection is { } history) GeneralSectionView.Footer = new Views.Settings.HistorySettingsView { DataContext = history };
         SelectStartTab(viewModel.StartTab);
 
         bool closed = false;

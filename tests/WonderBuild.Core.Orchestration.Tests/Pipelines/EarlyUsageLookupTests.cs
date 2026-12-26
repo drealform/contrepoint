@@ -140,7 +140,7 @@ public sealed class EarlyUsageLookupTests
             new LedgerSnapshot("sys", "knowledge"), new RunSegment(string.Empty), "Rename BillingService.ChargeCustomer to Bill",
             attachments: null, AttachmentPhases.Default, reasoningEffort: null, scopePatterns: null, isQuickMode: false,
             precomputedPhase0Ast: "=== OUTLINE ===", settings: new RunSettings(
-                AgentProfiles: new[] { profile }, ActiveProfileName: profile.ProfileName, NarrowPhase2Outline: true,
+                AgentProfiles: new[] { profile }, ActiveProfileName: profile.ProfileName,
                 MutationSynthesisMode: MutationSynthesisMode.Batch, LimitFileInventoryToScope: true, EnableArchitectureDag: false))
         {
             PrecomputedSymbolMap = map

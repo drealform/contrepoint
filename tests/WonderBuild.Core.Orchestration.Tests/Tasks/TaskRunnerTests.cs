@@ -15,7 +15,6 @@ public sealed class TaskRunnerTests
     private static readonly RunSettings Settings = new(
         AgentProfiles: new List<ModelProviderConfig> { new() { ProfileName = "RunProfile", ProviderId = "ollama", ModelName = "test-model" } },
         ActiveProfileName: "RunProfile",
-        NarrowPhase2Outline: false,
         MutationSynthesisMode: MutationSynthesisMode.Parallel);
 
     private static TaskRunner CreateRunner() => new(WonderBuild.Core.Tests.Llm.LargeOutlineFixture.CreateEngine());

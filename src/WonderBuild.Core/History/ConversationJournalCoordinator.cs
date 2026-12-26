@@ -377,7 +377,7 @@ public sealed class ConversationJournalCoordinator
             budget -= code.Length;
             // A fence longer than any backtick run in the code, so code holding a fence (Markdown, XML docs) stays inside.
             string fence = PredecessorDeltaPrompt.FenceFor(code);
-            sb.AppendLine($"Generated code for {change.Label}:");
+            sb.AppendLine($"Generated code for {change.Label} (the user may have edited it; where the file differs, the file is right):");
             sb.AppendLine(fence);
             sb.AppendLine(code);
             sb.AppendLine(fence);

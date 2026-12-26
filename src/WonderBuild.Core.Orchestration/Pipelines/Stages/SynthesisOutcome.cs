@@ -24,7 +24,7 @@ internal sealed class SynthesisOutcome
 
     public SynthesisModel SynthesisModel { get; }
 
-    /// <summary>The run context Phase 2 was sent (narrowed when "Smaller Phase 2 Context" is on).</summary>
+    /// <summary>The run context Phase 2 was sent (its outline narrowed, unless it repeats Phase 1's for the prompt cache).</summary>
     public RunSegment Segment { get; set; }
 
     public Dictionary<string, string> Code { get; } = new(StringComparer.OrdinalIgnoreCase);

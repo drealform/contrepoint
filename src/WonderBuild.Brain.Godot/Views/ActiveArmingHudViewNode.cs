@@ -56,6 +56,16 @@ public partial class ActiveArmingHudViewNode : PanelContainer
     private Label _readyPathLabel = null!;
     private Button _armNextBtn = null!;
     private Button _dismissNextBtn = null!;
+
+    // The shown plan's next step: Approve and run for a draft, Continue for a stopped plan.
+    private HBoxContainer _planStepRow = null!;
+    private PanelContainer _planStepBadge = null!;
+    private Label _planStepBadgeLabel = null!;
+    private Label _planStepSummaryLabel = null!;
+    private Label _planStepBlockedLabel = null!;
+    private Button _planStepBtn = null!;
+    private GodotKeycapButton _planStepKeycap = null!;
+    private System.Windows.Input.ICommand? _planStepCommand;
     private System.Windows.Input.ICommand? _armNextCommand;
     private System.Windows.Input.ICommand? _dismissNextCommand;
 
@@ -64,6 +74,7 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         ValidateExportedNodes();
         StyleTelemetry();
         BuildReadyRow();
+        BuildPlanStepRow();
         BuildPlanWaitingLabel();
         WireActionButtons();
         ApplyTheme();
@@ -111,6 +122,11 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         _readyPathLabel.AddThemeColorOverride("font_color", WpfColors.TextMuted);
         GodotStyleFactory.ApplyWpfButton(_armNextBtn, WpfButtonKind.Primary, padX: 12, fontSize: 11, font: GodotFonts.Bold);
         GodotStyleFactory.ApplyWpfButton(_dismissNextBtn, WpfButtonKind.Secondary, padX: 10, fontSize: 11, font: GodotFonts.Bold);
+        _planStepBadge.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(Colors.Transparent, WpfColors.PlanTaskAccent, 3, 6, 2));
+        _planStepBadgeLabel.AddThemeColorOverride("font_color", WpfColors.PlanTaskAccent);
+        _planStepSummaryLabel.AddThemeColorOverride("font_color", WpfColors.TextBright);
+        _planStepBlockedLabel.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
+        GodotStyleFactory.ApplyWpfButton(_planStepBtn, WpfButtonKind.Primary, padX: 12, fontSize: 11, font: GodotFonts.Bold);
     }
 
     public void Bind(ActiveArmingHudViewModel viewModel)
@@ -124,6 +140,8 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         _dismissNextCommand = _viewModel.DismissNextCommand;
         _armNextCommand.CanExecuteChanged += OnReadyCommandCanExecuteChanged;
         _dismissNextCommand.CanExecuteChanged += OnReadyCommandCanExecuteChanged;
+        _planStepCommand = _viewModel.RunPlanStepCommand;
+        _planStepCommand.CanExecuteChanged += OnReadyCommandCanExecuteChanged;
         RefreshAll();
     }
 
@@ -136,6 +154,8 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         }
         if (_armNextCommand != null) _armNextCommand.CanExecuteChanged -= OnReadyCommandCanExecuteChanged;
         if (_dismissNextCommand != null) _dismissNextCommand.CanExecuteChanged -= OnReadyCommandCanExecuteChanged;
+        if (_planStepCommand != null) _planStepCommand.CanExecuteChanged -= OnReadyCommandCanExecuteChanged;
+        _planStepCommand = null;
         _armNextCommand = null;
         _dismissNextCommand = null;
     }
@@ -157,6 +177,7 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         if (_discardBtn != null) _discardBtn.Pressed -= OnDiscardPressed;
         if (_armNextBtn != null) _armNextBtn.Pressed -= OnArmNextPressed;
         if (_dismissNextBtn != null) _dismissNextBtn.Pressed -= OnDismissNextPressed;
+        if (_planStepBtn != null) _planStepBtn.Pressed -= OnPlanStepPressed;
 
         base._ExitTree();
     }
@@ -241,6 +262,41 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         AddChild(_readyRow);
     }
 
+    /// <summary>The plan step's row (WPF's PLAN STEP ROW): badge, summary, why it is blocked, and the one button.</summary>
+    private void BuildPlanStepRow()
+    {
+        _planStepRow = new HBoxContainer { Visible = false };
+        _planStepRow.AddThemeConstantOverride("separation", 10);
+
+        _planStepBadge = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        _planStepBadgeLabel = new Label().WithAutomationId("ArmingHud.PlanStep.Badge");
+        _planStepBadgeLabel.AddThemeFontOverride("font", GodotFonts.Bold);
+        _planStepBadgeLabel.SetAppFontSize(10);
+        _planStepBadge.AddChild(_planStepBadgeLabel);
+        _planStepRow.AddChild(_planStepBadge);
+
+        _planStepSummaryLabel = new Label { VerticalAlignment = VerticalAlignment.Center }.WithAutomationId("ArmingHud.PlanStep.Summary");
+        _planStepSummaryLabel.AddThemeFontOverride("font", GodotFonts.SemiBold);
+        _planStepSummaryLabel.SetAppFontSize(13);
+        _planStepRow.AddChild(_planStepSummaryLabel);
+
+        // Takes the free width, so it also pushes the button to the right while empty.
+        _planStepBlockedLabel = new Label
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Pass
+        }.WithAutomationId("ArmingHud.PlanStep.Blocked");
+        _planStepBlockedLabel.SetAppFontSize(12);
+        _planStepRow.AddChild(_planStepBlockedLabel);
+
+        _planStepBtn = CreateReadyButton(string.Empty, "ArmingHud.PlanStep", string.Empty);
+        _planStepRow.AddChild(_planStepBtn);
+        AddChild(_planStepRow);
+    }
+
     private static Button CreateReadyButton(string text, string automationId, string tooltip)
     {
         var btn = new Button
@@ -258,6 +314,12 @@ public partial class ActiveArmingHudViewNode : PanelContainer
     {
         WireButton(_armNextBtn, OnArmNextPressed);
         WireButton(_dismissNextBtn, OnDismissNextPressed);
+
+        GodotStyleFactory.ApplyWpfButton(_planStepBtn, WpfButtonKind.Primary, padX: 12, fontSize: 11, font: GodotFonts.Bold);
+        _planStepKeycap = new GodotKeycapButton(
+            _planStepBtn, $"[{ActiveArmingHudViewModel.ArmNextShortcutText}] ", new Color(WpfColors.PrimaryButtonForeground, 0.85f), 10,
+            WpfColors.PrimaryButtonForeground, 11, padX: 12, leadFont: GodotFonts.Mono);
+        WireButton(_planStepBtn, OnPlanStepPressed);
 
         GodotStyleFactory.ApplyWpfButton(_inspectBtn, WpfButtonKind.Secondary, padX: 10, fontSize: 11, font: GodotFonts.Bold);
         WireButton(_inspectBtn, OnInspectPressed);
@@ -306,6 +368,7 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         Visible = _viewModel.IsShown;
         GetNode<HBoxContainer>("Row").Visible = isArmed;
         _readyRow.Visible = isReady;
+        _planStepRow.Visible = _viewModel.HasPlanStep;
 
         if (isArmed && !_wasArmed)
         {
@@ -329,6 +392,17 @@ public partial class ActiveArmingHudViewNode : PanelContainer
             GodotStyleFactory.FitLabelWidth(_readyPathLabel, ReadyPathMaxWidth);
             _armNextBtn.Disabled = _viewModel.ArmNextCommand.CanExecute(null) != true;
             _dismissNextBtn.Disabled = _viewModel.DismissNextCommand.CanExecute(null) != true;
+        }
+
+        if (_viewModel.HasPlanStep)
+        {
+            _planStepBadgeLabel.Text = _viewModel.PlanStepBadge;
+            _planStepSummaryLabel.Text = _viewModel.PlanStepSummary;
+            _planStepBlockedLabel.Text = _viewModel.PlanStepBlockedReason;
+            _planStepBlockedLabel.TooltipText = _viewModel.PlanStepBlockedReason;
+            _planStepKeycap.SetText(_viewModel.PlanStepAction);
+            _planStepBtn.TooltipText = _viewModel.PlanStepToolTip;
+            _planStepKeycap.SetDisabled(!_viewModel.RunPlanStepCommand.CanExecute(null));
         }
 
         if (!isArmed) return;
@@ -445,6 +519,14 @@ public partial class ActiveArmingHudViewNode : PanelContainer
         if (_viewModel?.DismissNextCommand.CanExecute(null) == true)
         {
             _viewModel.DismissNextCommand.Execute(null);
+        }
+    }
+
+    private void OnPlanStepPressed()
+    {
+        if (_viewModel?.RunPlanStepCommand.CanExecute(null) == true)
+        {
+            _viewModel.RunPlanStepCommand.Execute(null);
         }
     }
 

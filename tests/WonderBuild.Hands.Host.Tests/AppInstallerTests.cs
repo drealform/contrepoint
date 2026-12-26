@@ -341,7 +341,8 @@ public sealed class AppInstallerTests : IDisposable
         return process;
     }
 
-    private static void Stop(System.Diagnostics.Process process)
+    /// <summary>Ends it and waits until its file is free: Windows can hold it a moment longer than the process lives.</summary>
+    private static void Stop(System.Diagnostics.Process process, string program)
     {
         try
         {
@@ -352,6 +353,7 @@ public sealed class AppInstallerTests : IDisposable
         {
         }
         process.Dispose();
+        SpinWait.SpinUntil(() => !AppInstaller.HasRunningProgram(Path.GetDirectoryName(program)!), TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -381,8 +383,8 @@ public sealed class AppInstallerTests : IDisposable
         }
         finally
         {
-            Stop(running);
-            Stop(runningOld);
+            Stop(running, program);
+            Stop(runningOld, oldProgram);
         }
         Assert.False(AppInstaller.HasRunningProgram(legacy));
         Assert.Equal(new[] { "1.0.2" }, installer.RemoveOldVersions());

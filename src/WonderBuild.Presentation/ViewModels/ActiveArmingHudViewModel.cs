@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,11 +26,13 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
 
     [GenProp]
     [AlsoNotify(nameof(IsShown))]
+    [AlsoNotify(nameof(HasPlanStep))]
     private bool _isArmed;
 
     /// <summary>The chain could not arm the next change after an apply (still loading, refused): the HUD offers Arm next.</summary>
     [GenProp]
     [AlsoNotify(nameof(IsShown))]
+    [AlsoNotify(nameof(HasPlanStep))]
     private bool _isNextReady;
 
     [GenProp]
@@ -38,8 +41,8 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     [GenProp]
     private string _nextFilePath = string.Empty;
 
-    /// <summary>The HUD is on screen: a change is armed, or the next one is ready to arm.</summary>
-    public bool IsShown => IsArmed || IsNextReady;
+    /// <summary>The HUD is on screen: a change is armed, the next one is ready to arm, or the shown plan waits for its next step.</summary>
+    public bool IsShown => IsArmed || IsNextReady || HasPlanStep;
 
     public const string ArmNextShortcutText = "Ctrl+Shift+Space";
 
@@ -80,7 +83,8 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         IStagingAreaCoordinator? staging = null,
         IInspectionFocusModal? focusModal = null,
         ArmChain? armChain = null,
-        PlanCoordinator? plans = null)
+        PlanCoordinator? plans = null,
+        PlanViewModel? plan = null)
     {
         _workflowEngine = workflowEngine ?? throw new ArgumentNullException(nameof(workflowEngine));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -89,6 +93,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         _focusModal = focusModal;
         _chain = armChain;
         _plans = plans;
+        _plan = plan;
 
         _workflowEngine.ArmedItemChanged += OnArmedItemChanged;
         _settings.SettingsChanged += OnSettingsChanged;
@@ -100,6 +105,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         if (_focusModal != null) _focusModal.PropertyChanged += OnFocusModalPropertyChanged;
         if (_chain != null) _chain.Changed += OnChainChanged;
         if (_plans != null) _plans.PlanChanged += OnPlanChanged;
+        AttachPlan();
         UpdateFromArmedItem(_workflowEngine.CurrentlyArmedItem);
         RefreshNext();
         RefreshPlanWaiting();
@@ -221,6 +227,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         NextTargetSymbol = next?.TargetSymbol ?? string.Empty;
         NextFilePath = next == null ? string.Empty : Path.GetFileName(next.FilePath);
         IsNextReady = _chain?.AwaitsArm == true && !IsArmed && next != null && _focusModal?.IsFocusModeActive != true;
+        RefreshPlanStep();
         RaiseCommandStates();
     }
 
@@ -249,6 +256,99 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     private static string ResolveAnchorPreview(MutationItemState item) =>
         MutationBadgeFormatter.FormatAnchorPreview(item.Anchor, item.Action);
 
+    // --- The shown plan's next step (Approve and run, or Continue) ---
+    // The plan's own card moves and shrinks with the graph; the strip stays put, on every tab.
+
+    private readonly PlanViewModel? _plan;
+
+    /// <summary>
+    /// The strip offers the shown plan's next step. INVARIANT: never together with an armed or offered change, whose row
+    /// takes the strip; read from them, so there is no moment with both.
+    /// </summary>
+    public bool HasPlanStep => IsPlanStepAvailable && !IsArmed && !IsNextReady;
+
+    /// <summary>The shown plan has a next step, whatever else the strip shows.</summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(HasPlanStep))]
+    [AlsoNotify(nameof(IsShown))]
+    private bool _isPlanStepAvailable;
+
+    [GenProp(isPrivateSet: true)]
+    private string _planStepBadge = string.Empty;
+
+    [GenProp(isPrivateSet: true)]
+    private string _planStepSummary = string.Empty;
+
+    [GenProp(isPrivateSet: true)]
+    private string _planStepAction = string.Empty;
+
+    /// <summary>Why a draft cannot be approved yet; empty when it can.</summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(IsPlanStepBlocked))]
+    private string _planStepBlockedReason = string.Empty;
+
+    public bool IsPlanStepBlocked => PlanStepBlockedReason.Length > 0;
+
+    public string PlanStepToolTip => $"The plan's next step ({ArmNextShortcutText})";
+
+    private bool CanRunPlanStep() =>
+        HasPlanStep && _focusModal?.IsFocusModeActive != true && (_plan!.CanApprove || _plan.CanResume);
+
+    /// <summary>Approves the shown draft and runs it, or continues the shown plan (Ctrl+Shift+Space, as Arm next).</summary>
+    [GenCommand(nameof(CanRunPlanStep), Name = "RunPlanStepCommand")]
+    private Task ExecuteRunPlanStepAsync() =>
+        !CanRunPlanStep() ? Task.CompletedTask : _plan!.IsDraft ? _plan.ApproveAsync() : _plan.ResumeAsync();
+
+    private void AttachPlan()
+    {
+        if (_plan == null) return;
+        _plan.PropertyChanged += OnShownPlanChanged;
+        if (_staging is INotifyPropertyChanged staging) staging.PropertyChanged += OnStagingPropertyChanged;
+    }
+
+    private void DetachPlan()
+    {
+        if (_plan == null) return;
+        _plan.PropertyChanged -= OnShownPlanChanged;
+        if (_staging is INotifyPropertyChanged staging) staging.PropertyChanged -= OnStagingPropertyChanged;
+    }
+
+    private void OnShownPlanChanged(object? sender, PropertyChangedEventArgs e) => _dispatcher.Invoke(RefreshPlanStep);
+
+    // The plan comes into the graph, or leaves it for another task's changes.
+    private void OnStagingPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(IStagingAreaCoordinator.StagingGraph)) _dispatcher.Invoke(RefreshPlanStep);
+    }
+
+    private void RefreshPlanStep()
+    {
+        if (_plan == null) return;
+        bool isShown = _plan.HasPlan && ReferenceEquals(_staging?.ShownPlan, _plan);
+        bool isDraft = isShown && _plan.IsDraft && _plan.Tasks.Count > 0;
+        // A stopped plan can still have a change to arm: that one comes first, on the same key.
+        bool isStopped = isShown && _plan.CanResume && _staging?.NextToApply == null;
+
+        int count = _plan.Tasks.Count;
+        if (isDraft)
+        {
+            PlanStepBadge = "PLAN DRAFT";
+            string tasks = count == 1 ? "1 task" : $"{count} tasks";
+            PlanStepSummary = string.IsNullOrWhiteSpace(_plan.ChallengeLevel) ? tasks : $"{tasks} · {_plan.ChallengeLevel}";
+            PlanStepAction = "Approve and run";
+        }
+        else if (isStopped)
+        {
+            PlanStepBadge = "PLAN STOPPED";
+            PlanStepSummary = $"{_plan.Tasks.Count(t => t.Status == PlanTaskStatus.Applied)} of {count} tasks applied";
+            PlanStepAction = "Continue";
+        }
+
+        PlanStepBlockedReason = isDraft ? _plan.ApproveBlockedReason ?? string.Empty : string.Empty;
+        IsPlanStepAvailable = isDraft || isStopped;
+        RaiseCommandStates();
+    }
+
     private void OnSettingsChanged(UserSettings settings)
     {
         _dispatcher.Invoke(() => OnPropertyChanged(nameof(AreVisualEffectsEnabled)));
@@ -266,5 +366,6 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         if (_focusModal != null) _focusModal.PropertyChanged -= OnFocusModalPropertyChanged;
         if (_chain != null) _chain.Changed -= OnChainChanged;
         if (_plans != null) _plans.PlanChanged -= OnPlanChanged;
+        DetachPlan();
     }
 }

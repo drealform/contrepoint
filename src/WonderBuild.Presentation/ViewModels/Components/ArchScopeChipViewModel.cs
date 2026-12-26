@@ -21,6 +21,10 @@ public sealed partial class ArchScopeChipViewModel : ViewModelBase
 {
     private readonly UserSettingsManager _settingsManager;
     private WorkspaceArchitectureRecord? _activeArchitecture;
+
+    /// <summary>The workspace of the map the pins are on; null before a map is known.</summary>
+    public string? MapWorkspaceKey => _activeArchitecture?.WorkspaceKey;
+
     private string? _archSuggestionPrompt;
     private readonly List<string> _pinnedArchNodeIds = new();
     private readonly List<string> _pinnedArchNodeLabels = new();
@@ -34,7 +38,7 @@ public sealed partial class ArchScopeChipViewModel : ViewModelBase
 
     public ArchScopeChipViewModel(UserSettingsManager settingsManager)
     {
-        ArchPinSuggestions = new ArchPinSuggestionsViewModel(PinSuggestedArchNode);
+        ArchPinSuggestions = new ArchPinSuggestionsViewModel(Pin);
         _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
         _dagEnabledAtLastRefresh = IsArchitectureDagEnabled;
     }
@@ -345,7 +349,8 @@ public sealed partial class ArchScopeChipViewModel : ViewModelBase
     private void RefreshArchPinSuggestions() =>
         ArchPinSuggestions?.Update(IsArchitectureDagEnabled, _activeArchitecture, ArchRoomPins.Expand(_activeArchitecture, _pinnedArchNodeIds), _archSuggestionPrompt);
 
-    private void PinSuggestedArchNode(string nodeId)
+    /// <summary>Adds one pin: a suggestion taken, or a pin put back in the terminal's /scope.</summary>
+    public void Pin(string nodeId)
     {
         if (!IsArchitectureDagEnabled || _activeArchitecture == null) return;
         SetPinnedArchNodes(_activeArchitecture, _pinnedArchNodeIds.Append(nodeId).ToList(), mode: _archNodeScopeMode);

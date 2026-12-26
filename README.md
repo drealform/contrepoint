@@ -136,7 +136,7 @@ Windows and from WSL, checked by CI only on Linux and macOS.
    Prefer the cross-platform app on Windows too? It is a bigger download (about 92 MB) but has the visual effects: set
    `wb.appKind` to `godot` (Visual Studio: Tools › Options › Contrepoint › App). Rather stay in a terminal? Every
    download has a small terminal program too: set it to `terminal`.
-3. **Add a model:** in the app, Settings › Agent Profiles: pick a provider and model and enter its API key.
+3. **Add a model:** in the app, Settings › Models: pick a provider and model and enter its API key.
 
 **Neovim:** install the [contrepoint.nvim](https://github.com/drealform/contrepoint.nvim) plugin with your plugin
 manager, run `:Contrepoint install` once to download the app, then `:Contrepoint connect` to start it. Its README has

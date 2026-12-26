@@ -34,9 +34,21 @@ public sealed class EditPlanTests
     public void RefusesLinesEditedSinceTheBaselineAndPointsAtThem()
     {
         string baseline = Source.Replace("Drop() { }", "Drop() { old(); }");
-        var plan = Assert.IsType<EditPlanRefusal>(EditPlan.PlanEdit(Doc(), Payload(anchor: "void Drop() { }", expectedReplacement: "x", baselineText: baseline), Located(new Range(2, 4, 2, 19)), PlanMode.Arm));
-        Assert.Equal(RefusalStage.Drift, plan.Stage);
-        Assert.Equal(2, plan.RevealRange?.Start.Line);
+        var change = Payload(anchor: "void Drop() { }", expectedReplacement: "x", baselineText: baseline);
+        var located = Located(new Range(2, 4, 2, 19));
+        foreach (var refused in new[] { EditPlan.PlanEdit(Doc(), change, located, PlanMode.Direct), EditPlan.PlanEdit(Doc(), change with { RefuseIfEdited = true }, located, PlanMode.Arm) })
+        {
+            var plan = Assert.IsType<EditPlanRefusal>(refused);
+            Assert.Equal(RefusalStage.Drift, plan.Stage);
+            Assert.Equal(2, plan.RevealRange?.Start.Line);
+        }
+
+        // Arm & Locate selects them and warns: the developer decides.
+        var armed = Assert.IsType<EditPlan>(EditPlan.PlanEdit(Doc(), change, located, PlanMode.Arm));
+        Assert.Equal(new Range(2, 0, 2, 19), armed.EditRange);
+        Assert.Contains("was edited after this change was generated (line 3). Pasting replaces", Assert.Single(armed.Warnings!));
+        var delete = Assert.IsType<EditPlan>(EditPlan.PlanEdit(Doc(), change with { Action = "DeleteBlock" }, located, PlanMode.Arm));
+        Assert.Contains("Deleting it removes those edits", Assert.Single(delete.Warnings!));
     }
 
     [Fact]

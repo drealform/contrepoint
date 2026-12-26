@@ -490,7 +490,10 @@ public class PromptCachePhasesTests
         isQuickMode: false,
         precomputedPhase0Ast: null,
         new WonderBuild.Core.Configuration.RunSettings(new[] { Haiku }, Haiku.ProfileName,
-            NarrowPhase2Outline: false, WonderBuild.Core.Configuration.MutationSynthesisMode.Batch));
+            WonderBuild.Core.Configuration.MutationSynthesisMode.Batch))
+    {
+        Phase1 = Plan(Haiku), // Phase 2 narrows the outline to what the plan touches
+    };
 
     private static Phase1Result Plan(ModelProviderConfig ranOn) =>
         new(new TaskOutlineSchema(), Array.Empty<TargetChangeItem>(), null!, ranOn, IsFallback: false, TimeSpan.Zero);

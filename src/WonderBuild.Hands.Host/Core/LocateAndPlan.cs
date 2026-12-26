@@ -7,7 +7,8 @@ namespace WonderBuild.Hands.Host.Core;
 /// <summary>
 /// The Brain's change as the core reads it (LocateMutationPayload of the Hands protocol). <see cref="Action"/> is the
 /// action as sent: the core reads it (any case, trimmed) and refuses an unknown one with its own message.
-/// <see cref="Anchor"/> null is an anchor left out of the message.
+/// <see cref="Anchor"/> null is an anchor left out of the message. <see cref="RefuseIfEdited"/>: Arm &amp; Locate too refuses
+/// code edited since the change was generated (the user's setting); off, it selects the code and warns.
 /// </summary>
 public sealed record LocateMutationPayload(
     string MutationId,
@@ -17,7 +18,8 @@ public sealed record LocateMutationPayload(
     string? Anchor = null,
     string? ExpectedReplacement = null,
     string? ArmSessionToken = null,
-    string? BaselineText = null)
+    string? BaselineText = null,
+    bool RefuseIfEdited = false)
 {
     /// <summary>The fields the conflict check reads.</summary>
     public DriftCheckedChange Drift => new(Action, TargetSymbol, BaselineText);

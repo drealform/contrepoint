@@ -618,7 +618,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
                 scopePatterns: null,
                 isQuickMode: false,
                 precomputedPhase0Ast: outline,
-                new RunSettings(new[] { profile }, profile.ProfileName, false, MutationSynthesisMode.Parallel, false))
+                new RunSettings(new[] { profile }, profile.ProfileName, MutationSynthesisMode.Parallel, false))
             {
                 PrecomputedSymbolMap = map,
             };
@@ -689,7 +689,7 @@ public sealed class QuestionContextDiscoveryTests : IDisposable
         ReasoningEffort: null,
         Settings());
 
-    private RunSettings Settings() => new(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+    private RunSettings Settings() => new(new[] { _profile }, _profile.ProfileName, MutationSynthesisMode.Parallel, false);
 
     private static FakeEditorPeripheral Peripheral(WorkspaceSymbolMapPayload? symbolMap = null)
     {

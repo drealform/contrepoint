@@ -110,9 +110,12 @@ whole folder, not the program alone.
   yourself in any terminal. On Linux it needs the ICU library (`libicu`); a bare server may not have it.
 * **The prompt.** `Tab` switches between Task, Bug and Ask; `Enter` sends; `\` then `Enter` starts a new line; `Up` and
   `Down` bring back earlier prompts; `Esc` stops a run. `/` lists the commands: `/changes`, `/retry`, `/timeline`,
-  `/new`, `/model`, `/task`, `/bug`, `/ask`, `/quit`.
+  `/new`, `/scope`, `/model`, `/task`, `/bug`, `/ask`, `/quit`.
 * **The model.** `/model` lists your models to choose from, and adds one as *Quick add* does: pick the provider, paste its
   API key (shown as dots). A run that is going keeps its own model; the choice holds from the next one on.
+* **The scope.** `/scope` lists what the next runs may search: the workspace's folder scopes, and the projects and steps
+  pinned on its Architecture map. `Space` ticks one, `Enter` closes. What is ticked is saved with the workspace, for the
+  other apps too, and the status line names it. Choosing another scope, or *All*, takes the pins away.
 * **While it runs.** The row above the prompt shows the phases and their counts. The design's text and the list of
   changes appear as soon as they are ready, so you can read them while the code is written.
 * **The changes.** `Enter` on an empty prompt opens them, one at a time, as Inspection Focus does: `Space` arms and
@@ -121,7 +124,8 @@ whole folder, not the program alone.
   `/retry` writes the code again for the changes that failed.
 * **The timeline.** `/timeline` lists the session's runs: `Enter` opens one, `h` and `l` go to the older and the newer
   session, `n` starts a new one.
-* **Not in it.** Settings (a model's details and changing its key too), Plan mode, the architecture map and revising a change: open the app for those.
+* **Not in it.** Settings (a model's details and changing its key too), Plan mode, the architecture map (pinning on it too), making a scope
+  and revising a change: open the app for those.
 
 ### Neovim
 
@@ -170,7 +174,7 @@ one is enough depends on the model, how you cut the work and the task: start fas
   extra reasoning helps most.
 * **Mixing them:** one profile can use a stronger model for design (a task's Phase 1) and a faster, cheaper one for
   discovery (hydration) and code synthesis. Make the strong model the profile's own, then point its *Discovery Profile* and
-  *Synthesis Profile* at the fast one (Settings → Agent Profiles). *Plan Thinking* sets the reasoning level for Plan
+  *Synthesis Profile* at the fast one (Settings → Models). *Plan Thinking* sets the reasoning level for Plan
   mode's drafting alone.
 * **Prompt bar versus profile:** the prompt bar picks the active profile and a thinking level; a profile's per-phase
   settings, where set, replace them for that pass. Design always uses the prompt bar's level.
@@ -179,9 +183,9 @@ one is enough depends on the model, how you cut the work and the task: start fas
 
 **Quick add** sets a model up from a provider (Gemini, ChatGPT, Claude, Muse or Qwen) and its API key: the profile
 gets the provider's quick model, endpoint and request preset (Qwen 4 on a local server at `http://127.0.0.1:8080/v1`,
-no key). It opens at start while you have no profile, and from *Quick add…* in Settings → Agent Profiles.
+no key). It opens at start while you have no profile, and from *Quick add…* in Settings → Models.
 
-Each profile needs its model's API key: type it in Settings → Agent Profiles, or set the environment variable named
+Each profile needs its model's API key: type it in Settings → Models, or set the environment variable named
 under the key box (the [reference](reference.md) has the details).
 
 A profile can also point at any OpenAI-compatible endpoint through its *Custom Base URL*, such as a local server or a
@@ -191,7 +195,7 @@ own API and OpenAI's own API support the prompt cache (section 5).
 ### Request presets
 
 Endpoints differ in how they return structured answers. Pick the **Request Preset** that matches yours (Settings →
-Agent Profiles): *Tool calling* for most APIs, *JSON schema, no tools* for local models and most proxies, *Local
+Models): *Tool calling* for most APIs, *JSON schema, no tools* for local models and most proxies, *Local
 proxy* for a local proxy that keeps chats, *Claude API (prompt cache)* for Claude. **Custom** lets you set each option yourself under
 *Advanced request options*. All presets: [reference](reference.md#request-presets).
 
@@ -209,8 +213,8 @@ you, in the file you already know.
 
 1. **Send** (`ᛏ` Tiwaz) a Task, Bug or Plan prompt.
 2. **Review the plan** (Plan mode only). Read the ordered tasks. Edit a task, press **Re-plan** with a note, or open the
-   challenges and **Push back** on one to carry it into the next version. **Approve** to start; **Show changes** opens a
-   task's staged changes.
+   challenges and **Push back** on one to carry it into the next version. **Approve and run** starts it:
+   on the plan card, or on the strip above the prompt (`Ctrl+Shift+Space`). **Show changes** opens a task's staged changes.
 3. **Read the change set.** Changes are grouped by file, each file's changes are chained in the order they apply, and
    edges show which change depends on which. Read the notes, the challenges and any alternative design before you touch code.
 4. **Apply the changes one by one** (next section).
@@ -224,9 +228,9 @@ you, in the file you already know.
 1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the next open change (the armed one, else the one
    after the change you armed or applied last; the first one to start with), then `Space` (**Arm & Locate**).
    The new code goes on the clipboard, indented for its place; VS Code opens the file and selects the code it replaces.
-2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like.
+2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like, or write your own: what you save there is the change.
 3. **Save** (`Ctrl+S`). The change is marked applied, focus returns to the app, and the next change is ready.
-   Nothing is marked applied until you save.
+   Nothing is marked applied until you save. VS Code's own auto-save does not count: press `Ctrl+S` when you are done.
 4. After the task's last change, Inspection Focus shows a completion card: what happened to the changes and, in a plan,
    the next task. `Ctrl+Space` goes on to its first change, or opens the task to run it when it has none yet; `Esc` closes
    the card.
@@ -239,7 +243,7 @@ you, in the file you already know.
 change on its card; your clipboard and the editor's selection stay as they are until you press `Space` (**Arm next**),
 which arms it: its code on the clipboard, its target selected, its card marked **◉ ARMED**. Then `D` disarms it, `M`
 marks it done, `X` rejects it ([keys](reference.md#1-controls-in-the-working-loop)). *Arm the Next Change at Once*
-(Settings → General) arms it straight away instead. The chain stops when you disarm or nothing is left.
+(Settings → Pipeline) arms it straight away instead. The chain stops when you disarm or nothing is left.
 
 Why by hand? One paste costs a second, and for that second you see exactly which code leaves and which arrives, in its
 real surroundings. That is what keeps the map of the system in your head rather than in a diff you skim afterwards. It
@@ -420,7 +424,7 @@ through Config, Test, Helper, UI, Presentation and Integration up to **Core Logi
 open by themselves; the rest start collapsed. So the wiring stays out of your way and the business logic is what you
 read first.
 
-Set the rank with **Auto-Expand Changes** (Settings → Pipeline). Challenges fold the same way, by severity, with
+Set the rank with **Auto-Expand Changes** (Settings → Appearance). Challenges fold the same way, by severity, with
 **Default Collapse Threshold**.
 
 ### Challenge level: how hard the model thinks the task is
@@ -431,7 +435,7 @@ it never stops you from applying by hand.
 
 ### Craftsman's Stub: write the core yourself
 
-Turn on **Craft Mode** (Settings → General, off by default) when you want to keep the interesting part of a task for
+Turn on **Craft Mode** (Settings → Pipeline, off by default) when you want to keep the interesting part of a task for
 yourself. Plan mode then marks up to two tasks whose core is a self-contained algorithm or domain rule with
 **[Craft]**, and a **Craft stub** toggle appears on pending plan tasks and in Task mode (there it resets after each
 completed run). A [Craft] task starts with the toggle ticked; untick it to have the task written in full, or tick it on any
@@ -497,9 +501,11 @@ graph you can act on instead of a wall of text to parse.
 ## 7. Sharp edges and escape hatches
 
 * **The selection is slightly off.** Fix it in VS Code and paste where it belongs. The next turn reads the file fresh.
-* **The file changed since the change was generated.** Contrepoint refuses to apply over lines you have edited and
-  reports a conflict. Merge the change in by hand and press **Mark done**, or **Revise** the task so it is generated again from
-  the current code. Mark done does not check the file, so later tasks assume the change is really there.
+* **You edited the code after the change was generated.** Arm & Locate still selects it and tells you, so you can merge
+  your edits in as you paste. Direct Apply refuses and reports a conflict. To make Arm & Locate refuse too, turn on
+  **Refuse to Arm Edited Code** (Settings → Pipeline, off by default). After a conflict, merge the change in by hand and
+  press **Mark done**, or **Revise** the task so it is generated again from the current code. Mark done does not check the
+  file, so later tasks assume the change is really there.
 * **New compile errors after applying.** The app compares editor errors before and after and offers one follow-up to
   fix them. A running plan waits until the errors are gone or you choose to continue.
 * **The design gets murky.** Drop out to raw chat, sort it out, and come back with a clearer prompt.

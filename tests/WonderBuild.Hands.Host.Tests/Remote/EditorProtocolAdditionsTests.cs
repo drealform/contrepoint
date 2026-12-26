@@ -131,7 +131,7 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
     // --- Saves, the armed change, choices, diffs ---
 
     [Fact]
-    public async Task A_save_with_advance_says_so_and_a_plain_save_does_not()
+    public async Task A_save_says_whether_it_advances_and_whether_the_editor_made_it_by_itself()
     {
         var (plugin, session) = await SessionAsync();
         string path = _editor.Write("a.cs", "class A {}\n");
@@ -139,13 +139,15 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
         var plain = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         int order = 0, detailedAt = 0, plainAt = 0;
         session.Editor.DocumentSavedWithDetails += save => { lock (saves) saves.Add(save); detailedAt = Interlocked.Increment(ref order); };
-        session.Editor.DocumentSaved += (p, _) => { plainAt = Interlocked.Increment(ref order); if (saves.Count == 2) plain.TrySetResult(p); };
+        session.Editor.DocumentSaved += (p, _) => { plainAt = Interlocked.Increment(ref order); if (saves.Count == 3) plain.TrySetResult(p); };
 
         plugin.Notify(EditorProtocol.DocumentSaved, new JsonObject { ["filePath"] = path, ["text"] = "class A {}\n", ["advance"] = true });
         plugin.Notify(EditorProtocol.DocumentSaved, new JsonObject { ["filePath"] = path, ["text"] = "class A {}\n" });
+        plugin.Notify(EditorProtocol.DocumentSaved, new JsonObject { ["filePath"] = path, ["text"] = "class A {}\n", ["automatic"] = true });
         await plain.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        Assert.Equal(new[] { true, false }, saves.Select(s => s.Advance));
+        Assert.Equal(new[] { true, false, false }, saves.Select(s => s.Advance));
+        Assert.Equal(new[] { false, false, true }, saves.Select(s => s.Automatic));
         Assert.Equal(new DocumentSave(path, "class A {}\n", true), saves[0]);
         Assert.True(detailedAt < plainAt);
     }
@@ -498,6 +500,30 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
         Assert.Equal(new[] { EditorProtocol.Attached, EditorProtocol.Detached }, seen);
         Assert.All(plugin.AppNotifications.Where(n => n.Method is EditorProtocol.Attached or EditorProtocol.Detached),
             n => Assert.Empty(Assert.IsType<JsonObject>(n.Params)));
+    }
+
+    [Fact]
+    public async Task A_saved_change_asks_the_plugin_to_show_the_app_after_the_app_heard_it_was_applied()
+    {
+        // The terminal front end cannot raise the editor's terminal it runs in: only the plugin can.
+        const string text = "class A\n{\n    int One() => 1;\n}\n";
+        var (plugin, session) = await SessionAsync();
+        string path = _editor.Write("a.cs", text);
+        await using var brain = await EditorSessionTests.HandsClient.ConnectAsync(session.HandsPipeName);
+        var located = await brain.CallAsync("editor/locateMutation", new
+        {
+            mutationId = "a1", filePath = path, action = "ReplaceBlock", targetSymbol = "a.cs",
+            anchor = "int One() => 1;", expectedReplacement = "int One() => 2;", baselineText = text,
+        });
+        Assert.True(located.GetProperty("success").GetBoolean(), located.ToString());
+        Assert.DoesNotContain(plugin.AppNotifications, n => n.Method == EditorProtocol.ShowApp);
+
+        _editor.UserEdit(path, _editor.Highlight!.Value.Range, _editor.Clipboard!);
+        _editor.UserSave(path);
+
+        await brain.WaitForNotificationAsync("window/focusBrain");
+        await WithinAsync(() => plugin.AppNotifications.Any(n => n.Method == EditorProtocol.ShowApp) ? "" : null);
+        Assert.Empty(Assert.IsType<JsonObject>(Assert.Single(plugin.AppNotifications, n => n.Method == EditorProtocol.ShowApp).Params));
     }
 
     [Theory]

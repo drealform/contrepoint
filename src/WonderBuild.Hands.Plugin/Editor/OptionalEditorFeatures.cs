@@ -52,7 +52,7 @@ public interface IEditorWindowActivation
 
 /// <summary>
 /// An editor whose save reports say more than <see cref="IEditorHost.DocumentSaved"/>: whether the user saved with the
-/// explicit "save and mark the change applied" command. A listener that needs it subscribes here instead of there.
+/// explicit "save and mark the change applied" command, and whether the editor saved by itself. A listener that needs it subscribes here instead of there.
 /// </summary>
 public interface IDocumentSaveDetails
 {
@@ -62,9 +62,10 @@ public interface IDocumentSaveDetails
 
 /// <summary>
 /// A save: the file, the text saved, and <paramref name="Advance"/> when the user asked to mark the armed change applied
-/// (whatever the editor's advance-on-save setting says).
+/// (whatever the editor's advance-on-save setting says). <paramref name="Automatic"/>: the editor saved by itself (its
+/// auto-save), so the user may still be typing.
 /// </summary>
-public sealed record DocumentSave(string FilePath, string Text, bool Advance);
+public sealed record DocumentSave(string FilePath, string Text, bool Advance, bool Automatic = false);
 
 /// <summary>
 /// An editor that shows the armed change itself (its own lens or gutter mark), from the range and the text the change

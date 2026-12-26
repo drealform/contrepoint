@@ -202,7 +202,7 @@ public sealed class PlanDiscoveryTests
         var astSource = new WorkspaceSymbolContextSource(peripheral);
         var engine = new PromptExecutionEngine(FactoryWith(_profile, client), TestPrompts.Catalog, TestSettings.NewManager(), peripheral,
             sessionLedger: new PromptCacheLedger(), astSource: astSource);
-        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var options = new PromptExecutionOptions(
             "Add a cache to the outline reads",
             PromptType: PromptType.Plan,

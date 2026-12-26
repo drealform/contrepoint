@@ -379,8 +379,10 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
                 if (String(parameters, "filePath") is { Length: > 0 } saved)
                 {
                     // advance: the user saved with "save and mark applied"; absent from plugins that have no such command.
+                    // automatic: the editor's auto-save; absent from plugins that cannot tell.
                     string savedPath = ToApp(saved), savedText = String(parameters, "text") ?? "";
-                    DocumentSavedWithDetails?.Invoke(new DocumentSave(savedPath, savedText, IsTrue(Property(parameters, "advance"))));
+                    DocumentSavedWithDetails?.Invoke(new DocumentSave(savedPath, savedText,
+                        IsTrue(Property(parameters, "advance")), IsTrue(Property(parameters, "automatic"))));
                     DocumentSaved?.Invoke(savedPath, savedText);
                 }
                 break;

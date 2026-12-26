@@ -1,3 +1,4 @@
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Staging.Services;
@@ -66,11 +67,22 @@ public sealed class ChangeBaselineTests
 
             await dispatcher.StageAndLocateAsync(Item("m2", "Src/Widget.cs"), Guid.NewGuid(), store);
             Assert.Equal("own copy", sent?.BaselineText);
+            Assert.False(sent?.RefuseIfEdited); // the developer decides, unless the setting says otherwise
+
+            dispatcher = new MutationStagingDispatcher(peripheral, new DummyClipboardService(), settings: new RefuseEditedCode());
+            await dispatcher.StageAndLocateAsync(Item("m2", "Src/Widget.cs"), Guid.NewGuid(), store);
+            Assert.True(sent?.RefuseIfEdited);
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private sealed class RefuseEditedCode : IUserSettingsSource
+    {
+        public UserSettings Current { get; } = new() { RefuseToArmEditedCode = true };
+        public event Action<UserSettings>? SettingsChanged { add { } remove { } }
     }
 
     [Fact]

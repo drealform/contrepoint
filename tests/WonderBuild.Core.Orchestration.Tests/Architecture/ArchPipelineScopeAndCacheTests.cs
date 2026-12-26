@@ -521,7 +521,6 @@ public sealed class ArchPipelineScopeAndCacheTests
         var settings = new RunSettings(
             AgentProfiles: new[] { TestProfile },
             ActiveProfileName: TestProfile.ProfileName,
-            NarrowPhase2Outline: true,
             MutationSynthesisMode: MutationSynthesisMode.Batch,
             LimitFileInventoryToScope: true,
             EnableArchitectureDag: enableArchDag);

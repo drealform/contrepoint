@@ -15,29 +15,26 @@ using WonderBuild.Hands.Host.Workspace;
 namespace WonderBuild.Hands.Host.Editing;
 
 /// <summary>
-/// A change armed by Arm & Locate (or applied directly, armed and completed at once). <see cref="HighlightedText"/> is
-/// the code the change replaces, as highlighted, and <see cref="HighlightedCount"/> how often it occurs in the file
-/// then (whitespace aside): a paste that leaves it all in place went beside it.
+/// A change armed by Arm & Locate (or applied directly, armed and completed at once). <see cref="TextBefore"/> is the
+/// file as it was armed: the change counts as made once its place no longer reads so.
 /// </summary>
 public sealed record ArmedChange(
     string MutationId,
     string FilePath,
     MutationTraits Traits,
     string ExpectedPayload,
-    string? Anchor,
     string? ArmSessionToken,
     string? NextBaselineText,
     int ArmedVersion,
-    string? HighlightedText = null,
-    int HighlightedCount = 0);
+    string? TextBefore = null);
 
 /// <summary>
-/// Follows the armed change until the user has made it. The change counts as made once its edit is seen in the target file (the expected code
-/// pasted over the highlighted range, or for a delete, the highlighted code edited) and the file is then saved (a save
-/// that advances: <see cref="AdvanceOnSave"/>); the
-/// Brain gets <c>editor/mutationStatusChanged</c> (Applied). The arm ends on its own, with
-/// <c>editor/mutationDisarmed</c>, when the target file closes or the change's anchor disappears. Editor events are
-/// handled in order on a background queue, so the locator never runs on the editor's UI thread.
+/// Follows the armed change until the user has made it: its place was edited and the file is then saved (a save that
+/// advances: <see cref="AdvanceOnSave"/>). The Brain gets <c>editor/mutationStatusChanged</c> (Applied).
+/// INVARIANT: what the user wrote there is never judged, neither against the generated code nor for being valid: the
+/// developer decides, and the editor or the build says what is broken. Only an untouched or undone place is not the change.
+/// The arm ends on its own, with <c>editor/mutationDisarmed</c>, when the target file closes. Editor events are handled in
+/// order on a background queue.
 /// </summary>
 public sealed class MutationTracker : IDisposable
 {
@@ -54,14 +51,13 @@ public sealed class MutationTracker : IDisposable
     private Task _events = Task.CompletedTask;
 
     private ArmedChange? _target;
-    private bool _matchedEdit;
+    private bool _placeEdited;
+    // The change's place: as armed (in TextBefore), and as the edits since moved and resized it.
+    private TextRange? _armedAt;
     private TextRange? _armedRange;
-    private TextRange? _pastedRange;
-    private bool _pastedBeside;
-    private Func<string, CancellationToken, Task<string?>>? _checkSaved;
     // Where the armed change was pasted, so its indentation is checked again at save; one warning per change.
     private PasteCheck? _pasteCheck;
-    // Ends with the arm: a check of a save still running then stops.
+    // Ends with the arm: an indentation repair still running then stops.
     private CancellationTokenSource? _armCts;
     // Each arm and each end of one, in order (under _gate); what the editor is told follows it (SendArmState).
     private long _armGeneration;
@@ -70,28 +66,12 @@ public sealed class MutationTracker : IDisposable
     private (ArmedChange? Change, TextRange? Range)? _pendingSend;
     private bool _sending;
 
-    // The check of the target file after a change that was not the paste, waiting for typing to pause (under _gate).
-    private DeferredCheck? _deferredCheck;
-    // Set by Dispose (under _gate): an editor event queued before it schedules no check, and nothing is told after it.
+    // Set by Dispose (under _gate): nothing is told after it.
     private bool _disposed;
 
-    /// <summary>How long the check of a saved paste may take (it asks the editor for symbols); past it the paste counts.</summary>
-    internal static TimeSpan SavedPasteCheckLimit { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>How long putting a paste's indentation back may hold the event queue.</summary>
+    internal static TimeSpan IndentRepairLimit { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// How long after the target file's last change the tracker checks it (was the paste undone, is the anchor still
-    /// there), once, on the latest text: typing does not run the locator on every keystroke. Zero checks each change.
-    /// </summary>
-    public TimeSpan AnchorCheckDelay { get; set; } = TimeSpan.FromMilliseconds(400);
-
-    /// <summary>True while a check waits for typing to pause (for tests).</summary>
-    internal bool HasDeferredCheck
-    {
-        get
-        {
-            lock (_gate) return _deferredCheck != null;
-        }
-    }
     private FileSystemWatcher? _deleteWatcher;
 
     public MutationTracker(IEditorHost editor, CoreLocator locator, Action<string, object?> notify, Action<string> log)
@@ -128,36 +108,32 @@ public sealed class MutationTracker : IDisposable
         }
     }
 
-    /// <summary>True once the armed change's edit was seen (it then completes on save).</summary>
-    public bool HasMatchedEdit
+    /// <summary>True once the armed change's place was edited (a save then completes it, unless the edit was undone).</summary>
+    public bool IsPlaceEdited
     {
         get
         {
-            lock (_gate) return _matchedEdit;
+            lock (_gate) return _placeEdited;
         }
     }
 
     /// <summary>
-    /// Arms a change; <paramref name="targetRange"/> is the code it replaces (only an edit touching it is the change).
-    /// <paramref name="checkSaved"/>, when given, checks the saved file before the paste counts as applied: null when
-    /// it holds, else why not (the change then stays armed and the Brain hears Conflict).
+    /// Arms a change; <paramref name="targetRange"/> is its place: the code it replaces, or where an insertion goes (null:
+    /// the whole file). Only an edit touching it is the change.
     /// </summary>
-    public void Arm(ArmedChange change, TextRange? targetRange = null, Func<string, CancellationToken, Task<string?>>? checkSaved = null)
+    public void Arm(ArmedChange change, TextRange? targetRange = null)
     {
         long generation;
         lock (_gate)
         {
             StopWatchingDelete();
-            CancelDeferredCheckLocked();
             _armCts?.Cancel();
             _armCts = new CancellationTokenSource();
             _target = change;
-            _matchedEdit = false;
+            _placeEdited = false;
+            _armedAt = targetRange;
             _armedRange = targetRange;
-            _pastedRange = null;
-            _pastedBeside = false;
             _pasteCheck = null;
-            _checkSaved = checkSaved;
             if (change.Traits.Action == "DeleteFile") WatchForDelete(change);
             generation = ++_armGeneration;
         }
@@ -315,7 +291,6 @@ public sealed class MutationTracker : IDisposable
         {
             _disposed = true;
             StopWatchingDelete();
-            CancelDeferredCheckLocked();
             _armCts?.Cancel();
             _armCts = null;
         }
@@ -327,16 +302,12 @@ public sealed class MutationTracker : IDisposable
         // Work queued by the work itself (an indent repair after a paste, a deferred check) counts too.
         while (true)
         {
-            Task? due;
-            lock (_gate) due = _deferredCheck?.Due;
-            // Its wait ends by queueing the check (or by being cancelled), so the queue is read after it.
-            if (due != null) await due.ConfigureAwait(false);
             Task events;
             lock (_gate) events = _events;
             await events.ConfigureAwait(false);
             lock (_gate)
             {
-                if (ReferenceEquals(events, _events) && _deferredCheck == null) return;
+                if (ReferenceEquals(events, _events)) return;
             }
         }
     }
@@ -361,70 +332,94 @@ public sealed class MutationTracker : IDisposable
 
     private void OnDocumentChanged(DocumentChange change) => Enqueue(() => HandleChange(change));
 
-    private void OnDocumentSaved(string filePath, string text) => OnSaved(filePath, text, advance: false);
+    private void OnDocumentSaved(string filePath, string text) => OnSaved(new DocumentSave(filePath, text, Advance: false));
 
-    private void OnDocumentSavedWithDetails(DocumentSave save) => OnSaved(save.FilePath, save.Text, save.Advance);
+    private void OnDocumentSavedWithDetails(DocumentSave save) => OnSaved(save);
 
-    private void OnSaved(string filePath, string text, bool advance) => Enqueue(() =>
+    private void OnSaved(DocumentSave save) => Enqueue(() =>
     {
-        // A check still waiting for typing to pause runs now: a paste undone just before the save must not complete.
-        RunDeferredCheckNow(filePath);
-        CheckSavedIndent(filePath, text);
-        if (!advance && !AdvancesOnSave()) return;
+        // The editor's auto-save says nothing about the user being done: the change stays armed until they save themselves.
+        if (save.Automatic && !save.Advance) return;
+        var (filePath, text) = (save.FilePath, save.Text);
         ArmedChange target;
-        Func<string, CancellationToken, Task<string?>>? check;
-        bool beside;
-        CancellationToken armEnded;
         lock (_gate)
         {
-            if (_target == null || !_matchedEdit || !IsTarget(filePath)) return;
+            if (_target == null || !_placeEdited || !IsTarget(filePath) || IsPlaceAsArmed(_target, text)) return;
             target = _target;
-            check = _checkSaved;
-            beside = _pastedBeside;
-            armEnded = _armCts?.Token ?? CancellationToken.None;
         }
-
-        // Pasted at the highlight's edge, not over it: when the highlighted code is still all there, the new code sits
-        // beside the old. A hand fix since removed the old code.
-        if (beside && OldCodeStillThere(target, text))
-        {
-            ReportBrokenPaste(target, "The code went beside the highlighted code, not over it: the old code is still there.");
-            return;
-        }
-
-        // The edit was found, but a paste beside the highlighted code instead of over it (or a delete of more than it)
-        // can leave a broken file, which an editor with no language server never reports. The check runs as a direct
-        // apply's does, within a time limit: this queue holds the editor's later events meanwhile.
-        string? broken = null;
-        if (check != null)
-        {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(armEnded);
-            limit.CancelAfter(SavedPasteCheckLimit);
-            try
-            {
-                broken = check(text, limit.Token).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException) when (armEnded.IsCancellationRequested)
-            {
-                return; // the arm ended meanwhile: nothing to complete
-            }
-            catch (OperationCanceledException)
-            {
-                _log($"Checking the save of [{target.MutationId}] took longer than {SavedPasteCheckLimit.TotalSeconds:0} s, so it counts as applied.");
-            }
-            catch (Exception ex)
-            {
-                _log($"Checking the save of [{target.MutationId}] failed, so it counts as applied: {ex.Message}");
-            }
-        }
-        if (broken != null)
-        {
-            string what = target.Traits.IsDelete ? "The delete" : "The paste";
-            ReportBrokenPaste(target, $"{what} broke the file's structure: {broken}");
-            return;
-        }
-        Complete("Saved", text, target);
+        CheckSavedIndent(filePath, text);
+        if (save.Advance || AdvancesOnSave()) Complete("Saved", text, target);
     });
+
+    /// <summary>
+    /// The place reads as it did when the change was armed, whitespace aside: its edit was undone, or only reformatted it
+    /// (under <see cref="_gate"/>). Never for a change that only alters whitespace: there an edit of the place is the change.
+    /// </summary>
+    private bool IsPlaceAsArmed(ArmedChange target, string text)
+    {
+        if (target.TextBefore is not { } before) return false;
+        string now = Squash(text), then = Squash(before);
+        bool asArmed = now == then
+            || (_armedAt is { } armedAt && _armedRange is { } range && Squash(LinesOf(text, range)) == Squash(LinesOf(before, armedAt)));
+        return asArmed && Squash(_armedAt is { } at ? TextIn(before, at) : before) != Squash(target.ExpectedPayload);
+    }
+
+    /// <summary>
+    /// Where the untouched place is after an edit around it, or null when that edit changed it: its lines still follow each
+    /// other in <paramref name="text"/>, as often as when it was armed (blank lines and indentation aside). An insertion's
+    /// place is between two lines, so both are looked for. The armed code in <paramref name="edit"/> is the change being made.
+    /// </summary>
+    private TextRange? MovedPlace(ArmedChange target, string text, string edit)
+    {
+        if (target.TextBefore is not { } before || _armedAt is not { } at) return null;
+        string payload = Squash(target.ExpectedPayload);
+        if (payload.Length > 0 && Squash(edit).Contains(payload) && !Squash(before).Contains(payload)) return null;
+
+        var old = CodeLines(before);
+        bool atLineStart = at.Start.Character == 0;
+        int first, count, above = 0;
+        if (target.Traits.IsInsert)
+        {
+            above = old.Count(l => l.Line < at.Start.Line || (l.Line == at.Start.Line && !atLineStart));
+            first = Math.Max(0, above - 1);
+            count = Math.Min(old.Count, above + 1) - first;
+        }
+        else
+        {
+            int last = at.End.Character == 0 && at.End.Line > at.Start.Line ? at.End.Line - 1 : at.End.Line;
+            first = old.Count(l => l.Line < at.Start.Line);
+            count = old.Count(l => l.Line >= at.Start.Line && l.Line <= last);
+        }
+        if (count == 0) return null;
+
+        var code = old.Skip(first).Take(count).Select(l => l.Code).ToList();
+        var now = CodeLines(text);
+        var then = Occurrences(old, code);
+        var found = Occurrences(now, code);
+        if (found.Count < then.Count) return null;
+        int start = found[then.IndexOf(first)];
+        string[] lines = ChangeText.Normalize(text).Split('\n');
+        if (target.Traits.IsInsert)
+        {
+            bool afterLine = above > first && (!atLineStart || count == 1);
+            int line = now[start + (above > first && !afterLine ? 1 : 0)].Line;
+            return TextRange.At(new TextPosition(line, afterLine ? lines[line].Length : 0));
+        }
+        int end = now[start + count - 1].Line;
+        return new TextRange(new TextPosition(now[start].Line, 0), new TextPosition(end, lines[end].Length));
+    }
+
+    /// <summary>The lines with code, each with its number and its text without whitespace.</summary>
+    private static List<(int Line, string Code)> CodeLines(string text) =>
+        ChangeText.Normalize(text).Split('\n').Select((l, i) => (Line: i, Code: Squash(l))).Where(l => l.Code.Length > 0).ToList();
+
+    private static List<int> Occurrences(List<(int Line, string Code)> lines, List<string> code) =>
+        Enumerable.Range(0, Math.Max(0, lines.Count - code.Count + 1))
+            .Where(i => code.Select((c, k) => lines[i + k].Code == c).All(same => same)).ToList();
+
+    /// <summary>The whole lines <paramref name="range"/> touches: an insertion's place is a point, which has no text itself.</summary>
+    private static string LinesOf(string text, TextRange range) =>
+        TextIn(text, new TextRange(new TextPosition(range.Start.Line, 0), new TextPosition(range.End.Line, int.MaxValue)));
 
     private bool AdvancesOnSave()
     {
@@ -436,44 +431,6 @@ public sealed class MutationTracker : IDisposable
         {
             _log($"Reading the advance-on-save setting failed, so the save advances: {ex.Message}");
             return true;
-        }
-    }
-
-    /// <summary>
-    /// A saved paste that went wrong (it broke the file, or sits beside the old code): the Brain hears Conflict, and the
-    /// change stays armed, so undoing the paste and pasting over the highlighted code (or fixing the file) then saving
-    /// completes it.
-    /// </summary>
-    private void ReportBrokenPaste(ArmedChange target, string what)
-    {
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_target, target)) return;
-        }
-        string message = target.Traits.IsDelete
-            ? $"{what} Undo it and delete only the highlighted code, then save."
-            : $"{what} Undo it and paste over the highlighted code, then save.";
-        _log($"Change [{target.MutationId}] not applied: {message}");
-        _notify(StatusChanged, new
-        {
-            mutationId = target.MutationId,
-            state = "Conflict",
-            filePath = target.FilePath,
-            reason = message,
-            armSessionToken = target.ArmSessionToken,
-        });
-        _ = ShowLoggedAsync("Contrepoint: " + message);
-    }
-
-    private async Task ShowLoggedAsync(string message)
-    {
-        try
-        {
-            await _editor.ShowMessageAsync(message, isWarning: true, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _log($"Could not show '{message}' in the editor: {ex.Message}");
         }
     }
 
@@ -500,166 +457,28 @@ public sealed class MutationTracker : IDisposable
             _armedRange = Shift(_armedRange, change.Edits);
         }
 
-        bool TouchesTarget(TextEdit edit) => armedRange == null || Touches(edit.Range, armedRange.Value);
-
-        // A delete is any edit of the highlighted code.
-        if (target.Traits.IsDelete)
-        {
-            if (change.Edits.Any(TouchesTarget)) MarkMatched(target, null);
-            return;
-        }
         if (target.Traits.Action == "DeleteFile") return;
 
-        // The expected code pasted over the highlighted range is the change; a paste elsewhere is not.
-        foreach (var edit in change.Edits)
-        {
-            if (!TouchesTarget(edit) || !ChangeText.IsSemanticMatch(edit.Text, target.ExpectedPayload)) continue;
-            // Only touching the highlight's edge (the caret at it): for a change that replaces code, the save then
-            // checks the old code is gone. An insertion's highlight is where the code goes, so touching it is the paste.
-            bool beside = !target.Traits.IsInsert && armedRange is { } highlighted && !Overlaps(edit.Range, highlighted);
-            MarkMatched(target, PastedRange(edit), beside);
-            CheckPastedIndent(target, change, edit);
-            return;
-        }
-
-        // Any other change: checked once typing pauses, on the latest text (the locator costs milliseconds a file).
-        TimeSpan delay = AnchorCheckDelay;
-        if (delay > TimeSpan.Zero) DeferCheck(target, change, delay);
-        else CheckStillArmed(target, change);
-    }
-
-    /// <summary>
-    /// Runs <see cref="CheckStillArmed"/> <paramref name="delay"/> after this change, on the queue, unless another change
-    /// of the file comes first (it restarts the wait), or the arm, a paste or a save ends the wait.
-    /// </summary>
-    private void DeferCheck(ArmedChange target, DocumentChange change, TimeSpan delay)
-    {
-        lock (_gate)
-        {
-            if (_disposed || !ReferenceEquals(_target, target)) return;
-            CancelDeferredCheckLocked();
-            var timer = new CancellationTokenSource();
-            var check = new DeferredCheck(target, change, timer);
-            check.Due = Task.Delay(delay, timer.Token).ContinueWith(waited =>
-            {
-                if (!waited.IsCanceled) Enqueue(() => RunDeferredCheck(check));
-            }, TaskScheduler.Default);
-            _deferredCheck = check;
-        }
-    }
-
-    private void RunDeferredCheck(DeferredCheck check)
-    {
-        lock (_gate)
-        {
-            // Replaced by a later change's, or ended (an arm, a disarm, a paste, a save, the tracker's dispose): its
-            // timer was disposed then.
-            if (!ReferenceEquals(_deferredCheck, check)) return;
-            _deferredCheck = null;
-            check.Timer.Dispose();
-            if (_disposed) return;
-        }
-        CheckStillArmed(check.Target, check.Change);
-    }
-
-    /// <summary>The check still waiting for typing to pause, run now (on the queue) for a save of the target file.</summary>
-    private void RunDeferredCheckNow(string filePath)
-    {
-        DeferredCheck? check;
-        lock (_gate)
-        {
-            check = _deferredCheck;
-            if (check == null || !IsTarget(filePath)) return;
-            CancelDeferredCheckLocked();
-        }
-        CheckStillArmed(check.Target, check.Change);
-    }
-
-    /// <summary>
-    /// Drops the check waiting for typing to pause (under <see cref="_gate"/>). Its timer is cancelled and disposed here,
-    /// as one that ran out is by <see cref="RunDeferredCheck"/>: only the code that takes a check from
-    /// <see cref="_deferredCheck"/> disposes its timer, so it is disposed once and never cancelled after.
-    /// </summary>
-    private void CancelDeferredCheckLocked()
-    {
-        if (_deferredCheck is not { } check) return;
-        _deferredCheck = null;
-        check.Timer.Cancel();
-        check.Timer.Dispose();
-    }
-
-    /// <summary>
-    /// After a change of the target file that was not the paste: a paste seen before was undone or overwritten when it
-    /// is gone, and the arm ends once its anchor is no longer in the file. Only while <paramref name="target"/> is armed.
-    /// </summary>
-    private void CheckStillArmed(ArmedChange target, DocumentChange change)
-    {
-        bool matched;
-        TextRange? pasted;
+        var edits = change.Edits.Where(edit => armedRange == null || Touches(edit.Range, armedRange.Value)).ToList();
+        if (edits.Count == 0) return;
         lock (_gate)
         {
             if (!ReferenceEquals(_target, target)) return;
-            matched = _matchedEdit;
-            pasted = _pastedRange;
-        }
-        string text = change.TextAfter();
-
-        if (matched)
-        {
-            // Pasted already: was it undone or overwritten (Ctrl+Z)?
-            bool stillThere = pasted != null && ChangeText.IsSemanticMatch(TextIn(text, pasted.Value), target.ExpectedPayload);
-            if (!stillThere && target.ExpectedPayload.Trim().Length > 0)
+            // One edit around the place (a formatter, a reload from disk, Neovim's changes of one moment) that left the
+            // place itself alone only moved it.
+            if (!_placeEdited && armedRange is { } place && edits.Count == 1 && Surrounds(change, edits[0], place)
+                && MovedPlace(target, change.TextAfter(), edits[0].Text) is { } moved)
             {
-                stillThere = Find(change.FilePath, text, target.ExpectedPayload);
+                _armedRange = moved;
+                return;
             }
-            if (stillThere) return;
-
-            lock (_gate)
-            {
-                if (!ReferenceEquals(_target, target)) return;
-                _pastedRange = null;
-                _matchedEdit = false;
-                _pastedBeside = false;
-                // The paste is gone: its lines are not checked again at save.
-                _pasteCheck = null;
-            }
+            _placeEdited = true;
         }
 
-        // Not (or no longer) pasted: the arm holds only while its anchor is still in the file.
-        if (!string.IsNullOrWhiteSpace(target.Anchor) && !Find(change.FilePath, text, target.Anchor!))
+        // The armed code as it was pasted: an indentation the paste lost is put back. Anything else is the user's own.
+        if (!target.Traits.IsDelete && edits.FirstOrDefault(edit => ChangeText.IsSemanticMatch(edit.Text, target.ExpectedPayload)) is { Text: not null } paste)
         {
-            // Only this change's arm: one armed while the file was read stays.
-            long? cleared;
-            lock (_gate)
-            {
-                if (!ReferenceEquals(_target, target)) return;
-                _appliedListeners.Remove(target.MutationId);
-                cleared = ClearLocked();
-            }
-            if (cleared is { } generation) SendArmState(generation, null, null);
-            NotifyDisarmed(target, "AnchorLost");
-        }
-    }
-
-    /// <summary>The check of the target file waiting for typing to pause: the latest change, and the wait.</summary>
-    private sealed class DeferredCheck(ArmedChange target, DocumentChange change, CancellationTokenSource timer)
-    {
-        public ArmedChange Target { get; } = target;
-        public DocumentChange Change { get; } = change;
-        public CancellationTokenSource Timer { get; } = timer;
-        public Task Due { get; set; } = Task.CompletedTask;
-    }
-
-    private void MarkMatched(ArmedChange target, TextRange? pastedRange, bool beside = false)
-    {
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_target, target)) return;
-            // The paste wins over a check still waiting for typing to pause.
-            CancelDeferredCheckLocked();
-            _matchedEdit = true;
-            _pastedBeside = beside;
-            if (pastedRange != null) _pastedRange = pastedRange;
+            CheckPastedIndent(target, change, paste);
         }
     }
 
@@ -717,7 +536,7 @@ public sealed class MutationTracker : IDisposable
         int? applied;
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(armEnded))
         {
-            limit.CancelAfter(SavedPasteCheckLimit);
+            limit.CancelAfter(IndentRepairLimit);
             try
             {
                 applied = _editor.ApplyEditAsync(change.FilePath, range, ChangeText.WithLineEndingsOf(text, change.TextAfter()), change.VersionAfter, limit.Token)
@@ -729,7 +548,7 @@ public sealed class MutationTracker : IDisposable
             }
             catch (OperationCanceledException)
             {
-                _log($"[{target.MutationId}] Indentation not restored: the editor did not apply the edit within {SavedPasteCheckLimit.TotalSeconds:0} s.");
+                _log($"[{target.MutationId}] Indentation not restored: the editor did not apply the edit within {IndentRepairLimit.TotalSeconds:0} s.");
                 return;
             }
         }
@@ -800,24 +619,6 @@ public sealed class MutationTracker : IDisposable
         public bool Warned { get; set; }
     }
 
-    /// <summary>
-    /// True when the highlighted code still occurs in <paramref name="savedText"/> as often as it did when the change was
-    /// armed (whitespace aside): nothing replaced it. A highlight of a few characters (a lone brace) says nothing.
-    /// </summary>
-    internal static bool OldCodeStillThere(ArmedChange target, string savedText)
-    {
-        string old = Squash(target.HighlightedText ?? "");
-        if (old.Length < 4 || target.HighlightedCount <= 0) return false;
-        return CountOf(Squash(savedText), old) >= target.HighlightedCount;
-    }
-
-    /// <summary>How often <paramref name="code"/> occurs in <paramref name="text"/>, whitespace aside.</summary>
-    internal static int CountSquashed(string text, string code)
-    {
-        string squashed = Squash(code);
-        return squashed.Length == 0 ? 0 : CountOf(Squash(text), squashed);
-    }
-
     private static string Squash(string text)
     {
         var builder = new System.Text.StringBuilder(text.Length);
@@ -827,19 +628,6 @@ public sealed class MutationTracker : IDisposable
         }
         return builder.ToString();
     }
-
-    private static int CountOf(string text, string part)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-        return count;
-    }
-
-    private bool Find(string filePath, string text, string anchor) =>
-        _locator.HasAnchor(new OpenDocument(filePath, text, 0, LanguageIds.Of(filePath), false), anchor);
 
     private void NotifyDisarmed(ArmedChange target, string reason)
     {
@@ -872,15 +660,12 @@ public sealed class MutationTracker : IDisposable
     private long? ClearLocked()
     {
         StopWatchingDelete();
-        CancelDeferredCheckLocked();
         long? cleared = _target != null ? ++_armGeneration : null;
         _target = null;
-        _matchedEdit = false;
+        _placeEdited = false;
+        _armedAt = null;
         _armedRange = null;
-        _pastedRange = null;
-        _pastedBeside = false;
         _pasteCheck = null;
-        _checkSaved = null;
         _armCts?.Cancel();
         _armCts = null;
         return cleared;
@@ -920,8 +705,25 @@ public sealed class MutationTracker : IDisposable
     /// <summary>True when the ranges overlap or meet (a paste at the caret right at the edge counts).</summary>
     private static bool Touches(TextRange a, TextRange b) => !IsBefore(a.End, b.Start) && !IsBefore(b.End, a.Start);
 
-    /// <summary>True when the ranges share text, not only an edge.</summary>
-    private static bool Overlaps(TextRange a, TextRange b) => IsBefore(a.Start, b.End) && IsBefore(b.Start, a.End);
+    /// <summary>
+    /// The edit reaches past the place on both sides, or up to the file's own start or end where the place is there: a
+    /// reload or a formatter can replace the whole text. Anywhere else an edit from the place's very edge is the user's
+    /// own code beside it. An edit of exactly the place never surrounds it.
+    /// </summary>
+    private static bool Surrounds(DocumentChange change, TextEdit edit, TextRange place)
+    {
+        if (edit.Range == place) return false;
+        bool fromAbove = IsBefore(edit.Range.Start, place.Start) || (edit.Range.Start == place.Start && place.Start == new TextPosition(0, 0));
+        bool toBelow = IsBefore(place.End, edit.Range.End) || (edit.Range.End == place.End && ReachesTheEnd(change, edit));
+        return fromAbove && toBelow;
+    }
+
+    private static bool ReachesTheEnd(DocumentChange change, TextEdit edit)
+    {
+        if (change.Edits.Count != 1) return false;
+        string[] lines = ChangeText.Normalize(change.TextAfter()).Split('\n');
+        return PastedRange(edit).End == new TextPosition(lines.Length - 1, lines[^1].Length);
+    }
 
     private static bool IsBefore(TextPosition a, TextPosition b) => a.Line < b.Line || (a.Line == b.Line && a.Character < b.Character);
 

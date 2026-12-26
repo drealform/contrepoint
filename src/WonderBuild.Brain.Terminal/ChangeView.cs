@@ -19,8 +19,12 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
     private int _top;
     private int _page = 1;
     private DateTime _lastApplyKey;
+    private readonly ArmMessage _message = new();
 
     private InspectionFocusViewModel? Shown => focus.InspectionFocusMutation as InspectionFocusViewModel;
+
+    /// <summary>The app's status as the change on the screen shows it: without what an arm that is over said.</summary>
+    public string MessageOf(string status) => Shown is { } change ? _message.Of(status, change.Vertex, change.IsArmed) : status;
 
     public List<string> Render(int width, int height, string status, bool isError)
     {

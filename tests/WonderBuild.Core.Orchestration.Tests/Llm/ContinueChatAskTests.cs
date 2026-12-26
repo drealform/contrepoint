@@ -127,7 +127,7 @@ public sealed class ContinueChatAskTests
         Guid.NewGuid(), Question, Settings(profile), PromptType: PromptType.Ask, AskContext: ask);
 
     private static RunSettings Settings(ModelProviderConfig profile) =>
-        new(new[] { profile }, profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        new(new[] { profile }, profile.ProfileName, MutationSynthesisMode.Parallel, false);
 
     private async Task<List<PromptExecutionProgress>> RunAsync(GatewayStub stub, AskContextRequest ask)
     {

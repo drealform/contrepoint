@@ -14,6 +14,9 @@ public abstract class SettingPropertyItemViewModel : ViewModelBase
     public string DisplayName { get; }
     public string? Description { get; }
     public string? Category { get; }
+
+    /// <summary>The category, on the first setting of its group: shown as a heading above the card.</summary>
+    public string? Heading { get; internal set; }
     public int Order { get; }
     public abstract Type PropertyType { get; }
 

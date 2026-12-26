@@ -9,7 +9,6 @@ public sealed class RunSettingsTests
     {
         ActiveProfileName = "Flash",
         LimitFileInventoryToScope = false, // the non-default, so the capture is seen to carry it
-        NarrowPhase2Outline = true,
         MutationSynthesisMode = MutationSynthesisMode.Batch,
         AgentProfiles = new List<ModelProviderConfig>
         {
@@ -24,7 +23,6 @@ public sealed class RunSettingsTests
         var run = RunSettings.Capture(Settings());
 
         Assert.False(run.LimitFileInventoryToScope);
-        Assert.True(run.NarrowPhase2Outline);
         Assert.Equal(MutationSynthesisMode.Batch, run.MutationSynthesisMode);
         Assert.Equal("Flash", run.ActiveProfile?.ProfileName);
         Assert.Equal("Pro", run.FindProfile("pro")?.ProfileName);
@@ -33,7 +31,7 @@ public sealed class RunSettingsTests
     [Fact]
     public void The_file_inventory_is_limited_to_the_scope_unless_said_otherwise()
     {
-        var omitted = new RunSettings(new List<ModelProviderConfig>(), null, false, MutationSynthesisMode.Batch, true);
+        var omitted = new RunSettings(new List<ModelProviderConfig>(), null, MutationSynthesisMode.Batch);
         Assert.True(omitted.LimitFileInventoryToScope);
     }
 

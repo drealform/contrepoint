@@ -98,6 +98,17 @@ public sealed class ProblemsAndDiffTests : IDisposable
         Assert.Equal(new[] { (1, 0), (1, 1) }, pushes.Select(p => (p.GetProperty("errorCount").GetInt32(), p.GetProperty("warningCount").GetInt32())));
     }
 
+    /// <summary>Nobody awaits the call the app's connection makes, so its error was left unobserved.</summary>
+    [Fact]
+    public async Task An_editor_that_leaves_while_its_errors_are_counted_is_no_error()
+    {
+        _editor.ProblemsSource = () => Task.FromException<IReadOnlyList<EditorDiagnostic>>(new IOException("The editor disconnected."));
+
+        await _hands.OnBrainConnectedAsync(CancellationToken.None);
+
+        lock (_notes) Assert.DoesNotContain(_notes, n => n.Method == Problems.ChangedNotification);
+    }
+
     [Fact]
     public async Task Diagnostics_list_a_files_errors_and_flag_those_about_names_only_generated_files_declare()
     {

@@ -231,8 +231,7 @@ public static class Phase2ContextUsageAnalyzer
 /// </summary>
 public static class Phase2OutlineFilter
 {
-    // Whether it runs is the run's RunSettings.NarrowPhase2Outline (on by default: a narrowed outline makes Phase 2's
-    // run context differ from Phase 1's, so the shared prompt prefix can no longer be served from the provider's cache).
+    // Not run when Phase 2 reuses Phase 1's prompt cache: a narrowed outline would end the shared prefix.
 
     private static readonly Regex Identifier = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant);
     private static readonly Regex Separator = new(@"\r?\n={8,}\r?$", RegexOptions.CultureInvariant);

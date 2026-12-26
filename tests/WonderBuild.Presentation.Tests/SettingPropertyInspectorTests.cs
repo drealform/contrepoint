@@ -204,22 +204,22 @@ public class SettingPropertyInspectorTests
     {
         var general = new GeneralSettingsSectionViewModel();
         Assert.NotEmpty(general.PropertyItems);
-        Assert.Contains(general.PropertyItems, p => p.PropertyName == nameof(GeneralSettingsSectionViewModel.SelectedGraphTheme));
-        Assert.Contains(general.PropertyItems, p => p.PropertyName == nameof(GeneralSettingsSectionViewModel.DisableVisualEffects));
 
         var appearance = new AppearanceSettingsSectionViewModel();
         Assert.Equal(
             new[]
             {
+                nameof(AppearanceSettingsSectionViewModel.SelectedGraphTheme), nameof(AppearanceSettingsSectionViewModel.GlobalFontSizeOffset),
+                nameof(AppearanceSettingsSectionViewModel.FontFamily), nameof(AppearanceSettingsSectionViewModel.DisableVisualEffects),
+                nameof(AppearanceSettingsSectionViewModel.MutationExpandThreshold), nameof(AppearanceSettingsSectionViewModel.CollapseSeverity),
                 nameof(AppearanceSettingsSectionViewModel.SelectedDecorator), nameof(AppearanceSettingsSectionViewModel.EnableTelemetryCorona),
-                nameof(AppearanceSettingsSectionViewModel.SpinnerIntensity), nameof(AppearanceSettingsSectionViewModel.FontFamily)
+                nameof(AppearanceSettingsSectionViewModel.SpinnerIntensity)
             },
             appearance.PropertyItems.Select(p => p.PropertyName));
 
         var pipeline = new PipelineSettingsSectionViewModel();
         Assert.NotEmpty(pipeline.PropertyItems);
         Assert.Contains(pipeline.PropertyItems, p => p.PropertyName == nameof(PipelineSettingsSectionViewModel.SynthesisMode));
-        Assert.Contains(pipeline.PropertyItems, p => p.PropertyName == nameof(PipelineSettingsSectionViewModel.CollapseSeverity));
 
         var audio = new AudioSettingsSectionViewModel();
         Assert.NotEmpty(audio.PropertyItems);

@@ -250,7 +250,17 @@
             <ItemsControl ItemsSource="{Binding PropertyItems}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <ContentPresenter Content="{Binding}"/>
+                        <StackPanel>
+                            <TextBlock x:Name="GroupHeading" Text="{Binding Heading}"
+                                       FontSize="{DynamicResource AppFontSize.14}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrightBrush}" Margin="0,4,0,10"/>
+                            <ContentPresenter Content="{Binding}"/>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Heading}" Value="{x:Null}">
+                                <Setter TargetName="GroupHeading" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

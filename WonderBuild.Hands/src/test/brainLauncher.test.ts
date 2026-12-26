@@ -4,7 +4,35 @@ import * as assert from 'node:assert/strict';
 import * as os from 'os';
 import * as path from 'path';
 import fs = require('fs');
-import { GODOT_BRAIN_ARG, hasBrainEverConnected, waitForProcessExit, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath, resolveGodotLaunch, usesUserSetApp } from '../launcher/brainlauncher';
+import { findBrainTerminal, runsInTerminal, showBrainTerminal, GODOT_BRAIN_ARG, hasBrainEverConnected, waitForProcessExit, isGodotHost, buildBrainSpawnEnv, markBrainConnected, resolveAutomationEnv, resolveBrainLaunch, resolveBrainPath, resolveGodotLaunch, usesUserSetApp } from '../launcher/brainlauncher';
+
+describe('the terminal after the extension restarted', () => {
+  it('is found again by its program, so a saved change still gives it the keyboard', () => {
+    const closing: ((terminal: unknown) => void)[] = [];
+    const window = require('vscode').window;
+    const before = window.onDidCloseTerminal;
+    window.onDidCloseTerminal = (listener: (terminal: unknown) => void) => { closing.push(listener); return { dispose: () => {} }; };
+    try {
+      const shown: unknown[] = [];
+      const terminal = (shellPath: string | undefined, exitStatus?: object) =>
+        ({ creationOptions: { name: 'Contrepoint', shellPath }, exitStatus, show: (preserveFocus: unknown) => shown.push(preserveFocus) }) as any;
+      const app = terminal(path.join(os.tmpdir(), 'Contrepoint.Terminal'));
+
+      findBrainTerminal(() => {}, [terminal(undefined), terminal('pwsh.exe'), terminal(path.join(os.tmpdir(), 'Contrepoint.Terminal'), { code: 0 })]);
+      assert.equal(runsInTerminal(), false);
+
+      findBrainTerminal(() => {}, [terminal('pwsh.exe'), app]);
+      assert.equal(runsInTerminal(), true);
+      assert.equal(showBrainTerminal(), true);
+      assert.deepEqual(shown, [false]);
+
+      closing.forEach((close) => close(app));
+      assert.equal(runsInTerminal(), false);
+    } finally {
+      window.onDidCloseTerminal = before;
+    }
+  });
+});
 
 describe('resolveBrainPath debug marker', () => {
   let extDir: string;
@@ -123,6 +151,8 @@ describe('resolveBrainLaunch Godot host', () => {
     const logs: string[] = [];
 
     assert.equal(resolveGodotLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }), 'win32', 'x64'), null);
+    // A Godot developer has the GODOT variable set for their own work.
+    assert.equal(resolveGodotLaunch(context(), m => logs.push(m), source({ appKind: 'godot' }, { GODOT: editor }), 'win32', 'x64'), null);
 
     assert.deepEqual(logs, []);
   });

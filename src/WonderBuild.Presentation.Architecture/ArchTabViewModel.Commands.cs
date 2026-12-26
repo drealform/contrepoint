@@ -23,6 +23,8 @@ public sealed partial class ArchTabViewModel
     /// </summary>
     public Task EnsureLoadedAsync(CancellationToken ct = default) => _refresh.EnsureLoadedAsync(ct);
 
+    public Task FollowStoredMapAsync() => _refresh.FollowStoredMapAsync();
+
     [GenCommand(Name = "RefreshCommand")]
     public Task RefreshCommandAsync() => RefreshAsync();
 

@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
+using WonderBuild.Core.Configuration;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Ipc.Contracts;
 using WonderBuild.Core.Models;
@@ -19,7 +20,7 @@ public interface IMutationStagingDispatcher
     EditorKeys? EditorKeys => null;
 
     /// <param name="baselines">The task's change baselines: the item's copy goes with it to the editor.</param>
-    /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since.</exception>
+    /// <exception cref="MutationConflictException">The editor refused: the code the change replaces was edited since (only with the setting "Refuse to Arm Edited Code", or for a whole file).</exception>
     /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain arms the next change while the user reads it).</param>
     /// <returns>Whether it was located, with the code it replaces as the editor found it when the editor sends it.</returns>
     Task<LocateMutationResultPayload> StageAndLocateAsync(MutationItemState item, Guid armSessionToken, FileBaselineStore? baselines = null, CancellationToken ct = default, bool bringEditorForward = true);
@@ -65,6 +66,7 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
     private readonly IHostDockingService? _dockingService;
     private readonly IDiagnosticsLogSink? _logSink;
     private readonly IWorkspaceExclusionRepository? _exclusionRepo;
+    private readonly IUserSettingsSource? _settings;
 
     // INVARIANT: one editor operation at a time, app-wide (this dispatcher is shared by every session's engine). The
     // editor runs the requests it receives concurrently, and an apply waits on the language server in the middle, so
@@ -90,8 +92,10 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
         IClipboardService clipboardService,
         IHostDockingService? dockingService = null,
         IDiagnosticsLogSink? logSink = null,
-        IWorkspaceExclusionRepository? exclusionRepo = null)
+        IWorkspaceExclusionRepository? exclusionRepo = null,
+        IUserSettingsSource? settings = null)
     {
+        _settings = settings;
         _exclusionRepo = exclusionRepo;
         _peripheral = peripheral ?? throw new ArgumentNullException(nameof(peripheral));
         _clipboardService = clipboardService ?? throw new ArgumentNullException(nameof(clipboardService));
@@ -161,7 +165,8 @@ public sealed class MutationStagingDispatcher : IMutationStagingDispatcher
                     SanitizeAnchor(item.Anchor),
                     expectedReplacement,
                     armSessionToken,
-                    baselines?.SelectForSend(item.Id, item.FilePath, resolvedPath)?.Text);
+                    baselines?.SelectForSend(item.Id, item.FilePath, resolvedPath)?.Text,
+                    _settings?.Current.RefuseToArmEditedCode ?? false);
 
                 return await _peripheral.LocateMutationWithTextAsync(payload, ct);
             }, ct);

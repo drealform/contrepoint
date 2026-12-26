@@ -98,7 +98,7 @@ public sealed class ChangeBaselineCaptureTests
 
     private static PipelineRun Run(RunSegment segment)
     {
-        var settings = new RunSettings(new[] { Profile }, Profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { Profile }, Profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var run = new PipelineRun(
             new LedgerSnapshot(L0_SystemInstruction: "sys", L1_WorkspaceKnowledge: string.Empty),
             segment,

@@ -99,7 +99,16 @@ public sealed class Problems : IDisposable
             fetch = ++_fetches;
             _forcePush = true;
         }
-        var summary = await SummaryAsync(ct).ConfigureAwait(false);
+        ProblemsSummaryPayload summary;
+        try
+        {
+            summary = await SummaryAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The editor went away meanwhile, or did not answer: the next change, or the next connection, pushes them.
+            return;
+        }
         TryPush(fetch, summary);
     }
 

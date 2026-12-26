@@ -193,19 +193,19 @@ public sealed class LicenseServiceTests : IDisposable
     public void The_theme_pickers_mark_the_key_benefits_and_save_the_free_theme_without_a_key()
     {
         var license = Service();
-        var general = new GeneralSettingsSectionViewModel(license) { SelectedGraphTheme = CelestialGraphTheme.CopernicanHeliocentric };
+        var appearance = new AppearanceSettingsSectionViewModel(license) { SelectedGraphTheme = CelestialGraphTheme.CopernicanHeliocentric };
         var audio = new AudioSettingsSectionViewModel(license: license) { SoundTheme = CueSoundTheme.GlassArmonica };
         var saved = new UserSettings();
 
-        general.SaveTo(saved);
+        appearance.SaveTo(saved);
         audio.SaveTo(saved);
 
         Assert.Equal(KeyBenefits.FreeGraphTheme, saved.GraphTheme);
         Assert.Equal(KeyBenefits.FreeSoundTheme, saved.SoundTheme);
-        Assert.Contains("key benefit", general.GraphThemeNote);
+        Assert.Contains("key benefit", appearance.GraphThemeNote);
         Assert.Contains("key benefit", audio.SoundThemeNote);
 
-        var themeItem = Assert.IsType<EnumSettingPropertyViewModel>(general.PropertyItems.Single(i => i.PropertyName == nameof(GeneralSettingsSectionViewModel.SelectedGraphTheme)));
+        var themeItem = Assert.IsType<EnumSettingPropertyViewModel>(appearance.PropertyItems.Single(i => i.PropertyName == nameof(AppearanceSettingsSectionViewModel.SelectedGraphTheme)));
         Assert.Contains(themeItem.AvailableOptions, o => (CelestialGraphTheme)o.Value == CelestialGraphTheme.CopernicanHeliocentric && o.DisplayName.EndsWith("(key benefit)", StringComparison.Ordinal));
         Assert.Contains(themeItem.AvailableOptions, o => (CelestialGraphTheme)o.Value == KeyBenefits.FreeGraphTheme && !o.DisplayName.Contains("key benefit", StringComparison.Ordinal));
     }
@@ -214,24 +214,24 @@ public sealed class LicenseServiceTests : IDisposable
     public async Task The_key_benefit_notes_follow_a_key_registered_or_removed_with_Settings_open()
     {
         var license = Service();
-        var general = new GeneralSettingsSectionViewModel(license) { SelectedGraphTheme = CelestialGraphTheme.CopernicanHeliocentric };
+        var appearance = new AppearanceSettingsSectionViewModel(license) { SelectedGraphTheme = CelestialGraphTheme.CopernicanHeliocentric };
         var audio = new AudioSettingsSectionViewModel(license: license) { SoundTheme = CueSoundTheme.GlassArmonica };
-        var themeItem = general.PropertyItems.Single(i => i.PropertyName == nameof(GeneralSettingsSectionViewModel.SelectedGraphTheme));
+        var themeItem = appearance.PropertyItems.Single(i => i.PropertyName == nameof(AppearanceSettingsSectionViewModel.SelectedGraphTheme));
         var changed = new List<string?>();
-        general.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        appearance.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         audio.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
         await license.RegisterAsync(Key);
 
-        Assert.Null(general.GraphThemeNote);
+        Assert.Null(appearance.GraphThemeNote);
         Assert.Null(audio.SoundThemeNote);
-        Assert.Contains(nameof(GeneralSettingsSectionViewModel.GraphThemeNote), changed);
+        Assert.Contains(nameof(AppearanceSettingsSectionViewModel.GraphThemeNote), changed);
         Assert.Contains(nameof(AudioSettingsSectionViewModel.SoundThemeNote), changed);
         Assert.False(themeItem.HasNote);
 
         await license.RemoveKeyAsync();
 
-        Assert.Contains("key benefit", general.GraphThemeNote);
+        Assert.Contains("key benefit", appearance.GraphThemeNote);
         Assert.Contains("key benefit", audio.SoundThemeNote);
         Assert.True(themeItem.HasNote);
     }
@@ -239,9 +239,9 @@ public sealed class LicenseServiceTests : IDisposable
     [Fact]
     public void The_pickers_list_the_free_themes_first_and_the_key_benefits_last()
     {
-        var general = new GeneralSettingsSectionViewModel();
+        var appearance = new AppearanceSettingsSectionViewModel();
         var audio = new AudioSettingsSectionViewModel();
-        var graph = Assert.IsType<EnumSettingPropertyViewModel>(general.PropertyItems.Single(i => i.PropertyName == nameof(GeneralSettingsSectionViewModel.SelectedGraphTheme)));
+        var graph = Assert.IsType<EnumSettingPropertyViewModel>(appearance.PropertyItems.Single(i => i.PropertyName == nameof(AppearanceSettingsSectionViewModel.SelectedGraphTheme)));
         var sound = Assert.IsType<EnumSettingPropertyViewModel>(audio.PropertyItems.Single(i => i.PropertyName == nameof(AudioSettingsSectionViewModel.SoundTheme)));
 
         Assert.Equal(
@@ -251,7 +251,7 @@ public sealed class LicenseServiceTests : IDisposable
         Assert.Equal(
             new object[] { CueSoundTheme.MusicaUniversalis, CueSoundTheme.PythagoreanMonochord, CueSoundTheme.CampanileBells, CueSoundTheme.GlassArmonica },
             sound.AvailableOptions.Select(o => o.Value));
-        Assert.Equal(KeyBenefits.PickerOrder(CelestialThemePalette.DisplayOrder), general.AvailableGraphThemes);
+        Assert.Equal(KeyBenefits.PickerOrder(CelestialThemePalette.DisplayOrder), appearance.AvailableGraphThemes);
     }
 
     [Fact]

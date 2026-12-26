@@ -85,6 +85,12 @@ public interface IArchTabCoordinator : INotifyPropertyChanged, IDisposable
     /// </summary>
     Task EnsureLoadedAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Applies what is pinned on the workspace's stored map, now and after each switch of the workspace, without building
+    /// the map, until the tab loads it (the terminal has no tab). Never faults.
+    /// </summary>
+    Task FollowStoredMapAsync();
+
     /// <summary>Single-flight refresh: requests made while one runs coalesce into one follow-up. Never faults.</summary>
     Task RefreshAsync(CancellationToken ct = default);
     void RefreshOverlaysAndStagingChips();

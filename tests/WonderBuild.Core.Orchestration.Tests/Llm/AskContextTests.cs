@@ -255,7 +255,7 @@ public sealed class AskContextTests : IDisposable
     {
         var astSource = new WorkspaceSymbolContextSource(peripheral) { LargeAstTokenThreshold = 1 };
         var engine = new PromptExecutionEngine(FactoryWith(_profile, client ?? _client), TestPrompts.Catalog, TestSettings.NewManager(), peripheral, sessionLedger: _ledger, astSource: astSource);
-        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, false, MutationSynthesisMode.Parallel, false);
+        var settings = new RunSettings(new[] { _profile }, _profile.ProfileName, MutationSynthesisMode.Parallel, false);
         var options = new PromptExecutionOptions(
             "What does AlphaService do?",
             PromptType: PromptType.Ask,

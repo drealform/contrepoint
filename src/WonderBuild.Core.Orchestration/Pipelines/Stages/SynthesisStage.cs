@@ -347,8 +347,7 @@ internal sealed class SynthesisStage : IPipelineStage
         string why = phase1Cached ? $"Phase 2 cannot reuse Phase 1's prompt cache: {mismatch}" : "Phase 1 did not cache the run context";
         if (DesignStage.UsesPromptCacheForRunContext(model.Profile) && !string.IsNullOrWhiteSpace(run.RunSegment.R0_BaseContext))
         {
-            string outline = run.Settings.NarrowPhase2Outline ? " with a narrowed outline" : string.Empty;
-            return new RunContextCache(RunContextCacheMode.Own, $"{why}. Phase 2 caches its own calls{outline}.");
+            return new RunContextCache(RunContextCacheMode.Own, $"{why}. Phase 2 caches its own calls with a narrowed outline.");
         }
 
         return new RunContextCache(RunContextCacheMode.None,
@@ -364,16 +363,14 @@ internal sealed class SynthesisStage : IPipelineStage
         PipelineRun run, RunContextCache cache, IReadOnlyCollection<string> examples)
     {
         var segment = run.RunSegment;
-        bool narrow = run.Settings.NarrowPhase2Outline;
         switch (cache.Mode)
         {
             case RunContextCacheMode.Reuse:
-                return (segment, narrow ? "Outline kept whole: Phase 2 repeats Phase 1's run context for the prompt cache." : null);
+                return (segment, "Outline kept whole: Phase 2 repeats Phase 1's run context for the prompt cache.");
 
             case RunContextCacheMode.Own when segment.CacheParts is { Count: > 0 } parts:
             {
-                string? log = null;
-                var own = new List<string> { narrow ? NarrowText(run, parts[0], examples, out log) : parts[0] };
+                var own = new List<string> { NarrowText(run, parts[0], examples, out string log) };
                 own.AddRange(parts.Skip(1));
                 return (segment with { R0_BaseContext = string.Join("\n\n", own), CacheParts = own }, log);
             }
@@ -381,7 +378,6 @@ internal sealed class SynthesisStage : IPipelineStage
             default:
             {
                 segment = segment with { CacheParts = null };
-                if (!narrow) return (segment, null);
                 string r0 = NarrowText(run, segment.R0_BaseContext ?? string.Empty, examples, out string log);
                 return (segment with { R0_BaseContext = r0 }, log);
             }

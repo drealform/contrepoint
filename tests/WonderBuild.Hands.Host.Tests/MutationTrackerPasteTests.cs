@@ -29,7 +29,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
     }
 
     /// <summary>Opens the file and arms the change; <paramref name="before"/> hears each buffer change before the tracker does.</summary>
-    private MutationTracker Start(Action<DocumentChange>? before = null, string anchor = "int Old() => 0;")
+    private MutationTracker Start(Action<DocumentChange>? before = null)
     {
         _editor.DocumentChanged += c =>
         {
@@ -39,7 +39,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
         _tracker = new MutationTracker(_editor, Locator, (m, p) => { lock (_notes) _notes.Add((m, p)); }, line => { lock (_log) _log.Add(line); });
         _path = _editor.Write("src/Box.cs", Text);
         _editor.Open(_path, Text, dirty: false);
-        _tracker.Arm(new ArmedChange("m1", _path, MutationTraits.Of("ReplaceBlock"), Expected, anchor, null, null, 0, "int Old() => 0;", 1), Highlight);
+        _tracker.Arm(new ArmedChange("m1", _path, MutationTraits.Of("ReplaceBlock"), Expected, null, null, 0, Text), Highlight);
         return _tracker;
     }
 
@@ -91,7 +91,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
             Assert.Equal(new TextRange(new TextPosition(2, 0), new TextPosition(2, 27)), _changes[1].Edits.Single().Range);
             Assert.Equal("    /// <summary>Doc.</summary>", _changes[1].Edits.Single().Text);
         }
-        Assert.True(tracker.HasMatchedEdit);
+        Assert.True(tracker.IsPlaceEdited);
         Assert.True(Logged("Indentation changed in the paste itself: line 3 has 0 leading columns, the change has 4."));
 
         _editor.UserSave(_path);
@@ -114,7 +114,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
         lock (_changes) Assert.Single(_changes); // the paste only: no repair over the editor's formatting
         Assert.Equal(new[] { "csharp" }, asked);
         Assert.True(Logged("The editor formats pastes in this file's language"));
-        Assert.True(tracker.HasMatchedEdit);
+        Assert.True(tracker.IsPlaceEdited);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
         _editor.UserEdit(_path, Highlight, "/// <summary>Doc.</summary>\n    int Size()=>1;");
         await tracker.WhenIdleAsync();
         Assert.Equal("/// <summary>Doc.</summary>", Line(2));
-        Assert.True(tracker.HasMatchedEdit);
+        Assert.True(tracker.IsPlaceEdited);
 
         // Pasted after the line's own indentation: the first line cannot be told apart from what was there before it.
         var midLine = new TextRange(new TextPosition(2, 0), new TextPosition(3, 18));
@@ -145,7 +145,7 @@ public sealed class MutationTrackerPasteTests : IDisposable
         {
             // The user types at the end of the file the moment the paste lands: the buffer is no longer as pasted.
             if (change.VersionAfter == 8) _editor.UserEdit(_path, new TextRange(new TextPosition(5, 0), new TextPosition(5, 0)), "// x");
-        }, anchor: "class Box"); // that edit reaches the tracker first, after the paste removed the old code
+        });
 
         _editor.UserEdit(_path, Highlight, "/// <summary>Doc.</summary>\n    int Size() => 1;");
         await tracker.WhenIdleAsync();
@@ -214,7 +214,7 @@ public sealed class MutationTrackerSaveTests : IDisposable
     }
 
     private ArmedChange Change(string id) =>
-        new(id, _path, MutationTraits.Of("ReplaceBlock"), "return sum * 2;", "return sum;", null, null, 0, "return sum;", 1);
+        new(id, _path, MutationTraits.Of("ReplaceBlock"), "return sum * 2;", null, null, 0, Text);
 
     private List<string> States()
     {
@@ -235,10 +235,26 @@ public sealed class MutationTrackerSaveTests : IDisposable
         _fake.UserSave(_path);
         await _tracker.WhenIdleAsync();
         Assert.Empty(States());
-        Assert.True(_tracker.HasMatchedEdit);
+        Assert.True(_tracker.IsPlaceEdited);
 
         _editor.NextSaveAdvances = true;
         _fake.UserSave(_path);
+        await _tracker.WhenIdleAsync();
+        Assert.Equal(new[] { "Applied" }, States());
+    }
+
+    [Fact]
+    public async Task A_save_the_editor_made_by_itself_leaves_the_change_armed_until_the_users_own_save()
+    {
+        _tracker.Arm(Change("m1"), Highlight);
+        _fake.UserEdit(_path, Highlight, "return sum *");
+        _editor.NextSaveIsAutomatic = true;
+        _fake.UserSave(_path);
+        await _tracker.WhenIdleAsync();
+        Assert.Empty(States());
+        Assert.True(_tracker.IsPlaceEdited);
+
+        _fake.UserSave(_path); // Ctrl+S with nothing left to write: the text is the same
         await _tracker.WhenIdleAsync();
         Assert.Equal(new[] { "Applied" }, States());
     }
@@ -286,13 +302,15 @@ public sealed class MutationTrackerSaveTests : IDisposable
             _inner = inner;
             inner.DocumentSaved += (path, text) =>
             {
-                DocumentSavedWithDetails?.Invoke(new DocumentSave(path, text, NextSaveAdvances));
-                NextSaveAdvances = false;
+                DocumentSavedWithDetails?.Invoke(new DocumentSave(path, text, NextSaveAdvances, NextSaveIsAutomatic));
+                NextSaveAdvances = NextSaveIsAutomatic = false;
                 DocumentSaved?.Invoke(path, text);
             };
         }
 
         public bool NextSaveAdvances { get; set; }
+
+        public bool NextSaveIsAutomatic { get; set; }
 
         public List<(string? FilePath, TextRange? Range, string? ExpectedText)> ArmedCalls { get; } = new();
 
