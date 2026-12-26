@@ -48,7 +48,7 @@
     <PackageReference Include="QuikGraph" Version="2.5.0" />
 
     <PackageReference Include="System.Speech" Version="10.0.16" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />    
   </ItemGroup>
 
