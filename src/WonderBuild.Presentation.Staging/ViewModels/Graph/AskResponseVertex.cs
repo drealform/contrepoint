@@ -16,7 +16,7 @@ public sealed partial class AskResponseVertex : StagingVertexBase
     public override string DisplayTitle => IsTaskOutcome ? (IsError ? "Task Error" : "Task Outcome") : IsError ? "Consultation Error" : "Consultation Response";
 
     /// <summary>
-    /// A Task or Bug run that ended with no plan (stopped, failed or answered in prose): its outcome is shown in this
+    /// A Task or Bug run that ended with no design (stopped, failed or answered in prose): its outcome is shown in this
     /// card, titled as the task's outcome, not as a consultation.
     /// </summary>
     public bool IsTaskOutcome { get; }
@@ -25,7 +25,7 @@ public sealed partial class AskResponseVertex : StagingVertexBase
     public string CodexTitle => IsTaskOutcome ? "TASK OUTCOME" : "TECHNICAL CONSULTATION CODEX";
 
     /// <summary>The Linear Codex sub-heading: what the section holds.</summary>
-    public string CodexSubtitle => IsTaskOutcome ? "No plan came back" : "Analytical Response & Code Modules";
+    public string CodexSubtitle => IsTaskOutcome ? "No design came back" : "Analytical Response & Code Modules";
 
     [GenProp]
     private string _queryTitle = "Technical Consultation";

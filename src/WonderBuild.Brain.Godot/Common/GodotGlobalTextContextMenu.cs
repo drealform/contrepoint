@@ -17,6 +17,7 @@ public static class GodotGlobalTextContextMenu
 {
     private static PopupMenu? _popupMenu;
     private static string? _activeText;
+    private static string? _activeSpokenText;
     private static SceneTree? _watchedTree;
     private static readonly Dictionary<Control, BuiltInTextMenuBinding> _textMenuBindings = new();
 
@@ -244,7 +245,7 @@ public static class GodotGlobalTextContextMenu
         return ResolveText(control, null);
     }
 
-    public static void Open(Control target, string text, Vector2 screenPos)
+    public static void Open(Control target, string text, Vector2 screenPos, string? spokenText = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (string.IsNullOrWhiteSpace(text)) return;
@@ -261,6 +262,7 @@ public static class GodotGlobalTextContextMenu
         if (_popupMenu == null) return;
 
         _activeText = text;
+        _activeSpokenText = spokenText ?? text;
         _popupMenu.Clear();
 
         _popupMenu.AddItem("Copy", 1);
@@ -306,7 +308,7 @@ public static class GodotGlobalTextContextMenu
                 }
                 else
                 {
-                    _ = Narrator.Instance.SpeakAsync(_activeText);
+                    _ = Narrator.Instance.SpeakAsync(_activeSpokenText ?? _activeText);
                 }
                 break;
         }
@@ -317,7 +319,7 @@ public static class GodotGlobalTextContextMenu
     /// The subscription is owned by a child binder node and torn down when the control leaves the tree.
     /// Calling again on the same control replaces the text accessor instead of stacking handlers.
     /// </summary>
-    public static T EnableTextContextMenu<T>(this T control, Func<string?>? textAccessor = null) where T : Control
+    public static T EnableTextContextMenu<T>(this T control, Func<string?>? textAccessor = null, Func<string?>? spokenTextAccessor = null) where T : Control
     {
         ArgumentNullException.ThrowIfNull(control);
 
@@ -328,11 +330,12 @@ public static class GodotGlobalTextContextMenu
             if (child is TextContextMenuBinder existing)
             {
                 existing.TextAccessor = textAccessor;
+                existing.SpokenTextAccessor = spokenTextAccessor;
                 return control;
             }
         }
 
-        var binder = new TextContextMenuBinder { TextAccessor = textAccessor };
+        var binder = new TextContextMenuBinder { TextAccessor = textAccessor, SpokenTextAccessor = spokenTextAccessor };
         control.AddChild(binder, false, Node.InternalMode.Back);
         return control;
     }

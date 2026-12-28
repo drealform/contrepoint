@@ -62,6 +62,9 @@ public sealed record TaskRequest(
     // See PromptExecutionOptions.ConfirmLargeContext. Null goes on without asking.
     LargeContextPolicy? ConfirmLargeContext = null,
 
+    // See PromptExecutionOptions.ConfirmTaskSize. Null goes on without asking.
+    TaskSizePolicy? ConfirmTaskSize = null,
+
     // See PromptExecutionOptions.PlanTaskPromptStyle (Plan runs only).
     PlanTaskPromptStyle PlanTaskPromptStyle = PlanTaskPromptStyle.Direction);
 
@@ -149,6 +152,7 @@ public sealed class TaskRunner
             UseCraftStub: request.UseCraftStub,
             ResolveUsageGap: request.ResolveUsageGap,
             ConfirmLargeContext: request.ConfirmLargeContext,
+            ConfirmTaskSize: request.ConfirmTaskSize,
             RunId: request.TaskId,
             PlanTaskPromptStyle: request.PlanTaskPromptStyle);
 

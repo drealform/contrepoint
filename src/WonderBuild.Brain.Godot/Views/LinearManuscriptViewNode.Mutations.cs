@@ -54,8 +54,10 @@ public partial class LinearManuscriptViewNode
             row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         }
 
-        var pills = new HBoxContainer();
-        pills.AddThemeConstantOverride("separation", 0);
+        // Wraps: a file with many changes has more pills than one line of the column holds.
+        var pills = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 3, Alignment = FlowContainer.AlignmentMode.End };
+        pills.AddThemeConstantOverride("h_separation", 0);
+        pills.AddThemeConstantOverride("v_separation", 4);
         foreach (var mut in fg.Mutations)
         {
             pills.AddChild(CreateMutationPill(mut));

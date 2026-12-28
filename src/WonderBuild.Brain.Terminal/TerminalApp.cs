@@ -3,6 +3,7 @@ using WonderBuild.Core.Llm;
 using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
+using WonderBuild.Presentation.Segments;
 using WonderBuild.Presentation.Services;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 using WonderBuild.Presentation.ViewModels;
@@ -57,7 +58,7 @@ public sealed class TerminalApp
     private bool _isTimelineOpen;
     private bool _isAnswering;
     private string _printedAnswer = string.Empty;
-    private bool _isInCode;
+    private MarkdownReader _answerReader = new();
     private readonly RunPhases _phases = new();
     private DateTime _runStarted;
     private bool _wasWorking;
@@ -252,7 +253,7 @@ public sealed class TerminalApp
         _printedNotes = _printedChanges = string.Empty;
         _isAnswering = info.PromptType == PromptType.Ask;
         _printedAnswer = string.Empty;
-        _isInCode = false;
+        _answerReader = new MarkdownReader();
         PrintPrompt(info.PromptType, info.UserPrompt);
         _box.Remember(info.UserPrompt);
         if (_box.Text.Trim() == info.UserPrompt.Trim()) _box.Set(string.Empty);
@@ -303,7 +304,7 @@ public sealed class TerminalApp
     private string ChangeIds() => string.Join("\n", _main.Staging.OrderedMutationQueue.Select(change => change.ScopedId));
 
     private IEnumerable<string> NotesRows(string notes) =>
-        Term.WrapWords(Term.Clean(TextClamp.Clamp(notes).Shown).Trim(), _screen.Width - 5);
+        MarkdownReader.ReadAll(Term.Clean(TextClamp.Clamp(notes).Shown).Trim()).SelectMany(block => MarkdownRows.Of(block, _screen.Width - 5));
 
     private void PrintProgress()
     {
@@ -338,36 +339,18 @@ public sealed class TerminalApp
             // Not the same text any more (a notice shown while waiting): the finished answer is printed whole.
             if (!isWhole) return;
             _printedAnswer = string.Empty;
-            _isInCode = false;
+            _answerReader = new MarkdownReader();
         }
         int end = isWhole ? answer.Length : answer.LastIndexOf('\n') + 1;
-        if (end <= _printedAnswer.Length) return;
-        PrintMarkdown(answer[_printedAnswer.Length..end].TrimEnd('\n'));
+        if (end <= _printedAnswer.Length && !isWhole) return;
+        PrintMarkdown(answer[_printedAnswer.Length..end], isWhole);
         _printedAnswer = answer[..end];
     }
 
-    private void PrintMarkdown(string text)
+    private void PrintMarkdown(string text, bool isEnd)
     {
-        var rows = new List<string>();
-        foreach (string line in text.Split('\n'))
-        {
-            string shown = CodeColors.Markdown(line, ref _isInCode);
-            if (_isInCode)
-            {
-                rows.Add("   " + shown);
-                continue;
-            }
-            // Between words, a list item's rows under its text.
-            string indent = "   " + new string(' ', line.Length - line.TrimStart().Length);
-            bool isItem = line.TrimStart() is ['-' or '*', ' ', ..];
-            bool first = true;
-            foreach (string row in Term.WrapWords(shown.TrimStart(), _screen.Width - indent.Length - 3))
-            {
-                rows.Add(indent + (first || !isItem ? string.Empty : "  ") + row);
-                first = false;
-            }
-        }
-        _screen.Print(string.Join("\n", rows));
+        var rows = _answerReader.Read(Term.Clean(text), isEnd).SelectMany(block => MarkdownRows.Of(block, _screen.Width - 6)).ToList();
+        if (rows.Count > 0) _screen.Print(string.Join("\n", rows.Select(row => "   " + row)));
     }
 
     private void PrintOutcome(TaskCompletionInfo info)
@@ -720,8 +703,9 @@ public sealed class TerminalApp
         if (tab.IsTask) PrintChanges(string.Empty);
         else
         {
-            _isInCode = false;
-            PrintMarkdown((_main.AgentResponse ?? string.Empty).Replace("\r", string.Empty).Trim() + "\n");
+            _answerReader = new MarkdownReader();
+            PrintMarkdown((_main.AgentResponse ?? string.Empty).Trim(), isEnd: true);
+            _screen.Print(string.Empty);
         }
     }
 

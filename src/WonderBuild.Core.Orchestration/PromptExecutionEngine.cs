@@ -279,6 +279,7 @@ public sealed class PromptExecutionEngine
             archSelection: settings.EnableArchitectureDag ? options.ArchSelection : null,
             resolveUsageGap: options.ResolveUsageGap,
             confirmLargeContext: options.ConfirmLargeContext,
+            confirmTaskSize: options.ConfirmTaskSize,
             ct: ct).WithCancellation(ct))
         {
             yield return progress;

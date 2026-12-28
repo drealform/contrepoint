@@ -48,7 +48,7 @@ public sealed class StagingActions
     /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain's next change).</param>
     public async Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward = true)
     {
-        if (FindReady(id) is not { } node || IsApplyBlocked()) return false;
+        if (FindReady(id) is not { } node || IsApplyBlocked(node)) return false;
 
         if (!await _session.Engine.ArmAsync(id, bringEditorForward))
         {
@@ -56,7 +56,9 @@ public sealed class StagingActions
             if (_session.Engine.LocateFailureReason(id) is { } notFound)
             {
                 // The editor found nothing to arm (the anchor is gone): said where Peek says it, with the editor's reason.
-                _status.Report("WARN", $"Could not locate '{node.TargetSymbol}' in {Path.GetFileName(node.FilePath)}: {notFound}");
+                string message = $"Could not locate '{node.TargetSymbol}' in {Path.GetFileName(node.FilePath)}: {notFound}";
+                _status.Report("WARN", message);
+                ShowRefusal(node, message);
             }
             else if (_session.Engine.Items.FirstOrDefault(i => i.Id.Equals(id)) is { State: MutationLifecycleState.Conflict, StateReason: { } reason })
             {
@@ -66,6 +68,7 @@ public sealed class StagingActions
             else
             {
                 _status.Report($"Failed to arm {node.TargetSymbol}.");
+                ShowRefusal(node, "Could not arm this change. The Diagnostics tab has the details.");
             }
             return false;
         }
@@ -82,12 +85,13 @@ public sealed class StagingActions
     /// <summary>Applies the change in the editor and saves it, unless the "Limit Direct Apply" setting holds the task back.</summary>
     public async Task<bool> DirectApplyAsync(ScopedMutationId id)
     {
-        if (FindReady(id) is not { } node || IsApplyBlocked()) return false;
+        if (FindReady(id) is not { } node || IsApplyBlocked(node)) return false;
 
         if (_directApplyLimit.BlockReason(_session) is { } blocked)
         {
             node.DirectApplyBlockedReason = blocked;
             _status.Report($"[WARN] {blocked}");
+            ShowRefusal(node, blocked);
             return false;
         }
 
@@ -96,6 +100,7 @@ public sealed class StagingActions
         _status.Report(applied
             ? $"[{node.Action}] Applied '{node.TargetSymbol}' directly and saved."
             : $"[CONFLICT] '{node.TargetSymbol}': {FailureReason(node)}");
+        if (!applied && node.State != MutationState.Conflict) ShowRefusal(node, FailureReason(node));
         return applied;
     }
 
@@ -228,14 +233,18 @@ public sealed class StagingActions
     }
 
     /// <summary>The session's task needs another task applied first (decision 37): the status line says which.</summary>
-    private bool IsApplyBlocked()
+    private bool IsApplyBlocked(MutationVertex node)
     {
         if (_session.ApplyBlockedReason is not { } blocked) return false;
         _status.Report($"[WARN] {blocked}");
+        ShowRefusal(node, blocked);
         return true;
     }
 
-    /// <summary>The change, when it exists and its code has arrived; otherwise the reason goes to the status line.</summary>
+    /// <summary>The reason on the change itself: Inspection Focus covers the status line.</summary>
+    private void ShowRefusal(MutationVertex node, string? reason) => _dispatcher.Invoke(() => node.RefusalText = reason);
+
+    /// <summary>The change, when it exists and its code has arrived; otherwise the reason goes to the status line and the change.</summary>
     private MutationVertex? FindReady(ScopedMutationId id)
     {
         if (string.IsNullOrWhiteSpace(id.MutationId))
@@ -250,11 +259,16 @@ public sealed class StagingActions
             return null;
         }
 
-        if (node.ReplacementCode == null && !node.Action.NeedsNoCode())
+        // A delete needs no code: it waits only while its generation runs, which can still correct the anchor. After a task
+        // that was cut off nothing arrives any more, and Load skips deletes, so waiting would refuse it for good.
+        if (node.ReplacementCode == null && (node.IsSynthesizing || !node.IsDeleteAction))
         {
             _status.Report("WARN", $"Target '{id}' is still loading code...");
+            ShowRefusal(node, "The code of this change is still being generated. Try again when it is there.");
             return null;
         }
+
+        ShowRefusal(node, null); // a new try: the last one's reason goes
 
         return node;
     }

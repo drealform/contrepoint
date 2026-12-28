@@ -3,6 +3,23 @@
 What changed in each version of Contrepoint, newest first. The same text is the What's new of the version's
 [GitHub release](https://github.com/drealform/contrepoint/releases).
 
+## 1.1.2
+
+- **The cross-platform app no longer freezes in the Linear Codex.** With many changes in one file and the Codex zoomed in, the
+  page grew wider without end. If 1.1.1 freezes for you there, this version fixes it.
+- **Answers are drawn, not shown as raw Markdown.** Headings, bold, lists, tables and code in Ask, Quick Ask and a task's
+  design notes look as they should, in both apps and the terminal. *Copy* still gives the Markdown.
+- **After a save you see the next change before you arm it.** Its card opens on the graph and glows; `Space` then arms it.
+  Before, `Space` could take you to the editor before you had read the change.
+- **A refused *Arm*, *Apply* or *Peek* says why** in Inspection Focus. The reason was only in the status line behind it.
+- **A very big task asks first.** When a design has more than 15 changes, Contrepoint asks before it generates the code, and
+  suggests Plan mode or a smaller task. You can go on anyway.
+- **Also fixed:**
+  - Deleting code could not be armed when its task had been cut off, for example by closing the app.
+  - The Linear Codex zooms to 200 % (180 % before).
+  - A task's design was headed "Sovereign Plan Root" in the Codex; it says *Task Design* now.
+  - Newer libraries for dictation and for the model connections.
+
 ## 1.1.1
 
 - **What you save is the change.** Edit the code Contrepoint gives you as you like, before or after pasting it: the app

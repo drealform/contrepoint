@@ -155,6 +155,8 @@ applies it as one undo step and checks it, so everything in this manual holds fo
 * **Ask and Quick Ask:** free-text answers. You choose what the model sees: the workspace outline, the files a task
   read, or files it picks for the question; with a local proxy profile, Ask can also continue a kept proxy chat, which
   already holds the context. Quick Ask is a side window that leaves staging untouched and saves nothing.
+  Answers, and a task's design notes, are drawn from their Markdown: headings, lists, tables, code. A link shows its address and does not open;
+  *Copy* gives the original Markdown.
 
 **Nothing the model is told is hidden.** The instructions for every mode are plain Markdown files in your prompts
 folder (Settings → Pipeline → *Open prompts folder*): `system.md`, `task.md`, `plan.md`, `ask.md` and `schema.md`.
@@ -228,6 +230,7 @@ you, in the file you already know.
 1. Press `ᛞ` Dagaz (`Ctrl+Space`) to open Inspection Focus on the next open change (the armed one, else the one
    after the change you armed or applied last; the first one to start with), then `Space` (**Arm & Locate**).
    The new code goes on the clipboard, indented for its place; VS Code opens the file and selects the code it replaces.
+   When it cannot, a line under the change's intent says why.
 2. Look at what is selected, then **paste** (`Ctrl+V`). Tweak the result if you like, or write your own: what you save there is the change.
 3. **Save** (`Ctrl+S`). The change is marked applied, focus returns to the app, and the next change is ready.
    Nothing is marked applied until you save. VS Code's own auto-save does not count: press `Ctrl+S` when you are done.
@@ -240,8 +243,9 @@ you, in the file you already know.
 `Ctrl+Shift+Space` (or **☞ Arm next** on the task's root card) arms it straight away.
 
 **Arming chains.** Once you save the armed change (or mark it done or reject it), the app comes forward with the next
-change on its card; your clipboard and the editor's selection stay as they are until you press `Space` (**Arm next**),
-which arms it: its code on the clipboard, its target selected, its card marked **◉ ARMED**. Then `D` disarms it, `M`
+change: its card opens, comes into view and glows in the colour of its **NEXT** chip. Your clipboard and the editor's
+selection stay as they are until you press `Space` (**Arm next**), which arms it: its code on the clipboard, its target
+selected, its card marked **◉ ARMED**. `Esc` dismisses it and closes the card again. Once armed, `D` disarms it, `M`
 marks it done, `X` rejects it ([keys](reference.md#1-controls-in-the-working-loop)). *Arm the Next Change at Once*
 (Settings → Pipeline) arms it straight away instead. The chain stops when you disarm or nothing is left.
 
@@ -486,7 +490,8 @@ wandering agent loops, in three passes:
    from the editor each turn, so edits you made by hand are always included. In a folder with no source files yet (a
    new project), discovery is skipped and the task starts from your prompt alone.
 2. **Planning.** With those files, the model submits the change set: its notes, the challenges it sees, alternatives,
-   and the changes as a small dependency graph. No code yet.
+   and the changes as a small dependency graph. No code yet. If the design has more than 15 changes, Contrepoint asks
+   before it goes on: Plan mode or smaller tasks usually serve you better. Stop, and your prompt is still in the box.
 3. **Synthesis.** The code for each change is generated, in parallel or in batches, while you are already reading the
    design.
 

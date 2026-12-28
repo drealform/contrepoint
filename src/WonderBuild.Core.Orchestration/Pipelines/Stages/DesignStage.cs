@@ -103,6 +103,12 @@ internal sealed class DesignStage : IPipelineStage
         {
             throw new InvalidOperationException("Phase 1 (Design) failed to produce a valid change set. Execution stopped.");
         }
+
+        if (await TaskSizeCheck.StopAsync(run.ConfirmTaskSize, run.Phase1.AllTargets.Count, ct).ConfigureAwait(false) is { } stopped)
+        {
+            run.Stopped = true;
+            yield return stopped;
+        }
     }
 
     /// <summary>Loads the files the planner asked for and plans again in a terminal pass (no further requests).</summary>

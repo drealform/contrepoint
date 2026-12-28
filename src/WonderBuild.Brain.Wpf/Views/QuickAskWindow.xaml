@@ -25,16 +25,15 @@
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <common:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
 
-            <!-- A finished answer, rendered like an Ask answer: prose, and code blocks with Copy. Text blocks get the app's
-                 Copy/Read menu; their Tag is the whole answer, so Copy and Read act on all of it. -->
+            <!-- A finished answer, rendered like an Ask answer: prose, and code blocks with Copy. Copy and
+                 Read act on the whole answer. -->
             <DataTemplate DataType="{x:Type seg:ResponseTextSegment}">
-                <TextBlock Text="{Binding Markdown}"
-                           Tag="{Binding DataContext.Answer, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                           TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           FontSize="{DynamicResource AppFontSize.13.5}"
-                           LineHeight="20.5"
-                           Margin="0,0,0,8"/>
+                <local:MarkdownTextView Markdown="{Binding Markdown, Mode=OneWay}"
+                                        WholeText="{Binding DataContext.Answer, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        FontSize="{DynamicResource AppFontSize.13.5}"
+                                        LineHeight="20.5"
+                                        Margin="0,0,0,8"/>
             </DataTemplate>
             <DataTemplate DataType="{x:Type seg:ResponseCodeSegment}">
                 <local:CodeSnippetBlockView DataContext="{Binding}"
@@ -171,12 +170,11 @@
                             </TextBlock>
 
                             <!-- While it streams: the text as it arrives -->
-                            <TextBlock Text="{Binding Answer}"
-                                       Visibility="{Binding HasSegments, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
-                                       TextWrapping="Wrap"
-                                       FontSize="{DynamicResource AppFontSize.13.5}"
-                                       LineHeight="20.5"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <local:MarkdownTextView Markdown="{Binding Answer, Mode=OneWay}"
+                                                    Visibility="{Binding HasSegments, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                                    FontSize="{DynamicResource AppFontSize.13.5}"
+                                                    LineHeight="20.5"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                             <!-- Finished: prose and code blocks -->
                             <ItemsControl ItemsSource="{Binding Segments}"

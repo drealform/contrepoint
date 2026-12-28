@@ -146,14 +146,13 @@
                     <ItemsControl.Resources>
                         <!-- Concrete Prose Text Block Template -->
                         <DataTemplate DataType="{x:Type seg:ResponseTextSegment}">
-                            <TextBlock Text="{Binding Markdown}" 
-                                       FontSize="{DynamicResource AppFontSize.12}"
-                                       LineHeight="18"
-                                       TextWrapping="Wrap" 
-                                       Margin="0,0,0,10">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="ContextMenu" Value="{DynamicResource GlobalTextBlockCopyMenu}"/>
+                            <views:MarkdownTextView Markdown="{Binding Markdown, Mode=OneWay}"
+                                                    IsPlain="{Binding IsError, Mode=OneTime}"
+                                                    FontSize="{DynamicResource AppFontSize.12}"
+                                                    LineHeight="18"
+                                                    Margin="0,0,0,10">
+                                <views:MarkdownTextView.Style>
+                                    <Style TargetType="views:MarkdownTextView">
                                         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsError}" Value="True">
@@ -162,8 +161,8 @@
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                </views:MarkdownTextView.Style>
+                            </views:MarkdownTextView>
                         </DataTemplate>
 
                         <!-- Concrete Code Snippet Block Template -->
@@ -385,12 +384,12 @@
                 </Border>
 
                 <!-- Architectural Notes: at most 15 lines ("…"); Copy all has the rest -->
-                <TextBlock Text="{Binding ArchitecturalNotesShown}"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           FontSize="{DynamicResource AppFontSize.GraphDescription}"
-                           FontFamily="{DynamicResource GraphDescriptionFontFamily}"
-                           TextWrapping="Wrap"
-                           TextAlignment="Left" />
+                <views:MarkdownTextView Markdown="{Binding ArchitecturalNotesShown, Mode=OneWay}"
+                                        WholeText="{Binding ArchitecturalNotes, Mode=OneWay}"
+                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                        FontSize="{DynamicResource AppFontSize.GraphDescription}"
+                                        FontFamily="{DynamicResource GraphDescriptionFontFamily}"
+                                        LineHeight="17" />
                 <Button AutomationProperties.AutomationId="Graph.Root.CopyNotes"
                         Command="{Binding CopyArchitecturalNotesCommand}"
                         Style="{DynamicResource SecondaryDarkButtonStyle}"

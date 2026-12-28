@@ -86,27 +86,34 @@ internal sealed class GodotFontSizes : IDisposable
     public static void ApplyZoom(Node root, double scale)
     {
         int childCount = root.GetChildCount();
-        for (int i = 0; i < childCount; i++)
-        {
-            Node child = root.GetChild(i);
-            if (child.HasMeta(ZoomExcluded)) continue;
+        for (int i = 0; i < childCount; i++) ApplyZoomTo(root.GetChild(i), scale);
+    }
 
-            if (child is Control control)
+    private static void ApplyZoomTo(Node node, double scale)
+    {
+        if (node.HasMeta(ZoomExcluded)) return;
+
+        if (node is Control control)
+        {
+            control.SetMeta(Zoom, scale);
+            if (control is RichTextLabel)
             {
-                control.SetMeta(Zoom, scale);
-                if (control is RichTextLabel)
-                {
-                    for (int fontIndex = 2; fontIndex < FontSizes.Length; fontIndex++)
-                        ApplyZoom(control, FontSizes[fontIndex], scale);
-                }
-                else
-                {
-                    ApplyZoom(control, PlainFont, scale);
-                }
-                RefreshFittedWidth(control);
+                for (int fontIndex = 2; fontIndex < FontSizes.Length; fontIndex++)
+                    ApplyZoom(control, FontSizes[fontIndex], scale);
             }
-            ApplyZoom(child, scale);
+            else
+            {
+                ApplyZoom(control, PlainFont, scale);
+            }
+            RefreshFittedWidth(control);
         }
+        ApplyZoom(node, scale);
+    }
+
+    /// <summary>Gives a control added after the zoom was set (a streaming answer's next part) the zoom of its parent.</summary>
+    public static void ApplyZoomOf(Control parent, Node added)
+    {
+        if (parent.HasMeta(Zoom)) ApplyZoomTo(added, parent.GetMeta(Zoom).AsDouble());
     }
 
     public static void SetAppFontSize(Control control, int baseSize, StringName? item = null)

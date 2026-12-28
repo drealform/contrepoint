@@ -48,6 +48,9 @@ public sealed record PromptExecutionOptions(
     // Asked before a very large context is sent (LargeContextCheck). Null: go on.
     LargeContextPolicy? ConfirmLargeContext = null,
 
+    // Asked when a task's design has many changes, before their code is generated (TaskSizeCheck). Null: go on.
+    TaskSizePolicy? ConfirmTaskSize = null,
+
     // The run (its task id): the context it stores is named after it, so its history snapshot is never another run's.
     Guid? RunId = null,
 

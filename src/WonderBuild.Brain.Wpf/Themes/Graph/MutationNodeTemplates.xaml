@@ -61,6 +61,13 @@
                             <Setter Property="Effect" Value="{StaticResource ReadNodeGlowEffect}"/>
                         </DataTrigger>
 
+                        <!-- Offered by the strip after an apply, not armed yet: the colour of the NEXT chip and the Arm button -->
+                        <DataTrigger Binding="{Binding IsOffered}" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryButtonBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="3"/>
+                            <Setter Property="Effect" Value="{StaticResource OfferedNodeGlowEffect}"/>
+                        </DataTrigger>
+
                         <!-- Armed (Active or Copied): the theme's armed colour and glow, set apart from Read (selected), Ready and Next -->
                         <DataTrigger Binding="{Binding IsArmed}" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource MutationArmedBorderBrush}"/>

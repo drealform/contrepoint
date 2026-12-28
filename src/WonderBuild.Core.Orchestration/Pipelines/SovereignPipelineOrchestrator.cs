@@ -71,6 +71,7 @@ public sealed class SovereignPipelineOrchestrator
         ArchScopeSelection? archSelection = null,
         UsageGapPolicy? resolveUsageGap = null,
         LargeContextPolicy? confirmLargeContext = null,
+        TaskSizePolicy? confirmTaskSize = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var run = new PipelineRun(
@@ -81,7 +82,8 @@ public sealed class SovereignPipelineOrchestrator
             PrecomputedSymbolMap = precomputedSymbolMap,
             ArchSelection = _settings.EnableArchitectureDag ? archSelection : null,
             ResolveUsageGap = resolveUsageGap,
-            ConfirmLargeContext = confirmLargeContext
+            ConfirmLargeContext = confirmLargeContext,
+            ConfirmTaskSize = confirmTaskSize
         };
 
         foreach (var stage in _stages)

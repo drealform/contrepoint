@@ -396,12 +396,12 @@ jobs:
         run: |
           gh release download $env:TAG --pattern "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --yes ovsx@1.4.0 publish "contrepoint-vscode-$env:VERSION.vsix" --trusted-publishing
+          npx --yes ovsx@1.5.0 publish "contrepoint-vscode-$env:VERSION.vsix" --trusted-publishing
           if ($LASTEXITCODE -eq 0) { exit 0 }
           if (-not $env:FALLBACK_PAT) { exit $LASTEXITCODE }
           Write-Output "::warning::Open VSX trusted publishing failed; publishing with the OVSX_PAT secret instead."
           $env:OVSX_PAT = $env:FALLBACK_PAT
-          npx --yes ovsx@1.4.0 publish "contrepoint-vscode-$env:VERSION.vsix"
+          npx --yes ovsx@1.5.0 publish "contrepoint-vscode-$env:VERSION.vsix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   publish-vscode-marketplace:

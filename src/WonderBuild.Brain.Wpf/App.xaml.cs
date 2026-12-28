@@ -483,7 +483,11 @@ public partial class App : Application
             menuItem.Parent is ContextMenu contextMenu)
         {
             string? textToCopy = null;
-            if (contextMenu.PlacementTarget is TextBlock textBlock)
+            if (Views.MarkdownTextView.Of(contextMenu.PlacementTarget) is { } answer)
+            {
+                textToCopy = answer.TextToCopy;
+            }
+            else if (contextMenu.PlacementTarget is TextBlock textBlock)
             {
                 textToCopy = (textBlock.Tag as string) ?? textBlock.Text;
             }
@@ -518,7 +522,11 @@ public partial class App : Application
             menuItem.Parent is ContextMenu contextMenu)
         {
             string? textToSpeak = null;
-            if (contextMenu.PlacementTarget is TextBlock textBlock)
+            if (Views.MarkdownTextView.Of(contextMenu.PlacementTarget) is { } answer)
+            {
+                textToSpeak = answer.TextToRead;
+            }
+            else if (contextMenu.PlacementTarget is TextBlock textBlock)
             {
                 textToSpeak = (textBlock.Tag as string) ?? textBlock.Text;
             }

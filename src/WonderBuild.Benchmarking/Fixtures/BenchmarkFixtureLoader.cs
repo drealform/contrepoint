@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using Serilog;
 using WonderBuild.Benchmarking.Models;
+using WonderBuild.Core;
 
 namespace WonderBuild.Benchmarking.Fixtures;
 
@@ -26,13 +27,8 @@ public sealed class BenchmarkFixtureLoader
         AllowTrailingCommas = true
     };
 
-    public static string BinFixturesFolder => Path.Combine(AssemblyFolder ?? AppContext.BaseDirectory, "Benchmarks");
+    public static string BinFixturesFolder => ShippedFolders.PathTo("Benchmarks");
     public static string UserFixturesFolderIn(string appFolder) => Path.Combine(appFolder, "benchmarks");
-
-    private static string? AssemblyFolder =>
-        string.IsNullOrEmpty(typeof(BenchmarkFixtureLoader).Assembly.Location)
-            ? null
-            : Path.GetDirectoryName(typeof(BenchmarkFixtureLoader).Assembly.Location);
 
     private readonly string _builtInFolder;
     private readonly string? _userFolder;

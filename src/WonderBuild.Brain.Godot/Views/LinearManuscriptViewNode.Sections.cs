@@ -62,7 +62,7 @@ public partial class LinearManuscriptViewNode
         if (root == null) return;
 
         _secPlanRoot.AddChild(CreateSectionHeader(
-            "☉ SOVEREIGN PLAN ROOT",
+            "☉ TASK DESIGN",
             GodotStyleFactory.ParseHex(_palette.PrimaryAccentHex),
             "Architectural Notes & Scope",
             BrassMuted(),

@@ -147,6 +147,9 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
     public string? DiscardedPrerequisiteWarning => Vertex.DiscardedPrerequisiteWarning;
     public bool ShowDiscardedPrerequisiteAlert => Vertex.ShowDiscardedPrerequisiteAlert;
 
+    public string? RefusalText => Vertex.RefusalText;
+    public bool HasRefusal => Vertex.HasRefusal;
+
     public bool IsLockedByPrerequisite => Vertex.IsLockedByPrerequisite;
     public string? PrerequisiteLockMessage => Vertex.PrerequisiteLockMessage;
     public bool IsReadOnly => Vertex.IsReadOnly;
@@ -271,6 +274,8 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             nameof(MutationVertex.IsRejected) => nameof(IsRejected),
             nameof(MutationVertex.RejectButtonText) => nameof(RejectButtonText),
             nameof(MutationVertex.DisplayCode) => nameof(CodePayload),
+            nameof(MutationVertex.RefusalText) => nameof(RefusalText),
+            nameof(MutationVertex.HasRefusal) => nameof(HasRefusal),
             nameof(MutationVertex.IsLockedByPrerequisite) => nameof(IsLockedByPrerequisite),
             nameof(MutationVertex.PrerequisiteLockMessage) => nameof(PrerequisiteLockMessage),
             nameof(MutationVertex.IsBlockedByDiscardedPrerequisite) => nameof(IsBlockedByDiscardedPrerequisite),

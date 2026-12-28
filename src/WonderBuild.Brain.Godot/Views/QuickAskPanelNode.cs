@@ -31,7 +31,7 @@ public partial class QuickAskPanelNode : Control
     private readonly List<Action> _teardowns = new();
     private readonly List<QuickAskSourceChoice> _watchedSources = new();
     private readonly List<QuickAskTurn> _watchedTurns = new();
-    private readonly Dictionary<QuickAskTurn, Label> _streamingLabels = new();
+    private readonly Dictionary<QuickAskTurn, MarkdownTextNode> _streamingAnswers = new();
 
     private QuickAskViewModel? _quickAsk;
     private PanelContainer _panel = null!;
@@ -406,7 +406,7 @@ public partial class QuickAskPanelNode : Control
         var turns = _quickAsk!.Thread.ToList();
         WatchTurns(turns);
         RunTeardowns(_threadTeardowns);
-        _streamingLabels.Clear();
+        _streamingAnswers.Clear();
         foreach (var child in _thread.GetChildren())
         {
             if (child == _emptyThread) _thread.RemoveChild(child);
@@ -458,7 +458,7 @@ public partial class QuickAskPanelNode : Control
         else if (turn.Answer.Length > 0 || turn.IsStreaming)
         {
             var answer = BuildProse(turn.IsStreaming && turn.Answer.Length == 0 ? "…" : turn.Answer, turn);
-            if (turn.IsStreaming) _streamingLabels[turn] = answer;
+            if (turn.IsStreaming) _streamingAnswers[turn] = answer;
             box.AddChild(answer);
         }
 
@@ -469,14 +469,8 @@ public partial class QuickAskPanelNode : Control
     }
 
     /// <summary>Prose of an answer; Copy and Read act on the whole answer, as in WPF.</summary>
-    private static Label BuildProse(string text, QuickAskTurn turn)
-    {
-        var label = BoundControls.Label(text, WpfColors.TextPrimary, 14);
-        label.AddThemeConstantOverride("line_spacing", 4);
-        label.MouseFilter = MouseFilterEnum.Pass;
-        label.EnableTextContextMenu(() => turn.Answer);
-        return label;
-    }
+    private static MarkdownTextNode BuildProse(string text, QuickAskTurn turn) =>
+        MarkdownTextNode.Create(text, WpfColors.TextPrimary, 14, 4, wholeText: () => turn.Answer);
 
     private Control BuildCodeBlock(ICodeResponseSegment code)
     {
@@ -515,9 +509,9 @@ public partial class QuickAskPanelNode : Control
     private void RefreshStreamingAnswers()
     {
         _answersDirty = false;
-        foreach (var (turn, label) in _streamingLabels)
+        foreach (var (turn, answer) in _streamingAnswers)
         {
-            if (IsInstanceValid(label) && turn.Answer.Length > 0) label.Text = turn.Answer;
+            if (IsInstanceValid(answer) && turn.Answer.Length > 0) answer.ShowText(turn.Answer);
         }
     }
 

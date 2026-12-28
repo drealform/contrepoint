@@ -15,7 +15,7 @@ namespace WonderBuild.Brain.Wpf.Views;
 public partial class LinearManuscriptView : UserControl
 {
     private const double MinZoom = 0.70;
-    private const double MaxZoom = 1.80;
+    private const double MaxZoom = 2.00;
     private const double ZoomStep = 0.10;
 
     private CancellationTokenSource? _zoomSaveCts;

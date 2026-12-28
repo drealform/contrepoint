@@ -53,14 +53,14 @@ public sealed partial class LinearManuscriptCoordinator : ViewModelBase, ILinear
 
     /// <summary>
     /// A plan with nothing in it: no notes, no challenge, no alternative, no change. The task stopped before the model
-    /// returned its plan (or the answer had none); the Plan Root says so in place of an empty notes card.
+    /// returned its plan (or the answer had none); Task Design says so in place of an empty notes card.
     /// </summary>
     public bool IsEmptyPlan =>
         HasPlan && RootVertex is { } root && string.IsNullOrWhiteSpace(root.ArchitecturalNotes) &&
         !HasChallenges && !HasAlternatives && !HasMutations;
 
-    /// <summary>What the Plan Root shows for an <see cref="IsEmptyPlan"/>.</summary>
-    public const string EmptyPlanText = "No plan came back: the task was stopped before the model returned one, or its answer had none. Revise runs it again.";
+    /// <summary>What Task Design shows for an <see cref="IsEmptyPlan"/>.</summary>
+    public const string EmptyPlanText = "No design came back: the task was stopped before the model returned one, or its answer had none. Revise runs it again.";
 
     /// <summary>The change set's sections are the running plan task's, nested under its card.</summary>
     [GenProp]

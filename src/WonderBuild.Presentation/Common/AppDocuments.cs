@@ -1,5 +1,5 @@
-using System;
 using System.IO;
+using WonderBuild.Core;
 
 namespace WonderBuild.Presentation.Common;
 
@@ -15,9 +15,7 @@ public static class AppDocuments
     public const string ReferenceFileName = "reference.md";
     public const string ChangelogFileName = "CHANGELOG.md";
 
-    // INVARIANT: next to this assembly, not AppContext.BaseDirectory: a Godot host's base directory is the engine's
-    // (as PromptCatalogService.BinDefaultsFolder). Single-file builds have no Location and fall back to the exe folder.
-    public static string Folder => Path.Combine(AssemblyFolder ?? AppContext.BaseDirectory, "Docs");
+    public static string Folder => ShippedFolders.PathTo("Docs");
 
     public static string ManifestoPath => Path.Combine(Folder, ManifestoFileName);
 
@@ -26,9 +24,4 @@ public static class AppDocuments
     public static string ReferencePath => Path.Combine(Folder, ReferenceFileName);
 
     public static string ChangelogPath => Path.Combine(Folder, ChangelogFileName);
-
-    private static string? AssemblyFolder =>
-        string.IsNullOrEmpty(typeof(AppDocuments).Assembly.Location)
-            ? null
-            : Path.GetDirectoryName(typeof(AppDocuments).Assembly.Location);
 }

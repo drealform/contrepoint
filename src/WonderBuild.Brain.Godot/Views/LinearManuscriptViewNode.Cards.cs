@@ -95,20 +95,16 @@ public partial class LinearManuscriptViewNode
     private Control CreateProseSegment(IResponseSegment seg, bool isError)
     {
         var color = GodotStyleFactory.ParseHex(isError ? AccentDangerHex : _palette.PrimaryTextHex);
-        var label = CreateLabel(seg.Content, color, 13, isError ? GodotFonts.SemiBold : null);
-        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        label.VerticalAlignment = VerticalAlignment.Top;
-        label.AddThemeConstantOverride("line_spacing", 4);
-        label.EnableTextContextMenu();
+        var answer = MarkdownTextNode.Create(seg.Content, color, 13, 4, isPlain: isError);
 
         if (seg is INotifyPropertyChanged inpc)
         {
             void OnSegmentPropertyChanged(object? sender, PropertyChangedEventArgs e)
             {
-                if (!GodotObject.IsInstanceValid(label)) return;
+                if (!GodotObject.IsInstanceValid(answer)) return;
                 if (e.PropertyName is nameof(ITextResponseSegment.Markdown) or nameof(IResponseSegment.Content))
                 {
-                    label.Text = seg.Content;
+                    answer.ShowText(seg.Content);
                 }
             }
 
@@ -116,7 +112,7 @@ public partial class LinearManuscriptViewNode
             _contentTeardowns.Add(() => inpc.PropertyChanged -= OnSegmentPropertyChanged);
         }
 
-        return label;
+        return answer;
     }
 
     private Control CreateMutationPill(MutationVertex mut)
@@ -197,7 +193,7 @@ public partial class LinearManuscriptViewNode
         $"{mut.SequenceDisplay} {mut.TargetSymbol} ({mut.Action})\nStatus: {mut.StatusDisplay} • Complexity: {mut.ChallengeLevel}" +
         (mut.HasKind ? $" • {mut.KindLabel}" : string.Empty);
 
-    private Control CreateProseCard(string text, string borderHex)
+    private Control CreateProseCard(string markdown, string borderHex)
     {
         var panel = new PanelContainer();
         panel.AddThemeStyleboxOverride(
@@ -209,10 +205,7 @@ public partial class LinearManuscriptViewNode
                 padX: 14,
                 padY: 10));
 
-        var lbl = CreateLabel(text, GodotStyleFactory.ParseHex(_palette.PrimaryTextHex), 12);
-        lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        lbl.EnableTextContextMenu();
-        panel.AddChild(lbl);
+        panel.AddChild(MarkdownTextNode.Create(markdown, GodotStyleFactory.ParseHex(_palette.PrimaryTextHex), 12, 3));
         return panel;
     }
 

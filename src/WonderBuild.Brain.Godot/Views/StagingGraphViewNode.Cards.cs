@@ -132,9 +132,9 @@ public partial class StagingGraphViewNode
         if (!string.IsNullOrWhiteSpace(root.ArchitecturalNotes))
         {
             // At most 15 lines ("…"); Copy all has the rest.
-            var notes = CreateWrappedLabel(root.ArchitecturalNotesShown, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, ResolveDescriptionFont());
-            notes.AddThemeConstantOverride("line_spacing", 3);
-            vbox.AddChild(notes);
+            vbox.AddChild(MarkdownTextNode.Create(
+                root.ArchitecturalNotesShown, brushes.TextPrimary, UserSettings.DefaultGraphDescriptionFontSize, 3, isOnGraph: true,
+                wholeText: () => root.ArchitecturalNotes, fontOf: ResolveDescriptionFont));
             if (root.OffersCopyArchitecturalNotes)
             {
                 var copyAll = CreateCommandButton(TextClamp.CopyAllLabel, root.CopyArchitecturalNotesCommand!, null, HeaderButtonHeight, 10)

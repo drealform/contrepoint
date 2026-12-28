@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using WonderBuild.Presentation.Segments;
 
 namespace WonderBuild.Brain.Terminal;
 
@@ -37,17 +38,6 @@ public static class Term
     /// <summary>The same on one line.</summary>
     public static string CleanLine(string? text) => Clean(text).Replace('\n', ' ').Trim();
 
-    /// <summary>Columns a character takes: 2 for East Asian wide ones and emoji, 0 for combining marks.</summary>
-    public static int WidthOf(Rune rune)
-    {
-        int v = rune.Value;
-        if (v is 0x200D or (>= 0xFE00 and <= 0xFE0F)) return 0;
-        if (Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.EnclosingMark) return 0;
-        return v is (>= 0x1100 and <= 0x115F) or (>= 0x2E80 and <= 0xA4CF) or (>= 0xAC00 and <= 0xD7A3) or (>= 0xF900 and <= 0xFAFF)
-            or (>= 0xFE30 and <= 0xFE6F) or (>= 0xFF00 and <= 0xFF60) or (>= 0xFFE0 and <= 0xFFE6) or (>= 0x1F300 and <= 0x1F64F)
-            or (>= 0x1F900 and <= 0x1F9FF) or (>= 0x20000 and <= 0x3FFFD) ? 2 : 1;
-    }
-
     /// <summary>The columns <paramref name="text"/> takes, its colour codes left out.</summary>
     public static int Width(string text) => Split(text, int.MaxValue).Sum(row => row.Width);
 
@@ -70,17 +60,21 @@ public static class Term
         foreach (string paragraph in text.Split('\n'))
         {
             var line = new StringBuilder();
-            foreach (string word in paragraph.Split(' '))
+            // Indented text stays indented, its further rows too.
+            string words = paragraph.TrimStart(' ');
+            string indent = new(' ', Math.Min(paragraph.Length - words.Length, width / 2));
+            int room = width - indent.Length;
+            foreach (string word in words.Split(' '))
             {
-                if (line.Length > 0 && Width(line.ToString()) + 1 + Width(word) > width)
+                if (line.Length > 0 && Width(line.ToString()) + 1 + Width(word) > room)
                 {
-                    foreach (string row in Wrap(line.ToString(), width)) yield return row;
+                    foreach (string row in Wrap(line.ToString(), room)) yield return indent + row;
                     line.Clear();
                 }
                 if (line.Length > 0) line.Append(' ');
                 line.Append(word);
             }
-            foreach (string row in Wrap(line.ToString(), width)) yield return row;
+            foreach (string row in Wrap(line.ToString(), room)) yield return indent + row;
         }
     }
 
@@ -103,7 +97,7 @@ public static class Term
             }
             if (!Rune.TryGetRuneAt(text, i, out var rune)) rune = Rune.ReplacementChar;
             int length = char.IsHighSurrogate(text[i]) && rune != Rune.ReplacementChar ? 2 : 1;
-            int columns = WidthOf(rune);
+            int columns = TextColumns.WidthOf(rune);
             if (used + columns > width)
             {
                 yield return (row + (color.Length > 0 ? Reset : string.Empty), used);

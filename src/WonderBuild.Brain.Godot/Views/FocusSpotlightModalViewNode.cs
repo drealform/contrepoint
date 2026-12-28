@@ -71,6 +71,8 @@ public partial class FocusSpotlightModalViewNode : Control
     [Export] private Label _intentLabel = null!;
     [Export] private PanelContainer _prereqLockPanel = null!;
     [Export] private Label _prereqLockLabel = null!;
+    [Export] private PanelContainer _refusalPanel = null!;
+    [Export] private Label _refusalLabel = null!;
     [Export] private PanelContainer _discardedAlertPanel = null!;
     [Export] private Label _discardedAlertLabel = null!;
 
@@ -217,6 +219,8 @@ public partial class FocusSpotlightModalViewNode : Control
         ArgumentNullException.ThrowIfNull(_intentLabel);
         ArgumentNullException.ThrowIfNull(_prereqLockPanel);
         ArgumentNullException.ThrowIfNull(_prereqLockLabel);
+        ArgumentNullException.ThrowIfNull(_refusalPanel);
+        ArgumentNullException.ThrowIfNull(_refusalLabel);
         ArgumentNullException.ThrowIfNull(_discardedAlertPanel);
         ArgumentNullException.ThrowIfNull(_discardedAlertLabel);
         ArgumentNullException.ThrowIfNull(_filePrefixLabel);

@@ -95,7 +95,7 @@ public partial class StagingGraphViewNode : Control
     // The change set's revision note was just opened: its box takes the focus once the card is rebuilt.
     private bool _focusRevisionNote;
 
-    private readonly Dictionary<string, Font> _descriptionFonts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Family, int Weight, bool Italic), Font> _descriptionFonts = new();
     private IStagingVertex? _draggedVertex;
     private Vector2 _vertexDragGrabOffset;
 

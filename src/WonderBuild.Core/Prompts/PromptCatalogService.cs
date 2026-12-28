@@ -32,14 +32,7 @@ public sealed class PromptCatalogService : IPromptCatalog
     }
 
     /// <summary>The prompt files that ship with the app: <c>&lt;bin&gt;\Prompts</c>.</summary>
-    // INVARIANT: next to this assembly, not AppContext.BaseDirectory: a Godot host's base directory is the engine's,
-    // not .godot/mono/temp/bin. Single-file builds have no Location and fall back to the exe folder.
-    public static string BinDefaultsFolder => Path.Combine(AssemblyFolder ?? AppContext.BaseDirectory, "Prompts");
-
-    private static string? AssemblyFolder =>
-        string.IsNullOrEmpty(typeof(PromptCatalogService).Assembly.Location)
-            ? null
-            : Path.GetDirectoryName(typeof(PromptCatalogService).Assembly.Location);
+    public static string BinDefaultsFolder => ShippedFolders.PathTo("Prompts");
 
     /// <summary>The user's prompt folder inside an app folder (next to history.db).</summary>
     public static string UserFolderIn(string appFolder) => Path.Combine(appFolder, "prompts");

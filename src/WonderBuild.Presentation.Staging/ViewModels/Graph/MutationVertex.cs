@@ -72,7 +72,16 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     private bool _isDetailExpanded;
 
     /// <summary>The card shows code, anchor and buttons: opened by the user, or the change needs attention.</summary>
-    public bool ShowsDetail => IsDetailExpanded || IsArmed || IsConflict || IsError;
+    public bool ShowsDetail => IsDetailExpanded || IsArmed || IsOffered || IsConflict || IsError;
+
+    /// <summary>
+    /// The strip offers this change after an apply: its card is open and glows until it is armed or dismissed, then it is
+    /// as the user left it. Set by the staging area (OfferNext), never by the card.
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(ShowsDetail))]
+    [AlsoNotify(nameof(ShowsCompactArm))]
+    private bool _isOffered;
 
     /// <summary>
     /// The next change to apply in its task (the one Arm next arms): the card shows a Next chip, and a small Arm button
@@ -282,6 +291,16 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     [AlsoNotify(nameof(ShowDiscardedPrerequisiteAlert))]
     private string? _discardedPrerequisiteWarning;
 
+    /// <summary>
+    /// Why the last Arm, Apply or Peek of this change was refused, for Inspection Focus, which covers the status line.
+    /// Null once it is tried again, changes state or gets new code. A conflict has its own alert and is not repeated here.
+    /// </summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasRefusal))]
+    private string? _refusalText;
+
+    public bool HasRefusal => !string.IsNullOrWhiteSpace(RefusalText);
+
     [GenProp]
     [AlsoNotify(nameof(DirectApplyButtonText))]
     [AlsoNotify(nameof(ShowsApplySeal))]
@@ -317,6 +336,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     partial void OnStateChanged(MutationState value)
     {
+        RefusalText = null;
         RaiseStatusBadgeChanged();
         OnPropertyChanged(nameof(ShowDiscardedPrerequisiteAlert));
     }
@@ -325,6 +345,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     partial void OnReplacementCodeChanged(string? value)
     {
+        RefusalText = null;
         if (value != null)
         {
             IsSynthesizing = false;

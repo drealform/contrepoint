@@ -13,7 +13,7 @@ public sealed class AskResponseVertexTitleTests
         var failed = new AskResponseVertex("Make the border 3 px", Array.Empty<IResponseSegment>(), new DummyClipboardService(), isError: true, isTaskOutcome: true);
         var ask = new AskResponseVertex("Why?", Array.Empty<IResponseSegment>(), new DummyClipboardService());
 
-        Assert.Equal(("TASK OUTCOME", "No plan came back", "Task Outcome", "Task Outcome"), (outcome.CodexTitle, outcome.CodexSubtitle, outcome.DisplayTitle, outcome.QueryTitle));
+        Assert.Equal(("TASK OUTCOME", "No design came back", "Task Outcome", "Task Outcome"), (outcome.CodexTitle, outcome.CodexSubtitle, outcome.DisplayTitle, outcome.QueryTitle));
         Assert.Equal(("Task Error", "Task Error"), (failed.DisplayTitle, failed.QueryTitle));
         Assert.Equal(("TECHNICAL CONSULTATION CODEX", "Consultation Response", "Technical Consultation"), (ask.CodexTitle, ask.DisplayTitle, ask.QueryTitle));
     }

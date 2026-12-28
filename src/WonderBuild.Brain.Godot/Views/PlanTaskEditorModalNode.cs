@@ -89,7 +89,9 @@ public partial class PlanTaskEditorModalNode : Control
         card.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.SurfaceBackground, WpfColors.PlanTaskAccent, 8, 16, 12, 2));
         frame.AddChild(card);
 
-        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        // INVARIANT: scrolls sideways when it must. Disabled, its content's width, CenterColumn's margins included, would be
+        // its minimum, and a field wider than the column would widen the card on every layout, endlessly.
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto };
         card.AddChild(_scroll);
         // The column keeps the fields at most ContentMaxWidth wide, centred: its side margins follow the card's width.
         _column = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };

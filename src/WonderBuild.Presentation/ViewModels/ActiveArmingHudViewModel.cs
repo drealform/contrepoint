@@ -227,6 +227,7 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
         NextTargetSymbol = next?.TargetSymbol ?? string.Empty;
         NextFilePath = next == null ? string.Empty : Path.GetFileName(next.FilePath);
         IsNextReady = _chain?.AwaitsArm == true && !IsArmed && next != null && _focusModal?.IsFocusModeActive != true;
+        _staging?.OfferNext(IsNextReady);
         RefreshPlanStep();
         RaiseCommandStates();
     }

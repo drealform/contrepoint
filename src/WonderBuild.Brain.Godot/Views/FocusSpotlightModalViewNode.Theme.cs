@@ -102,6 +102,7 @@ public partial class FocusSpotlightModalViewNode : Control
         _branchContextLabel.EnableTextContextMenu();
         _intentLabel.EnableTextContextMenu();
         _prereqLockLabel.EnableTextContextMenu();
+        _refusalLabel.EnableTextContextMenu();
         _discardedAlertLabel.EnableTextContextMenu();
         _filePathLabel.EnableTextContextMenu();
         _anchorLabel.EnableTextContextMenu(() => _subscribedMutation?.Anchor);
@@ -195,11 +196,14 @@ public partial class FocusSpotlightModalViewNode : Control
         _intentLabel.AddThemeColorOverride("font_color",
             GodotStyleFactory.ParseHex(light ? "#065F46" : "#9CDCFE"));
 
-        _prereqLockPanel.AddThemeStyleboxOverride("panel",
-            GodotStyleFactory.CreateBox(
-                GodotStyleFactory.ParseHex(light ? "#FFFBEB" : "#2B2012"),
-                WpfColors.AccentWarning, 4, 8, 4));
-        _prereqLockLabel.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
+        foreach (var (panel, label) in new[] { (_prereqLockPanel, _prereqLockLabel), (_refusalPanel, _refusalLabel) })
+        {
+            panel.AddThemeStyleboxOverride("panel",
+                GodotStyleFactory.CreateBox(
+                    GodotStyleFactory.ParseHex(light ? "#FFFBEB" : "#2B2012"),
+                    WpfColors.AccentWarning, 4, 8, 4));
+            label.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
+        }
 
         _discardedAlertPanel.AddThemeStyleboxOverride("panel",
             GodotStyleFactory.CreateBox(

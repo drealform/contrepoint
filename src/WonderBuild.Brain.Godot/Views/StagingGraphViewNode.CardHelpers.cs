@@ -202,19 +202,14 @@ public partial class StagingGraphViewNode
     }
 
     /// <summary>The graph cards' description font: the "Graph description font" setting, Segoe UI when it is empty.</summary>
-    private Font? ResolveDescriptionFont()
+    private Font ResolveDescriptionFont(int weight = 400, bool italic = false)
     {
         string family = WonderBuild.Core.Configuration.UserSettingsManager.Instance.Current.GraphDescriptionFontFamily;
-        return ResolveDescriptionFont(string.IsNullOrWhiteSpace(family) ? "Segoe UI" : family);
-    }
+        if (string.IsNullOrWhiteSpace(family)) family = "Segoe UI";
+        if (_descriptionFonts.TryGetValue((family, weight, italic), out var cached)) return cached;
 
-    private Font? ResolveDescriptionFont(string? family)
-    {
-        if (string.IsNullOrWhiteSpace(family)) return null;
-        if (_descriptionFonts.TryGetValue(family, out var cached)) return cached;
-
-        var font = GodotFonts.CreateGraphFont(new[] { family });
-        _descriptionFonts[family] = font;
+        var font = GodotFonts.CreateGraphFont(new[] { family }, weight, italic);
+        _descriptionFonts[(family, weight, italic)] = font;
         return font;
     }
 

@@ -26,7 +26,7 @@
     <ProjectReference Include="..\WonderBuild.Presentation.Architecture\WonderBuild.Presentation.Architecture.csproj" />
     <ProjectReference Include="..\WonderBuild.Presentation\WonderBuild.Presentation.csproj" />
     <ProjectReference Include="..\WonderBuild.Persistence.LiteDb\WonderBuild.Persistence.LiteDb.csproj" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
   </ItemGroup>
 
 </Project>

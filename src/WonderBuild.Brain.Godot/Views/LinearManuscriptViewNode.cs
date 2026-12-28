@@ -15,14 +15,14 @@ namespace WonderBuild.Brain.Godot.Views;
 
 /// <summary>
 /// Linear Manuscript (Codex) View for Godot.
-/// Provides a sticky navigation bar with smooth Tween scrolling to Consultation, Plan Root,
+/// Provides a sticky navigation bar with smooth Tween scrolling to Consultation, Task Design,
 /// Defense, Alternatives, and File Mutation sections, plus zoom controls and sequential mutation pills.
 /// Chrome colors follow the active <see cref="CelestialThemeDescriptor"/>; hub-specific accents mirror WPF Colors.xaml.
 /// </summary>
 public partial class LinearManuscriptViewNode : VBoxContainer
 {
     private const double MinZoom = 0.70;
-    private const double MaxZoom = 1.80;
+    private const double MaxZoom = 2.00;
     private const double ZoomStep = 0.10;
     private const int SectionChildSpacing = 10;
     private const float GridTileSize = 120.0f;
@@ -290,6 +290,8 @@ public partial class LinearManuscriptViewNode : VBoxContainer
     private void OnScrollContainerResized()
     {
         if (_scrollContainer == null || _contentMargin == null) return;
+        // INVARIANT: the container scrolls sideways (LinearManuscriptView.tscn). Without that its content's width, these
+        // margins included, is the view's minimum: content wider than the column widened the view on every layout, endlessly.
         float width = _scrollContainer.Size.X;
         // The view less its side margins, up to LinearCodexWidth.MaxWidth (as in the WPF app), centred beyond that.
         int side = (int)Math.Max(LinearCodexWidth.MinSideMargin, (width - LinearCodexWidth.Content(width)) * 0.5f);

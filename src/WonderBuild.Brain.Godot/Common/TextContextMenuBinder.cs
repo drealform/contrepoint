@@ -12,6 +12,9 @@ public partial class TextContextMenuBinder : Node
 
     public Func<string?>? TextAccessor { get; set; }
 
+    /// <summary>What Read says when it differs from what Copy copies.</summary>
+    public Func<string?>? SpokenTextAccessor { get; set; }
+
     public override void _EnterTree()
     {
         _host = GetParent() as Control
@@ -42,7 +45,7 @@ public partial class TextContextMenuBinder : Node
             return;
         }
 
-        GodotGlobalTextContextMenu.Open(_host, text, _host.GetViewport().GetMousePosition());
+        GodotGlobalTextContextMenu.Open(_host, text, _host.GetViewport().GetMousePosition(), SpokenTextAccessor?.Invoke());
         _host.AcceptEvent();
     }
 }

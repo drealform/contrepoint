@@ -186,6 +186,7 @@ public sealed partial class PromptPipelineCoordinator
             UseCraftStub: context.UseCraftStub,
             ResolveUsageGap: ResolveUsageGapAsync,
             ConfirmLargeContext: ConfirmLargeContextAsync,
+            ConfirmTaskSize: (changes, ct) => ConfirmTaskSizeAsync(changes, isPlanTask: context.PlanId != null, ct),
             PlanTaskPromptStyle: context.PlanTaskPromptStyle);
 
         var outcome = await _runner.RunAsync(request, async progress =>
@@ -295,6 +296,28 @@ public sealed partial class PromptPipelineCoordinator
             ct);
         if (goOn) _largeContextSessions.TryAdd(session, 0);
         return goOn;
+    }
+
+    /// <summary>The title of the question asked when a task's design has many changes.</summary>
+    public const string TaskTooBigTitle = "This task is too big";
+
+    /// <summary>The answers, in button order; the last one is what closing the dialog picks.</summary>
+    internal static readonly IReadOnlyList<string> TaskSizeChoices = new[] { "Generate anyway", "Stop" };
+
+    /// <summary>Asks before the code of a task with many changes is generated. An unattended run goes on: nobody is there to split it.</summary>
+    public async Task<bool> ConfirmTaskSizeAsync(int changes, bool isPlanTask, CancellationToken ct)
+    {
+        if (_confirmationService == null || BrainLaunchOptions.Current.IsUnattended) return true;
+
+        string advice = isPlanTask
+            ? "Better: stop, then Re-plan with a note to split this task into smaller ones."
+            : "Better: stop, then run it in Plan mode, which splits it into small tasks, or ask for one part of it at a time.";
+        return await _confirmationService.ChooseAsync(
+            TaskTooBigTitle,
+            $"Its design has {changes} changes. Above {TaskSizeCheck.AskAboveChanges}, a task is hard to follow and slow to apply.\n\n" +
+            $"{advice}\n\nNo code has been generated yet.",
+            TaskSizeChoices,
+            ct) == 0;
     }
 
     public async Task<bool> ConfirmLargeOutlineAsync(int tokens, int threshold, CancellationToken ct)

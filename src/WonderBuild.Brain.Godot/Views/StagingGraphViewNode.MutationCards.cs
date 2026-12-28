@@ -22,7 +22,7 @@ public partial class StagingGraphViewNode
         int padY = showsDetail ? 14 : 7;
         // The card's hover summary (target, file, status, first lines of anchor and code); chips and buttons keep their own.
         var card = CreatePlateCard(palette, brushes, minWidth, brushes.SurfaceBackground, border, thickness, padX, padY, mut.IsRead,
-            new MutationTipPanel { TipSource = () => mut.CardTip }, glow: mut.IsArmed && mut.IsBranchActive ? brushes.MutationArmedBorder : null);
+            new MutationTipPanel { TipSource = () => mut.CardTip }, glow: ResolveMutationGlow(mut, brushes));
         card.TooltipText = mut.CardTip.ToString();
         card.AddChild(new ThreadStripeOverlay(GodotStyleFactory.ParseHex(mut.FileColorHex)));
         var vbox = CreateCardVBox(card);
@@ -76,6 +76,13 @@ public partial class StagingGraphViewNode
         return card;
     }
 
+    private static Color? ResolveMutationGlow(MutationVertex mut, StagingGraphBrushSet brushes)
+    {
+        if (!mut.IsBranchActive) return null;
+        if (mut.IsArmed) return brushes.MutationArmedBorder;
+        return mut.IsOffered ? brushes.PrimaryButtonBorder : null;
+    }
+
     private static (Color Border, float Thickness) ResolveMutationBorder(MutationVertex mut, StagingGraphBrushSet brushes)
     {
         // Ready (code loaded, not applied yet) takes the theme's ready colour; green is kept for applied.
@@ -102,6 +109,13 @@ public partial class StagingGraphViewNode
         {
             border = brushes.AccentSuccess;
             thickness = 3.5f;
+        }
+
+        // Offered by the strip after an apply, not armed yet: the colour of the NEXT chip and the Arm button.
+        if (mut.IsOffered)
+        {
+            border = brushes.PrimaryButtonBorder;
+            thickness = 3.0f;
         }
 
         // Armed (Active or Copied) wins over Read (selected): the theme's armed colour, apart from Ready and Next.

@@ -194,7 +194,7 @@
                             Style="{DynamicResource SecondaryDarkButtonStyle}" 
                             Visibility="{Binding HasPlan, Converter={StaticResource BooleanToVisibilityConverter}}"
                             Margin="0,0,6,0">
-                        <TextBlock Text="Plan Root"/>
+                        <TextBlock Text="Task Design"/>
                     </Button>
                     
                     <Button AutomationProperties.AutomationId="LinearCodex.GoToChallenges" Click="ScrollToDefense_Click"
@@ -323,15 +323,13 @@
                         <ItemsControl.Resources>
                             <!-- Prose Markdown Block Template (Concrete Class) -->
                             <DataTemplate DataType="{x:Type seg:ResponseTextSegment}">
-                                <TextBlock Text="{Binding Markdown}" 
-                                           FontSize="{DynamicResource AppFontSize.13}"
-                                           LineHeight="20"
-                                           TextWrapping="Wrap" 
-                                           Margin="0,0,0,12">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <!-- Local style replaces the implicit App-level TextBlock style, so re-attach the global Copy/Read menu (DynamicResource: menu lives in App primary dictionary, past the merge boundary) -->
-                                            <Setter Property="ContextMenu" Value="{DynamicResource GlobalTextBlockCopyMenu}"/>
+                                <views:MarkdownTextView Markdown="{Binding Markdown, Mode=OneWay}"
+                                                        IsPlain="{Binding IsError, Mode=OneTime}"
+                                                        FontSize="{DynamicResource AppFontSize.13}"
+                                                        LineHeight="20"
+                                                        Margin="0,0,0,12">
+                                    <views:MarkdownTextView.Style>
+                                        <Style TargetType="views:MarkdownTextView">
                                             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsError}" Value="True">
@@ -340,8 +338,8 @@
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                    </views:MarkdownTextView.Style>
+                                </views:MarkdownTextView>
                             </DataTemplate>
 
                             <!-- Code Block Template: Unconstrained Full Height without Scrollbars -->
@@ -400,7 +398,7 @@
                         </Style>
                     </Border.Style>
                     <StackPanel>
-                        <!-- ================= 1. SOVEREIGN PLAN ROOT ================= -->
+                        <!-- ================= 1. TASK DESIGN ================= -->
                         <StackPanel x:Name="SecPlanRoot" Margin="0,0,0,28"
                                     Visibility="{Binding HasPlan, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Border BorderBrush="{DynamicResource CelestialBrassMuted}" BorderThickness="0,0,0,1" Padding="0,0,0,6" Margin="0,0,0,12">
@@ -409,7 +407,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="SOVEREIGN PLAN ROOT" 
+                                    <TextBlock Grid.Column="0" Text="TASK DESIGN" 
                                                FontFamily="Segoe UI" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.13.5}" Foreground="{DynamicResource CelestialGoldSolar}"/>
                                     <TextBlock Grid.Column="1" Text="Architectural Notes &amp; Scope" 
                                                HorizontalAlignment="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
@@ -612,7 +610,7 @@
                            Foreground="{DynamicResource CelestialBrassBright}" 
                            HorizontalAlignment="Center" 
                            Margin="0,0,0,12"/>
-                <TextBlock Text="AWAITING PLAN OR CONSULTATION" 
+                <TextBlock Text="AWAITING TASK, PLAN OR CONSULTATION" 
                            FontFamily="Consolas" 
                            FontWeight="Bold" 
                            FontSize="{DynamicResource AppFontSize.12}"

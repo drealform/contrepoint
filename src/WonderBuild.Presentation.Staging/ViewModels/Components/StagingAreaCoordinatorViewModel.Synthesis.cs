@@ -41,8 +41,8 @@ public sealed partial class StagingAreaCoordinatorViewModel
         return await _confirmation.ConfirmAsync(
             "Regenerate from the current code?",
             $"{target} was edited after this change was generated. Regenerating asks for this one change again, made from " +
-            "the code as it is now.\n\nThe task's plan was made from the old code, so the new change may no longer do " +
-            "what the plan meant, or may undo your edits' purpose. Check it before applying. To plan the task again from " +
+            "the code as it is now.\n\nThe task's design was made from the old code, so the new change may no longer do " +
+            "what the design meant, or may undo your edits' purpose. Check it before applying. To design the task again from " +
             "the current code, use Revise on the task instead.");
     }
 

@@ -109,7 +109,7 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.901961, 0.929412, 0.952941, 1)
 theme_override_font_sizes/font_size = 11
 theme_override_styles/normal = SubResource("StyleBoxFlat_nav_btn")
-text = "Plan Root"
+text = "Task Design"
 metadata/automation_id = "LinearCodex.GoToChangeSet"
 
 [node name="NavDefenseButton" type="Button" parent="HeaderPanel/HeaderRow"]
@@ -204,7 +204,6 @@ metadata/automation_id = "LinearCodex.ZoomIn"
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-horizontal_scroll_mode = 0
 
 [node name="Margin" type="MarginContainer" parent="ScrollContainer"]
 layout_mode = 2
@@ -268,7 +267,7 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(0.490196, 0.54902, 0.623529, 1)
 theme_override_font_sizes/font_size = 12
-text = "AWAITING PLAN OR CONSULTATION"
+text = "AWAITING TASK, PLAN OR CONSULTATION"
 horizontal_alignment = 1
 
 [node name="Subtitle" type="Label" parent="ScrollContainer/Margin/CodexBody/EmptyStatePanel/VBox"]

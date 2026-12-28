@@ -478,6 +478,22 @@
             </StackPanel>
         </Border>
 
+        <!-- Why the last Arm, Apply or Peek was refused: Inspect covers the status line -->
+        <Border Background="{DynamicResource PrerequisiteLockBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentWarningBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,4"
+                Margin="0,0,0,4"
+                AutomationProperties.AutomationId="InspectionFocus.Refusal"
+                Visibility="{Binding InspectionFocusMutation.HasRefusal, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding InspectionFocusMutation.RefusalText, StringFormat='⚠ {0}'}"
+                       Foreground="{DynamicResource AccentWarningBrush}"
+                       FontWeight="SemiBold"
+                       FontSize="{DynamicResource AppFontSize.11}"
+                       TextWrapping="Wrap"/>
+        </Border>
+
         <!-- Discarded Prerequisite Alert -->
         <Border Background="{DynamicResource RejectedBadgeBackgroundBrush}"
                 BorderBrush="{DynamicResource AccentDangerBrush}"

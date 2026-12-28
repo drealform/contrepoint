@@ -58,6 +58,9 @@ internal sealed class PipelineRun
     /// <summary>Asked before a very large context is sent (<see cref="LargeContextCheck"/>); null goes on.</summary>
     public LargeContextPolicy? ConfirmLargeContext { get; init; }
 
+    /// <summary>Asked when the design has many changes (<see cref="TaskSizeCheck"/>); null goes on.</summary>
+    public TaskSizePolicy? ConfirmTaskSize { get; init; }
+
     /// <summary>Why usages the task asked for are missing when it went on without them ("the editor has not loaded 3 of 24 C# projects"); null: none missing.</summary>
     public string? MissingUsages { get; set; }
 

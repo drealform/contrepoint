@@ -529,6 +529,7 @@ public abstract class ArchTabTestBase : IDisposable
         public IMutationVertexProjection? GetNextPendingMutation() => null;
         public IMutationVertexProjection? NextToApply => null;
         public Task<bool> ArmNextAsync(bool bringEditorForward = true) => Task.FromResult(false);
+        public void OfferNext(bool isOffered) { }
         public bool CanFocusFirstMutation() => false;
         public Task<IMutationVertexProjection?> PrepareFirstAvailableMutationAsync(CancellationToken ct = default) => Task.FromResult<IMutationVertexProjection?>(null);
         public Guid? SelectedRunId => null;

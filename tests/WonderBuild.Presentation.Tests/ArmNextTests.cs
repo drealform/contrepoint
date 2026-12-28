@@ -677,6 +677,62 @@ public sealed class ArmNextTests : System.IDisposable
         Assert.Equal(new IStagingVertex[] { Change("m2") }, located);
     }
 
+    /// <summary>With "arm at once" off, a save shows the next change on the graph as Inspection Focus does: to read before Space.</summary>
+    [Fact]
+    public async Task WithArmAtOnceOff_ASaveOpensTheNextCard_InView_WithoutTouchingTheEditor()
+    {
+        _settings.Current.ArmNextChangeAtOnce = false;
+        var located = new System.Collections.Generic.List<IStagingVertex>();
+        ((StagingGraph)_coord.StagingGraph!).LocateRequested += located.AddRange;
+        var next = Change("m2");
+        next.IsDetailExpanded = false;
+        await _coord.ArmNextAsync();
+        Assert.False(next.IsOffered);
+
+        await SaveArmedAsync();
+
+        Assert.True(next.IsOffered);
+        Assert.True(next.ShowsDetail);
+        Assert.False(next.IsArmed);
+        Assert.Equal(new IStagingVertex[] { next }, located); // once, however often the strip refreshes
+
+        bool closed = false;
+        next.PropertyChanged += (_, _) => closed |= !next.ShowsDetail;
+        await _coord.ArmNextAsync(); // Space
+
+        Assert.True(next.IsArmed);
+        Assert.False(next.IsOffered);
+        Assert.False(closed); // the card stays open while the offer turns into the arm
+    }
+
+    [Fact]
+    public async Task ADismissedOffer_LeavesTheCardAsTheUserHadIt()
+    {
+        _settings.Current.ArmNextChangeAtOnce = false;
+        Change("m2").IsDetailExpanded = false;
+        await _coord.ArmNextAsync();
+        await SaveArmedAsync();
+
+        _hud.DismissNextCommand.Execute(null);
+
+        Assert.False(Change("m2").IsOffered);
+        Assert.False(Change("m2").ShowsDetail);
+    }
+
+    [Fact]
+    public async Task InInspectionFocus_NoCardIsOffered_UntilItIsLeft()
+    {
+        _settings.Current.ArmNextChangeAtOnce = false;
+        await _coord.ArmNextAsync();
+        _modal.EnterFocusModeFor(Change("m1"));
+        await SaveArmedAsync();
+        Assert.False(Change("m2").IsOffered); // Inspect shows it itself
+
+        _modal.ExitFocusModeCommand.Execute(null);
+
+        Assert.True(Change("m2").IsOffered);
+    }
+
     /// <summary>Ctrl+Space starts where Arm next does: after the change armed or applied last, not at the top of the queue.</summary>
     [Fact]
     public async Task InspectionFocus_StartsOnTheChangeArmNextWouldArm()

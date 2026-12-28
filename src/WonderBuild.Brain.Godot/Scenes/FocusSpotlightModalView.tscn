@@ -192,7 +192,7 @@ corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
-[node name="FocusSpotlightModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_allDoneBanner", "_targetSymbolLabel", "_scopeBadgePanel", "_scopeBadgeLabel", "_complexityGlyphLabel", "_complexityLevelLabel", "_contextToggleBtn", "_stateBadgePanel", "_stateBadgeLabel", "_closeBtn", "_candleSlot", "_contextPanel", "_archOverviewLabel", "_branchContextLabel", "_intentPanel", "_intentLabel", "_prereqLockPanel", "_prereqLockLabel", "_discardedAlertPanel", "_discardedAlertLabel", "_filePrefixLabel", "_filePathLabel", "_anchorPanel", "_anchorPrefixLabel", "_anchorLabel", "_codePayloadBox", "_infoBadge", "_prevBtn", "_nextBtn", "_peekBtn", "_retryBtn", "_disarmBtn", "_locateAndCopyBtn", "_directApplyBtn", "_directApplyProgressFill", "_moreActionsBtn")]
+[node name="FocusSpotlightModalView" type="Control" node_paths=PackedStringArray("_backdrop", "_modalCard", "_allDoneBanner", "_targetSymbolLabel", "_scopeBadgePanel", "_scopeBadgeLabel", "_complexityGlyphLabel", "_complexityLevelLabel", "_contextToggleBtn", "_stateBadgePanel", "_stateBadgeLabel", "_closeBtn", "_candleSlot", "_contextPanel", "_archOverviewLabel", "_branchContextLabel", "_intentPanel", "_intentLabel", "_prereqLockPanel", "_prereqLockLabel", "_refusalPanel", "_refusalLabel", "_discardedAlertPanel", "_discardedAlertLabel", "_filePrefixLabel", "_filePathLabel", "_anchorPanel", "_anchorPrefixLabel", "_anchorLabel", "_codePayloadBox", "_infoBadge", "_prevBtn", "_nextBtn", "_peekBtn", "_retryBtn", "_disarmBtn", "_locateAndCopyBtn", "_directApplyBtn", "_directApplyProgressFill", "_moreActionsBtn")]
 visible = false
 layout_mode = 3
 anchors_preset = 15
@@ -222,6 +222,8 @@ _intentPanel = NodePath("OuterMargin/ModalCard/RootVBox/IntentPanel")
 _intentLabel = NodePath("OuterMargin/ModalCard/RootVBox/IntentPanel/IntentRow/IntentLabel")
 _prereqLockPanel = NodePath("OuterMargin/ModalCard/RootVBox/PrereqLockPanel")
 _prereqLockLabel = NodePath("OuterMargin/ModalCard/RootVBox/PrereqLockPanel/PrereqLockLabel")
+_refusalPanel = NodePath("OuterMargin/ModalCard/RootVBox/RefusalPanel")
+_refusalLabel = NodePath("OuterMargin/ModalCard/RootVBox/RefusalPanel/RefusalLabel")
 _discardedAlertPanel = NodePath("OuterMargin/ModalCard/RootVBox/DiscardedAlertPanel")
 _discardedAlertLabel = NodePath("OuterMargin/ModalCard/RootVBox/DiscardedAlertPanel/DiscardedAlertLabel")
 _filePrefixLabel = NodePath("OuterMargin/ModalCard/RootVBox/CodeDiffPanel/CodeDiffVBox/FileHeaderRow/FilePrefixLabel")
@@ -440,6 +442,18 @@ layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_prereq_panel")
 
 [node name="PrereqLockLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/PrereqLockPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="RefusalPanel" type="PanelContainer" parent="OuterMargin/ModalCard/RootVBox"]
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_prereq_panel")
+metadata/automation_id = "InspectionFocus.Refusal"
+
+[node name="RefusalLabel" type="Label" parent="OuterMargin/ModalCard/RootVBox/RefusalPanel"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.898039, 0.752941, 0.482353, 1)
 theme_override_font_sizes/font_size = 11

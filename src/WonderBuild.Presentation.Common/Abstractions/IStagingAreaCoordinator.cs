@@ -92,6 +92,13 @@ public interface IStagingAreaCoordinator
     /// <param name="bringEditorForward">False leaves the editor behind the app.</param>
     Task<bool> ArmNextAsync(bool bringEditorForward = true);
 
+    /// <summary>
+    /// Shows <see cref="NextToApply"/> on the graph while the strip offers it after an apply: its card opens, glows and
+    /// comes into view, so it is read before Space arms it. Nothing goes to the editor or the clipboard. False ends it.
+    /// UI thread.
+    /// </summary>
+    void OfferNext(bool isOffered);
+
     /// <summary>Whether any loaded change is available to open in Inspection Focus (in the selected session, or in an active live task of the shown plan).</summary>
     bool CanFocusFirstMutation();
 

@@ -105,22 +105,18 @@ public partial class StagingGraphViewNode
         bool isError = ask.IsError || seg is ITextResponseSegment { IsError: true };
         string ResolveText() => seg is ITextResponseSegment textSeg ? textSeg.Markdown : seg.Content;
 
-        var responseLabel = CreateWrappedLabel(
-            ResolveText(),
-            isError ? brushes.AccentDanger : brushes.TextPrimary,
-            12,
-            isError ? GodotFonts.SemiBold : null);
-        responseLabel.AddThemeConstantOverride("line_spacing", 5);
-        vbox.AddChild(responseLabel);
+        var answer = MarkdownTextNode.Create(
+            ResolveText(), isError ? brushes.AccentDanger : brushes.TextPrimary, 12, 5, isPlain: isError, isOnGraph: true);
+        vbox.AddChild(answer);
 
         if (seg is INotifyPropertyChanged inpc)
         {
             void OnSegmentChanged(object? sender, PropertyChangedEventArgs e)
             {
-                if (GodotObject.IsInstanceValid(responseLabel) &&
+                if (GodotObject.IsInstanceValid(answer) &&
                     (e.PropertyName == nameof(ITextResponseSegment.Markdown) || e.PropertyName == nameof(IResponseSegment.Content)))
                 {
-                    responseLabel.Text = ResolveText();
+                    answer.ShowText(ResolveText());
                 }
             }
 

@@ -34,6 +34,7 @@ public static class GodotFonts
     private static Font? _bold;
     private static Font? _semiBold;
     private static Font? _italic;
+    private static Font? _boldItalic;
     private static Font? _mono;
     private static Font? _monoSemiBold;
     private static Font? _monoBold;
@@ -46,6 +47,7 @@ public static class GodotFonts
     private static Font? _graphBold;
     private static Font? _graphSemiBold;
     private static Font? _graphItalic;
+    private static Font? _graphBoldItalic;
     private static Font? _graphMono;
     private static Font? _graphMonoSemiBold;
     private static Font? _graphMonoBold;
@@ -71,6 +73,8 @@ public static class GodotFonts
 
     public static Font Italic => _italic ??= CreateSystemFont(UiFontNames, weight: 400, italic: true);
 
+    public static Font BoldItalic => _boldItalic ??= CreateSystemFont(UiFontNames, weight: 700, italic: true);
+
     public static Font Mono => _mono ??= CreateSystemFont(MonoFontNames, weight: 400);
 
     public static Font MonoSemiBold => _monoSemiBold ??= CreateSystemFont(MonoFontNames, weight: 600);
@@ -93,6 +97,8 @@ public static class GodotFonts
     public static Font GraphBold => _graphBold ??= CreateGraphFont(UiFontNames, weight: 700);
 
     public static Font GraphItalic => _graphItalic ??= CreateGraphFont(UiFontNames, weight: 400, italic: true);
+
+    public static Font GraphBoldItalic => _graphBoldItalic ??= CreateGraphFont(UiFontNames, weight: 700, italic: true);
 
     public static Font GraphMono => _graphMono ??= CreateGraphFont(MonoFontNames, weight: 400);
 
@@ -181,6 +187,7 @@ public static class GodotFonts
         if (ReferenceEquals(font, _semiBold)) return GraphSemiBold;
         if (ReferenceEquals(font, _bold)) return GraphBold;
         if (ReferenceEquals(font, _italic)) return GraphItalic;
+        if (ReferenceEquals(font, _boldItalic)) return GraphBoldItalic;
         if (ReferenceEquals(font, _mono)) return GraphMono;
         if (ReferenceEquals(font, _monoSemiBold)) return GraphMonoSemiBold;
         if (ReferenceEquals(font, _monoBold)) return GraphMonoBold;

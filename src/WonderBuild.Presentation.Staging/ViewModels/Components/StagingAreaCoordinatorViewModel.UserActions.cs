@@ -229,13 +229,32 @@ public sealed partial class StagingAreaCoordinatorViewModel
         if (armed)
         {
             // UI thread: the views move their camera on the request.
-            _dispatcher.Invoke(() =>
-            {
-                if (StagingGraph is StagingGraph shown && shown.ContainsVertex(next)) shown.RequestLocate(new IStagingVertex[] { next });
-            });
+            _dispatcher.Invoke(() => BringIntoView(next));
         }
         return armed;
     }
+
+    private void BringIntoView(MutationVertex change)
+    {
+        if (StagingGraph is StagingGraph shown && shown.ContainsVertex(change)) shown.RequestLocate(new IStagingVertex[] { change });
+    }
+
+    // The change the strip offers now: kept, since the next change may have moved or its task may no longer be shown.
+    private MutationVertex? _offered;
+
+    public void OfferNext(bool isOffered)
+    {
+        var next = isOffered ? Session.NextToApply : null;
+        if (ReferenceEquals(next, _offered)) return;
+
+        if (_offered != null) _offered.IsOffered = false;
+        _offered = next;
+        if (next == null) return;
+
+        next.IsOffered = true;
+        BringIntoView(next);
+    }
+
     public Task<bool> ExecuteDirectApplyMutationAsync(ScopedMutationId targetId) => Services.Actions.DirectApplyAsync(targetId);
     public Task<bool> DirectApplyMutationAsync(ScopedMutationId scopedId) => Services.Actions.DirectApplyAsync(scopedId);
     async Task IMutationGraphActionHandler.DirectApplyMutationAsync(ScopedMutationId targetId) => await Services.Actions.DirectApplyAsync(targetId);
@@ -287,6 +306,10 @@ public sealed partial class StagingAreaCoordinatorViewModel
         else
         {
             Services.Status.Report("WARN", $"Could not locate '{mutation.TargetSymbol}' in {fileName}.");
+        }
+        if (mutation is MutationVertex change)
+        {
+            _dispatcher.Invoke(() => change.RefusalText = ok ? null : $"Could not locate '{mutation.TargetSymbol}' in {fileName}.");
         }
 
         return ok;

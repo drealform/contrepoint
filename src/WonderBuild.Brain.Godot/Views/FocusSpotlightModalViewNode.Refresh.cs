@@ -168,7 +168,7 @@ public partial class FocusSpotlightModalViewNode : Control
         _contextToggle.SetText(isContextExpanded ? "▴" : "▾");
         _contextPanel.Visible = isContextExpanded;
         _archOverviewLabel.Text = mut.ArchitectureDescriptionShown;
-        _branchContextLabel.Text = string.IsNullOrWhiteSpace(mut.AlternativeDescription) ? "Direct Plan" : mut.AlternativeDescription;
+        _branchContextLabel.Text = string.IsNullOrWhiteSpace(mut.AlternativeDescription) ? "Original design" : mut.AlternativeDescription;
 
         _stateBadgeLabel.Text = mut.StateText ?? "READY";
         _stateBadgePanel.TooltipText = mut.StateToolTip ?? string.Empty;
@@ -199,6 +199,9 @@ public partial class FocusSpotlightModalViewNode : Control
         _prereqLockPanel.Visible = mut.IsLockedByPrerequisite;
         // StagingGraphEvaluator's message already starts with the lock glyph; only the fallback needs one.
         _prereqLockLabel.Text = mut.PrerequisiteLockMessage ?? $"{SymbolGlyphs.Locked} Locked: Complete prerequisite mutations before staging.";
+
+        _refusalPanel.Visible = mut.HasRefusal;
+        _refusalLabel.Text = $"⚠ {mut.RefusalText}";
 
         _discardedAlertPanel.Visible = mut.ShowDiscardedPrerequisiteAlert;
         string alertPrefix = mut.State == MutationState.Conflict ? "⚠ Direct Apply Failed: " : "⚠ ";
