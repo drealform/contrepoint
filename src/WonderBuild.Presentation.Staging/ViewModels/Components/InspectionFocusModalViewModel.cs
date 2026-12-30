@@ -116,6 +116,9 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         _logSink = logSink;
 
         IsAllDone = false;
+        ToggleResumeStepCommand = new RelayCommand<int>(
+            step => InspectionFocusMutation?.Vertex.ToggleResumeStepCommand?.Execute(step),
+            step => IsFocusModeActive && InspectionFocusMutation?.Vertex.CanToggleResumeStep(step) == true);
 
         _coordinator.OnMutationQueueStateChanged += OnQueueStateChanged;
         _coordinator.ItemStateChanged += OnWorkflowItemStateChanged;
@@ -208,7 +211,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     private async Task ReadReplacedTextAsync(MutationVertex vertex)
     {
         if (vertex.ReplacedText != null || vertex.State == MutationState.Applied || vertex.IsMarkedDone) return;
-        if (vertex.Action is MutationAction.InsertBefore or MutationAction.CreateFile or MutationAction.DeleteFile) return;
+        if (vertex.IsManual || vertex.Action is MutationAction.InsertBefore or MutationAction.CreateFile or MutationAction.DeleteFile) return;
 
         string? text;
         try
@@ -364,6 +367,8 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         await _coordinator.DirectApplyMutationAsync(vertex.ScopedId);
     }
 
+    public ICommand ToggleResumeStepCommand { get; }
+
     [GenCommand(nameof(CanExecuteDisarm))]
     public async Task ExecuteDisarmAsync()
     {
@@ -445,11 +450,13 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         if (string.IsNullOrEmpty(code)) return;
         await _coordinator.CopyTextAsync(code);
         // Not when the user moved to another change or left meanwhile: the hint is about this one.
-        if (ReferenceEquals(InspectionFocusMutation, shown)) CopyCodeHint = CopiedHint;
+        if (ReferenceEquals(InspectionFocusMutation, shown)) CopyCodeHint = shown!.IsManual ? StepsCopiedHint : CopiedHint;
     }
 
     /// <summary>The hint after Copy code. Mark Done is M in Inspection Focus (Ctrl+Enter marks an armed change outside it).</summary>
     public const string CopiedHint = "Copied: paste it where it goes, then Mark Done (M).";
+
+    public const string StepsCopiedHint = "Steps copied. Mark Done (M) once you have done them.";
 
     /// <summary>
     /// Whether the shown change has code to copy: what the button's visibility follows, as the command's CanExecute is
@@ -475,18 +482,19 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
     private void BuildAllDone()
     {
         var queue = GetCurrentContextQueue();
-        int applied = queue.Count(m => m.State == MutationState.Applied);
+        int done = queue.Count(m => m.State == MutationState.Applied);
+        int byHand = queue.Count(m => m.State == MutationState.Applied && m.Action.IsManual());
         int rejected = queue.Count(m => m.IsRejected);
         int skipped = queue.Count(m => m.State == MutationState.Skipped && !m.IsRejected);
         int failed = queue.Count(m => m.State is MutationState.Error or MutationState.Conflict && !m.IsRejected);
-        int files = queue.Where(m => m.State == MutationState.Applied).Select(m => m.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        int files = queue.Where(m => m.State == MutationState.Applied && !m.Action.IsManual()).Select(m => m.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         AllDoneSummary = string.Join(" · ", new[]
         {
-            Count(applied, "applied"), Count(rejected, "rejected"), Count(skipped, "skipped"), Count(failed, "failed"),
+            Count(done - byHand, "applied"), Count(byHand, "done by hand"), Count(rejected, "rejected"), Count(skipped, "skipped"), Count(failed, "failed"),
             files > 0 ? (files == 1 ? "1 file" : $"{files} files") : null
         }.Where(part => part != null));
 
-        bool allApplied = applied == queue.Count && queue.Count > 0;
+        bool allApplied = done == queue.Count && queue.Count > 0;
         if (InspectionFocusMutation is not { } shown || _coordinator.PlanTaskOf(shown.Vertex) is not { } task)
         {
             (AllDoneText, _allDoneNextTask, IsPlanDone) = (allApplied ? AllChangesAppliedText : AllChangesHandledText, null, false);
@@ -538,7 +546,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
         var next = ApplyCursor.Next(queue, ApplyCursor.IndexOf(queue, shown.Vertex.Id));
         shown.NextUpText = next == null || ReferenceEquals(next, shown.Vertex)
             ? "Last open change"
-            : $"Next: {next.TargetSymbol} · {System.IO.Path.GetFileName(next.FilePath)}";
+            : $"Next: {next.TargetSymbol} · {next.Lane.Name}";
     }
 
     [GenCommand(nameof(CanNavigatePrevious))]
@@ -662,7 +670,7 @@ public sealed partial class InspectionFocusModalViewModel : ViewModelBase, IInsp
 
     private bool CanExecutePeekInEditor() =>
         IsFocusModeActive &&
-        InspectionFocusMutation != null &&
+        InspectionFocusMutation is { IsManual: false } &&
         !string.IsNullOrWhiteSpace(InspectionFocusMutation.FilePath);
 
     private bool CanExecuteRetry() =>

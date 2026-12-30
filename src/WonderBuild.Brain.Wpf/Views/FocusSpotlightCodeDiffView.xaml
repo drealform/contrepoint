@@ -65,10 +65,10 @@
                             Height="24"
                             Padding="8,0"
                             Margin="8,0,0,0"
-                            ToolTip="Copy the change's new code, to paste it yourself where it goes; then Mark Done (M) (C)">
+                            ToolTip="{Binding InspectionFocusMutation.CopyToolTip}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="[C] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                            <TextBlock Text="⧉ Copy code" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding InspectionFocusMutation.CopyButtonText}" FontSize="{DynamicResource AppFontSize.11}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <!-- Before/After (B): only for a Replace block or Delete block, whose anchor is the old code -->
@@ -99,6 +99,7 @@
                 </StackPanel>
                 <TextBlock Grid.Column="0"
                            Text="File: "
+                           Visibility="{Binding InspectionFocusMutation.HasFilePath, Converter={StaticResource BooleanToVisibilityConverter}}"
                            Foreground="{DynamicResource TextMutedBrush}"
                            FontSize="{DynamicResource AppFontSize.12}"
                            FontFamily="Consolas"
@@ -167,6 +168,9 @@
                 <Border.Style>
                     <Style TargetType="Border">
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding InspectionFocusMutation.IsManual}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding FocusModal.IsBeforeShown}" Value="True"/>
@@ -187,6 +191,20 @@
                              HorizontalScrollBarVisibility="Auto"
                              common:SyntaxHighlightBehavior.CodeText="{Binding InspectionFocusMutation.CodePayload}"
                              common:SyntaxHighlightBehavior.FilePath="{Binding InspectionFocusMutation.FilePath}"/>
+            </Border>
+
+            <!-- ================= LOGICAL BLOCK: STEPS OF A MANUAL CHANGE, IN PLACE OF CODE ================= -->
+            <Border Grid.Row="2"
+                    Background="{DynamicResource CanvasBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderControlBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="10"
+                    Visibility="{Binding InspectionFocusMutation.IsManual, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ContentControl Content="{Binding InspectionFocusMutation.Steps}" Focusable="False" MaxWidth="900" HorizontalAlignment="Left"
+                                    TextElement.FontSize="{DynamicResource AppFontSize.14}"/>
+                </ScrollViewer>
             </Border>
 
             <!-- ================= LOGICAL BLOCK: BEFORE/AFTER (B): THE ANCHOR BESIDE THE NEW CODE, AS A DIFF ================= -->

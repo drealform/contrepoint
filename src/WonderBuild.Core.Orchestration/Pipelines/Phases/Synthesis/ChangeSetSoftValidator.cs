@@ -55,6 +55,7 @@ public static class ChangeSetSoftValidator
         var builder = new StringBuilder(128);
         foreach (var target in targets)
         {
+            if (target.Action.IsManual()) continue; // its text is steps for the user, not code
             builder.Clear();
 
             AppendWarning(builder, EvaluateAnchorWarning(target, fileContents));
@@ -88,13 +89,13 @@ public static class ChangeSetSoftValidator
 
     /// <summary>
     /// True when the target's own file is worth reading for the consumes check: it names consumed symbols and
-    /// edits an existing file (a created file has no text yet).
+    /// edits an existing file (a created file has no text yet, and a Manual change edits none).
     /// </summary>
     public static bool IsConsumesCheckable(TargetChangeItem target)
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        return target.Consumes is { Count: > 0 } && target.Action is not MutationAction.CreateFile;
+        return target.Consumes is { Count: > 0 } && target.Action is not (MutationAction.CreateFile or MutationAction.Manual);
     }
 
     /// <summary>
@@ -328,7 +329,8 @@ public static class ChangeSetSoftValidator
 
     /// <summary>
     /// Every planned 'provides' name should appear in the target's own synthesized code. Names are compared by
-    /// final segment (qualifier and generic arguments dropped). Targets without a snippet cannot be verified.
+    /// final segment (qualifier and generic arguments dropped). Targets without a snippet cannot be verified. A new
+    /// file's own path or name is there once the file is, whatever its text says.
     /// </summary>
     public static string? EvaluateProvidesWarning(TargetChangeItem target, IReadOnlyDictionary<string, string> snippetsByTargetId)
     {
@@ -341,7 +343,7 @@ public static class ChangeSetSoftValidator
         StringBuilder? missing = null;
         foreach (var symbol in target.Provides)
         {
-            if (string.IsNullOrWhiteSpace(symbol)) continue;
+            if (string.IsNullOrWhiteSpace(symbol) || IsTheNewFile(symbol, target)) continue;
             var bare = ToBareName(symbol.Trim());
             if (bare.Length == 0 || snippet.Contains(bare, StringComparison.Ordinal)) continue;
 
@@ -351,6 +353,16 @@ public static class ChangeSetSoftValidator
         }
 
         return missing == null ? null : $"planned provides not found in generated code: {missing}";
+    }
+
+    private static bool IsTheNewFile(string provided, TargetChangeItem target)
+    {
+        if (target.Action != MutationAction.CreateFile) return false;
+
+        string name = PlanDraftValidator.NormalizePath(provided);
+        string path = PlanDraftValidator.NormalizePath(target.FilePath);
+        return string.Equals(name, path, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, path[(path.LastIndexOf('/') + 1)..], StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -43,7 +43,7 @@ Concise intent of this mutation
 Innermost member, type or element edited (a member rather than its enclosing type), named as it is in the file now (a rename names the current name, not the new one); the file name for file operations and for code outside any member (imports, usings, top-level statements)
 
 [----- schema.mutation.action -----]
-InsertBefore, ReplaceBlock, DeleteBlock, ReplaceSymbol, DeleteSymbol, CreateFile, ReplaceFile or DeleteFile
+InsertBefore, ReplaceBlock, DeleteBlock, ReplaceSymbol, DeleteSymbol, CreateFile, ReplaceFile, DeleteFile or Manual
 
 [----- schema.mutation.anchor -----]
 Locates the edit; its form depends on 'action' (see ACTIONS in the rules). Empty for file operations

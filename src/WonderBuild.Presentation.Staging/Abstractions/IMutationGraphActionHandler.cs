@@ -45,6 +45,11 @@ public interface IMutationGraphActionHandler
     {
     }
 
+    /// <summary>Marks a step of the Manual change <paramref name="change"/> to continue from, or removes the mark; does nothing where it is not kept.</summary>
+    void ToggleResumeStep(MutationVertex change, int step)
+    {
+    }
+
     /// <summary>Opens Inspect (Focus Spotlight) on <paramref name="change"/>.</summary>
     void InspectMutation(MutationVertex change)
     {

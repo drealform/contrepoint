@@ -299,9 +299,28 @@ describe('VS Code editor side', () => {
       'editor/replaceSelection', 'editor/setHighlight', 'editor/clearHighlights', 'editor/setClipboard', 'editor/showMessage',
       'editor/confirm', 'editor/moveToTrash', 'editor/getDocumentSymbols', 'editor/findReferences', 'editor/findReferencesInFile',
       'editor/getProblems', 'editor/getFileDiagnostics', 'editor/findDeclarationFiles', 'editor/showDiff', 'editor/watchDocuments',
-      'editor/reveal', 'editor/showDiffs', 'editor/choose', 'editor/openFolder', 'editor/closeDocument']) {
+      'editor/reveal', 'editor/showDiffs', 'editor/choose', 'editor/openFolder', 'editor/closeDocument', 'editor/restartLanguageServer']) {
       assert.ok(methods.includes(method), method);
     }
+  });
+
+  it('restarts the C# language server, offered only while the C# extension is on', async () => {
+    const { side, call } = editor();
+    const offered = async () => (await side.hello({ appVersion: '1.1.3', appPid: 1 } as any) as any).capabilities.restartLanguageServer;
+    const ran: string[] = [];
+    stubCommands((command) => { ran.push(command); return undefined; });
+    stub(mockVscode.extensions, 'getExtension', () => undefined);
+    assert.equal(await offered(), false);
+    assert.equal(await call('editor/restartLanguageServer', {}), false);
+    assert.ok(!ran.includes('dotnet.restartServer'));
+
+    stub(mockVscode.extensions, 'getExtension', (id: string) => id === 'ms-dotnettools.csharp' ? {} : undefined);
+    assert.equal(await offered(), true);
+    assert.equal(await call('editor/restartLanguageServer', {}), true);
+    assert.ok(ran.includes('dotnet.restartServer'));
+
+    stubCommands(() => { throw new Error('command not found'); });
+    assert.equal(await call('editor/restartLanguageServer', {}), false);
   });
 
   it('says notReady for an empty symbol answer, and gives the symbols in the protocol\'s shape', async () => {

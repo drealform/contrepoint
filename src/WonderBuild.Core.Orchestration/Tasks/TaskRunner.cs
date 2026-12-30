@@ -193,7 +193,8 @@ public sealed class TaskRunner
             usage,
             run.FinalChangeSet,
             run.HydratedFiles,
-            run.FinalChangeSet?.FilesToCurate.Select(f => f.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            // A file whose only changes are done by hand is not one this run changed; it may even be no file.
+            run.FinalChangeSet?.FilesToCurate.Where(f => f.Mutations.Any(m => !m.Action.IsManual())).Select(f => f.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                 ?? (IReadOnlyList<string>)Array.Empty<string>())
         {
             KeptChats = run.KeptChats

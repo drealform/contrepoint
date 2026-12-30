@@ -38,6 +38,7 @@ public static class PromptIds
     public const string TaskActionCreateFile = "task.action.createfile";
     public const string TaskActionReplaceFile = "task.action.replacefile";
     public const string TaskActionDeleteFile = "task.action.deletefile";
+    public const string TaskActionManual = "task.action.manual";
     public const string TaskCorrectionIntro = "task.correction.intro";
     public const string TaskCorrectionPrevious = "task.correction.previous";
     public const string TaskCorrectionErrors = "task.correction.errors";

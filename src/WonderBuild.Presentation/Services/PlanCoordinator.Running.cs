@@ -342,15 +342,19 @@ public sealed partial class PlanCoordinator
 
     /// <summary>
     /// Decision 37: a staged or completed task's live session refuses to apply while a task it needs is not applied. It
-    /// also learns which of its files received changes of those tasks, for the hint on a failed apply (step 2.7).
+    /// also learns which of its files received changes of those tasks, for the hint on a failed apply (step 2.7), and
+    /// follows the ones applied since (decision 50).
     /// </summary>
     private void RefreshApplyBlocks(PlanRecord plan)
     {
+        _predecessorBaselines.Carry(plan); // before a block goes: the task may be applied the moment it does
         foreach (var task in plan.Tasks.Where(t => PlanRunState.IsGeneratedNotSettled(t.Status)))
         {
             if (task.TaskRecordId is not { } run) continue;
             _sessions.SetApplyBlockedReason(run, PlanRunState.ApplyBlockedReason(plan, task));
-            if (task.ReceivedPredecessors != null) _sessions.SetConflictHints(run, PredecessorDrift.ConflictHints(plan, task));
+            if (task.ReceivedPredecessors == null) continue;
+            _sessions.SetConflictHints(run, PredecessorDrift.ConflictHints(plan, task));
+            if (_sessions.ItemsOf(run) is { } changes) _sessions.SetEarlierTaskNotes(run, PredecessorDrift.SharedMemberNotes(plan, task, changes));
         }
     }
 

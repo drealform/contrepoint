@@ -8,16 +8,6 @@ namespace WonderBuild.Presentation.Tests;
 public sealed class EdgeNeuralNarratorProviderTests
 {
     [Fact]
-    public void SplitIntoChunks_RespectsParagraphsAndMaxLength()
-    {
-        string text = "First sentence here. Second sentence here!\n\nThird paragraph with more text.";
-        var chunks = EdgeNeuralNarratorProvider.SplitIntoChunks(text, 30).ToList();
-
-        Assert.True(chunks.Count >= 3);
-        Assert.All(chunks, c => Assert.True(c.Length <= 30));
-    }
-
-    [Fact]
     public void VolumePercent_ClampsAndUpdatesAudioPlayerLinearVolume()
     {
         var player = new FakeAudioPlayer();

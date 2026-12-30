@@ -292,8 +292,9 @@ public partial class DagEdgeRendererNode : Node2D
             case StagingEdgeKind.FileThread:
             {
                 int seed = _animatedEdgeCount++;
+                // The Manual lane's is dashed: the user walks it.
                 return new EdgeStyle(new Color(accent, 0.9f), BrightenForHover(accent), 2.2f,
-                    Dashed: false, HasArrow: false, HasSourceDot: false, EdgeEnergyKind.LaneCurrent, seed * 0.23f, seed, string.Empty);
+                    Dashed: edge is { IsManualThread: true }, HasArrow: false, HasSourceDot: false, EdgeEnergyKind.LaneCurrent, seed * 0.23f, seed, string.Empty);
             }
             case StagingEdgeKind.Dependency:
             {

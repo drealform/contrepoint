@@ -13,7 +13,7 @@ namespace WonderBuild.Presentation.Staging.ViewModels.Graph;
 [GenViewModel]
 public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Presentation.Abstractions.IMutationVertexProjection, WonderBuild.Presentation.Abstractions.IMutationVertexState, IDisposable, WonderBuild.Presentation.Abstractions.IDirectApplyTarget
 {
-    public override string DisplayTitle => $"{TargetSymbol} ({Action})";
+    public override string DisplayTitle => IsManual ? TargetSymbol : $"{TargetSymbol} ({Action})"; // the Manual badge says it
 
     private const int HoldDurationMs = 2000;
     private const int HoldTickIntervalMs = 50;
@@ -93,9 +93,9 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     /// <summary>
     /// The collapsed Next card carries Arm &amp; Locate in its header, so the card keeps the size the user left it at;
-    /// an expanded card has it in its footer instead.
+    /// an expanded card has it in its footer instead. A Manual change has none.
     /// </summary>
-    public bool ShowsCompactArm => IsNextToApply && !ShowsDetail;
+    public bool ShowsCompactArm => IsNextToApply && !ShowsDetail && !IsManual;
 
     public string ToggleDetailText => IsDetailExpanded ? "▾" : "▸";
 
@@ -125,6 +125,10 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     
     [GenProp]
     [AlsoNotify(nameof(DisplayTitle))]
+    [AlsoNotify(nameof(IsManual))]
+    [AlsoNotify(nameof(Lane))]
+    [AlsoNotify(nameof(Steps))]
+    [AlsoNotify(nameof(ShowsCompactArm))]
     [AlsoNotify(nameof(IsCreateFile))]
     [AlsoNotify(nameof(IsReplaceFile))]
     [AlsoNotify(nameof(IsDeleteFile))]
@@ -192,7 +196,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     public bool ReplacesEntireSymbol => Action.IsWholeSymbol();
 
     /// <summary>Derived: a file operation, or code outside any member (its symbol is the file name).</summary>
-    public bool IsFileLevel => Action.IsFileOperation() || MutationActions.IsFileScope(TargetSymbol, FilePath);
+    public bool IsFileLevel => !IsManual && (Action.IsFileOperation() || MutationActions.IsFileScope(TargetSymbol, FilePath));
 
     [GenProp]
     [AlsoNotify(nameof(HasSearchAnchor))]
@@ -337,6 +341,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     partial void OnStateChanged(MutationState value)
     {
         RefusalText = null;
+        RefreshSteps();
         RaiseStatusBadgeChanged();
         OnPropertyChanged(nameof(ShowDiscardedPrerequisiteAlert));
     }
@@ -350,6 +355,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
         {
             IsSynthesizing = false;
         }
+        RefreshSteps();
         RaiseStatusBadgeChanged();
     }
 
@@ -386,7 +392,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     public bool IsReplaceFile => Action == MutationAction.ReplaceFile;
 
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
-    public bool HasSearchAnchor => !string.IsNullOrWhiteSpace(SearchAnchor) && !IsCreateFile && !IsDeleteFile;
+    public bool HasSearchAnchor => !string.IsNullOrWhiteSpace(SearchAnchor) && !IsCreateFile && !IsDeleteFile && !IsManual;
     public string RejectButtonText => IsRejected ? "Unreject" : "Reject";
     public string LocateButtonText => IsArmed
         ? "Locate Again"
@@ -396,6 +402,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     public bool IsArmed => State is MutationState.Active or MutationState.Copied;
 
     private bool HasArmablePayload =>
+        !IsManual &&
         !IsReadOnly &&
         IsBranchActive &&
         IsLoaded &&
@@ -412,6 +419,8 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     public string ArmToolTip => IsReadOnly
         ? "Read-only snapshot of a settled plan task."
+        : IsManual
+            ? MutationHints.DoneByHand
         : IsApplied
             ? "Already applied. Use ⋯ menu to re-arm & locate if needed."
             : "Copy snippet to clipboard and highlight target anchor in IDE";
@@ -474,6 +483,8 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
 
     public string DirectApplyToolTip => IsReadOnly
         ? "Read-only snapshot of a settled plan task."
+        : IsManual
+            ? MutationHints.DoneByHand
         : IsApplied
             ? "Already applied. Use ⋯ menu to show it in the editor, re-arm or re-apply."
             : DirectApplyBlockedReason
@@ -545,7 +556,7 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
     };
 
     /// <summary>Hover text for the status badge: what the state means, what to do next, and any warning or error in full.</summary>
-    public string StatusBadgeToolTip => State switch
+    public string StatusBadgeToolTip => ManualStatusToolTip ?? State switch
     {
         MutationState.Error => "Error: synthesis of this change failed."
             + Detail(ErrorMessage)
@@ -660,6 +671,8 @@ public sealed partial class MutationVertex : StagingVertexBase, WonderBuild.Pres
         OnPropertyChanged(nameof(ReDirectApplyToolTip));
         OnPropertyChanged(nameof(RequiresHoldToApply));
         OnPropertyChanged(nameof(HasDisplayCode));
+        OnPropertyChanged(nameof(ShowsCode));
+        OnPropertyChanged(nameof(ShowsArm));
         OnPropertyChanged(nameof(CardTip));
     }
 

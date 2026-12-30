@@ -40,12 +40,16 @@ public static class DependencyEdgeRouter
     /// </summary>
     public const double NeighbourSlack = 300.0;
 
+    /// <summary>How far off each other's middle two freely placed cards may be and still be joined by a straight line.</summary>
+    public const double StraightWithin = 10.0;
+
     /// <summary>
     /// One curve between the facing sides of two freely placed cards (the Architecture tab, where cards sit at saved,
     /// user-dragged positions rather than in layout layers): left/right when they are apart horizontally, otherwise
     /// top/bottom. Control points pull along the exit and entry direction, so the curve leaves and enters straight
     /// without looping around either card. Like <see cref="Route"/>, each anchor sits a quarter of the side off-centre
     /// towards the other card, so an edge leaving a side never starts among the arrowheads of edges entering it.
+    /// Cards aligned within <see cref="StraightWithin"/> are joined by a straight line halfway between their middles.
     /// </summary>
     public static EdgeCubic[] RoutePositional(EdgeRect source, EdgeRect target)
     {
@@ -57,9 +61,7 @@ public static class DependencyEdgeRouter
             bool rightward = target.CenterX >= source.CenterX;
             double startX = rightward ? source.Right : source.X;
             double endX = rightward ? target.X : target.Right;
-            double towardsY = Towards(source.CenterY, target.CenterY);
-            double startY = source.CenterY + (towardsY * source.Height / 4.0);
-            double endY = target.CenterY - (towardsY * target.Height / 4.0);
+            var (startY, endY) = Anchors(source.CenterY, source.Height, target.CenterY, target.Height);
             double pull = Math.Max(24.0, Math.Abs(endX - startX) * 0.4) * (rightward ? 1 : -1);
             return new[] { new EdgeCubic(startX, startY, startX + pull, startY, endX - pull, endY, endX, endY) };
         }
@@ -67,20 +69,26 @@ public static class DependencyEdgeRouter
         bool downward = target.CenterY >= source.CenterY;
         double fromY = downward ? source.Bottom : source.Y;
         double toY = downward ? target.Y : target.Bottom;
-        double towardsX = Towards(source.CenterX, target.CenterX);
-        double fromX = source.CenterX + (towardsX * source.Width / 4.0);
-        double toX = target.CenterX - (towardsX * target.Width / 4.0);
+        var (fromX, toX) = Anchors(source.CenterX, source.Width, target.CenterX, target.Width);
         double pullY = Math.Max(24.0, Math.Abs(toY - fromY) * 0.4) * (downward ? 1 : -1);
         return new[] { new EdgeCubic(fromX, fromY, fromX, fromY + pullY, toX, toY - pullY, toX, toY) };
     }
 
-    // Which way the other card lies along the side: +1, -1, or 0 when they are (nearly) aligned and the middle is kept.
+    // Where the edge meets the two facing sides, measured along them.
     // INVARIANT: never throws. WPF routes from a binding before cards are measured (NaN positions), and Math.Sign
     // throws on NaN; a binding converter that throws takes the app down.
-    private static double Towards(double from, double to)
+    private static (double From, double To) Anchors(double fromMiddle, double fromLength, double toMiddle, double toLength)
     {
-        double delta = to - from;
-        return double.IsFinite(delta) && Math.Abs(delta) >= 1.0 ? Math.Sign(delta) : 0;
+        double delta = toMiddle - fromMiddle;
+        if (!double.IsFinite(delta)) return (fromMiddle, toMiddle);
+        if (Math.Abs(delta) <= StraightWithin)
+        {
+            double shared = fromMiddle + (delta / 2.0);
+            return (shared, shared);
+        }
+
+        int towards = Math.Sign(delta);
+        return (fromMiddle + (towards * fromLength / 4.0), toMiddle - (towards * toLength / 4.0));
     }
 
     /// <param name="neighbouringLayers">

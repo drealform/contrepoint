@@ -154,7 +154,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     internal const string ResetDefaultsWarning =
         "Every setting goes back to its default: general, pipeline, audio, appearance and the workspace exclusions. " +
-        "Your LLM profiles and their API keys are kept.\n\n" +
+        "Your LLM profiles and all API keys are kept.\n\n" +
         "Nothing is saved until you press Save; Cancel keeps your current settings.";
 
     /// <summary>

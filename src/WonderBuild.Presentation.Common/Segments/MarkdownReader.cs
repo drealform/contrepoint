@@ -21,6 +21,9 @@ public sealed partial class MarkdownReader
 
     public static IReadOnlyList<MarkdownBlock> ReadAll(string? text) => new MarkdownReader().Read(text ?? string.Empty, isEnd: true);
 
+    /// <summary>One line's bold, italic, code and links, for text that is no whole answer.</summary>
+    public static IReadOnlyList<MarkdownRun> ReadLine(string line) => MarkdownInline.Read(line);
+
     /// <summary>What Read aloud says: the words without the signs, a table row by row.</summary>
     public static string ToSpokenText(string? text)
     {

@@ -94,6 +94,16 @@ public sealed partial class LinearManuscriptCoordinator : ViewModelBase, ILinear
     public ObservableCollection<ManuscriptAlternativeSection> AlternativeSections { get; } = new();
     public ObservableCollection<ManuscriptFileGroup> FileGroups { get; } = new();
 
+    /// <summary>The jump button to the changes: how many files they are in, and that some are done by hand.</summary>
+    public string MutationsNavText
+    {
+        get
+        {
+            int files = FileGroups.Count(g => !g.Lane.IsManual);
+            return files < FileGroups.Count ? $"Mutations ({files} Files + Manual)" : $"Mutations ({files} Files)";
+        }
+    }
+
     public int TotalChallengesCount => VisibleChallenges.Count + CollapsedChallenges.Count;
     public bool HasCollapsedChallenges => CollapsedChallenges.Count > 0;
 
@@ -264,16 +274,11 @@ public sealed partial class LinearManuscriptCoordinator : ViewModelBase, ILinear
             {
                 foreach (var alt in orderedAlts)
                 {
-                    var altFileGroups = new List<ManuscriptFileGroup>();
-                    var fileGrouping = alt.MutationVertices.GroupBy(FileKey, StringComparer.OrdinalIgnoreCase);
-                    foreach (var group in fileGrouping)
+                    var altFileGroups = ManuscriptFileGroup.ByLane(alt.MutationVertices).ToList();
+                    foreach (var m in altFileGroups.SelectMany(g => g.Mutations))
                     {
-                        foreach (var m in group)
-                        {
-                            m.SequenceNumber = seq++;
-                            AllOrderedMutations.Add(m);
-                        }
-                        altFileGroups.Add(new ManuscriptFileGroup(group.Key, group));
+                        m.SequenceNumber = seq++;
+                        AllOrderedMutations.Add(m);
                     }
                     AlternativeSections.Add(new ManuscriptAlternativeSection(alt, altFileGroups));
                 }
@@ -287,25 +292,15 @@ public sealed partial class LinearManuscriptCoordinator : ViewModelBase, ILinear
                     AllOrderedMutations.Add(m);
                 }
 
-                // A change without a path must not take the whole manuscript (and the run's end) down with it.
-                var groups = queue.GroupBy(FileKey, StringComparer.OrdinalIgnoreCase);
-                foreach (var group in groups)
-                {
-                    FileGroups.Add(new ManuscriptFileGroup(group.Key, group));
-                }
+                foreach (var group in ManuscriptFileGroup.ByLane(queue)) FileGroups.Add(group);
             }
 
             // The by-file section (and its nav button): with alternatives the changes are shown under each
             // alternative instead and FileGroups stays empty.
             HasMutations = FileGroups.Count > 0;
+            OnPropertyChanged(nameof(MutationsNavText));
         });
     }
-
-    /// <summary>The group of changes that carry no file path (Phase 1 drops them; this keeps staging alive if one slips by).</summary>
-    internal const string NoFilePath = "(no file path)";
-
-    internal static string FileKey(MutationVertex mutation) =>
-        string.IsNullOrWhiteSpace(mutation.FilePath) ? NoFilePath : mutation.FilePath;
 
     private void RefreshPlan(StagingGraph? shown)
     {

@@ -84,7 +84,7 @@ namespace WonderBuild.Core.Orchestration.Schemas
     /// <summary>Reads the model's action leniently (current names, legacy Replace/Delete, common synonyms); unknown values fail.</summary>
     public sealed class FlexibleMutationActionConverter : JsonConverter<MutationAction>
     {
-        public const string ExpectedActionList = "InsertBefore, ReplaceBlock, DeleteBlock, ReplaceSymbol, DeleteSymbol, CreateFile, ReplaceFile, DeleteFile";
+        public const string ExpectedActionList = "InsertBefore, ReplaceBlock, DeleteBlock, ReplaceSymbol, DeleteSymbol, CreateFile, ReplaceFile, DeleteFile, Manual";
 
         public override MutationAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {

@@ -33,6 +33,9 @@ public interface IMutationVertexProjection
     /// <summary>Applied by the user's word (Mark Done), not by the tool.</summary>
     bool IsMarkedDone { get; }
 
+    /// <summary>The step of a Manual change the user marked to continue from (1-based); null when none is.</summary>
+    int? ResumeStep { get; }
+
     /// <summary>The code the change replaces, as the editor found it when it located or applied it; null until then.</summary>
     string? ReplacedText { get; }
 }

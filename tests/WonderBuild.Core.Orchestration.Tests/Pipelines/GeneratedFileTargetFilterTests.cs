@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using WonderBuild.Core.Ipc;
 using WonderBuild.Core.Models;
+using WonderBuild.Core.Orchestration.Pipelines;
 using WonderBuild.Core.Orchestration.Pipelines.Phases;
 using WonderBuild.Core.Orchestration.Pipelines.Stages;
 using WonderBuild.Core.Orchestration.Schemas;
@@ -51,6 +52,22 @@ public sealed class GeneratedFileTargetFilterTests
         Assert.Equal(new[] { "c2" }, result.TargetChanges!.Select(t => t.Id));
         Assert.Empty(result.TargetChanges!.Single().DependsOn ?? Array.Empty<string>());
         Assert.Equal(new[] { "c4" }, result.Alternatives![0].TargetChanges.Select(t => t.Id));
+    }
+
+    [Fact]
+    public void AManualChangeWithoutAFile_IsKept()
+    {
+        var outline = new TaskOutlineSchema(targetChanges: new[]
+        {
+            new TargetChangeItem("h1", null!, "d", "Docker", MutationAction.Manual, ""),
+            Change("c1", "src/A.cs", "h1")
+        });
+
+        var result = GeneratedFileTargetFilter.DropTargetsWithoutPath(outline, out var dropped);
+
+        Assert.Empty(dropped);
+        Assert.Equal(new[] { "h1" }, result.TargetChanges!.Single(t => t.Id == "c1").DependsOn);
+        Assert.Equal(string.Empty, TaskOutlineNormalizer.NormalizePlan(result).DirectTargets.Single(t => t.Id == "h1").FilePath);
     }
 
     [Fact]

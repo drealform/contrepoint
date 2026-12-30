@@ -179,6 +179,13 @@ public sealed partial class StagingAreaCoordinatorViewModel
         public void ShowHydrationFiles(IReadOnlyList<string> files) => _owner.RequestHydrationFiles(files);
         public void ShowRawOutput(ScopedMutationId targetId) => _owner.ShowRawOutput(_session, targetId);
         public void ToggleBookmark(MutationVertex change) => _owner.ToggleBookmark(change);
+
+        public void ToggleResumeStep(MutationVertex change, int step) => _owner._dispatcher.Invoke(() =>
+        {
+            if (change.ToggleResumeStep(step)) _session.NotifyChanged(); // saves the task
+        });
+
+        public void InspectMutation(MutationVertex change) => _owner.InspectMutation(change);
         public void ShowAppliedInEditor(MutationVertex change) => _ = _owner.ShowAppliedInEditorAsync(change);
 
         public IMutationQueueStore QueueStore => _session.Queue;
@@ -218,6 +225,19 @@ public sealed partial class StagingAreaCoordinatorViewModel
             get => _session.ConflictHints;
             set => _session.ConflictHints = value;
         }
+
+        public IReadOnlyList<AppliedEdit> AppliedEdits => _session.Baselines.AppliedEdits;
+
+        public void FollowAppliedEdits(IReadOnlyList<AppliedEdit> edits)
+        {
+            // Moved at once, since the plan lets the task apply right after; only announcing (and saving) it waits for the UI.
+            if (_session.Baselines.Follow(edits)) _ = _owner._dispatcher.InvokeAsync(_session.NotifyChanged);
+        }
+
+        public void SetEarlierTaskNotes(IReadOnlyDictionary<ScopedMutationId, string> notes) => _ = _owner._dispatcher.InvokeAsync(() =>
+        {
+            foreach (var change in _session.AllMutationVertices()) change.EarlierTaskNote = notes.GetValueOrDefault(change.ScopedId);
+        });
 
         public void RejectOpen() =>
             _owner._dispatcher.Invoke(() => _owner._selected.ServicesFor(_session).Actions.RejectOpen(() => _owner.NotifyGraphChanged(_session)));

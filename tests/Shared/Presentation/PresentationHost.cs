@@ -33,6 +33,7 @@ internal static class PresentationHost
         services.AddSingleton(WonderBuild.Tests.Shared.TestPrompts.Catalog);
         // Each container its own settings, so tests that save settings do not reach each other (they run in parallel).
         services.AddSingleton(WonderBuild.Tests.Shared.TestSettings.NewManager());
+        services.AddSingleton<WonderBuild.Core.Audio.Phonon.IPhononVoice, FakePhononVoice>(); // never a real download
         configure?.Invoke(services);
         services.AddBrainPresentationStaging();
         services.AddBrainPresentationArchitecture();

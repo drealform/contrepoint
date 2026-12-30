@@ -158,7 +158,7 @@ public partial class MarkdownTextNode : VBoxContainer
 
     private string TextToCopy() => _wholeText?.Invoke() ?? _text;
 
-    private static void AddRun(RichTextLabel label, MarkdownRun run)
+    internal static void AddRun(RichTextLabel label, MarkdownRun run)
     {
         int pushed = 0;
         if (run.Style.HasFlag(MarkdownStyle.Code))

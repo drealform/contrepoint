@@ -38,6 +38,7 @@ RULES:
    - ReplaceBlock | DeleteBlock: 'anchor' = one complete statement, block or doc comment, verbatim from its first to last line (not a signature line, not the first line of a multi-line statement).
    - ReplaceSymbol | DeleteSymbol: the whole definition of 'symbol'; 'anchor' = its declaration line or opening tag.
    - CreateFile | ReplaceFile (only when most of a file changes) | DeleteFile: 'anchor' = '', 'symbol' = file name.
+   - Manual: work the user does by hand: where the workspace rules or the request ask for it, or for a needed step no file edit can do (e.g. install a tool, create an account). Never for building, testing or reviewing the changes. 'symbol' = the file or tool it is done in, 'path' = the file it concerns or '', 'anchor' = '', 'desc' = one short sentence on what the work is for; its steps are written later, so leave them out. If the work uses something a code change adds, put that change in its 'needs', never the reverse: a step cannot pick or assign a name before the change that adds it. One outcome in about 5 steps, at most 8; split longer work.
    Code that is only removed uses a Delete action, never a Replace with no text. InsertBefore adds new members only; changed logic inside a method replaces that block or the whole method.
 4. ORDER: Emit one direct change set in 'changes'; add 'options' only when the user asks for alternatives. Order changes via 'needs' (a created file before the changes that use it). Fill 'provides' and 'consumes' for every change; [] if none.
 5. CONTEXT: Reference only members you can see in the provided files, the symbol outline or earlier changes. When a change needs code you cannot see, list its file in 'missing_files' instead of guessing, by its exact path from the symbol outline or the PROJECT FILE INVENTORY, whose lines read 'folder: file, file' (path = folder/file); otherwise []. While 'missing_files' is not empty, plan no change that needs a listed file.
@@ -105,6 +106,9 @@ ACTION: emit the full contents of '{path}' (all imports, types and members; neve
 
 [----- task.action.deletefile -----]
 ACTION: emit "" as `code`.
+
+[----- task.action.manual -----]
+ACTION: `code` holds instructions, not code: about 5 (at most 8) numbered steps, one short line each, with exact names and commands in backticks. Write steps for the tool's own screen, not its files. If they use newly added code, build first. The last is one quick check, without publishing or changing anything: where to look and what shows it worked.
 
 [----- task.correction.intro -----]
 Fix the compile errors introduced by the previous change. Change only what these errors require and keep the previous change's intent; do not undo it.

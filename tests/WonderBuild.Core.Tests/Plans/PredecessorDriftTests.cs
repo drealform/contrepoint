@@ -62,6 +62,15 @@ public sealed class PredecessorDriftTests
     }
 
     [Fact]
+    public void A_Manual_change_done_by_the_user_is_no_drift()
+    {
+        static MutationOverlay Manual(MutationState state, bool done) => new(ScopedMutationId.DirectScope, "m1", state, MutationAction.Manual, "", "1. Add it.", false, null) { IsMarkedDone = done };
+        var received = PredecessorDeltaPrompt.ComposeWithFingerprint(Plan, new[] { new PredecessorChangeSet(Needed, Snapshot(Manual(MutationState.Pending, done: false))) }).Received!;
+
+        Assert.Empty(PredecessorDrift.Compare(received, Needed.Id, 1, Snapshot(Manual(MutationState.Applied, done: true))));
+    }
+
+    [Fact]
     public void A_file_that_received_predecessor_changes_has_a_conflict_hint_naming_them()
     {
         var user = User with { ReceivedPredecessors = Received() };
@@ -70,5 +79,47 @@ public sealed class PredecessorDriftTests
 
         Assert.Equal("This file also has task 1's change Foo: check it was applied as generated.", Assert.Single(hints).Value);
         Assert.True(hints.ContainsKey("SRC/A.cs"));
+    }
+
+    [Theory]
+    [InlineData(MutationAction.ReplaceSymbol, "src/A.cs", "Foo", "Also changed by task 1: check that its lines are still there")]
+    [InlineData(MutationAction.ReplaceSymbol, "SRC\\A.cs", "Store.Foo(int)", "Also changed by task 1: check that its lines are still there")]
+    [InlineData(MutationAction.DeleteSymbol, "src/A.cs", "Foo", "Also changed by task 1: check that its code may go")]
+    [InlineData(MutationAction.ReplaceFile, "src/A.cs", "A.cs", "Also changed by task 1: check that its lines are still there")]
+    [InlineData(MutationAction.ReplaceSymbol, "src/A.cs", "Bar", null)]    // another member
+    [InlineData(MutationAction.ReplaceSymbol, "src/B.cs", "Foo", null)]    // another file
+    [InlineData(MutationAction.InsertBefore, "src/A.cs", "Foo", null)]     // replaces nothing
+    [InlineData(MutationAction.ReplaceBlock, "src/A.cs", "Foo", null)]     // its anchor holds the lines it replaces
+    public void A_change_replacing_what_an_earlier_task_changed_has_a_note(MutationAction action, string file, string symbol, string? note)
+    {
+        var user = User with
+        {
+            ReceivedPredecessors = new PredecessorFingerprint("h", new[]
+            {
+                new ReceivedPredecessorChange(Needed.Id, ScopedMutationId.DirectScope, "m1", "Pending", "c", "src/A.cs", "Foo", nameof(MutationAction.ReplaceSymbol))
+            })
+        };
+        var change = new MutationItemState { Id = ScopedMutationId.Direct("n1"), FilePath = file, Action = action, TargetSymbol = symbol, Anchor = "" };
+
+        var notes = PredecessorDrift.SharedMemberNotes(Plan with { Tasks = new[] { Needed, user } }, user, new[] { change });
+
+        Assert.Equal(note, notes.GetValueOrDefault(change.Id));
+    }
+
+    [Theory]
+    [InlineData(nameof(MutationAction.InsertBefore))] // code put before Foo, not in it
+    [InlineData(null)]                                // a record saved before the action was kept
+    public void An_earlier_change_that_replaced_no_code_of_the_member_gives_no_note(string? earlierAction)
+    {
+        var user = User with
+        {
+            ReceivedPredecessors = new PredecessorFingerprint("h", new[]
+            {
+                new ReceivedPredecessorChange(Needed.Id, ScopedMutationId.DirectScope, "m1", "Pending", "c", "src/A.cs", "Foo", earlierAction)
+            })
+        };
+        var change = new MutationItemState { Id = ScopedMutationId.Direct("n1"), FilePath = "src/A.cs", Action = MutationAction.ReplaceSymbol, TargetSymbol = "Foo", Anchor = "" };
+
+        Assert.Empty(PredecessorDrift.SharedMemberNotes(Plan with { Tasks = new[] { Needed, user } }, user, new[] { change }));
     }
 }

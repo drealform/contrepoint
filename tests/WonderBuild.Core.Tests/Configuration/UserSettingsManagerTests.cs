@@ -248,7 +248,7 @@ public sealed class UserSettingsManagerTests : IDisposable
         Assert.Equal(AttachmentPhases.Planning, defaults.DefaultAttachmentPhases);
         Assert.Equal(MutationSynthesisMode.Batch, defaults.MutationSynthesisMode);
         Assert.True(defaults.LimitDirectApply);
-        Assert.Equal(NarratorType.WindowsOffline, defaults.SelectedNarrator);
+        Assert.Equal(NarratorType.Disabled, defaults.SelectedNarrator);
     }
 
     [Fact]

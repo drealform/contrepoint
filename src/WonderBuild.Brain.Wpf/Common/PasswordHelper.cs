@@ -69,7 +69,8 @@ public static class PasswordBoxHelper
         if (sender is not PasswordBox box) return;
 
         SetUpdatingPassword(box, true);
-        SetBoundPassword(box, box.Password);
+        // Not SetValue: in a template the binding is not a local value, and a local one would replace it unsaved.
+        box.SetCurrentValue(BoundPasswordProperty, box.Password);
         SetUpdatingPassword(box, false);
     }
 }

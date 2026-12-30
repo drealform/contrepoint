@@ -384,7 +384,8 @@ public partial class StagingGraphView : UserControl
         Action? handle = e.PropertyName switch
         {
             nameof(MutationVertex.ShowsDetail) => () => OnDetailChanged(mutation),
-            nameof(MutationVertex.ReplacementCode) => () => FlashLoadedCode(mutation),
+            nameof(MutationVertex.ReplacementCode) => () => OnCodeLoaded(mutation),
+            nameof(MutationVertex.ResumeStep) => () => OnDetailChanged(mutation), // its chip can wrap the header
             _ => null,
         };
         if (handle == null)
@@ -400,6 +401,16 @@ public partial class StagingGraphView : UserControl
         {
             Dispatcher.BeginInvoke(handle);
         }
+    }
+
+    /// <summary>
+    /// Steps have no scrolling box of a limited height, as code has: when they arrive on an open card it outgrows its
+    /// place and would cover the card below, so the graph is laid out again.
+    /// </summary>
+    private void OnCodeLoaded(MutationVertex mutation)
+    {
+        FlashLoadedCode(mutation);
+        if (mutation.IsManual) OnDetailChanged(mutation);
     }
 
     private void OnDetailChanged(MutationVertex mutation)

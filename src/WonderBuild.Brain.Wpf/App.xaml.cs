@@ -294,7 +294,8 @@ public partial class App : Application
         services.AddSingleton<ICueSoundPlayer>(sp => sp.GetRequiredService<WpfCueSoundPlayer>());
         services.AddSingleton<ICueSoundPreviewer>(sp => sp.GetRequiredService<WpfCueSoundPlayer>());
         services.AddSingleton<ITaskbarAttention, WpfTaskbarAttention>();
-        services.AddSingleton<IDesktopNotificationService, WpfDesktopNotificationService>();
+        services.AddSingleton<IDesktopNotificationService>(sp => new WpfDesktopNotificationService(
+            onClicked: () => sp.GetRequiredService<IHostDockingService>().RequestFocus()));
         services.AddSingleton<IFileFolderPickerService, WpfFileFolderPickerService>();
         services.AddSingleton<IGraphThemeService, GraphThemeService>();
         services.AddSingleton<IClipboardAttachmentProvider, WpfClipboardAttachmentProvider>();
@@ -306,6 +307,9 @@ public partial class App : Application
             var dispatcher = sp.GetRequiredService<IUiDispatcher>();
             return new EdgeNeuralNarratorProvider(dispatcher);
         });
+        services.AddSingleton<IAudioPlayer, WonderBuild.Core.Audio.Windows.WindowsAudioPlayer>();
+        services.AddSingleton<INarratorVoiceProvider, WonderBuild.Presentation.Services.Audio.LlmAudioApiNarratorProvider>();
+        services.AddSingleton<INarratorVoiceProvider, WonderBuild.Presentation.Services.Audio.PhononNarratorProvider>();
 
         // 3. Register Presentation & Core Services
         services.AddLiteDbSessionRepository();

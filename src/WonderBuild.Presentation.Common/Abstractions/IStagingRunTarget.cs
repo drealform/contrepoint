@@ -42,6 +42,18 @@ public interface IStagingRunTarget
     /// </summary>
     IReadOnlyDictionary<string, string>? ConflictHints { get; set; }
 
+    /// <summary>The session's changes applied since it was loaded, as its files' change baselines saw them.</summary>
+    IReadOnlyList<AppliedEdit> AppliedEdits { get; }
+
+    /// <summary>
+    /// Changes this session's changes were written on top of were applied: its change baselines move with them, so the
+    /// editor does not take them for edits of the user's. Saved with the task.
+    /// </summary>
+    void FollowAppliedEdits(IReadOnlyList<AppliedEdit> edits);
+
+    /// <summary>What to check on a change that replaces code an earlier plan task changed too; a change without an entry has no note.</summary>
+    void SetEarlierTaskNotes(IReadOnlyDictionary<ScopedMutationId, string> notes);
+
     /// <summary>Rejects every change of the session not applied or left out yet (a whole task rejected at once).</summary>
     void RejectOpen();
 

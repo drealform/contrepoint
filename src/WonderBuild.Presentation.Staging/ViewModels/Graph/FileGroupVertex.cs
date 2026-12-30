@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.IO;
+using System.Linq;
 using System.Windows.Input;
 using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Models;
+using WonderBuild.Presentation.Common;
 
 namespace WonderBuild.Presentation.Staging.ViewModels.Graph;
 
@@ -43,11 +46,50 @@ public sealed partial class FileGroupVertex : StagingVertexBase, IArchDimmable
         }
     }
 
-    public override string DisplayTitle =>!string.IsNullOrEmpty(FilePath) 
-        ? Path.GetFileName(FilePath) 
-        : "Planetary Node";
+    public override string DisplayTitle => Lane.Name.Length > 0 ? Lane.Name : "Planetary Node";
 
-    public string FilePath { get; init; } = string.Empty;
+    /// <summary>What the card groups: the changes of one file, or the Manual ones.</summary>
+    public ChangeLane Lane { get; init; }
+
+    public string Glyph => Lane.IsManual ? MutationBadgeFormatter.ManualGlyph : "♁";
+
+    public bool HasFilePath => FilePath.Length > 0;
+
+    /// <summary>The Manual lane's second line, where a file has its path: where its work is done, e.g. "Main.tscn, nuget.org".</summary>
+    [GenProp]
+    [AlsoNotify(nameof(HasManualPlaces))]
+    private string _manualPlaces = string.Empty;
+
+    public bool HasManualPlaces => ManualPlaces.Length > 0;
+
+    /// <summary>Every place, one per line: <see cref="ManualPlaces"/> names the first few.</summary>
+    [GenProp]
+    private string _manualPlacesToolTip = string.Empty;
+
+    private const int MaxPlaces = 3;
+
+    /// <summary>"1 of 2 done" on the Manual lane; empty on a file, whose cards show it themselves.</summary>
+    [GenProp]
+    private string _manualProgress = string.Empty;
+
+    /// <summary>Brings the Manual lane's places and progress in line with its changes; rejected ones do not count.</summary>
+    public void RefreshManualSummary()
+    {
+        if (!Lane.IsManual) return;
+        var open = Mutations.Where(m => !m.IsRejected).ToList();
+        var places = open.Select(m => m.TargetSymbol).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ManualPlacesToolTip = string.Join("\n", places);
+        ManualPlaces = string.Join(", ", places.Take(MaxPlaces)) + (places.Count > MaxPlaces ? $" + {places.Count - MaxPlaces} more" : string.Empty);
+        ManualProgress = open.Count == 0 ? string.Empty : $"{open.Count(m => m.IsApplied)} of {open.Count} done";
+    }
+
+    /// <summary>The file of the card's lane; empty for the Manual lane.</summary>
+    public string FilePath
+    {
+        get => Lane.FilePath;
+        init => Lane = ChangeLane.OfFile(value);
+    }
+
     public string BlockDescription { get; init; } = string.Empty;
 
     public string ThreadColorHex { get; init; } = FileThreadPalette.ColorFor(0);

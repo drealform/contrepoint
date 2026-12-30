@@ -70,12 +70,14 @@ public sealed record MutationCardToolTip(
     private static string NeedText(MutationNeed need)
     {
         string order = need.Change.HasQueuePosition ? $"{need.Change.QueuePosition} " : string.Empty;
-        string file = System.IO.Path.GetFileName(need.Change.FilePath);
-        return string.IsNullOrWhiteSpace(need.Symbols) ? $"{order}{file}" : $"{order}{file}: {need.Symbols}";
+        string lane = need.Change.Lane.Name;
+        return string.IsNullOrWhiteSpace(need.Symbols) ? $"{order}{lane}" : $"{order}{lane}: {need.Symbols}";
     }
 
     private static string CodeHeading(MutationVertex mut)
     {
+        if (mut.Steps is { } steps) return $"Steps · {steps.Lines.Count}";
+
         int lines = CountLines(mut.ReplacementCode!);
         string noun = mut.IsCreateFile || mut.IsReplaceFile ? "File content" : "New code";
         return $"{noun} · {lines} line{(lines == 1 ? "" : "s")}";

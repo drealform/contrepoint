@@ -21,16 +21,15 @@ public static class StagingGraphMutationManipulator
             ?? parentAlt?.SubTreeVertices.OfType<FileGroupVertex>().FirstOrDefault(f => f.Mutations.Contains(vertex));
         if (parentHub == null && parentAlt != null)
         {
-            parentHub = parentAlt.SubTreeVertices.OfType<FileGroupVertex>()
-                .FirstOrDefault(f => string.Equals(f.FilePath, vertex.FilePath, StringComparison.OrdinalIgnoreCase));
+            parentHub = parentAlt.SubTreeVertices.OfType<FileGroupVertex>().FirstOrDefault(f => f.Lane == vertex.Lane);
         }
         if (parentHub == null)
         {
             parentHub = graph.Vertices
                 .OfType<FileGroupVertex>()
-                .FirstOrDefault(f => string.Equals(f.FilePath, vertex.FilePath, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(f => f.Lane == vertex.Lane)
                 ?? altHub?.AllAlternatives.SelectMany(a => a.SubTreeVertices.OfType<FileGroupVertex>())
-                    .FirstOrDefault(f => string.Equals(f.FilePath, vertex.FilePath, StringComparison.OrdinalIgnoreCase));
+                    .FirstOrDefault(f => f.Lane == vertex.Lane);
         }
 
         if (vertex.IsRejected)

@@ -4,18 +4,27 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using WonderBuild.Core.Models;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Staging.ViewModels.Graph;
 
 namespace WonderBuild.Presentation.Staging.ViewModels.Manuscript;
 
 /// <summary>
-/// A zero-duplication linear container grouping existing MutationVertex instances under an authoritative file path.
+/// A zero-duplication linear container grouping existing MutationVertex instances under their lane: a file, or Manual.
 /// </summary>
 public sealed class ManuscriptFileGroup : ViewModelBase, IDisposable
 {
-    public string FilePath { get; }
-    public string FileName => Path.GetFileName(FilePath);
+    /// <summary>The file of changes that carry no path (Phase 1 drops them; this keeps staging alive if one slips by).</summary>
+    internal const string NoFilePath = "(no file path)";
+
+    public ChangeLane Lane { get; }
+
+    /// <summary>The lane's file; empty for the Manual lane.</summary>
+    public string FilePath => Lane.IsManual || Lane.FilePath.Length > 0 ? Lane.FilePath : NoFilePath;
+
+    public string FileName => Lane.IsManual ? Lane.Name : Path.GetFileName(FilePath);
+    public bool HasDirectory => DirectoryPath.Length > 0;
     public string DirectoryPath => Path.GetDirectoryName(FilePath) ?? string.Empty;
 
     /// <summary>
@@ -27,14 +36,17 @@ public sealed class ManuscriptFileGroup : ViewModelBase, IDisposable
     public int AppliedCount => Mutations.Count(m => m.IsApplied);
     public bool IsComplete => TotalCount > 0 && AppliedCount == TotalCount;
 
-    public string ProgressSummaryText => $"{AppliedCount}/{TotalCount} Applied";
+    public string ProgressSummaryText => $"{AppliedCount}/{TotalCount} {(Lane.IsManual ? "Done" : "Applied")}";
 
-    public ManuscriptFileGroup(string filePath, IEnumerable<MutationVertex> mutations)
+    /// <summary>The groups of <paramref name="mutations"/>, one per lane, in the order the lanes first appear.</summary>
+    public static IEnumerable<ManuscriptFileGroup> ByLane(IEnumerable<MutationVertex> mutations) =>
+        mutations.GroupBy(m => m.Lane).Select(g => new ManuscriptFileGroup(g.Key, g));
+
+    public ManuscriptFileGroup(ChangeLane lane, IEnumerable<MutationVertex> mutations)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentNullException.ThrowIfNull(mutations);
 
-        FilePath = filePath;
+        Lane = lane;
         foreach (var m in mutations)
         {
             Mutations.Add(m);

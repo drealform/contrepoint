@@ -5,6 +5,7 @@ using System.IO;
 using Serilog;
 using WonderBuild.Core;
 using WonderBuild.Core.Attributes;
+using WonderBuild.Core.Audio.Phonon;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
@@ -141,6 +142,7 @@ public sealed partial class AboutSettingsSectionViewModel : ViewModelBase, ISett
         new("Riok.Mapperly", "4.3.1", "Apache-2.0", "Compile-time source generator for zero-allocation object-to-object mapping.", "https://mapperly.riok.app/"),
         new("Whisper.net", "1.9.6", "MIT", "On-device prompt dictation for WPF and Godot, running whisper.cpp (MIT, the ggml authors) as its native speech-recognition library.", "https://github.com/sandrohanea/whisper.net"),
         new("Whisper Base model (OpenAI)", "base (ggml)", "MIT", "Speech-recognition model for dictation, downloaded on first use in whisper.cpp's ggml format.", "https://github.com/openai/whisper"),
+        new("Phonon", PhononFiles.Version, "Apache-2.0", "Local English voice for reading aloud: the ptts program and the Phonon 31M model, downloaded only when you install it.", "https://github.com/gradium-ai/xn-ptts"),
         new("NAudio", "2.4.0", "MIT", "Audio library for .NET: microphone capture (WASAPI) for prompt dictation, and the cross-platform app's sounds on Windows.", "https://github.com/naudio/NAudio")
     ];
 }

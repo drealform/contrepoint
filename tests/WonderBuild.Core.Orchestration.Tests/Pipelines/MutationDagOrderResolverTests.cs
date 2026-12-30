@@ -41,6 +41,23 @@ public sealed class MutationDagOrderResolverTests
     }
 
     [Fact]
+    public void ResolveExecutionOrder_FinishesTheManualLane_WhateverFilesItsChangesConcern()
+    {
+        TargetChangeItem Item(string id, string file, MutationAction action, int order) =>
+            new(id, file, "d", id, action, "a", ChallengeLevel.Moderate, order);
+
+        var ordered = MutationDagOrderResolver.ResolveExecutionOrder(new[]
+        {
+            Item("h1", "", MutationAction.Manual, 1),
+            Item("a1", "A.cs", MutationAction.ReplaceBlock, 2),
+            Item("h2", "A.cs", MutationAction.Manual, 3), // concerns A.cs, yet it is no edit of it
+            Item("a2", "A.cs", MutationAction.ReplaceBlock, 4)
+        });
+
+        Assert.Equal(new[] { "h1", "h2", "a1", "a2" }, ordered.Select(t => t.Id));
+    }
+
+    [Fact]
     public void ResolveExecutionOrder_LinearDependencies_OrdersTopologically()
     {
         // t3 depends on t2; t2 depends on t1

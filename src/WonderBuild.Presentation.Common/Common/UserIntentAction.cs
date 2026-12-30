@@ -45,6 +45,9 @@ public enum UserIntentAction
     /// <summary>Inspection Focus's Before/After: the anchor beside the new code, as a diff (B).</summary>
     ToggleBeforeFocus,
 
+    /// <summary>Inspection Focus on a Manual change: marks the step to continue from (1-9).</summary>
+    ToggleResumeStepFocus,
+
     /// <summary>Inspection Focus's Copy code: the change's new code to the clipboard, armed or not (C).</summary>
     CopyCodeFocus
 }

@@ -159,7 +159,7 @@ public static class PlanFormattingHelper
             sb.AppendLine("--- TACTILE CURATION MUTATIONS ---");
             foreach (var file in plan.FilesToCurate)
             {
-                sb.AppendLine($"File: {file.FilePath}");
+                sb.AppendLine(file.FilePath.Length > 0 ? $"File: {file.FilePath}" : $"{ChangeLane.ManualName} (no file)");
 
                 foreach (var mutation in file.Mutations)
                 {

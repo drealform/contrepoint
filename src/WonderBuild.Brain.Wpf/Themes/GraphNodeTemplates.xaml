@@ -5,6 +5,7 @@
         <ResourceDictionary Source="/Themes/Graph/GraphCoreStyles.xaml"/>
         <ResourceDictionary Source="/Themes/Graph/StrategyHubTemplates.xaml"/>
         <ResourceDictionary Source="/Themes/Graph/AlternativeNodeTemplates.xaml"/>
+        <ResourceDictionary Source="/Themes/Graph/ManualStepsTemplate.xaml"/>
         <ResourceDictionary Source="/Themes/Graph/MutationNodeTemplates.xaml"/>
         <ResourceDictionary Source="/Themes/Graph/PlanNodeTemplates.xaml"/>
         <ResourceDictionary Source="/Themes/Graph/ArchNodeTemplates.xaml"/>

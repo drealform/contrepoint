@@ -55,6 +55,7 @@ public static class SettingPropertyInspector
             if (item != null)
             {
                 AttachNote(target, item, attr);
+                AttachVisibility(target, item, attr);
                 list.Add(item);
             }
         }
@@ -75,6 +76,7 @@ public static class SettingPropertyInspector
                     for (int j = 0; j < collection.Count; j++)
                     {
                         collection[j].RefreshFromSource();
+                        collection[j].RefreshVisibility();
                     }
                     return;
                 }
@@ -87,6 +89,10 @@ public static class SettingPropertyInspector
                     if (string.Equals(collection[j].NoteSourceName, e.PropertyName, StringComparison.Ordinal))
                     {
                         collection[j].RefreshNote();
+                    }
+                    if (string.Equals(collection[j].VisibleSourceName, e.PropertyName, StringComparison.Ordinal))
+                    {
+                        collection[j].RefreshVisibility();
                     }
                 }
             };
@@ -102,6 +108,15 @@ public static class SettingPropertyInspector
         if (source?.PropertyType != typeof(string))
             throw new InvalidOperationException($"NoteSource '{attr.NoteSource}' of {item.PropertyName} is not a public string property.");
         item.AttachNote(attr.NoteSource, () => (string?)source.GetValue(target));
+    }
+
+    private static void AttachVisibility(object target, SettingPropertyItemViewModel item, SettingPropertyAttribute? attr)
+    {
+        if (string.IsNullOrEmpty(attr?.VisibleSource)) return;
+        var source = target.GetType().GetProperty(attr.VisibleSource, BindingFlags.Public | BindingFlags.Instance);
+        if (source?.PropertyType != typeof(bool))
+            throw new InvalidOperationException($"VisibleSource '{attr.VisibleSource}' of {item.PropertyName} is not a public bool property.");
+        item.AttachVisibility(attr.VisibleSource, () => (bool)source.GetValue(target)!);
     }
 
     private static SettingPropertyAttribute? FindFieldAttribute(Type type, string propName)
@@ -177,7 +192,8 @@ public static class SettingPropertyInspector
                 order,
                 () => (string)(prop.GetValue(target) ?? string.Empty),
                 val => prop.SetValue(target, val),
-                options);
+                options,
+                attr?.IsSecret ?? false);
         }
 
         if (IsNumericType(type))

@@ -72,6 +72,9 @@ public interface IInspectionFocusModal : INotifyPropertyChanged
     ICommand SkipMutationCommand { get; }
     ICommand DisarmCommand { get; }
     ICommand MarkDoneCommand { get; }
+
+    /// <summary>Marks the step of the shown Manual change given as parameter (an int from 1), or removes the mark (1-9).</summary>
+    ICommand ToggleResumeStepCommand { get; }
     ICommand DiscardCommand { get; }
     ICommand LocateAgainCommand { get; }
     ICommand PeekInEditorCommand { get; }

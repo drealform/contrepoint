@@ -44,23 +44,10 @@ public sealed partial class AgentProfileItemViewModel : ViewModelBase, IAgentPro
     {
         get
         {
-            if (!string.IsNullOrWhiteSpace(ApiKey))
-            {
-                if (OperatingSystem.IsWindows()) return "Kept encrypted for your Windows user, never in settings.json.";
-                return OperatingSystem.IsMacOS()
-                    ? "Kept in your macOS Keychain, never in settings.json."
-                    : "Kept in your keyring (GNOME Keyring or KWallet), never in settings.json.";
-            }
-
-            if (ApiKeyReadError != null)
-                return $"The stored key cannot be read: {ApiKeyReadError} Or enter it again here.";
-
             string name = ProfileApiKeyNames.Stored(ProfileName);
             string? variable = UserSettingsManager.FindSecretEnvironmentVariable(name)
                                ?? UserSettingsManager.FindSecretEnvironmentVariable(ProfileApiKeyNames.Legacy(ProfileName));
-            return variable != null
-                ? $"Using the {variable} environment variable. A key entered here takes precedence."
-                : $"Or set the {name} environment variable and restart your editor.";
+            return ApiKeyNotes.For(ApiKey, ApiKeyReadError, name, variable);
         }
     }
 

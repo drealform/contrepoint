@@ -3,6 +3,29 @@
 What changed in each version of Contrepoint, newest first. The same text is the What's new of the version's
 [GitHub release](https://github.com/drealform/contrepoint/releases).
 
+## 1.1.3
+
+- **Manual changes: steps for the work you do yourself.** Write in `CONTREPOINT.md` that you change Godot scenes by hand, for
+  example, and a task gives you short numbered steps for them, in order with its code changes. A step no file edit can do,
+  such as installing a tool or creating a key, comes the same way. They have a dashed lane of their own that says where the
+  work is and how much is done. Click a step to mark where you stopped; `M` marks the change done. An older version may not
+  open a task that has one.
+- **Read aloud has a voice of its own: Phonon.** A free English voice that works offline, on your computer, in both apps. Pick
+  it in *Settings → Audio & Notifications* and press *Install Phonon* (about 76 MB, once). It is not tried on a Mac yet. Before
+  you go back to an older version, pick another voice: with Phonon chosen, it cannot read your settings.
+- **Read aloud with a speech API of your choice,** online or on your own computer: *Llm Audio Api* takes any OpenAI-compatible
+  one. On a new install nothing is read until you pick a voice; the one you had stays. When *Read* cannot read, it says why.
+- **`↻` in the Errors pill restarts the C# language server.** VS Code and Neovim sometimes miss a file that was just created and
+  show errors that are not there. The false ones go; real ones come back. Neovim needs 0.12 and contrepoint.nvim 0.1.6.
+- **Two plan tasks can change the same method.** The second one was refused as a conflict with "your" edit, which was the first
+  task's own change. It applies now, with a note to check that the first task's lines are still there. A method you edited
+  yourself is still never overwritten.
+- ***Inspect* in a card's *…* menu opens Inspection Focus.** It did nothing on the cards of a live task.
+- **A click on the *Task ready* notification brings Contrepoint forward** (Windows, both apps). It did nothing before.
+- **Also fixed:**
+  - On the Architecture map, a link between two cards that are nearly in line is straight instead of a wide S.
+  - A new file's card no longer warns that the file's own name is missing from its code.
+
 ## 1.1.2
 
 - **The cross-platform app no longer freezes in the Linear Codex.** With many changes in one file and the Codex zoomed in, the

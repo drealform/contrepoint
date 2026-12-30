@@ -88,8 +88,8 @@
             <!-- Arm next and dismiss buttons -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button AutomationProperties.AutomationId="ArmingHud.ArmNext" Command="{Binding ArmNextCommand}"
-                        Content="☞ Arm next"
-                        ToolTip="Arm &amp; Locate the next change in the editor (Ctrl+Shift+Space)"
+                        Content="{Binding NextActionText}"
+                        ToolTip="{Binding NextActionToolTip}"
                         Style="{DynamicResource PrimaryDarkButtonStyle}"
                         Height="26"
                         Padding="12,0"

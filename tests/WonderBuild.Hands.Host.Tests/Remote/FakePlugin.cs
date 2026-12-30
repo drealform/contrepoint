@@ -325,6 +325,8 @@ internal sealed class FakePlugin : IAsyncDisposable
                     throw new ObjectDisposedException("the plugin switched folders");
                 }
                 return OpenFolderAnswer;
+            case EditorProtocol.RestartLanguageServer:
+                return true;
             case EditorProtocol.CloseDocument:
                 CloseDocumentParams.Enqueue((JsonObject)p.DeepClone());
                 return CloseDocumentAnswer.DeepClone();

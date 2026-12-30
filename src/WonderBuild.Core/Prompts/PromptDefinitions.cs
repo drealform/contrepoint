@@ -53,6 +53,7 @@ public static class PromptDefinitions
         Define(PromptIds.TaskActionCreateFile, TaskFile, "path"),
         Define(PromptIds.TaskActionReplaceFile, TaskFile, "path"),
         Define(PromptIds.TaskActionDeleteFile, TaskFile),
+        Define(PromptIds.TaskActionManual, TaskFile),
         Define(PromptIds.TaskCorrectionIntro, TaskFile),
         Define(PromptIds.TaskCorrectionPrevious, TaskFile),
         Define(PromptIds.TaskCorrectionErrors, TaskFile),

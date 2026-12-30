@@ -43,6 +43,7 @@ public sealed class SynthesisResults
             }
 
             vertex.ReplacementCode = string.IsNullOrWhiteSpace(code) ? string.Empty : code;
+            vertex.ResumeStep = null; // the mark was on a step of the old text
             vertex.IsSynthesizing = false;
             vertex.ErrorMessage = null;
             vertex.ValidationWarning = result.Warning;

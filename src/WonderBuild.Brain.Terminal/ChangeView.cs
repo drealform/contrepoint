@@ -2,6 +2,7 @@ using System.Windows.Input;
 using WonderBuild.Presentation.Abstractions;
 using WonderBuild.Presentation.Common;
 using WonderBuild.Presentation.Staging.ViewModels.Components;
+using WonderBuild.Presentation.Staging.ViewModels.Graph;
 
 namespace WonderBuild.Brain.Terminal;
 
@@ -14,7 +15,7 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
     /// <summary>A key held down must not apply the change that comes up after the one it was pressed for.</summary>
     private static readonly TimeSpan HeldKey = TimeSpan.FromMilliseconds(700);
 
-    private (object Change, string? Code, SideBySideDiff? Diff, string? Error, string? Warning, int Width) _bodyOf;
+    private (object Change, string? Code, object? Steps, SideBySideDiff? Diff, string? Error, string? Warning, string? Need, int Width) _bodyOf;
     private List<string> _body = new();
     private int _top;
     private int _page = 1;
@@ -82,6 +83,10 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
         if (focus.CanNavigatePrevious || focus.CanNavigateNext) hints.Add(Hint("h/l", "prev/next"));
         Add(focus.DisarmCommand, "d", "disarm");
         Add(focus.MarkDoneCommand, "m", "done");
+        if (change.Steps is { Lines.Count: > 0 } steps && focus.ToggleResumeStepCommand.CanExecute(1))
+        {
+            hints.Add(Hint($"1-{Math.Min(9, steps.Lines.Count)}", "continue from"));
+        }
         Add(focus.DiscardCommand, "x", change.IsRejected ? "restore" : "reject");
         Add(focus.RetryCommand, "r", "retry");
         Add(focus.PeekInEditorCommand, "o", "open");
@@ -94,15 +99,24 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
     public string? OnKey(TermKey key)
     {
         if (Shown is not { } change) return null;
+        if (change.IsManual && key.Char is >= '1' and <= '9')
+        {
+            int step = key.Char - '0';
+            if (!focus.ToggleResumeStepCommand.CanExecute(step)) return "This change has no such step to continue from.";
+            focus.ToggleResumeStepCommand.Execute(step);
+            return null;
+        }
         switch (key.Key)
         {
             case ConsoleKey.Spacebar:
+                if (change.IsManual) return MutationHints.DoneByHand;
                 return Run(change.IsArmed ? focus.LocateAgainCommand
                     : focus.LocateAndCopyCommand.CanExecute(null) ? focus.LocateAndCopyCommand : focus.ReArmCommand, "Nothing to arm here.");
             case ConsoleKey.Enter:
                 bool isHeld = DateTime.UtcNow - _lastApplyKey < HeldKey;
                 _lastApplyKey = DateTime.UtcNow;
                 if (isHeld || key.IsPasted) return null;
+                if (change.IsManual) return MutationHints.DoneByHand;
                 return Apply(change);
             case ConsoleKey.M: return Run(focus.MarkDoneCommand, "This change cannot be marked done now.");
             case ConsoleKey.X or ConsoleKey.Delete: return Run(focus.DiscardCommand, "This change cannot be rejected now.");
@@ -154,7 +168,8 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
     private void BuildBody(InspectionFocusViewModel change, int width)
     {
         var diff = change.OffersBeforeAfter ? change.BeforeAfterDiff : null;
-        var bodyOf = ((object)change, change.Vertex.ReplacementCode, diff, change.Vertex.ErrorMessage, change.Vertex.ValidationWarning, width);
+        var bodyOf = ((object)change, change.Vertex.ReplacementCode, (object?)change.Steps?.Lines, diff, change.Vertex.ErrorMessage, change.Vertex.ValidationWarning,
+            change.ApplyHint, width);
         if (bodyOf == _bodyOf) return;
         if (!ReferenceEquals(_bodyOf.Change, change)) _top = 0;
         _bodyOf = bodyOf;
@@ -170,6 +185,7 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
         AddText(change.Description, string.Empty);
         AddText(change.Vertex.ErrorMessage, Term.Red);
         AddText(change.Vertex.ValidationWarning, Term.Yellow);
+        AddText(change.ApplyHint, Term.Yellow);
         if (change.IsDeleteFile)
         {
             AddText("The file is deleted.", Term.Red);
@@ -182,12 +198,26 @@ public sealed class ChangeView(IInspectionFocusModal focus, ICodeHighlightingSer
         else if (string.IsNullOrEmpty(change.Vertex.ReplacementCode))
         {
             if (change.IsDeleteAction) AddText("The code is deleted.", Term.Red);
-            else if (string.IsNullOrEmpty(change.Vertex.ErrorMessage)) AddText("The code is still being written…", Term.Dim);
+            else if (string.IsNullOrEmpty(change.Vertex.ErrorMessage)) AddText($"The {(change.IsManual ? "steps are" : "code is")} still being written…", Term.Dim);
         }
+        else if (change.Steps is { } steps) AddSteps(body, steps, width);
         else
         {
             int number = 1;
             foreach (string line in CodeColors.Lines(change.Vertex.ReplacementCode, language, highlighter)) AddCode(body, $"{number++,4} ", string.Empty, line, width);
+        }
+    }
+
+    /// <summary>A Manual change's steps: the marked one with a pointer, the ones before it ticked and dimmed, names as code.</summary>
+    public static void AddSteps(List<string> body, ManualStepsViewModel steps, int width)
+    {
+        const int gutter = 6;
+        foreach (var line in steps.Lines)
+        {
+            string head = $"{(line.IsResumeStep ? "▶" : line.IsPassed ? "✓" : " ")} {line.Number,2}. ";
+            string color = line.IsResumeStep ? Term.Bold : line.IsPassed ? Term.Dim : string.Empty;
+            var runs = line.Runs.Select(run => run with { Text = Term.Clean(run.Text).Replace('\n', ' ') }).ToList();
+            body.AddRange(MarkdownRows.Prose(runs, color, Term.Paint(line.IsResumeStep ? Term.Yellow : Term.Dim, head), new string(' ', gutter), width - 1));
         }
     }
 

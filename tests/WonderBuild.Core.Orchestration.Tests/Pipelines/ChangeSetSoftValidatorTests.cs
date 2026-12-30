@@ -332,6 +332,22 @@ public sealed class ChangeSetSoftValidatorTests
         Assert.Equal(expected, ChangeSetSoftValidator.EvaluateProvidesWarning(MakeTarget(provides: provides), snippets));
     }
 
+    [Theory]
+    [InlineData(MutationAction.CreateFile, ".github/workflows/publish.yml", null)]
+    [InlineData(MutationAction.CreateFile, ".github\\workflows\\publish.yml", null)]
+    [InlineData(MutationAction.CreateFile, "publish.yml", null)]
+    [InlineData(MutationAction.CreateFile, ".github/workflows/release.yml", ".github/workflows/release.yml")] // another file than the one created
+    [InlineData(MutationAction.CreateFile, "PublishJob", "PublishJob")]
+    [InlineData(MutationAction.ReplaceBlock, "publish.yml", "publish.yml")]
+    public void A_new_file_provides_itself_and_nothing_else_unseen(MutationAction action, string provided, string? missing)
+    {
+        var target = MakeTarget(path: ".github/workflows/publish.yml", action: action, provides: new[] { provided });
+
+        string? warning = ChangeSetSoftValidator.EvaluateProvidesWarning(target, new Dictionary<string, string> { ["t1"] = "on: push" });
+
+        Assert.Equal(missing == null ? null : $"planned provides not found in generated code: {missing}", warning);
+    }
+
     [Fact]
     public void Evaluate_CombinesAnchorAndConsumesWarningsPerTarget()
     {

@@ -12,6 +12,7 @@ public sealed class MutationBadgeFormatterTests
     [InlineData(MutationAction.DeleteSymbol, "⊗ Delete symbol")]
     [InlineData(MutationAction.ReplaceBlock, "✂ Replace block")]
     [InlineData(MutationAction.DeleteBlock, "⌫ Delete block")]
+    [InlineData(MutationAction.Manual, "✎ Manual")]
     public void FormatScopeBadge_NamesTheActionOnce(MutationAction action, string expected)
     {
         Assert.Equal(expected, MutationBadgeFormatter.FormatScopeBadge(action));

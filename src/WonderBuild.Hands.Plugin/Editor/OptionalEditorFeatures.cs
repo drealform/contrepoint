@@ -111,6 +111,16 @@ public interface IEditorCloseDocument
     Task<CloseDocumentOutcome> CloseDocumentIfUnmodifiedAsync(string filePath, CancellationToken cancellationToken);
 }
 
+/// <summary>An editor that can restart the language server whose errors it shows, for errors that are not there.</summary>
+public interface IEditorRestartLanguageServer
+{
+    /// <summary>Whether this editor can (a plugin that offered <c>restartLanguageServer</c>).</summary>
+    bool CanRestartLanguageServer { get; }
+
+    /// <summary>True when a restart began; the errors that remain are reported again as any change is.</summary>
+    Task<bool> RestartLanguageServerAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// An editor that can show a file and a place in it while the app keeps the keyboard, when the app runs in a terminal of
 /// that editor. A direct apply uses it: the next key belongs to the app, not to the code. Arming does not (the user

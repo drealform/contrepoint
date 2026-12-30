@@ -239,8 +239,9 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
     }
 
     /// <summary>
-    /// Builds a scope's files and changes: each file under <paramref name="parentNode"/> (Structure), its changes in apply
-    /// order in <see cref="FileGroupVertex.Mutations"/>, and one Dependency edge per cross-file prerequisite.
+    /// Builds a scope's lanes and changes: each file, and the Manual lane, under <paramref name="parentNode"/> (Structure),
+    /// its changes in apply order in <see cref="FileGroupVertex.Mutations"/>, and one Dependency edge per prerequisite in
+    /// another lane. The lanes stand in the order their first changes are applied in.
     /// </summary>
     private ScopeChanges? BuildScope(
         IStagingVertex parentNode,
@@ -258,15 +259,15 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
         var scope = new ScopeChanges(new List<IStagingVertex>(), new List<FileGroupVertex>(), new List<MutationVertex>(), new List<StagingEdge>());
         var byId = new Dictionary<string, (MutationTarget Target, MutationVertex Vertex)>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var group in sortedTargets.GroupBy(t => t.FilePath, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in sortedTargets.GroupBy(LaneOf))
         {
             var fileVertex = new FileGroupVertex
             {
-                FilePath = group.Key,
+                Lane = group.Key,
                 BlockDescription = string.Join("; ", group.Select(g => g.Description).Distinct()),
                 IsBranchActive = isBranchActive,
-                ThreadColorHex = FileThreadPalette.ColorFor(scope.Files.Count),
-                IsOutsideScope = outOfScope?.Contains(group.Key) == true
+                ThreadColorHex = group.Key.IsManual ? FileThreadPalette.Manual : FileThreadPalette.ColorFor(scope.Files.Count),
+                IsOutsideScope = !group.Key.IsManual && outOfScope?.Contains(group.Key.FilePath) == true
             };
             scope.Files.Add(fileVertex);
             scope.Vertices.Add(fileVertex);
@@ -282,6 +283,7 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
                 fileVertex.Mutations.Add(mutation);
                 scope.Vertices.Add(mutation);
             }
+            fileVertex.RefreshManualSummary();
         }
 
         AppendInExecutionOrder(scope.QueueOrder, sortedTargets, scopeId, lookup);
@@ -290,7 +292,7 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
     }
 
     /// <summary>
-    /// One Dependency edge per prerequisite in another file of the scope; same-file order is the file's thread. A line
+    /// One Dependency edge per prerequisite in another lane of the scope; the order within one is its thread. A line
     /// already implied by other needs, or folded into the card's "depends on N more" chip, is hidden until a card it joins is
     /// pointed at (<see cref="NeedLines"/>). Every change also keeps its full list of needs for its tooltip.
     /// </summary>
@@ -313,18 +315,16 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
             var prerequisites = PrerequisitesOf(target, dependent.Vertex, byId);
             dependent.Vertex.Needs = prerequisites.Select(p => new MutationNeed(p.Vertex, NeededSymbols(p.Target, target))).ToList();
 
-            var crossFile = prerequisites
-                .Where(p => !string.Equals(p.Target.FilePath, target.FilePath, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var crossLane = prerequisites.Where(p => p.Vertex.Lane != dependent.Vertex.Lane).ToList();
             var lines = NeedLines.Classify(
                 prerequisites.Select(p => p.Vertex).ToList(),
-                crossFile.Select(p => p.Vertex).ToList(),
+                crossLane.Select(p => p.Vertex).ToList(),
                 reach,
                 need => applyOrder.TryGetValue(need, out int order) ? order : -1);
 
-            for (int i = 0; i < crossFile.Count; i++)
+            for (int i = 0; i < crossLane.Count; i++)
             {
-                var prerequisite = crossFile[i];
+                var prerequisite = crossLane[i];
                 var line = lines[i];
                 var edge = new StagingEdge(prerequisite.Vertex, dependent.Vertex, DependencyEdgeColor)
                 {
@@ -343,6 +343,8 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
 
         foreach (var (_, vertex) in byId.Values) vertex.HoverCommand = NeedLines.HoverCommand(vertex.DependencyEdges);
     }
+
+    private static ChangeLane LaneOf(MutationTarget target) => ChangeLane.Of(target.Action, target.FilePath);
 
     /// <summary>The changes of the scope <paramref name="target"/> needs, each once, itself and unknown ids left out.</summary>
     private static List<(MutationTarget Target, MutationVertex Vertex)> PrerequisitesOf(
@@ -523,8 +525,10 @@ public sealed class StagingGraphBuilder(IUserSettingsSource settings) : IStaging
             AskCommand = isReadOnly ? null : new RelayCommand(() => actionHandler.RequestQuickAsk(scopedId))
         };
         vertex.ToggleBookmarkCommand = new RelayCommand(() => actionHandler.ToggleBookmark(vertex));
+        vertex.CopyStepsCommand = new AsyncRelayCommand(() => actionHandler.CopyTextAsync(vertex.ReplacementCode ?? string.Empty));
+        vertex.ToggleResumeStepCommand = new RelayCommand<int>(step => actionHandler.ToggleResumeStep(vertex, step));
         vertex.InspectCommand = new RelayCommand(() => actionHandler.InspectMutation(vertex));
-        vertex.ShowInEditorCommand = isReadOnly ? null : new RelayCommand(() => actionHandler.ShowAppliedInEditor(vertex));
+        vertex.ShowInEditorCommand = isReadOnly || vertex.IsManual ? null : new RelayCommand(() => actionHandler.ShowAppliedInEditor(vertex));
         return vertex;
     }
 

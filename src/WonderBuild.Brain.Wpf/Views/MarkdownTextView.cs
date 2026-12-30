@@ -126,7 +126,7 @@ public sealed class MarkdownTextView : UserControl
         return text;
     }
 
-    private static Run BuildInline(MarkdownRun run)
+    internal static Run BuildInline(MarkdownRun run)
     {
         // A Run draws "\n" as a line break.
         var inline = new Run(run.Text);

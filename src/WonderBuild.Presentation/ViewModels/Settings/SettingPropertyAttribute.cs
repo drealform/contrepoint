@@ -26,6 +26,15 @@ public sealed class SettingPropertyAttribute : Attribute
     /// </summary>
     public string? NoteSource { get; set; }
 
+    /// <summary>
+    /// A bool property of the section: the setting shows only while it is true (such as a voice of one narrator). The
+    /// section raises PropertyChanged for it when it changes.
+    /// </summary>
+    public string? VisibleSource { get; set; }
+
+    /// <summary>A secret, such as an API key: typed into a masked box and never read aloud.</summary>
+    public bool IsSecret { get; set; }
+
     /// <summary>Shown only on Linux: a setting that changes nothing on Windows or macOS is left out there.</summary>
     public bool LinuxOnly { get; set; }
 

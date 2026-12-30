@@ -23,7 +23,7 @@ where you see it happen, then checks the result.
   app it would download (version, size, source and SHA-256) and asks; it then fetches the app of its own version from
   the project's [releases page](https://github.com/drealform/contrepoint/releases), checks the hash and starts it (the
   small app when the .NET Desktop Runtime 10 or later is installed). Prefer the cross-platform app? It is a bigger
-  download (86 MB) but has the visual effects: choose it in **Tools > Options > Contrepoint > App**. Have one already,
+  download (about 92 MB) but has the visual effects: choose it in **Tools > Options > Contrepoint > App**. Have one already,
   or built it from source? Set its path there.
 - **A model profile** in the app's settings, such as your own API key for a model provider. The key is kept by
   Windows (DPAPI), never in a settings file, and is sent only to that provider.
@@ -52,7 +52,7 @@ All under **Tools > Contrepoint**:
 
 | Option | What it does |
 |---|---|
-| App | Which app to start: the Windows app (WPF) or the cross-platform app (Godot) |
+| App | Which app to start: the Windows app (WPF), the cross-platform app (Godot), or the terminal program that comes with either |
 | Windows app (WPF) executable | Path to `Contrepoint.Wpf.exe` |
 | Open the Contrepoint app when Visual Studio starts | Starts the app as soon as the extension is ready |
 | Exported cross-platform app (Godot) | Path to an exported Godot app, used instead of running it from source |

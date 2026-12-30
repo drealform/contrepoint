@@ -14,6 +14,7 @@ public sealed class MutationActionsTests
     [InlineData("Create File", false, MutationAction.CreateFile)]
     [InlineData("ReplaceFile", true, MutationAction.ReplaceFile)]
     [InlineData("delete_file", true, MutationAction.DeleteFile)]
+    [InlineData("manual", false, MutationAction.Manual)]
     public void TryParse_CurrentAndLegacyNames_Map(string raw, bool legacyWholeSymbol, MutationAction expected)
     {
         Assert.True(MutationActions.TryParse(raw, legacyWholeSymbol, out var action));
@@ -45,6 +46,25 @@ public sealed class MutationActionsTests
     public void EnsureDispatchable_NeverTurnsMissingCodeIntoADeletion(MutationAction action, string? code)
     {
         Assert.Throws<InvalidOperationException>(() => action.EnsureDispatchable(code));
+    }
+
+    [Fact]
+    public void EnsureDispatchable_NeverSendsAManualChangeToTheEditor()
+    {
+        Assert.Throws<InvalidOperationException>(() => MutationAction.Manual.EnsureDispatchable("1. Open combat.tscn."));
+    }
+
+    [Fact]
+    public void AManualChange_IsWrittenByTheModelLikeCode_AndEditsNothing()
+    {
+        var manual = MutationAction.Manual;
+
+        Assert.True(manual.IsManual());
+        Assert.False(manual.NeedsNoCode());
+        Assert.False(manual.IsDeletion());
+        Assert.False(manual.IsFileOperation());
+        Assert.False(manual.IsWholeSymbol());
+        Assert.Equal(manual, Assert.Single(Enum.GetValues<MutationAction>(), a => a.IsManual()));
     }
 
     [Theory]

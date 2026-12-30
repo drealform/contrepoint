@@ -39,6 +39,11 @@ const extraComponents = [
     copyright: 'Copyright (c) 2022 OpenAI.',
     note: 'Not shipped: downloaded on first use of dictation.',
   },
+  {
+    name: 'Phonon', version: '0.10.2', licence: 'Apache-2.0', url: 'https://github.com/gradium-ai/xn-ptts',
+    copyright: 'Gradium. The model builds on Pocket TTS and the Mimi codec by Kyutai.',
+    note: 'The ptts program, the 31M English model and its voices. Not shipped: downloaded only when the user installs the Phonon narrator.',
+  },
 ];
 
 function readJson(file) {

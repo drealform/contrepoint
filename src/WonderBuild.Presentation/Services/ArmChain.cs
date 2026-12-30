@@ -12,6 +12,7 @@ namespace WonderBuild.Presentation.Services;
 /// forward on the apply as always, showing the armed change to read; Arm next (Space in Inspection Focus) goes to it.
 /// Any arm starts the chain, in Inspection Focus or outside it; a disarm (by the user or the editor), a conflict,
 /// another task shown, Stop, or no change left ends it.
+/// A Manual change is only shown (nothing of it goes to the editor); the chain goes on once the user has done or rejected it.
 /// </summary>
 public sealed class ArmChain : IDisposable
 {
@@ -95,7 +96,13 @@ public sealed class ArmChain : IDisposable
 
     private void OnItemStateChanged(MutationItemState item)
     {
-        if (_armedId is not { } armed || !armed.Equals(item.Id)) return;
+        if (_armedId is not { } armed)
+        {
+            // Nothing is armed while the chain waits at a Manual change: that one being settled moves it on.
+            if (AwaitsArm && item.Action.IsManual() && item.State is MutationLifecycleState.Applied or MutationLifecycleState.Discarded) Continue();
+            return;
+        }
+        if (!armed.Equals(item.Id)) return;
 
         switch (item.State)
         {
@@ -113,17 +120,20 @@ public sealed class ArmChain : IDisposable
     {
         if (!_settled || !_released) return;
         _armedId = null;
-        if (!IsActive) return;
+        if (IsActive) Continue();
+    }
 
-        if (_staging.NextToApply == null)
+    private void Continue()
+    {
+        if (_staging.NextToApply is not { } next)
         {
             Stop();
             return;
         }
 
-        // The setting off: the next change is only shown (AwaitsArm: the HUD and Inspection Focus offer Arm next), so the
-        // editor's selection and the clipboard change only when the user arms it.
-        if (!_armAtOnce())
+        // The setting off, or a Manual change next: it is only shown (AwaitsArm: the HUD and Inspection Focus offer it), so
+        // the editor's selection and the clipboard change only when the user arms one.
+        if (next.Action.IsManual() || !_armAtOnce())
         {
             Changed?.Invoke();
             return;

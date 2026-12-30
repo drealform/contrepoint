@@ -207,9 +207,10 @@ public sealed record PredecessorFingerprint(string Hash, IReadOnlyList<ReceivedP
 
 /// <summary>
 /// One change of a needed task as it was sent: its task, its scoped id, its state then and a hash of its action, file,
-/// anchor and code, plus its file and symbol to name it (null in records saved before step 2.7).
+/// anchor and code, plus its file and symbol to name it (null in records saved before step 2.7) and its action (null in
+/// records saved before decision 50).
 /// </summary>
-public sealed record ReceivedPredecessorChange(Guid NeededTaskId, string ScopeId, string MutationId, string State, string ContentHash, string? FilePath = null, string? Symbol = null)
+public sealed record ReceivedPredecessorChange(Guid NeededTaskId, string ScopeId, string MutationId, string State, string ContentHash, string? FilePath = null, string? Symbol = null, string? Action = null)
 {
     public ReceivedPredecessorChange() : this(Guid.Empty, string.Empty, string.Empty, string.Empty, string.Empty)
     {

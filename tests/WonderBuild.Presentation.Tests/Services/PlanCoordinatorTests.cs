@@ -1128,6 +1128,32 @@ public sealed class PlanCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Chained_B_follows_what_was_applied_of_A_before_it_may_apply_itself()
+    {
+        // A's change as history has it: the one the fake session stages ("m0", replacing S in src/A.cs).
+        _delta.Snapshots = _ => new TaskGraphSnapshot(
+            new ChangeSet("Moderate", "", false, "None", Array.Empty<PlanChallenge>(), Array.Empty<PlanAlternative>(),
+                new[] { new MutationTarget("m0", "src/A.cs", "d", "S", MutationAction.ReplaceSymbol, "a") }),
+            "raw", null, Array.Empty<string>(), true,
+            new[] { new MutationOverlay(ScopedMutationId.DirectScope, "m0", MutationState.Pending, MutationAction.ReplaceSymbol, "a", null, false, null) },
+            Array.Empty<ScopedMutationId>());
+        await StartChainedAsync();
+        var (aRun, bRun) = (_executor.TaskIds[0], _executor.TaskIds[1]);
+        Assert.Empty(_executor.Followed);
+
+        var edit = new AppliedEdit(ScopedMutationId.Direct("m0"), "src/A.cs", "before", "after");
+        _executor.AppliedEdits[aRun] = new[] { edit };
+        _engine.Set(0, MutationLifecycleState.Applied);
+        await Idle();
+
+        var followed = _executor.Followed.First();
+        Assert.Equal(bRun, followed.Run);
+        Assert.Equal(new[] { edit }, followed.Edits);
+        Assert.True(followed.WasBlocked); // else B could be applied against the old copy
+        Assert.Null(_executor.ApplyBlocks[bRun]);
+    }
+
+    [Fact]
     public async Task Chained_an_error_hold_from_one_applied_task_holds_the_plan_while_others_are_staged()
     {
         var check = new PerRunErrorCheck();
@@ -1923,6 +1949,23 @@ public sealed class PlanCoordinatorTests : IDisposable
         }
 
         public void SetConflictHints(Guid runId, IReadOnlyDictionary<string, string>? hints) { }
+
+        /// <summary>The applied edits each run's session reports.</summary>
+        public Dictionary<Guid, IReadOnlyList<AppliedEdit>> AppliedEdits { get; } = new();
+
+        /// <summary>The edits a run was given to follow, each with whether it might apply at that moment.</summary>
+        public List<(Guid Run, IReadOnlyList<AppliedEdit> Edits, bool WasBlocked)> Followed { get; } = new();
+
+        /// <summary>The notes each run's changes were given last.</summary>
+        public Dictionary<Guid, IReadOnlyDictionary<ScopedMutationId, string>> Notes { get; } = new();
+
+        public IReadOnlyList<AppliedEdit> AppliedEditsOf(Guid runId) =>
+            Live(runId) != null && AppliedEdits.TryGetValue(runId, out var edits) ? edits : Array.Empty<AppliedEdit>();
+
+        public void FollowAppliedEdits(Guid runId, IReadOnlyList<AppliedEdit> edits) =>
+            Followed.Add((runId, edits, ApplyBlocks.GetValueOrDefault(runId) != null));
+
+        public void SetEarlierTaskNotes(Guid runId, IReadOnlyDictionary<ScopedMutationId, string> notes) => Notes[runId] = notes;
 
         /// <summary>An own session goes at once; the selected one stays on screen (it would go when the user leaves it).</summary>
         public void Remove(Guid runId)

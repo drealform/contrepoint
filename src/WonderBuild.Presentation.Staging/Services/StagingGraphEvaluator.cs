@@ -39,12 +39,29 @@ public static class StagingGraphEvaluator
             vertex.PrerequisiteLockMessage = blocking != null
                 ? $"{SymbolGlyphs.Locked} Locked: Awaiting '{Path.GetFileName(blocking.FilePath)}'"
                 : null;
+            vertex.ManualNeedHint = OpenManualNeed(vertex, byId) is { } manual
+                ? $"Needs '{manual.TargetSymbol}' done by hand first"
+                : null;
         }
+    }
+
+    /// <summary>
+    /// The first Manual change <paramref name="vertex"/> needs that is still open. Only a hint, never a lock: applying the
+    /// code first and doing the work by hand afterwards is a normal way to work.
+    /// </summary>
+    private static MutationVertex? OpenManualNeed(MutationVertex vertex, IReadOnlyDictionary<string, MutationVertex> byId)
+    {
+        if (!ApplyCursor.IsOpen(vertex)) return null;
+        return vertex.DependsOn
+            .Select(id => byId.GetValueOrDefault(id))
+            .FirstOrDefault(need => need is { IsManual: true } && !ReferenceEquals(need, vertex) && ApplyCursor.IsOpen(need));
     }
 
     public static void RefreshCompletion(StagingGraph? graph, IReadOnlyList<MutationVertex> queue)
     {
         if (graph == null) return;
+
+        foreach (var lane in graph.Vertices.OfType<FileGroupVertex>()) lane.RefreshManualSummary();
 
         var alternatives = graph.Vertices.OfType<AlternativesHubVertex>().FirstOrDefault()?.AllAlternatives
                            ?? graph.Vertices.OfType<AlternativeVertex>().ToList();
@@ -94,7 +111,7 @@ public static class StagingGraphEvaluator
 
         if (graph?.Vertices.OfType<ChangeSetRootVertex>().FirstOrDefault() is { } root)
         {
-            root.UpdateNextToApply(next?.TargetSymbol, queue.Count(ApplyCursor.IsOpen), queue.Any(m => m.IsArmed));
+            root.UpdateNextToApply(next, queue.Count(ApplyCursor.IsOpen), queue.Any(m => m.IsArmed));
         }
     }
 

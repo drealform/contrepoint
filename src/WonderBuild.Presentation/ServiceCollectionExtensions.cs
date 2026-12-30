@@ -109,6 +109,9 @@ public static class ServiceCollectionExtensions
         // Resolved through the Narrator registration, so the voices are registered before anything controls reading.
         services.AddSingleton<INarrationControl>(sp => sp.GetRequiredService<Narrator>());
         services.AddSingleton<ReadingPillViewModel>();
+        services.AddSingleton<NarrationNotice>();
+        services.TryAddSingleton<WonderBuild.Core.Audio.Phonon.IPhononVoice, WonderBuild.Core.Audio.Phonon.PhononVoice>();
+        services.AddSingleton<WonderBuild.Presentation.Services.Audio.PhononInstall>();
 
         // 3. ViewModels & Diagnostic Infrastructure
         services.AddSingleton<TokenBudgetViewModel>();

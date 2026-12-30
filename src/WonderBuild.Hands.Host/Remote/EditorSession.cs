@@ -60,7 +60,7 @@ public sealed record EditorHello(
 
 /// <summary>What a plugin offers beyond <see cref="IEditorHost"/> and the Hands capabilities, from hello's <c>capabilities</c>.</summary>
 public sealed record EditorFeatures(bool WindowActivation = false, bool ArmedChange = false, bool ShowDiffs = false, bool Choose = false, bool OpenFolder = false,
-    bool CloseDocument = false)
+    bool CloseDocument = false, bool RestartLanguageServer = false)
 {
     public static EditorFeatures None { get; } = new();
 }
@@ -438,7 +438,8 @@ public sealed class EditorSession
                 ShowDiffs: Cap(EditorProtocol.CapabilityShowDiffs),
                 Choose: Cap(EditorProtocol.CapabilityChoose),
                 OpenFolder: Cap(EditorProtocol.CapabilityOpenFolder),
-                CloseDocument: Cap(EditorProtocol.CapabilityCloseDocument)),
+                CloseDocument: Cap(EditorProtocol.CapabilityCloseDocument),
+                RestartLanguageServer: Cap(EditorProtocol.CapabilityRestartLanguageServer)),
         };
     }
 

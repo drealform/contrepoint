@@ -105,6 +105,17 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
         return true;
     }
 
+    /// <summary>
+    /// INVARIANT: a Manual change is never armed or applied, whoever asks: the user does it, and only Mark Done or Reject
+    /// settles it. True, with the reason logged, for such a change.
+    /// </summary>
+    private bool IsDoneByHand(MutationItemState target)
+    {
+        if (!target.Action.IsManual()) return false;
+        _logSink?.AppendLog($"[Workflow] '{target.TargetSymbol}' not armed or applied: a Manual change is done by the user.");
+        return true;
+    }
+
     public void InitializeChangeSet(IEnumerable<MutationItemState> items)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -219,7 +230,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
             return false;
         }
 
-        if (IsApplyBlocked(target)) return false;
+        if (IsDoneByHand(target) || IsApplyBlocked(target)) return false;
 
         // Checked before the current arm is let go: a refused arm leaves the armed change armed.
         if (HasUnappliedFileCreationPrerequisite(target))
@@ -354,7 +365,7 @@ public sealed class MutationWorkflowEngine : IMutationWorkflowEngine
             return false;
         }
 
-        if (IsApplyBlocked(target)) return false;
+        if (IsDoneByHand(target) || IsApplyBlocked(target)) return false;
 
         if (HasUnappliedFileCreationPrerequisite(target))
         {

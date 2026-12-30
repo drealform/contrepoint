@@ -13,15 +13,14 @@ public sealed class ManuscriptFileKeyTests
     [InlineData("   ")]
     public void A_change_without_a_path_is_grouped_under_a_placeholder(string? path)
     {
-        var key = LinearManuscriptCoordinator.FileKey(new MutationVertex { FilePath = path! });
+        var group = Assert.Single(ManuscriptFileGroup.ByLane(new[] { new MutationVertex { FilePath = path! } }));
 
-        Assert.Equal(LinearManuscriptCoordinator.NoFilePath, key);
-        Assert.Equal(key, new ManuscriptFileGroup(key, new[] { new MutationVertex { FilePath = path! } }).FilePath);
+        Assert.Equal(ManuscriptFileGroup.NoFilePath, group.FilePath);
     }
 
     [Fact]
     public void A_change_with_a_path_is_grouped_by_it()
     {
-        Assert.Equal("src/A.cs", LinearManuscriptCoordinator.FileKey(new MutationVertex { FilePath = "src/A.cs" }));
+        Assert.Equal("src/A.cs", Assert.Single(ManuscriptFileGroup.ByLane(new[] { new MutationVertex { FilePath = "src/A.cs" } })).FilePath);
     }
 }

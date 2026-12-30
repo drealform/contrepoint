@@ -57,6 +57,29 @@ public sealed class MutationWorkflowEngineTests
     }
 
     [Fact]
+    public async Task AManualChange_IsNeverArmedOrApplied_AndTheArmedChangeStaysArmed()
+    {
+        var log = new TestDiagnosticsLogSink();
+        var dispatcher = new FakeMutationStagingDispatcher();
+        var engine = new MutationWorkflowEngine(dispatcher, log);
+        var code = CreateItem("m1");
+        var manual = CreateItem("h1", MutationAction.Manual);
+        engine.InitializeChangeSet(new[] { code, manual });
+        await engine.ArmAsync(code.Id);
+
+        Assert.False(await engine.ArmAsync(manual.Id));
+        Assert.False(await engine.DirectApplyAsync(manual.Id));
+
+        Assert.Equal(code.Id, engine.CurrentlyArmedItem!.Id);
+        Assert.Equal(1, dispatcher.StageAndLocateCallCount);
+        Assert.Equal(0, dispatcher.DirectApplyCallCount);
+        Assert.Equal(2, log.Messages.Count(m => m.Contains("done by the user")));
+
+        await engine.MarkDoneAsync(manual.Id);
+        Assert.Equal(MutationLifecycleState.Applied, engine.Items.Single(i => i.Id.Equals(manual.Id)).State);
+    }
+
+    [Fact]
     public async Task ArmAsync_StagesAndLocates_SetsArmedStateAndSessionToken()
     {
         var dispatcher = new FakeMutationStagingDispatcher();

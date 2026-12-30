@@ -70,10 +70,13 @@ internal static class TaskOutlineNormalizer
 
     /// <summary>
     /// A whole-symbol replace whose symbol is the file itself means the whole file: rewritten as ReplaceFile.
+    /// A Manual change edits no code, so it has no anchor, and it may concern no file.
     /// </summary>
     public static TargetChangeItem CanonicalizeAction(TargetChangeItem target)
     {
         ArgumentNullException.ThrowIfNull(target);
+
+        if (target.Action.IsManual()) return target with { FilePath = target.FilePath ?? string.Empty, SearchAnchor = string.Empty };
 
         return IsWholeFileByName(target.Action, target.TargetSymbol, target.FilePath)
             ? target with { Action = MutationAction.ReplaceFile, SearchAnchor = string.Empty }
@@ -92,7 +95,7 @@ internal static class TaskOutlineNormalizer
         // A block edit with no symbol lies outside any member, which the file name says. A whole-symbol action without a
         // symbol keeps it empty: the file name would read as file scope and turn it into a whole-file replace on the next
         // normalization, and a placeholder name would point at a member that does not exist.
-        string fileName = Path.GetFileName(domain.FilePath);
+        string fileName = Path.GetFileName(domain.FilePath) ?? string.Empty;
         string symbol = domain.Action.IsFileOperation() ? fileName
             : !string.IsNullOrWhiteSpace(domain.TargetSymbol) ? domain.TargetSymbol.Trim()
             : domain.Action.IsWholeSymbol() ? string.Empty
@@ -101,8 +104,9 @@ internal static class TaskOutlineNormalizer
         return domain with
         {
             Id = string.IsNullOrWhiteSpace(domain.Id) ? Guid.NewGuid().ToString("N") : domain.Id,
+            FilePath = domain.FilePath ?? string.Empty, // a Manual change may concern no file
             TargetSymbol = symbol,
-            SearchAnchor = domain.Action.IsFileOperation() ? string.Empty : HealDoubledQuotes(domain.SearchAnchor, domain.FilePath),
+            SearchAnchor = domain.Action.IsFileOperation() || domain.Action.IsManual() ? string.Empty : HealDoubledQuotes(domain.SearchAnchor, domain.FilePath),
             ExecutionOrder = domain.ExecutionOrder > 0 ? domain.ExecutionOrder : 1,
             // A null or blank entry the model wrote in "needs" names no change; dropping it here keeps it out of staging.
             DependsOn = domain.DependsOn?.Where(id => !string.IsNullOrWhiteSpace(id)).ToList() ?? (IReadOnlyList<string>)Array.Empty<string>()
@@ -118,6 +122,13 @@ internal static class TaskOutlineNormalizer
     /// of any other file, or of no file, comes back as it is.
     /// </summary>
     public static string HealDoubledQuotes(string? code, string? filePath = null) => Heal(code, filePath).Trim();
+
+    /// <summary>The anchor of a synthesized change: the one the model answered with, else the planned one; none for a Manual change.</summary>
+    public static string AnchorOf(TargetChangeItem target, string? answered)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return target.Action.IsManual() ? string.Empty : HealDoubledQuotes(answered ?? target.SearchAnchor, target.FilePath);
+    }
 
     /// <summary>
     /// As <see cref="HealDoubledQuotes"/> for generated code: drops blank leading lines and trailing whitespace but

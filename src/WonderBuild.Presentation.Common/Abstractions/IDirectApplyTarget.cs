@@ -19,6 +19,9 @@ public interface IDirectApplyTarget : INotifyPropertyChanged
     bool CanDirectApply { get; }
     bool CanRetry { get; }
 
+    /// <summary>Arm &amp; Locate and Apply are offered: a failed change offers Retry instead, a Manual one Done.</summary>
+    bool ShowsArmAndApply { get; }
+
     void BeginDirectApply();
     void CancelDirectApply();
 }

@@ -1,0 +1,81 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:helpers="clr-namespace:WonderBuild.Brain.Wpf.Common"
+                    xmlns:graph="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Graph;assembly=WonderBuild.Presentation.Staging">
+
+    <!-- ================= MANUAL CHANGE: ITS NUMBERED STEPS, IN PLACE OF CODE ================= -->
+    <!-- Shared by the graph's change card, the Codex and Inspection Focus; the font size is the host's (TextElement.FontSize) -->
+    <Style x:Key="ManualStepLineStyle" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="3" Padding="4,3">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ControlDarkBackgroundBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <DataTemplate x:Key="ManualStepLineTemplate" DataType="{x:Type graph:ManualStepLine}">
+        <StackPanel>
+        <!-- Above the last step, the quick check: the work itself ends here -->
+        <Border x:Name="CheckDivider" Visibility="Collapsed" Height="1" Margin="4,4,4,3" Background="{DynamicResource BorderMutedBrush}"/>
+        <Button x:Name="Row" AutomationProperties.AutomationId="Change.ManualStep"
+                AutomationProperties.Name="{Binding Text}"
+                Command="{Binding ToggleResumeStepCommand}"
+                Style="{StaticResource ManualStepLineStyle}"
+                ToolTip="Continue from here: click to mark this step, again to remove the mark">
+            <Grid x:Name="Line">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="Auto" MinWidth="20"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Marker" Grid.Column="0" Text="▶" Visibility="Hidden"
+                           Foreground="{DynamicResource AccentWarningBrush}"/>
+                <TextBlock Grid.Column="1" Margin="0,0,5,0" Text="{Binding Number, StringFormat={}{0}.}" Foreground="{DynamicResource TextMutedBrush}"/>
+                <TextBlock x:Name="StepText" Grid.Column="2" helpers:InlineRuns.Runs="{Binding Runs}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </Grid>
+        </Button>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsLast}" Value="True">
+                <Setter TargetName="CheckDivider" Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsResumeStep}" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentWarningBackgroundBrush}"/>
+                <Setter TargetName="Marker" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="StepText" Property="FontWeight" Value="SemiBold"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPassed}" Value="True">
+                <Setter TargetName="Marker" Property="Text" Value="✓"/>
+                <Setter TargetName="Marker" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Marker" Property="Foreground" Value="{DynamicResource AccentSuccessBrush}"/>
+                <Setter TargetName="Line" Property="Opacity" Value="0.6"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- On a change card: a long list is cut (MutationNodeTemplates says how much), Inspection Focus shows it all -->
+    <DataTemplate x:Key="ManualStepsCardTemplate" DataType="{x:Type graph:ManualStepsViewModel}">
+        <ItemsControl AutomationProperties.AutomationId="Change.ManualSteps" Focusable="False"
+                      ItemsSource="{Binding CardLines}" ItemTemplate="{StaticResource ManualStepLineTemplate}"/>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type graph:ManualStepsViewModel}">
+        <ItemsControl AutomationProperties.AutomationId="Change.ManualSteps" Focusable="False"
+                      ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource ManualStepLineTemplate}"/>
+    </DataTemplate>
+</ResourceDictionary>

@@ -46,7 +46,7 @@ public static class FileThreads
 
         foreach (var (source, target) in missing)
         {
-            graph.AddEdge(new StagingEdge(source, target, file.ThreadColorHex) { Kind = StagingEdgeKind.FileThread });
+            graph.AddEdge(new StagingEdge(source, target, file.ThreadColorHex) { Kind = StagingEdgeKind.FileThread, IsManualThread = file.Lane.IsManual });
         }
     }
 

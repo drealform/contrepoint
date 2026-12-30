@@ -4,13 +4,14 @@ namespace WonderBuild.Presentation.Common.Notifications;
 
 /// <summary>
 /// Shows native Windows 10/11 toast notifications via Win32 <c>Shell_NotifyIconW</c> balloon tips without requiring
-/// MSIX packaging, and removes the temporary tray icon once the notification times out.
+/// MSIX packaging, and removes the temporary tray icon once the notification is clicked or times out.
 /// </summary>
 public sealed class WindowsTrayBalloonNotifier : IDisposable
 {
     private const uint NimAdd = 0x00000000;
     private const uint NimModify = 0x00000001;
     private const uint NimDelete = 0x00000002;
+    private const uint NifMessage = 0x00000001;
     private const uint NifIcon = 0x00000002;
     private const uint NifTip = 0x00000004;
     private const uint NifInfo = 0x00000010;
@@ -23,15 +24,18 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
     private static readonly IntPtr IdiApplication = new(32512);
     private static readonly TimeSpan AutoCleanupDelay = TimeSpan.FromSeconds(12);
 
+    private readonly Action _onClicked;
     private readonly Action<Exception>? _onError;
     private readonly object _lock = new();
     private Timer? _cleanupTimer;
-    private IntPtr _activeHwnd;
+    private TrayMessageWindow? _messageWindow;
     private bool _iconAdded;
     private bool _disposed;
 
-    public WindowsTrayBalloonNotifier(Action<Exception>? onError = null)
+    /// <param name="onClicked">Runs when the user clicks a notification, on the notifier's own thread.</param>
+    public WindowsTrayBalloonNotifier(Action onClicked, Action<Exception>? onError = null)
     {
+        _onClicked = onClicked ?? throw new ArgumentNullException(nameof(onClicked));
         _onError = onError;
     }
 
@@ -58,9 +62,9 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
         }
     }
 
-    public void Show(IntPtr hwnd, IntPtr iconHandle, string title, string message)
+    public void Show(IntPtr iconHandle, string title, string message)
     {
-        if (!OperatingSystem.IsWindows() || hwnd == IntPtr.Zero) return;
+        if (!OperatingSystem.IsWindows()) return;
 
         string safeTitle = Truncate(title, 63);
         string safeMessage = Truncate(message, 255);
@@ -71,17 +75,16 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
 
             try
             {
-                if (_iconAdded && _activeHwnd != hwnd)
-                {
-                    RemoveIconLocked();
-                }
+                _messageWindow ??= new TrayMessageWindow(OnNotificationClicked, _onError);
+                if (_messageWindow.Handle == IntPtr.Zero) return;
 
                 var data = new NotifyIconData
                 {
                     cbSize = Marshal.SizeOf<NotifyIconData>(),
-                    hWnd = hwnd,
+                    hWnd = _messageWindow.Handle,
                     uID = TrayIconId,
-                    uFlags = NifIcon | NifTip | NifInfo,
+                    uFlags = NifMessage | NifIcon | NifTip | NifInfo,
+                    uCallbackMessage = TrayMessageWindow.CallbackMessage,
                     hIcon = iconHandle,
                     szTip = "Contrepoint",
                     szInfo = safeMessage,
@@ -96,7 +99,6 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
                 if (shown)
                 {
                     _iconAdded = true;
-                    _activeHwnd = hwnd;
                     _cleanupTimer?.Dispose();
                     _cleanupTimer = new Timer(_ => RemoveIcon(), null, AutoCleanupDelay, Timeout.InfiniteTimeSpan);
                 }
@@ -117,7 +119,15 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
             _cleanupTimer?.Dispose();
             _cleanupTimer = null;
             RemoveIconLocked();
+            _messageWindow?.Dispose();
+            _messageWindow = null;
         }
+    }
+
+    private void OnNotificationClicked()
+    {
+        _onClicked();
+        RemoveIcon();
     }
 
     private void RemoveIcon()
@@ -130,14 +140,14 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
 
     private void RemoveIconLocked()
     {
-        if (!OperatingSystem.IsWindows() || !_iconAdded || _activeHwnd == IntPtr.Zero) return;
+        if (!OperatingSystem.IsWindows() || !_iconAdded || _messageWindow == null) return;
 
         try
         {
             var data = new NotifyIconData
             {
                 cbSize = Marshal.SizeOf<NotifyIconData>(),
-                hWnd = _activeHwnd,
+                hWnd = _messageWindow.Handle,
                 uID = TrayIconId,
             };
             Shell_NotifyIcon(NimDelete, ref data);
@@ -149,7 +159,6 @@ public sealed class WindowsTrayBalloonNotifier : IDisposable
         finally
         {
             _iconAdded = false;
-            _activeHwnd = IntPtr.Zero;
         }
     }
 

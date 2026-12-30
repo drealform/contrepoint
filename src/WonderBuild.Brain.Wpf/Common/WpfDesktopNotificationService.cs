@@ -7,11 +7,16 @@ using WonderBuild.Presentation.Common.Notifications;
 
 namespace WonderBuild.Brain.Wpf.Common;
 
-/// <summary>Shows a Windows toast/balloon notification when the WPF Brain is unfocused.</summary>
+/// <summary>Shows a Windows toast/balloon notification when the WPF Brain is unfocused; a click on it brings the Brain forward.</summary>
 public sealed class WpfDesktopNotificationService : IDesktopNotificationService, IDisposable
 {
-    private readonly WindowsTrayBalloonNotifier _notifier = new(
-        ex => Serilog.Log.Debug(ex, "[DesktopNotification] Failed to show Windows notification."));
+    private readonly WindowsTrayBalloonNotifier _notifier;
+
+    public WpfDesktopNotificationService(Action onClicked)
+    {
+        _notifier = new WindowsTrayBalloonNotifier(
+            onClicked, ex => Serilog.Log.Debug(ex, "[DesktopNotification] The Windows notification failed."));
+    }
 
     public void NotifyIfUnfocused(string title, string message)
     {
@@ -29,7 +34,7 @@ public sealed class WpfDesktopNotificationService : IDesktopNotificationService,
                 if (hwnd == IntPtr.Zero) return;
 
                 var icon = WindowsTrayBalloonNotifier.ResolveWindowIcon(hwnd);
-                _ = Task.Run(() => _notifier.Show(hwnd, icon, title, message));
+                _ = Task.Run(() => _notifier.Show(icon, title, message));
             }
             catch (Exception ex)
             {

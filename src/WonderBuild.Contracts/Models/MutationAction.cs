@@ -27,5 +27,8 @@ public enum MutationAction
 
     CreateFile,
     ReplaceFile,
-    DeleteFile
+    DeleteFile,
+
+    /// <summary>Work the user does by hand; numbered steps take the place of code and there is no anchor. Never sent to the editor.</summary>
+    Manual
 }

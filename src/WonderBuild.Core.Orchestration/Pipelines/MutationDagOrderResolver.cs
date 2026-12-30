@@ -11,7 +11,7 @@ public static class MutationDagOrderResolver
     private interface IDagOrderable
     {
         string Id { get; }
-        string FilePath { get; }
+        ChangeLane Lane { get; }
         int ExecutionOrder { get; }
         IReadOnlyList<string>? DependsOn { get; }
     }
@@ -19,7 +19,7 @@ public static class MutationDagOrderResolver
     private readonly record struct TargetChangeItemAdapter(TargetChangeItem Item) : IDagOrderable
     {
         public string Id => Item.Id;
-        public string FilePath => Item.FilePath;
+        public ChangeLane Lane => ChangeLane.Of(Item.Action, Item.FilePath);
         public int ExecutionOrder => Item.ExecutionOrder;
         public IReadOnlyList<string>? DependsOn => Item.DependsOn;
     }
@@ -27,7 +27,7 @@ public static class MutationDagOrderResolver
     private readonly record struct MutationTargetAdapter(MutationTarget Item) : IDagOrderable
     {
         public string Id => Item.Id;
-        public string FilePath => Item.FilePath;
+        public ChangeLane Lane => ChangeLane.Of(Item.Action, Item.FilePath);
         public int ExecutionOrder => Item.ExecutionOrder;
         public IReadOnlyList<string>? DependsOn => Item.DependsOn;
     }
@@ -90,19 +90,20 @@ public static class MutationDagOrderResolver
         );
 
         var orderedResult = new List<T>(list.Count);
-        string? currentActiveFile = null;
+        ChangeLane? currentLane = null;
 
         while (readyPool.Count > 0)
         {
             T chosen;
 
-            var sameFileCandidates = currentActiveFile != null
-                ? readyPool.Where(x => string.Equals(x.FilePath, currentActiveFile, StringComparison.OrdinalIgnoreCase)).ToList()
+            // Finish a file, or the Manual lane, before going to another one.
+            var sameLaneCandidates = currentLane is { } lane
+                ? readyPool.Where(x => x.Lane.Equals(lane)).ToList()
                 : null;
 
-            if (sameFileCandidates != null && sameFileCandidates.Count > 0)
+            if (sameLaneCandidates != null && sameLaneCandidates.Count > 0)
             {
-                chosen = sameFileCandidates
+                chosen = sameLaneCandidates
                     .OrderBy(x => x.ExecutionOrder)
                     .First();
             }
@@ -110,13 +111,13 @@ public static class MutationDagOrderResolver
             {
                 chosen = readyPool
                     .OrderBy(x => x.ExecutionOrder)
-                    .ThenBy(x => x.FilePath, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.Lane.FilePath, StringComparer.OrdinalIgnoreCase)
                     .First();
             }
 
             readyPool.Remove(chosen);
             orderedResult.Add(chosen);
-            currentActiveFile = chosen.FilePath;
+            currentLane = chosen.Lane;
 
             foreach (var dependentId in dependents[chosen.Id])
             {
@@ -133,7 +134,7 @@ public static class MutationDagOrderResolver
             var scheduledIds = new HashSet<string>(orderedResult.Select(x => x.Id), StringComparer.OrdinalIgnoreCase);
             var remaining = list
                 .Where(x => !scheduledIds.Contains(x.Id))
-                .OrderBy(x => x.FilePath, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.Lane.FilePath, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.ExecutionOrder);
 
             foreach (var rem in remaining)

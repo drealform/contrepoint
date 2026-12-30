@@ -151,7 +151,28 @@
                                       HorizontalAlignment="Left" 
                                       Height="28" 
                                       Visibility="Collapsed"/>
+                            <!-- Masked entry for a secret (an API key) -->
+                            <PasswordBox AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}'}" AutomationProperties.Name="{Binding DisplayName}" x:Name="SecretInput"
+                                         common:PasswordBoxHelper.BindPassword="True"
+                                         common:PasswordBoxHelper.BoundPassword="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         MinWidth="240"
+                                         MaxWidth="420"
+                                         HorizontalAlignment="Left"
+                                         Height="28"
+                                         Padding="4"
+                                         Background="{DynamicResource PanelBackgroundBrush}"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         BorderBrush="{DynamicResource BorderMutedBrush}"
+                                         Visibility="Collapsed"/>
                         </Grid>
+                        <!-- Note about the value (e.g. where an API key is kept); shown only while it has text -->
+                        <TextBlock AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}.Note'}"
+                                   Text="{Binding Note}"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.11}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,8,0,0"
+                                   Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     </StackPanel>
                 </Border>
                 <DataTemplate.Triggers>
@@ -159,7 +180,50 @@
                         <Setter TargetName="FreeStringInput" Property="Visibility" Value="Collapsed"/>
                         <Setter TargetName="OptionsDropdown" Property="Visibility" Value="Visible"/>
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding IsSecret}" Value="True">
+                        <Setter TargetName="FreeStringInput" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="SecretInput" Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
                 </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- ================= LOGICAL BLOCK: ACTION (BUTTON) TEMPLATE ================= -->
+            <DataTemplate DataType="{x:Type vm:ActionSettingPropertyViewModel}">
+                <Border Background="{DynamicResource PanelBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderMutedBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="14"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DisplayName}"
+                                   Foreground="{DynamicResource AccentPrimaryBrush}"
+                                   FontWeight="Bold"
+                                   FontSize="{DynamicResource AppFontSize.13}"
+                                   Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding Description}"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource AppFontSize.11}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,10"/>
+                        <Button AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}'}"
+                                Content="{Binding ButtonText}"
+                                Command="{Binding PressCommand}"
+                                IsEnabled="{Binding IsEnabled}"
+                                Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Padding="12,4"
+                                Height="28"/>
+                        <!-- How far it is, or why it failed -->
+                        <TextBlock AutomationProperties.AutomationId="{Binding PropertyName, StringFormat='Settings.Property.{0}.Note'}"
+                                   Text="{Binding Note}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="{DynamicResource AppFontSize.11}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,8,0,0"
+                                   Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    </StackPanel>
+                </Border>
             </DataTemplate>
 
             <!-- ================= LOGICAL BLOCK: NUMBER PROPERTY TEMPLATE ================= -->
@@ -250,7 +314,7 @@
             <ItemsControl ItemsSource="{Binding PropertyItems}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel>
+                        <StackPanel Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <TextBlock x:Name="GroupHeading" Text="{Binding Heading}"
                                        FontSize="{DynamicResource AppFontSize.14}" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrightBrush}" Margin="0,4,0,10"/>

@@ -345,6 +345,25 @@ public sealed class MutationBranchSynthesisServiceTests
         Assert.Contains("// EDITOR-MARKER", Assert.Single(_client.Prompts));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Manual_change_without_a_file_does_not_take_the_text_of_the_open_editor(bool isBatch)
+    {
+        var vertex = _target.Add(new MutationVertex { Id = "h1", TargetSymbol = "Docker", Description = "Start it", Action = MutationAction.Manual });
+        int editorReads = 0;
+        _peripheral.GetActiveEditorContextHandler = _ =>
+        {
+            editorReads++;
+            return Task.FromResult<ActiveFileData?>(Editor("// EDITOR-MARKER"));
+        };
+
+        if (isBatch) await CreateService().SynthesizeMutationsBatchAsync(new[] { vertex }, "By hand", _target, _profiles);
+        else await CreateService().RetryMutationSynthesisAsync(vertex.ScopedId, _target, _profiles);
+
+        Assert.Equal(0, editorReads);
+    }
+
     [Fact]
     public async Task Retry_that_fails_while_it_reads_its_file_says_so_and_can_be_tried_again()
     {

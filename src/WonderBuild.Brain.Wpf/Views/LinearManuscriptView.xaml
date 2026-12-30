@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:common="clr-namespace:WonderBuild.Brain.Wpf.Common"
+             xmlns:pcommon="clr-namespace:WonderBuild.Presentation.Common;assembly=WonderBuild.Presentation.Common"
              xmlns:graph="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Graph;assembly=WonderBuild.Presentation.Staging"
              xmlns:vm="clr-namespace:WonderBuild.Presentation.Staging.ViewModels.Manuscript;assembly=WonderBuild.Presentation.Staging"
              xmlns:seg="clr-namespace:WonderBuild.Presentation.Segments;assembly=WonderBuild.Presentation"
@@ -99,6 +100,21 @@
             </DataTemplate>
 
             <!-- A file's changes, compact: the file and its change pills (a settled plan task's saved changes) -->
+            <!-- A group's name: a file's in the code font, Manual in the colour and slant of its lane on the graph -->
+            <Style x:Key="ManuscriptLaneNameStyle" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="FontSize" Value="{DynamicResource AppFontSize.13}"/>
+                <Setter Property="FontFamily" Value="Consolas"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextBrightBrush}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Lane.IsManual}" Value="True">
+                        <Setter Property="FontFamily" Value="{DynamicResource {x:Static SystemFonts.MessageFontFamilyKey}}"/>
+                        <Setter Property="FontStyle" Value="Italic"/>
+                        <Setter Property="Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
             <!-- A file's header (name, directory, a pill per change) and its change cards -->
             <DataTemplate x:Key="ManuscriptFileGroupTemplate" DataType="{x:Type vm:ManuscriptFileGroup}">
                 <StackPanel Margin="0,0,0,20">
@@ -110,9 +126,10 @@
                             Margin="0,0,0,8">
                         <DockPanel LastChildFill="False">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                                <Path Data="{x:Static common:LineIconGeometry.Folio}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding FileName}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.13}" Foreground="{DynamicResource TextBrightBrush}" FontFamily="Consolas"/>
-                                <TextBlock Text="{Binding DirectoryPath, StringFormat=' ({0})'}" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                <Path Data="{x:Static common:LineIconGeometry.Folio}" Visibility="{Binding Lane.IsManual, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{x:Static pcommon:MutationBadgeFormatter.ManualGlyph}" Style="{StaticResource ManuscriptLaneNameStyle}" Margin="0,0,6,0" Visibility="{Binding Lane.IsManual, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <TextBlock Text="{Binding FileName}" Style="{StaticResource ManuscriptLaneNameStyle}"/>
+                                <TextBlock Text="{Binding DirectoryPath, StringFormat=' ({0})'}" Visibility="{Binding HasDirectory, Converter={StaticResource BooleanToVisibilityConverter}}" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" VerticalAlignment="Center" Margin="6,0,0,0"/>
                             </StackPanel>
                             <ItemsControl DockPanel.Dock="Right"
                                           ItemsSource="{Binding Mutations}"
@@ -215,7 +232,7 @@
                             Style="{DynamicResource SecondaryDarkButtonStyle}" 
                             Visibility="{Binding HasMutations, Converter={StaticResource BooleanToVisibilityConverter}}"
                             Margin="0,0,12,0">
-                        <TextBlock Text="{Binding FileGroups.Count, StringFormat='Mutations ({0} Files)'}"/>
+                        <TextBlock Text="{Binding MutationsNavText}"/>
                     </Button>
                 </StackPanel>
 
@@ -506,9 +523,10 @@
                                                                 <DockPanel LastChildFill="False">
                                                                     <!-- Left: File Details -->
                                                                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                                                                        <Path Data="{x:Static common:LineIconGeometry.Folio}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                                                        <TextBlock Text="{Binding FileName}" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.13}" Foreground="{DynamicResource TextBrightBrush}" FontFamily="Consolas"/>
-                                                                        <TextBlock Text="{Binding DirectoryPath, StringFormat=' ({0})'}" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                                        <Path Data="{x:Static common:LineIconGeometry.Folio}" Visibility="{Binding Lane.IsManual, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="None" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                                        <TextBlock Text="{x:Static pcommon:MutationBadgeFormatter.ManualGlyph}" Style="{StaticResource ManuscriptLaneNameStyle}" Margin="0,0,6,0" Visibility="{Binding Lane.IsManual, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                                        <TextBlock Text="{Binding FileName}" Style="{StaticResource ManuscriptLaneNameStyle}"/>
+                                                                        <TextBlock Text="{Binding DirectoryPath, StringFormat=' ({0})'}" Visibility="{Binding HasDirectory, Converter={StaticResource BooleanToVisibilityConverter}}" FontSize="{DynamicResource AppFontSize.11}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                                                     </StackPanel>
 
                                                                     <!-- Right: Sequential Status/Complexity Mutation Control -->

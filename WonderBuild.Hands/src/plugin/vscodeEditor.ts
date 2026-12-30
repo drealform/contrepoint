@@ -227,6 +227,11 @@ async function reloadFromDisk(document: vscode.TextDocument): Promise<boolean> {
   return !document.isDirty && (disk === undefined || normalize(disk) === normalize(document.getText()));
 }
 
+/** Whether the C# extension is on: its language server can be restarted. */
+function hasCSharpServer(): boolean {
+  return vscode.extensions.getExtension('ms-dotnettools.csharp') !== undefined;
+}
+
 /** Every file editor tab showing the file (either side of a diff included). */
 function tabsOf(filePath: string): vscode.Tab[] {
   const tabs: vscode.Tab[] = [];
@@ -335,7 +340,8 @@ export class VsCodeEditor implements EditorSide {
         showDiffs: true,
         choose: true,
         openFolder: true,
-        closeDocument: true
+        closeDocument: true,
+        restartLanguageServer: hasCSharpServer()
       },
       // The app raises VS Code's window by its process; there is no tab or pane to bring forward.
       reveal: false,
@@ -512,6 +518,19 @@ export class VsCodeEditor implements EditorSide {
           return { closed: false };
         }
         return { closed: true };
+      },
+
+      // The C# server can miss a file just created and report errors that are not there; started again, it finds the file.
+      'editor/restartLanguageServer': async () => {
+        if (!hasCSharpServer()) return false;
+        try {
+          await vscode.commands.executeCommand('dotnet.restartServer');
+          log('Restarted the C# language server for the app.');
+          return true;
+        } catch (err) {
+          log(`Could not restart the C# language server: ${String(err)}`);
+          return false;
+        }
       },
 
       'editor/getDocumentSymbols': async (p) => {

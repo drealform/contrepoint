@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:vm="clr-namespace:WonderBuild.Presentation.ViewModels;assembly=WonderBuild.Presentation"
+             xmlns:components="clr-namespace:WonderBuild.Presentation.ViewModels.Components;assembly=WonderBuild.Presentation"
              xmlns:local="clr-namespace:WonderBuild.Brain.Wpf.Views"
              xmlns:themes="clr-namespace:WonderBuild.Brain.Wpf.Themes"
              mc:Ignorable="d" 
@@ -345,6 +346,22 @@
                             </TextBlock>
                         </CheckBox.ToolTip>
                     </CheckBox>
+
+                    <!-- Restart Segment: only while the editor can restart its language server -->
+                    <StackPanel Orientation="Horizontal"
+                                Visibility="{Binding CanRestartLanguageServer, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Rectangle Width="1" Fill="{DynamicResource BorderMutedBrush}" Margin="0,4" SnapsToDevicePixels="True"/>
+                        <Button AutomationProperties.AutomationId="Prompt.RestartLanguageServer"
+                                AutomationProperties.Name="Restart the editor's language server"
+                                Command="{Binding RestartLanguageServerCommand}"
+                                ToolTip="{x:Static components:ProblemsPillViewModel.RestartToolTip}"
+                                Padding="7,2"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Style="{DynamicResource SecondaryDarkButtonStyle}">
+                            <TextBlock Text="↻" FontSize="13" VerticalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

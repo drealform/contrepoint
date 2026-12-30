@@ -18,7 +18,7 @@ namespace WonderBuild.Hands.Host.Remote;
 /// </summary>
 public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditorReveal, IDiagnosticSourceCheck,
     IEditorWindowActivation, IDocumentSaveDetails, IArmedChangeSink, IEditorChoice, IEditorMultiDiff, IDocumentSymbolReadiness,
-    IEditorOpenFolder, IEditorCloseDocument, IEditorKeepFocus
+    IEditorOpenFolder, IEditorCloseDocument, IEditorRestartLanguageServer, IEditorKeepFocus
 {
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Language = TimeSpan.FromSeconds(30);
@@ -263,6 +263,13 @@ public sealed class RemoteEditorHost : IEditorHost, IDocumentWatchScope, IEditor
             _ => CloseDocumentOutcome.Failed,
         };
     }
+
+    public bool CanRestartLanguageServer => _features.RestartLanguageServer;
+
+    /// <summary><c>editor/restartLanguageServer</c>, to a plugin that offers it; false at once, with nothing sent, from any other.</summary>
+    public async Task<bool> RestartLanguageServerAsync(CancellationToken cancellationToken) =>
+        _features.RestartLanguageServer
+        && IsTrue(await RequestOrNullAsync(EditorProtocol.RestartLanguageServer, new { }, Language, cancellationToken).ConfigureAwait(false));
 
     /// <summary>Sent as <c>editor/setArmedChange</c> (null params to clear), only to a plugin that offers <c>armedChange</c>.</summary>
     public void SetArmedChange(string? filePath, TextRange? range, string? expectedText)

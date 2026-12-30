@@ -132,6 +132,28 @@ public sealed class ConversationJournalCoordinatorTests
         Assert.DoesNotContain("guard();", journal);
     }
 
+    [Theory]
+    [InlineData(MutationState.Applied, "done by the user by hand")]
+    [InlineData(MutationState.Pending, "not done by the user yet")]
+    public async Task A_Manual_change_says_whether_it_is_done_and_its_steps_are_not_offered_as_code(MutationState state, string expected)
+    {
+        string journal = await JournalOf(id => CodeTask(id, 1, "Add the panel", "x") with
+        {
+            GraphJson = TaskSnapshotSerializer.Serialize(new TaskGraphSnapshot() with
+            {
+                ChangeSet = new ChangeSet("Low", "n", false, "None", Array.Empty<PlanChallenge>(), Array.Empty<PlanAlternative>(), new[]
+                {
+                    new MutationTarget("h1", "", "Start the database", "Docker", MutationAction.Manual, "")
+                }),
+                Mutations = new[] { new MutationOverlay("s", "h1", state, MutationAction.Manual, "", "1. Run STEP-MARKER.", false, null) }
+            })
+        });
+
+        Assert.Contains(expected, LineContaining(journal, "Docker [Manual]"));
+        Assert.DoesNotContain(" :: Docker", journal);
+        Assert.DoesNotContain("STEP-MARKER", journal);
+    }
+
     private static string LineContaining(string text, string marker) =>
         Assert.Single(text.Split('\n'), l => l.Contains(marker, StringComparison.Ordinal));
 

@@ -39,6 +39,17 @@ public sealed class MutationSynthesisPromptFormatterTests
         Assert.Contains("prerequisite c1 provides: Vm.TrySetPrompt", block);
     }
 
+    /// <summary>A new action is not done until its synthesis prompt exists.</summary>
+    [Fact]
+    public void Every_action_has_an_instruction_and_a_Manual_one_asks_for_steps()
+    {
+        Assert.All(Enum.GetValues<MutationAction>(), action =>
+            Assert.NotEmpty(MutationSynthesisPromptFormatter.GetActionInstruction(TestPrompts.Catalog, Make("c1") with { Action = action })));
+
+        var manual = Make("h1") with { Action = MutationAction.Manual, FilePath = "" };
+        Assert.Equal(TestPrompts.Catalog.Get(PromptIds.TaskActionManual), MutationSynthesisPromptFormatter.GetActionInstruction(TestPrompts.Catalog, manual));
+    }
+
     [Fact]
     public void FormatTargetBlock_NoContract_OmitsContractLines()
     {

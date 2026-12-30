@@ -33,6 +33,9 @@ public sealed class StagingEdge : Edge<IStagingVertex>, INotifyPropertyChanged
 
     public StagingEdgeKind Kind { get; init; } = StagingEdgeKind.Structure;
 
+    /// <summary>A <see cref="StagingEdgeKind.FileThread"/> of the Manual lane: drawn dashed, since the user walks it, not the editor.</summary>
+    public bool IsManualThread { get; init; }
+
     /// <summary>Why the target needs the source; set on <see cref="StagingEdgeKind.Dependency"/> and <see cref="StagingEdgeKind.Divergence"/> edges.</summary>
     public string Reason { get; init; } = string.Empty;
 

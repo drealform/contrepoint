@@ -31,6 +31,8 @@ public static class PredecessorDeltaPrompt
     public const string NotApplied = "NOT APPLIED YET";
     public const string Applied = "ALREADY APPLIED";
     public const string MarkedDone = "ALREADY APPLIED (marked done by the user; the file may differ from this code)";
+    public const string ManualOpen = "THE USER STILL HAS TO DO THIS BY HAND";
+    public const string ManualDone = "DONE BY THE USER BY HAND";
 
     /// <summary>
     /// The section and the fingerprint of the changes in it, from one pass over the same changes, so what is saved as
@@ -63,7 +65,8 @@ public static class PredecessorDeltaPrompt
                 if (!string.IsNullOrWhiteSpace(symbol) && seen.Add(symbol.Trim())) symbols.Add(symbol.Trim());
             }
 
-            if (!change.Action.IsDeletion() && !string.IsNullOrWhiteSpace(target.TargetSymbol) && seen.Add(target.TargetSymbol.Trim()))
+            // A Manual change's symbol is where the work is done (a scene, a tool), not something it declares.
+            if (!change.Action.IsDeletion() && !change.Action.IsManual() && !string.IsNullOrWhiteSpace(target.TargetSymbol) && seen.Add(target.TargetSymbol.Trim()))
             {
                 symbols.Add(target.TargetSymbol.Trim());
             }
@@ -134,8 +137,11 @@ public static class PredecessorDeltaPrompt
                + $"is not in the files you read; one tagged {Applied} is, "
                + "as the user saved it: where the file differs from the code here, the file is right. Write this task's changes against the code as "
                + "it will be once all of them are applied, and match its anchors to that code. Do not make these changes again.\n\n"
+               + (sent.Any(n => n.Changes.Any(c => c.Change.Action.IsManual())) ? ManualNote : string.Empty)
                + string.Join("\n\n", blocks);
     }
+
+    private const string ManualNote = "A Manual change is work the user does by hand; count on the result of its steps, done or not.\n\n";
 
     private static string? TaskBlock(int number, PredecessorChangeSet needed, IReadOnlyList<(MutationOverlay Change, MutationTarget? Target)> sent)
     {
@@ -175,7 +181,7 @@ public static class PredecessorDeltaPrompt
         var received = sent
             .SelectMany(n => n.Changes.Select(c => new ReceivedPredecessorChange(
                 n.Needed.Task.Id, c.Change.ScopeId, c.Change.MutationId, c.Change.State.ToString(), ContentHash(c),
-                c.Target?.FilePath.Replace('\\', '/'),string.IsNullOrWhiteSpace(c.Target?.TargetSymbol) ? null : c.Target!.TargetSymbol.Trim())))
+                c.Target?.FilePath.Replace('\\', '/'), string.IsNullOrWhiteSpace(c.Target?.TargetSymbol) ? null : c.Target!.TargetSymbol.Trim(), c.Change.Action.ToString())))
             .ToList();
         if (received.Count == 0) return null;
 
@@ -184,11 +190,20 @@ public static class PredecessorDeltaPrompt
     }
 
     /// <summary>A hash of what the change does: its action, file, anchor and code (line endings normalised). The drift check compares it.</summary>
-    internal static string ContentHash((MutationOverlay Change, MutationTarget? Target) entry)
+    internal static string ContentHash((MutationOverlay Change, MutationTarget? Target) entry) =>
+        ContentHash(entry.Change.Action, entry.Target?.FilePath, entry.Change.SearchAnchor, entry.Change.ReplacementCode);
+
+    /// <summary>The same hash for a change as its workflow engine holds it.</summary>
+    public static string ContentHash(MutationItemState change)
     {
-        var (change, target) = entry;
+        ArgumentNullException.ThrowIfNull(change);
+        return ContentHash(change.Action, change.FilePath, change.Anchor, change.ReplacementCode);
+    }
+
+    private static string ContentHash(MutationAction action, string? filePath, string? anchor, string? code)
+    {
         static string Norm(string? text) => (text ?? string.Empty).Replace("\r\n", "\n");
-        return Hash(string.Join("\u001f", change.Action.ToString(), Norm(target?.FilePath.Replace('\\', '/')), Norm(change.SearchAnchor), Norm(change.ReplacementCode)));
+        return Hash(string.Join("\u001f", action.ToString(), Norm(filePath?.Replace('\\', '/')), Norm(anchor), Norm(code)));
     }
 
     private static string Hash(string text) =>
@@ -236,6 +251,8 @@ public static class PredecessorDeltaPrompt
     private static string Describe((MutationOverlay Change, MutationTarget? Target) entry)
     {
         var (change, target) = entry;
+        if (change.Action.IsManual()) return DescribeManual(change, target);
+
         string tag = change.State != MutationState.Applied ? NotApplied : change.IsMarkedDone ? MarkedDone : Applied;
         string path = target?.FilePath.Replace('\\', '/') ?? "(file unknown)";
         string symbol = string.IsNullOrWhiteSpace(target?.TargetSymbol) ? string.Empty : $" {target!.TargetSymbol.Trim()}";
@@ -243,6 +260,17 @@ public static class PredecessorDeltaPrompt
         var sb = new StringBuilder($"- [{tag}] {change.Action}{symbol} in {path}");
         if (!string.IsNullOrWhiteSpace(change.SearchAnchor)) sb.Append("\nAnchor:\n").Append(Fenced(change.SearchAnchor));
         if (!string.IsNullOrWhiteSpace(change.ReplacementCode)) sb.Append("\nCode:\n").Append(Fenced(change.ReplacementCode));
+        return sb.ToString();
+    }
+
+    private static string DescribeManual(MutationOverlay change, MutationTarget? target)
+    {
+        string tag = change.State == MutationState.Applied ? ManualDone : ManualOpen;
+        string path = target?.FilePath.Replace('\\', '/') ?? string.Empty;
+
+        var sb = new StringBuilder($"- [{tag}] {change.Action} {target?.TargetSymbol.Trim()}".TrimEnd());
+        if (path.Length > 0) sb.Append($" ({path})");
+        if (!string.IsNullOrWhiteSpace(change.ReplacementCode)) sb.Append("\nSteps:\n").Append(Fenced(change.ReplacementCode));
         return sb.ToString();
     }
 

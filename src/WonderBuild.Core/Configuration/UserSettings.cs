@@ -106,9 +106,24 @@ public class UserSettings
 
     public int GetGlobalFontSizeOffset() => Math.Clamp(GlobalFontSizeOffset, MinimumGlobalFontSizeOffset, MaximumGlobalFontSizeOffset);
 
-    /// <summary>The local Windows voices by default; Edge neural (an online Microsoft service) only when the user picks it.</summary>
-    public NarratorType SelectedNarrator { get; set; } = NarratorType.WindowsOffline;
+    /// <summary>Off until the user picks a voice: the online ones send the text away, and the Windows ones are not in every app.</summary>
+    public NarratorType SelectedNarrator { get; set; } = NarratorType.Disabled;
     public string EdgeNarratorVoice { get; set; } = "en-US-ChristopherNeural";
+    public string PhononVoice { get; set; } = WonderBuild.Core.Audio.Phonon.PhononFiles.DefaultVoice;
+
+    /// <summary>
+    /// The OpenAI-compatible speech service of the LlmAudioApi narrator. Its key is never here: it is in the system's key
+    /// store (<see cref="UserSettingsManager.SetSpeechApiKey"/>).
+    /// </summary>
+    public string SpeechApiBaseUrl { get; set; } = DefaultSpeechApiBaseUrl;
+    public string SpeechApiModel { get; set; } = DefaultSpeechApiModel;
+    public string SpeechApiVoice { get; set; } = DefaultSpeechApiVoice;
+
+    // OpenRouter's own names for the model and one of its voices (openrouter.ai/api/v1/audio/speech/models, 2026-12-29).
+    public const string DefaultSpeechApiBaseUrl = "https://openrouter.ai/api/v1";
+    public const string DefaultSpeechApiModel = "mistralai/voxtral-mini-tts-3-1";
+    public const string DefaultSpeechApiVoice = "en_paul_neutral";
+
     public int ReadingVolumePercent { get; set; } = DefaultReadingVolumePercent;
     public int EffectsVolumePercent { get; set; } = DefaultEffectsVolumePercent;
 

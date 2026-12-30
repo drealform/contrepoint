@@ -7,7 +7,7 @@ namespace WonderBuild.Brain.Godot.Views.Components;
 
 /// <summary>
 /// The errors pill of the prompt's bottom row, mirroring the WPF one: a copy segment (red dot, "Errors", count) and a
-/// "Warns" toggle, shown only while the view model has something to copy (Ctrl+Shift+E goes through the intent router);
+/// "Warns" toggle, then ↻ where the editor can restart its language server, shown only while the view model has something to copy (Ctrl+Shift+E goes through the intent router);
 /// then the language-index warning, shown while the editor has not loaded every project. Each part shows on its own.
 /// </summary>
 public partial class ProblemsPillNode : HBoxContainer
@@ -23,6 +23,8 @@ public partial class ProblemsPillNode : HBoxContainer
     private readonly Label _caption;
     private readonly Label _count;
     private readonly WarnsToggle _warnsToggle;
+    private readonly VSeparator _restartDivider;
+    private readonly Button _restartBtn;
     private bool _signalsWired;
 
     public ProblemsPillNode()
@@ -59,12 +61,24 @@ public partial class ProblemsPillNode : HBoxContainer
         _copyBtn.AddChild(_content);
         row.AddChild(_copyBtn);
 
-        var divider = new VSeparator { MouseFilter = MouseFilterEnum.Ignore };
-        divider.AddThemeConstantOverride("separation", 1);
-        row.AddChild(divider);
+        row.AddChild(CreateDivider());
 
         _warnsToggle = new WarnsToggle();
         row.AddChild(_warnsToggle);
+
+        _restartDivider = CreateDivider();
+        row.AddChild(_restartDivider);
+        _restartBtn = new Button
+        {
+            Name = "RestartLanguageServer",
+            Text = "↻",
+            TooltipText = ProblemsPillViewModel.RestartToolTip,
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(26, 24),
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+        _restartBtn.SetAppFontSize(13);
+        row.AddChild(_restartBtn);
 
         _indexBadge = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, 26), Visible = false };
         var badgeRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -103,6 +117,7 @@ public partial class ProblemsPillNode : HBoxContainer
         _pill.AddThemeStyleboxOverride("panel", GodotStyleFactory.CreateBox(WpfColors.ControlDarkBackground, WpfColors.BorderMuted, 4, 0, 0));
         ApplyIndexBadgeStyle();
         GodotStyleFactory.ApplyWpfButton(_copyBtn, WpfButtonKind.PillSegment, 0);
+        GodotStyleFactory.ApplyWpfButton(_restartBtn, WpfButtonKind.PillSegment, 0);
         _dot.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
         _caption.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         _count.AddThemeColorOverride("font_color", WpfColors.AccentDanger);
@@ -116,6 +131,7 @@ public partial class ProblemsPillNode : HBoxContainer
         _content.MinimumSizeChanged += OnContentMinimumSizeChanged;
         _copyBtn.Pressed += OnCopyPressed;
         _warnsToggle.Toggled += OnWarnsToggled;
+        _restartBtn.Pressed += OnRestartPressed;
         _signalsWired = true;
         OnContentMinimumSizeChanged();
     }
@@ -127,6 +143,7 @@ public partial class ProblemsPillNode : HBoxContainer
             _content.MinimumSizeChanged -= OnContentMinimumSizeChanged;
             _copyBtn.Pressed -= OnCopyPressed;
             _warnsToggle.Toggled -= OnWarnsToggled;
+            _restartBtn.Pressed -= OnRestartPressed;
             _signalsWired = false;
         }
         Unbind();
@@ -139,6 +156,11 @@ public partial class ProblemsPillNode : HBoxContainer
     private void OnCopyPressed()
     {
         if (_viewModel?.CopyToPromptCommand.CanExecute(null) == true) _viewModel.CopyToPromptCommand.Execute(null);
+    }
+
+    private void OnRestartPressed()
+    {
+        if (_viewModel?.RestartLanguageServerCommand.CanExecute(null) == true) _viewModel.RestartLanguageServerCommand.Execute(null);
     }
 
     private void OnWarnsToggled(bool pressed)
@@ -175,7 +197,15 @@ public partial class ProblemsPillNode : HBoxContainer
         _copyBtn.TooltipText = _viewModel.ToolTipText;
         _warnsToggle.SetPressedNoSignal(_viewModel.IncludeWarnings);
         _warnsToggle.TooltipText = $"Also copy warnings ({_viewModel.WarningCount} in the Problems list)";
+        _restartDivider.Visible = _restartBtn.Visible = _viewModel.CanRestartLanguageServer;
         OnContentMinimumSizeChanged();
+    }
+
+    private static VSeparator CreateDivider()
+    {
+        var divider = new VSeparator { MouseFilter = MouseFilterEnum.Ignore };
+        divider.AddThemeConstantOverride("separation", 1);
+        return divider;
     }
 
     private static Label CreateLabel(string text, int fontSize)

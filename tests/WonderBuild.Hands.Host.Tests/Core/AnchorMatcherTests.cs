@@ -106,6 +106,16 @@ public sealed class AnchorMatcherTests
         }
     }
 
+    /// <summary>A Manual change is the user's own work: the app never sends one, and Hands refuses it if it ever arrives.</summary>
+    [Fact]
+    public void RefusesAManualChange()
+    {
+        string manual = nameof(WonderBuild.Core.Models.MutationAction.Manual);
+
+        Assert.ThrowsAny<Exception>(() => MutationActions.TraitsOf(manual));
+        Assert.Throws<WonderBuild.Hands.Host.Editing.ChangeRefusedException>(() => WonderBuild.Hands.Host.Editing.MutationTraits.Of(manual));
+    }
+
     private static readonly string ClassSource = string.Join('\n',
         "public sealed class Options",
         "{",

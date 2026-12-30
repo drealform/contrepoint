@@ -33,6 +33,15 @@ public interface IPlanRunSessions
     /// <summary>Per file (forward slashes), the hint a failed apply in the run's session adds (step 2.7); nothing when no live session holds it.</summary>
     void SetConflictHints(Guid runId, IReadOnlyDictionary<string, string>? hints);
 
+    /// <summary>The changes applied in the live session of <paramref name="runId"/> (see <see cref="IStagingRunTarget.AppliedEdits"/>); empty when none holds it.</summary>
+    IReadOnlyList<AppliedEdit> AppliedEditsOf(Guid runId);
+
+    /// <summary>The run's change baselines move with <paramref name="edits"/> of the tasks it needs; nothing when no live session holds it.</summary>
+    void FollowAppliedEdits(Guid runId, IReadOnlyList<AppliedEdit> edits);
+
+    /// <summary>What to check on the run's changes that replace code an earlier task changed too; nothing when no live session holds it.</summary>
+    void SetEarlierTaskNotes(Guid runId, IReadOnlyDictionary<ScopedMutationId, string> notes);
+
     /// <summary>The run's session is no longer needed (see <see cref="IStagingAreaCoordinator.RemoveRun"/>).</summary>
     void Remove(Guid runId);
 
@@ -83,6 +92,12 @@ public sealed class StagingPlanRunSessions : IPlanRunSessions, IDisposable
     {
         if (_staging.ForRun(runId) is { } session) session.ConflictHints = hints;
     }
+
+    public IReadOnlyList<AppliedEdit> AppliedEditsOf(Guid runId) => _staging.ForRun(runId)?.AppliedEdits ?? Array.Empty<AppliedEdit>();
+
+    public void FollowAppliedEdits(Guid runId, IReadOnlyList<AppliedEdit> edits) => _staging.ForRun(runId)?.FollowAppliedEdits(edits);
+
+    public void SetEarlierTaskNotes(Guid runId, IReadOnlyDictionary<ScopedMutationId, string> notes) => _staging.ForRun(runId)?.SetEarlierTaskNotes(notes);
 
     public void Remove(Guid runId) => _dispatcher.Invoke(() => _staging.RemoveRun(runId));
 

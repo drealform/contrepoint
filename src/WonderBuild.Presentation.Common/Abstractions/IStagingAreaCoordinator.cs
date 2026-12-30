@@ -87,7 +87,8 @@ public interface IStagingAreaCoordinator
 
     /// <summary>
     /// Arm &amp; Locate on <see cref="NextToApply"/>; while a change is armed, locates that one again instead (the Arm
-    /// Chain armed it with the app in front). False, with the reason on the status line, when it could not.
+    /// Chain armed it with the app in front). False, with the reason on the status line, when it could not, or when the
+    /// next change is Manual: that one is shown on the graph, never armed.
     /// </summary>
     /// <param name="bringEditorForward">False leaves the editor behind the app.</param>
     Task<bool> ArmNextAsync(bool bringEditorForward = true);

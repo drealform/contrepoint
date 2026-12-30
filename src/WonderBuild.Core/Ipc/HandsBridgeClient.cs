@@ -812,6 +812,13 @@ public sealed partial class HandsBridgeClient : IEditorPeripheral, IEditorWorksp
         throw new InvalidOperationException($"Hands could not report problems: {res?.Error?.Message ?? "empty response"}.");
     }
 
+    public async Task<bool> RestartLanguageServerAsync(CancellationToken ct = default)
+    {
+        if (!_bridge.IsConnected) return false;
+        var res = await _bridge.SendCommandAsync<object, bool>("workspace/restartLanguageServer", parameters: null, ct: ct).ConfigureAwait(false);
+        return res is { IsSuccess: true, Result: true };
+    }
+
     public async Task<IReadOnlyList<string>> ListDirtyFilesAsync(CancellationToken ct = default)
     {
         var res = await SendWorkspaceActionAsync<object, DirtyFilesPayload>("workspace/listDirtyFiles", null, ct).ConfigureAwait(false);

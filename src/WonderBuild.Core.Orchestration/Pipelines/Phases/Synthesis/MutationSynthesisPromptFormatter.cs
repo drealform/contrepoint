@@ -40,6 +40,7 @@ public static class MutationSynthesisPromptFormatter
             MutationAction.CreateFile => prompts.Format(PromptIds.TaskActionCreateFile, ("path", displayPath)),
             MutationAction.ReplaceFile => prompts.Format(PromptIds.TaskActionReplaceFile, ("path", displayPath)),
             MutationAction.DeleteFile => prompts.Get(PromptIds.TaskActionDeleteFile),
+            MutationAction.Manual => prompts.Get(PromptIds.TaskActionManual),
             _ => throw new ArgumentOutOfRangeException(nameof(target), target.Action, "No action instruction for this mutation action.")
         };
     }

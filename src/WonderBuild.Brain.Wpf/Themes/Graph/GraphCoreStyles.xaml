@@ -266,6 +266,10 @@
                         <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="FileThread">
                             <Setter TargetName="EdgeLine" Property="StrokeDashArray" Value="{x:Null}"/>
                         </DataTrigger>
+                        <!-- The Manual lane's thread: dashed, since the user walks it -->
+                        <DataTrigger Binding="{Binding Edge.IsManualThread, RelativeSource={RelativeSource Self}}" Value="True">
+                            <Setter TargetName="EdgeLine" Property="StrokeDashArray" Value="5 3"/>
+                        </DataTrigger>
                         <!-- Dependency: solid, with arrowhead -->
                         <DataTrigger Binding="{Binding Edge.Kind, RelativeSource={RelativeSource Self}}" Value="Dependency">
                             <Setter TargetName="EdgeLine" Property="StrokeDashArray" Value="{x:Null}"/>

@@ -24,7 +24,7 @@ public partial class LinearManuscriptViewNode
         _navAlternativesBtn.Visible = vm.HasAlternatives;
         _navAlternativesBtn.Text = $"Alternatives ({vm.Alternatives.Count})";
         _navMutationsBtn.Visible = vm.HasMutations;
-        _navMutationsBtn.Text = $"Mutations ({vm.FileGroups.Count} Files)";
+        _navMutationsBtn.Text = vm.MutationsNavText;
     }
 
     private void BuildConsultationSection(LinearManuscriptCoordinator vm)

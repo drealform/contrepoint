@@ -223,6 +223,27 @@ public sealed class EditorProtocolAdditionsTests : IAsyncDisposable
         Assert.Empty(other.ShowDiffsParams);
     }
 
+    // --- Restarting the language server ---
+
+    [Fact]
+    public async Task A_restart_of_the_language_server_is_told_with_the_counts_and_sent_only_to_a_plugin_that_offers_it()
+    {
+        foreach (bool offered in new[] { true, false })
+        {
+            var (plugin, session) = await SessionAsync(new JsonObject { ["restartLanguageServer"] = offered });
+            var commands = new HandsCommands(session.Editor, Locator, session.Hello.Capabilities, problemsPushDebounce: TimeSpan.FromMilliseconds(10));
+            var pushed = new TaskCompletionSource<ProblemsSummaryPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
+            commands.Notify = (_, payload) => { if (payload is ProblemsSummaryPayload summary) pushed.TrySetResult(summary); };
+
+            plugin.Notify(EditorProtocol.ProblemsChanged);
+            Assert.Equal(offered, (await pushed.Task.WaitAsync(TimeSpan.FromSeconds(30))).CanRestartLanguageServer);
+
+            var answer = await CallAsync(commands.CreateRouter(), "workspace/restartLanguageServer");
+            Assert.Equal(offered, answer.GetProperty("result").GetBoolean());
+            Assert.Equal(offered, plugin.Methods.Contains(EditorProtocol.RestartLanguageServer));
+        }
+    }
+
     // --- Closing a document ---
 
     [Fact]

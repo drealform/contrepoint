@@ -119,6 +119,11 @@ public sealed partial class GodotAudioPlayer : Node, IAudioPlayer
             return new AudioStreamMP3 { Data = File.ReadAllBytes(filePath) };
         }
 
+        if (filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            return AudioStreamWav.LoadFromFile(filePath) ?? throw new InvalidDataException($"Could not load audio from '{filePath}'.");
+        }
+
         return ResourceLoader.Load<AudioStream>(filePath)
             ?? throw new InvalidDataException($"Could not load audio from '{filePath}'.");
     }

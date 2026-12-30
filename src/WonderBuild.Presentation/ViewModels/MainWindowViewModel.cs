@@ -338,7 +338,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         InAppEditorHosts? editorHosts = null,
         WonderBuild.Presentation.Licensing.LicenseService? license = null,
         LicenseReminderViewModel? licenseReminder = null,
-        FirstStartQuickAdd? firstStartQuickAdd = null)
+        FirstStartQuickAdd? firstStartQuickAdd = null,
+        NarrationNotice? narrationNotice = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         ContextWindow = contextWindow ?? throw new ArgumentNullException(nameof(contextWindow));
@@ -348,6 +349,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         LicenseReminder = licenseReminder;
         // Get a key on the reminder: the checkout opens in the browser and Settings › Licence here, ready for the key.
         if (licenseReminder != null) licenseReminder.LicenceTabRequested += () => _ = OpenSettingsOnAsync(SettingsTabNames.Licence);
+        // Read without a working voice: Settings › Audio & Notifications. Not over an open Settings, whose edits it would drop.
+        if (narrationNotice != null)
+        {
+            narrationNotice.AudioTabRequested += () =>
+            {
+                if (_openSettingsCount == 0) _ = OpenSettingsOnAsync(SettingsTabNames.Audio);
+            };
+        }
         _hostAttach = hostAttach;
         _editorHosts = editorHosts;
         ReadingPill = readingPill ?? throw new ArgumentNullException(nameof(readingPill));
@@ -430,9 +439,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [GenCommand(Name = "OpenSettingsCommand")]
     private Task OpenSettingsAsync() => OpenSettingsOnAsync(null);
 
+    private int _openSettingsCount;
+
     /// <summary>Opens Settings and, once it closed after a Save, takes up the saved settings.</summary>
     private async Task OpenSettingsOnAsync(string? startTab)
     {
+        _openSettingsCount++;
         try
         {
             if (await _settingsDialogService.ShowDialogAsync(startTab) != true) return;
@@ -443,6 +455,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         catch (Exception ex)
         {
             Serilog.Log.Error(ex, "[MainWindowViewModel] Settings could not be opened or its changes taken up.");
+        }
+        finally
+        {
+            _openSettingsCount--;
         }
     }
 

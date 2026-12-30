@@ -169,6 +169,8 @@ public partial class FocusSpotlightModalViewNode : Control
 
     private void RefreshBeforeAfter(InspectionFocusViewModel mut)
     {
+        _copyCodeBtn.Text = $"[C] {mut.CopyButtonText}";
+        _copyCodeBtn.TooltipText = mut.CopyToolTip;
         _copyCodeBtn.Visible = _viewModel?.FocusModal?.CanCopyCode == true;
         string? hint = _viewModel?.FocusModal?.CopyCodeHint;
         _copyCodeHintLabel.Visible = !string.IsNullOrEmpty(hint);

@@ -485,7 +485,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
             }
 
             var overreach = SynthesizedCodeGuard.FindAnchorOverreach(matched
-                .Select(p => (p.Target.Id, p.Target.FilePath, p.Target.Action, (string?)(p.Result.SearchAnchor ?? p.Target.SearchAnchor)))
+                .Select(p => (p.Target.Id, p.Target.FilePath, p.Target.Action, (string?)TaskOutlineNormalizer.AnchorOf(p.Target, p.Result.SearchAnchor)))
                 .ToList());
 
             int done = 0;
@@ -538,7 +538,7 @@ public sealed class BatchMutationSynthesisStrategy : IMutationSynthesisStrategy
                 lock (snippetLookup) snippetLookup[fallbackTarget.Id] = finalCode;
                 synthesizedIds.Add(fallbackTarget.Id);
 
-                string batchAnchor = TaskOutlineNormalizer.HealDoubledQuotes(mut.SearchAnchor ?? fallbackTarget.SearchAnchor, fallbackTarget.FilePath);
+                string batchAnchor = TaskOutlineNormalizer.AnchorOf(fallbackTarget, mut.SearchAnchor);
                 var formatChanges = ModelOutputRecording.Present(
                     isDelete ? null : ModelOutputRecording.QuotesHealed(ModelOutputRecording.CodeStage, mut.ReplacementCode, finalCode, fallbackTarget.Id),
                     ModelOutputRecording.QuotesHealed(ModelOutputRecording.CodeStage, mut.SearchAnchor, batchAnchor, fallbackTarget.Id));

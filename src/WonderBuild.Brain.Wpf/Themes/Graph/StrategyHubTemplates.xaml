@@ -713,6 +713,10 @@
                             <Setter Property="BorderThickness" Value="1.5"/>
                             <Setter Property="Opacity" Value="0.75"/>
                         </DataTrigger>
+                        <!-- The Manual lane's border is the dashed one below -->
+                        <DataTrigger Binding="{Binding Lane.IsManual}" Value="True">
+                            <Setter Property="BorderBrush" Value="Transparent"/>
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </ContentControl.Style>
@@ -754,13 +758,28 @@
                                     Margin="8,0,0,0"
                                     Style="{DynamicResource PrimaryDarkButtonStyle}"/>
 
-                            <!-- Planetary Sphere Glyph + Title -->
+                            <!-- The Manual lane's "1 of 2 done" -->
+                            <TextBlock AutomationProperties.AutomationId="Graph.Manual.Progress" DockPanel.Dock="Right" Text="{Binding ManualProgress}"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize.11}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+
+                            <!-- Planetary Sphere Glyph + Title; the Manual lane's in its own colour and slant, so it reads as no file name -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="♁" Foreground="{DynamicResource FileNodeTitleBrush}" FontSize="{DynamicResource AppFontSize.13}" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource FileNodeTitleBrush}"/>
+                                        <Setter Property="TextElement.FontWeight" Value="Bold"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Lane.IsManual}" Value="True">
+                                                <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentWarningBrush}"/>
+                                                <Setter Property="TextElement.FontWeight" Value="SemiBold"/>
+                                                <Setter Property="TextElement.FontStyle" Value="Italic"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding Glyph}" FontSize="{DynamicResource AppFontSize.13}" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding DisplayTitle}"
                                            ToolTip="{Binding DisplayTitle}"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource FileNodeTitleBrush}"
                                            FontSize="{DynamicResource AppFontSize.13}"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"/>
@@ -768,7 +787,13 @@
                         </DockPanel>
                     </Border>
 
-                    <TextBlock Text="{Binding FilePath}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.11}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0"/>
+                    <TextBlock Text="{Binding FilePath}" Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.11}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0"
+                               Visibility="{Binding HasFilePath, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                    <!-- Where the Manual lane's work is done: a file has its path here -->
+                    <TextBlock AutomationProperties.AutomationId="Graph.Manual.Places" Text="{Binding ManualPlaces}" ToolTip="{Binding ManualPlacesToolTip}"
+                               Foreground="{DynamicResource CodeCommentBrush}" FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.11}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0"
+                               Visibility="{Binding HasManualPlaces, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                     <!-- Outside the scope the run was given: a muted hint, never a block (the user decides at Apply) -->
                     <TextBlock Text="{Binding OutsideScopeText, StringFormat=◇ {0}}" Foreground="{DynamicResource TextMutedBrush}" FontStyle="Italic"
@@ -788,6 +813,9 @@
                 </StackPanel>
             </Grid>
         </ContentControl>
+            <!-- The Manual lane: a dashed border, as its thread -->
+            <Rectangle Margin="1" RadiusX="4" RadiusY="4" Stroke="{Binding ThreadColorHex}" StrokeThickness="2" StrokeDashArray="5 3" IsHitTestVisible="False"
+                       Visibility="{Binding Lane.IsManual, Converter={StaticResource BooleanToVisibilityConverter}}"/>
             <!-- Subsystem colour stripe (Architecture DAG): only when the card has ▣ chips -->
             <Rectangle HorizontalAlignment="Left" Width="4" Margin="1,7" RadiusX="2" RadiusY="2" IsHitTestVisible="False"
                        Fill="{Binding ArchStripeColor}"

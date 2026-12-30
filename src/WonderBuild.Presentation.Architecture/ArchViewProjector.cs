@@ -873,6 +873,7 @@ internal sealed partial class ArchViewProjector
         {
             if (vertex is FileGroupVertex fileVertex)
             {
+                if (fileVertex.Lane.IsManual) continue; // no file, so nothing on the map
                 string rel = ArchSymbolUtilities.NormalizeRelativePath(fileVertex.FilePath, roots);
                 // Every changed symbol of the file, so a step anchoring any of them is found, not only the first one's.
                 var resolved = reverseIndex.ResolveChipsForFile(rel, fileVertex.Mutations.Select(m => m.TargetSymbol));

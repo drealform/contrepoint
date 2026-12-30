@@ -10,8 +10,9 @@ public interface ISettingsDialogService
     System.Threading.Tasks.Task<bool?> ShowDialogAsync(string? startTab = null);
 }
 
-/// <summary>The Settings tabs a caller can open on: the WPF tab header and the Godot page name.</summary>
+/// <summary>The Settings tabs a caller can open on: the Godot page name, and the WPF tab's automation id without "Settings." and "Tab".</summary>
 public static class SettingsTabNames
 {
     public const string Licence = "Licence";
+    public const string Audio = "Audio";
 }

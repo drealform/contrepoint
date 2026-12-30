@@ -1,35 +1,23 @@
 using System.Runtime.Versioning;
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 
 namespace WonderBuild.Core.Audio.Windows;
 
 /// <summary>
-/// Plays narration files (MP3) through Windows, one at a time. For the Godot app on Windows: Godot's own audio keeps a
-/// stream open for as long as the app runs, which keeps the PC awake (<see cref="WindowsSoundPlayback"/>).
+/// Plays narration files (MP3, WAV) through Windows, one at a time and without a break between them
+/// (<see cref="NarrationStream"/>). For both apps: Godot's own audio keeps a stream open for as long as the app runs, which
+/// keeps the PC awake (<see cref="WindowsSoundPlayback"/>).
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsAudioPlayer : IAudioPlayer
 {
-    // The device sleeps between readings and would swallow the first word: the first file after a stop starts later.
-    private static readonly TimeSpan WakeUp = TimeSpan.FromMilliseconds(250);
-
     private readonly object _lock = new();
-    private Playing? _current;
+    private (NarrationStream Stream, WindowsSoundPlayback Playback)? _sound;
+    private int _playing;
     private bool _isPaused;
-    private bool _deviceAwake;
     private double _volume = 1.0;
 
-    private sealed record Playing(CancellationTokenSource Stopped)
-    {
-        public WindowsSoundPlayback? Playback { get; set; }
-        public VolumeSampleProvider? Volume { get; set; }
-    }
-
-    public bool IsPlaying
-    {
-        get { lock (_lock) return _current != null; }
-    }
+    public bool IsPlaying => Volatile.Read(ref _playing) > 0;
 
     public double Volume
     {
@@ -39,7 +27,7 @@ public sealed class WindowsAudioPlayer : IAudioPlayer
             lock (_lock)
             {
                 _volume = Math.Clamp(value, 0.0, 1.0);
-                if (_current?.Volume is { } playing) playing.Volume = (float)_volume;
+                if (_sound is { } sound) sound.Stream.Volume = (float)_volume;
             }
         }
     }
@@ -49,46 +37,61 @@ public sealed class WindowsAudioPlayer : IAudioPlayer
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return;
 
-        using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var playing = new Playing(stopped);
-        lock (_lock)
-        {
-            _current?.Stopped.Cancel();
-            _current = playing;
-        }
-
+        Interlocked.Increment(ref _playing);
         try
         {
-            await Task.Run(() => PlayAsync(playing, filePath, stopped.Token), stopped.Token).ConfigureAwait(false);
+            await Task.Run(() => PlayAsync(filePath, ct), ct).ConfigureAwait(false);
         }
         finally
         {
-            lock (_lock)
-            {
-                if (ReferenceEquals(_current, playing)) _current = null;
-            }
+            Interlocked.Decrement(ref _playing);
         }
-        ct.ThrowIfCancellationRequested();
     }
 
-    private async Task PlayAsync(Playing playing, string filePath, CancellationToken stopped)
+    private async Task PlayAsync(string filePath, CancellationToken ct)
     {
+        // The reader outlives the part: the stream lets go of it before the task ends.
         using var reader = new MediaFoundationReader(filePath);
-        WindowsSoundPlayback playback;
+        Task ended;
+        NarrationStream stream;
         lock (_lock)
         {
-            stopped.ThrowIfCancellationRequested();
-            var volume = new VolumeSampleProvider(reader.ToSampleProvider()) { Volume = (float)_volume };
-            var source = new OffsetSampleProvider(volume) { DelayBy = _deviceAwake ? TimeSpan.Zero : WakeUp };
-            playback = WindowsSoundPlayback.Start(source.ToWaveProvider(), _isPaused);
-            _deviceAwake = true;
-            playing.Volume = volume;
-            playing.Playback = playback;
+            ct.ThrowIfCancellationRequested();
+            var part = reader.ToSampleProvider();
+            if (_sound is { } open && open.Stream.TryPlay(part) is { } next) (stream, ended) = (open.Stream, next);
+            else (stream, ended) = StartSound(part);
         }
 
-        // The reader outlives the playback, which reads from it on its own thread until it has closed.
-        using (stopped.Register(playback.Stop)) await playback.Completion.ConfigureAwait(false);
-        stopped.ThrowIfCancellationRequested();
+        using (ct.Register(() => StopSound(stream))) await ended.ConfigureAwait(false);
+    }
+
+    private (NarrationStream, Task) StartSound(ISampleProvider part)
+    {
+        var stream = new NarrationStream { Volume = (float)_volume };
+        var ended = stream.TryPlay(part)!;
+        var playback = WindowsSoundPlayback.Start(stream.ToWaveProvider(), _isPaused);
+        _sound = (stream, playback);
+        // When the device goes away, the part playing fails with the reason instead of never ending.
+        _ = playback.Completion.ContinueWith(
+            closed => stream.Close(closed.Exception?.GetBaseException()), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return (stream, ended);
+    }
+
+    /// <summary>Stops the sound of <paramref name="stream"/>, unless a newer one has taken its place.</summary>
+    private void StopSound(NarrationStream stream)
+    {
+        lock (_lock)
+        {
+            if (_sound is { } sound && ReferenceEquals(sound.Stream, stream)) StopSound();
+        }
+    }
+
+    private void StopSound()
+    {
+        if (_sound is not { } sound) return;
+        _sound = null;
+        sound.Stream.Close();
+        sound.Playback.Stop();
     }
 
     public void Pause()
@@ -96,7 +99,7 @@ public sealed class WindowsAudioPlayer : IAudioPlayer
         lock (_lock)
         {
             _isPaused = true;
-            _current?.Playback?.Pause();
+            _sound?.Playback.Pause();
         }
     }
 
@@ -104,8 +107,9 @@ public sealed class WindowsAudioPlayer : IAudioPlayer
     {
         lock (_lock)
         {
+            if (_isPaused) _sound?.Stream.WakeDevice();
             _isPaused = false;
-            _current?.Playback?.Resume();
+            _sound?.Playback.Resume();
         }
     }
 
@@ -114,9 +118,7 @@ public sealed class WindowsAudioPlayer : IAudioPlayer
         lock (_lock)
         {
             _isPaused = false;
-            _deviceAwake = false;
-            _current?.Stopped.Cancel();
-            _current = null;
+            StopSound();
         }
     }
 

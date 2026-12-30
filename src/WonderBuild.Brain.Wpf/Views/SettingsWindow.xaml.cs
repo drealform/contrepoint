@@ -38,13 +38,14 @@ public partial class SettingsWindow : Window
     private void OnSaveClick(object sender, RoutedEventArgs e) =>
         (Keyboard.FocusedElement as TextBox)?.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
 
-    /// <summary>Opens on the tab the caller asked for (its header, e.g. Licence from the licence reminder).</summary>
+    /// <summary>Opens on the tab the caller asked for (a SettingsTabNames value, e.g. Licence from the licence reminder).</summary>
     private void SelectStartTab(string? startTab)
     {
         if (string.IsNullOrEmpty(startTab)) return;
+        string automationId = $"Settings.{startTab}Tab";
         foreach (var item in SettingsTabs.Items)
         {
-            if (item is System.Windows.Controls.TabItem tab && tab.Header as string == startTab)
+            if (item is System.Windows.Controls.TabItem tab && System.Windows.Automation.AutomationProperties.GetAutomationId(tab) == automationId)
             {
                 tab.IsSelected = true;
                 return;

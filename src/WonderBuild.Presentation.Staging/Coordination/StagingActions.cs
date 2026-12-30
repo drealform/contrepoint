@@ -48,7 +48,7 @@ public sealed class StagingActions
     /// <param name="bringEditorForward">False leaves the editor behind the app (the Arm Chain's next change).</param>
     public async Task<bool> ArmAsync(ScopedMutationId id, bool bringEditorForward = true)
     {
-        if (FindReady(id) is not { } node || IsApplyBlocked(node)) return false;
+        if (FindReady(id) is not { } node || IsDoneByHand(node) || IsApplyBlocked(node)) return false;
 
         if (!await _session.Engine.ArmAsync(id, bringEditorForward))
         {
@@ -85,7 +85,7 @@ public sealed class StagingActions
     /// <summary>Applies the change in the editor and saves it, unless the "Limit Direct Apply" setting holds the task back.</summary>
     public async Task<bool> DirectApplyAsync(ScopedMutationId id)
     {
-        if (FindReady(id) is not { } node || IsApplyBlocked(node)) return false;
+        if (FindReady(id) is not { } node || IsDoneByHand(node) || IsApplyBlocked(node)) return false;
 
         if (_directApplyLimit.BlockReason(_session) is { } blocked)
         {
@@ -230,6 +230,15 @@ public sealed class StagingActions
             blocked.IsBlockedByDiscardedPrerequisite = false;
             blocked.DiscardedPrerequisiteWarning = null;
         }
+    }
+
+    /// <summary>A Manual change has nothing for the editor: the status line and the change say what to do instead.</summary>
+    private bool IsDoneByHand(MutationVertex node)
+    {
+        if (!node.IsManual) return false;
+        _status.Report($"[{node.Action}] '{node.TargetSymbol}': {MutationHints.DoneByHand}");
+        ShowRefusal(node, MutationHints.DoneByHand);
+        return true;
     }
 
     /// <summary>The session's task needs another task applied first (decision 37): the status line says which.</summary>

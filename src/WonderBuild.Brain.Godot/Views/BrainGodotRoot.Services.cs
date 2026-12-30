@@ -98,7 +98,9 @@ public partial class BrainGodotRoot
             services.AddSingleton(cueSoundPlayer);
             services.AddSingleton((ICueSoundPreviewer)cueSoundPlayer);
             services.AddSingleton<ITaskbarAttention>(new GodotTaskbarAttention());
-            services.AddSingleton<IDesktopNotificationService>(_ => new GodotDesktopNotificationService(() => IsInstanceValid(this) ? GetWindow() : null));
+            services.AddSingleton<IDesktopNotificationService>(sp => new GodotDesktopNotificationService(
+                () => IsInstanceValid(this) ? GetWindow() : null,
+                onClicked: () => sp.GetRequiredService<IHostDockingService>().RequestFocus()));
             services.AddSingleton<IHydrationFilesDialogService>(hydrationDialogService);
             services.AddSingleton<IClipboardAttachmentProvider, GodotClipboardAttachmentProvider>();
 
@@ -132,6 +134,8 @@ public partial class BrainGodotRoot
                 var player = sp.GetRequiredService<IAudioPlayer>();
                 return new WonderBuild.Presentation.Services.Audio.EdgeNeuralNarratorProvider(uiDisp, player);
             });
+            services.AddSingleton<INarratorVoiceProvider, WonderBuild.Presentation.Services.Audio.LlmAudioApiNarratorProvider>();
+            services.AddSingleton<INarratorVoiceProvider, WonderBuild.Presentation.Services.Audio.PhononNarratorProvider>();
             services.AddSingleton<IGraphThemeService, GodotGraphThemeService>();
             services.AddSingleton<IHostDockingService>(sp => new GodotHostDockingService(
                 () => IsInstanceValid(this) ? GetWindow() : null,

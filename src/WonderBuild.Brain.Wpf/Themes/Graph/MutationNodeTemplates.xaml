@@ -6,6 +6,7 @@
 
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/Themes/Graph/GraphCoreStyles.xaml"/>
+        <ResourceDictionary Source="/Themes/Graph/ManualStepsTemplate.xaml"/>
     </ResourceDictionary.MergedDictionaries>
 
     <!-- ================= MUTATION VERTEX TEMPLATE ================= -->
@@ -190,9 +191,19 @@
                                         BorderBrush="{DynamicResource PrimaryButtonBorderBrush}"
                                         Background="{DynamicResource PrimaryButtonBackgroundBrush}"
                                         Margin="0,0,4,0"
-                                        ToolTip="The next change to apply: Arm next (Ctrl+Shift+Space) arms it"
+                                        ToolTip="{Binding NextChipToolTip}"
                                         Visibility="{Binding IsNextToApply, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="NEXT" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
+                                </Border>
+
+                                <!-- Where the user stopped in a Manual change ("step 3 of 5"), readable on the collapsed card -->
+                                <Border AutomationProperties.AutomationId="Graph.Change.ResumeStepChip"
+                                        Style="{StaticResource NodeMetaChipBorderStyle}"
+                                        BorderBrush="{DynamicResource AccentWarningBrush}"
+                                        Margin="0,0,4,0"
+                                        ToolTip="You marked this step to continue from"
+                                        Visibility="{Binding Steps.HasProgress, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                                    <TextBlock Text="{Binding Steps.ProgressText}" Foreground="{DynamicResource AccentWarningBrush}" FontSize="{DynamicResource AppFontSize.9.5}" FontWeight="Bold"/>
                                 </Border>
 
                                 <!-- Rejected Badge (visible only when rejected/restored) -->
@@ -316,7 +327,7 @@
                                         <MultiBinding Converter="{StaticResource MutationCardPartVisibilityConverter}" ConverterParameter="collapsed">
                                             <Binding ElementName="MutationCardRoot" Path="Tag"/>
                                             <Binding Path="ShowsDetail"/>
-                                            <Binding Path="IsNextToApply"/>
+                                            <Binding Path="ShowsCompactArm"/>
                                         </MultiBinding>
                                     </Button.Visibility>
                                 </Button>
@@ -361,6 +372,15 @@
                                     VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- An open Manual change it needs, or a member an earlier plan task changed too: a hint, nothing is locked -->
+                    <TextBlock AutomationProperties.AutomationId="Graph.Change.ApplyHint"
+                               Text="{Binding ApplyHint}"
+                               Foreground="{DynamicResource AccentWarningBrush}"
+                               FontSize="{DynamicResource AppFontSize.10.5}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8"
+                               Visibility="{Binding HasApplyHint, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                     <!-- ================= LOGICAL BLOCK: CORRECTION PASS NEW ERRORS BADGE ================= -->
                     <Border Background="{DynamicResource WarningBadgeBackgroundBrush}"
@@ -419,6 +439,26 @@
                             </Grid>
                         </Border>
 
+                        <!-- Manual change: its steps, in place of code -->
+                        <Border Background="{DynamicResource CodeEditorBackgroundBrush}"
+                                BorderBrush="{DynamicResource CodeEditorBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource NodeInnerCornerRadius}"
+                                Padding="4"
+                                Margin="0,0,0,10"
+                                Visibility="{Binding IsManual, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <ContentControl Content="{Binding Steps}" ContentTemplate="{StaticResource ManualStepsCardTemplate}" Focusable="False" MaxWidth="520" HorizontalAlignment="Left"
+                                                TextElement.FontSize="{DynamicResource AppFontSize.12}"/>
+                                <Button AutomationProperties.AutomationId="Graph.Change.HiddenSteps" Style="{StaticResource ManualStepLineStyle}"
+                                        Command="{Binding InspectCommand}" CommandParameter="{Binding}" Margin="16,2,0,0"
+                                        Visibility="{Binding Steps.HasHiddenOnCard, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                                    <TextBlock Text="{Binding Steps.HiddenOnCardText}" Foreground="{DynamicResource TextMutedBrush}"
+                                               FontStyle="Italic" FontSize="{DynamicResource AppFontSize.11}"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Code / Payload Viewer -->
                         <Border Background="{DynamicResource CodeEditorBackgroundBrush}" 
                                 BorderBrush="{DynamicResource CodeEditorBorderBrush}" 
@@ -426,7 +466,7 @@
                                 CornerRadius="{DynamicResource NodeInnerCornerRadius}" 
                                 Margin="0,0,0,10"
                                 MaxHeight="130"
-                                Visibility="{Binding HasDisplayCode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                Visibility="{Binding ShowsCode, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <RichTextBox IsReadOnly="True"
                                          IsDocumentEnabled="True"
                                          Background="Transparent"
@@ -566,13 +606,26 @@
                                             FontSize="{DynamicResource AppFontSize.12}"
                                             Style="{DynamicResource PrimaryDarkButtonStyle}"
                                             ToolTip="{Binding ArmToolTip}"
-                                            Visibility="{Binding IsArmed, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                            Visibility="{Binding ShowsArm, Converter={StaticResource BooleanToVisibilityConverter}}">
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock Text="☞ " FontSize="{DynamicResource AppFontSize.12}" VerticalAlignment="Center"/>
                                             <TextBlock Text="{Binding LocateButtonText, FallbackValue='Arm &amp; Locate'}"
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center"/>
                                         </StackPanel>
+                                    </Button>
+
+                                    <!-- Primary Action of a Manual change: Done -->
+                                    <Button AutomationProperties.AutomationId="Graph.Change.Done" Grid.Column="0"
+                                            Command="{Binding MarkDoneCommand}"
+                                            IsEnabled="{Binding CanMarkDone}"
+                                            ToolTipService.ShowOnDisabled="True"
+                                            Height="30"
+                                            FontSize="{DynamicResource AppFontSize.12}"
+                                            Style="{DynamicResource PrimaryDarkButtonStyle}"
+                                            ToolTip="{Binding MarkDoneToolTip}"
+                                            Visibility="{Binding IsManual, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Text="✓ Done" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                     </Button>
 
                                     <!-- Primary Action: Locate Again (when Armed) -->
@@ -607,6 +660,7 @@
                                     <!-- Secondary Action: Apply Small (with Hold Gate & Spinner for > Low Complexity) -->
                                     <Button Grid.Column="2"
                                             IsEnabled="{Binding CanDirectApply}"
+                                            Visibility="{Binding IsManual, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                                             ToolTipService.ShowOnDisabled="True"
                                             Height="30"
                                             Padding="10,0"
@@ -734,6 +788,19 @@
                                                         </StackPanel>
                                                     </Button>
 
+                                                    <!-- Copy steps (a Manual change) -->
+                                                    <Button AutomationProperties.AutomationId="Graph.Change.CopySteps" Command="{Binding CopyStepsCommand}"
+                                                            Visibility="{Binding IsManual, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                            IsEnabled="{Binding IsLoaded}"
+                                                            Style="{DynamicResource SecondaryDarkButtonStyle}"
+                                                            Height="28"
+                                                            HorizontalContentAlignment="Left"
+                                                            Padding="10,0"
+                                                            Margin="0,0,0,3"
+                                                            ToolTip="Copy the steps, with the names and commands in them">
+                                                        <TextBlock Text="⧉ Copy steps" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource TextBrightBrush}"/>
+                                                    </Button>
+
                                                     <!-- Re-arm & Locate (for already-applied changes if undone or missed) -->
                                                     <Button AutomationProperties.AutomationId="Graph.Change.ReArm" Command="{Binding ApproveCommand}"
                                                             Visibility="{Binding CanReArm, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -769,7 +836,7 @@
                                                             HorizontalContentAlignment="Left"
                                                             Padding="10,0"
                                                             Margin="0,0,0,3"
-                                                            ToolTip="{x:Static hints:MutationHints.MarkDone}">
+                                                            ToolTip="{Binding MarkDoneToolTip}">
                                                         <TextBlock Text="✓ Mark Done" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentSuccessBrush}" FontWeight="SemiBold"/>
                                                     </Button>
 

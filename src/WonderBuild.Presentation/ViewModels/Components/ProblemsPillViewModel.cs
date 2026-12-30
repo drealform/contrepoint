@@ -21,6 +21,8 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
 {
     public const string ShortcutText = "Ctrl+Shift+E";
 
+    public const string RestartToolTip = "Errors look wrong? Restart the editor's language server: it sometimes misses a new file.";
+
     private readonly IWorkspaceProblemsSource _problems;
     private readonly PromptExecutionViewModel _promptExecution;
     private readonly IUiDispatcher _dispatcher;
@@ -44,6 +46,12 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
     [AlsoNotify(nameof(IsVisible))]
     [AlsoNotify(nameof(ToolTipText))]
     private bool _includeWarnings;
+
+    /// <summary>The connected editor can restart its language server: the pill shows ↻.</summary>
+    [GenProp(isPrivateSet: true)]
+    private bool _canRestartLanguageServer;
+
+    private bool _isRestartingLanguageServer;
 
     [GenProp(isPrivateSet: true)]
     [AlsoNotify(nameof(HasIndexWarning))]
@@ -168,6 +176,33 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
 
     private bool CanCopyToPrompt() => IsVisible && _problems.IsConnected;
 
+    /// <summary>For errors that are not there: the server reads the projects again, and the errors that remain come back.</summary>
+    [GenCommand(nameof(CanRestartServer))]
+    private async Task RestartLanguageServerAsync()
+    {
+        if (!CanRestartServer()) return;
+        _isRestartingLanguageServer = true;
+        RaiseCommandStates();
+        try
+        {
+            if (!await _problems.RestartLanguageServerAsync()) _log?.AppendLog("[Problems] The editor did not restart its language server.");
+        }
+        catch (Exception ex)
+        {
+            _log?.AppendLog($"[Problems] Could not restart the editor's language server: {ex.Message}");
+        }
+        finally
+        {
+            await _dispatcher.InvokeAsync(() =>
+            {
+                _isRestartingLanguageServer = false;
+                RaiseCommandStates();
+            });
+        }
+    }
+
+    private bool CanRestartServer() => CanRestartLanguageServer && !_isRestartingLanguageServer && _problems.IsConnected;
+
     /// <summary>Up to the threshold everything is appended; above it the user picks the first 100, all, or nothing.</summary>
     private async Task<IReadOnlyList<WorkspaceProblem>?> ChooseProblemsAsync(IReadOnlyList<WorkspaceProblem> problems)
     {
@@ -191,6 +226,7 @@ public sealed partial class ProblemsPillViewModel : ViewModelBase, IDisposable
         bool wasVisible = IsVisible;
         ErrorCount = summary.ErrorCount;
         WarningCount = summary.WarningCount;
+        CanRestartLanguageServer = summary.CanRestartLanguageServer;
         RaiseCommandStates();
         if (!wasVisible && ErrorCount > 0)
         {

@@ -85,6 +85,29 @@ public sealed class TaskSnapshotSerializerMigrationTests
     }
 
     [Fact]
+    public void RoundTrip_KeepsAManualChangeAndItsResumeStep()
+    {
+        var snapshot = CreateSnapshot(new MutationTarget("m1", string.Empty, "Create the key", "nuget.org", MutationAction.Manual, string.Empty));
+        snapshot = snapshot with { Mutations = snapshot.Mutations.Select(m => m with { ResumeStep = 3 }).ToArray() };
+
+        var restored = TaskSnapshotSerializer.Deserialize(TaskSnapshotSerializer.Serialize(snapshot), TaskSnapshotSerializer.CurrentSchemaVersion);
+
+        Assert.Equal(MutationAction.Manual, Assert.Single(restored!.ChangeSet.DirectTargets).Action);
+        var overlay = Assert.Single(restored.Mutations);
+        Assert.Equal(MutationAction.Manual, overlay.Action);
+        Assert.Equal(3, overlay.ResumeStep);
+    }
+
+    [Fact]
+    public void WithoutAResumeStep_TheKeyIsLeftOut_AsInOlderHistory()
+    {
+        string json = TaskSnapshotSerializer.Serialize(CreateSnapshot(new MutationTarget("m1", FilePath, "d", "Run", MutationAction.ReplaceBlock, "anchor")));
+
+        Assert.DoesNotContain(nameof(MutationOverlay.ResumeStep), json);
+        Assert.Null(Assert.Single(TaskSnapshotSerializer.Deserialize(json, TaskSnapshotSerializer.CurrentSchemaVersion)!.Mutations).ResumeStep);
+    }
+
+    [Fact]
     public void Deserialize_VersionOneFileLevelTarget_GetsFileNameAsTargetSymbol()
     {
         var snapshot = CreateSnapshot(new MutationTarget("m1", FilePath, "Add usings", "usings", MutationAction.InsertBefore, "namespace App;"));

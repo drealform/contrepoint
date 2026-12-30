@@ -41,6 +41,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
     private SideBySideDiff? _beforeAfterDiff;
     private (string Before, string After) _diffInputs;
     private bool _lastOffersBeforeAfter;
+    private bool _lastCanRetry;
 
     /// <summary>The anchor (Before) against the new code (After; nothing for a delete), as a diff tool shows them.</summary>
     public SideBySideDiff BeforeAfterDiff
@@ -110,6 +111,29 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
 
     public bool HasNextUp => !string.IsNullOrEmpty(NextUpText);
 
+    /// <summary>Done by hand: <see cref="Steps"/> takes the code's place, and there is nothing to arm, apply or peek at.</summary>
+    public bool IsManual => Vertex.IsManual;
+
+    public ManualStepsViewModel? Steps => Vertex.Steps;
+
+    public bool ShowsArmAndApply => Vertex.ShowsArmAndApply;
+
+    /// <summary>Mark Done is the main button.</summary>
+    public bool ShowsDone => IsManual && !CanRetry && !IsReadOnly;
+
+    public string MarkDoneToolTip => Vertex.MarkDoneToolTip;
+
+    public string CopyButtonText => IsManual ? "⧉ Copy steps" : "⧉ Copy code";
+
+    public string CopyToolTip => IsManual
+        ? "Copy the steps, with the names and commands in them (C)"
+        : "Copy the change's new code, to paste it yourself where it goes; then Mark Done (M) (C)";
+
+    public bool HasFilePath => !string.IsNullOrWhiteSpace(FilePath);
+
+    public string? ApplyHint => Vertex.ApplyHint;
+    public bool HasApplyHint => Vertex.HasApplyHint;
+
     public bool IsCreateFile => Vertex.IsCreateFile;
     public bool IsDeleteFile => Vertex.IsDeleteFile;
     public bool IsReplaceFile => Vertex.IsReplaceFile;
@@ -122,7 +146,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
     public bool IsFileLevel => Vertex.IsFileLevel;
     public bool ReplacesEntireSymbol => Vertex.ReplacesEntireSymbol;
-    public bool IsSurgical => !ReplacesEntireSymbol && !IsCreateFile && !IsDeleteFile && !IsReplaceFile;
+    public bool IsSurgical => !ReplacesEntireSymbol && !IsCreateFile && !IsDeleteFile && !IsReplaceFile && !IsManual;
 
     /// <summary>Any delete (file, symbol or block): its badge shows in the delete colour.</summary>
     public bool IsDeleteAction => Vertex.IsDeleteAction;
@@ -136,7 +160,9 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             ? "Review & Delete"
             : (IsCreateFile ? "Create & Stage" : "Arm & Locate"));
 
-    public string HotkeyHintText => IsArmed
+    public string HotkeyHintText => IsManual
+        ? "[M] Mark Done • [1-9] Continue from this step • [C] Copy • [X/S/Del] Reject • [Esc] Exit"
+        : IsArmed
         ? "[Space] Locate Again • [L] Peek • [D] Disarm • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit"
         : "[Space] Arm & Locate • [L] Peek • [M] Mark Done • [X/S/Del] Reject • [B] Before/After • [Esc] Exit";
 
@@ -223,6 +249,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
         AlternativeDescription = alternativeDescription ?? string.Empty;
 
         _lastOffersBeforeAfter = OffersBeforeAfter;
+        _lastCanRetry = CanRetry;
         Vertex.PropertyChanged += OnVertexPropertyChanged;
     }
 
@@ -245,6 +272,7 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
                 OnPropertyChanged(nameof(Action));
                 OnPropertyChanged(nameof(ScopeBadgeText));
                 OnPropertyChanged(nameof(IsSurgical));
+                OnPropertyChanged(nameof(HotkeyHintText));
                 return;
         }
 
@@ -281,6 +309,10 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
             nameof(MutationVertex.IsBlockedByDiscardedPrerequisite) => nameof(IsBlockedByDiscardedPrerequisite),
             nameof(MutationVertex.DiscardedPrerequisiteWarning) => nameof(DiscardedPrerequisiteWarning),
             nameof(MutationVertex.ShowDiscardedPrerequisiteAlert) => nameof(ShowDiscardedPrerequisiteAlert),
+            nameof(MutationVertex.IsManual) => nameof(IsManual),
+            nameof(MutationVertex.Steps) or nameof(MutationVertex.ResumeStep) => nameof(Steps),
+            nameof(MutationVertex.ApplyHint) => nameof(ApplyHint),
+            nameof(MutationVertex.HasApplyHint) => nameof(HasApplyHint),
             nameof(MutationVertex.IsCreateFile) => nameof(IsCreateFile),
             nameof(MutationVertex.IsDeleteFile) => nameof(IsDeleteFile),
             nameof(MutationVertex.IsReplaceFile) => nameof(IsReplaceFile),
@@ -297,6 +329,12 @@ public sealed class InspectionFocusViewModel : ViewModelBase, IDisposable, Wonde
         {
             OnPropertyChanged(forwarded);
             if (forwarded == nameof(AnchorPreview)) OnPropertyChanged(nameof(Anchor));
+            if (forwarded == nameof(CanRetry) && _lastCanRetry != CanRetry)
+            {
+                _lastCanRetry = CanRetry;
+                OnPropertyChanged(nameof(ShowsArmAndApply));
+                OnPropertyChanged(nameof(ShowsDone));
+            }
             if (forwarded is nameof(AnchorPreview) or nameof(CodePayload) or nameof(HasAnchor)) RefreshBeforeAfterInputs();
         }
     }

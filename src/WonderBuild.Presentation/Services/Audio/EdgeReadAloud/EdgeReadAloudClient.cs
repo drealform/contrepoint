@@ -14,26 +14,18 @@ namespace WonderBuild.Presentation.Services.Audio.EdgeReadAloud;
 public sealed record EdgeSpeechRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz", string Volume = "+0%");
 
 /// <summary>The speech service refused or broke off a request.</summary>
-public sealed class EdgeReadAloudException : Exception
+public sealed class EdgeReadAloudException : SpeechServiceException
 {
-    public EdgeReadAloudException(string message, Exception? inner = null) : base(message, inner) { }
+    public EdgeReadAloudException(string message, Exception? inner = null) : base(message, inner: inner) { }
 
     public EdgeReadAloudException(string message, int? statusCode, DateTimeOffset? serverDate, Exception? inner, TimeSpan? retryAfter = null)
-        : base(message, inner)
+        : base(message, statusCode, retryAfter, inner: inner)
     {
-        StatusCode = statusCode;
         ServerDate = serverDate;
-        RetryAfter = retryAfter;
     }
-
-    /// <summary>The HTTP status of a refused WebSocket handshake (403 for a token or clock problem, 429 when rate-limited).</summary>
-    public int? StatusCode { get; }
 
     /// <summary>The server's clock from the refused handshake's Date header, when it sent one.</summary>
     public DateTimeOffset? ServerDate { get; }
-
-    /// <summary>How long the service asked to wait (its Retry-After header), when it said.</summary>
-    public TimeSpan? RetryAfter { get; }
 }
 
 /// <summary>

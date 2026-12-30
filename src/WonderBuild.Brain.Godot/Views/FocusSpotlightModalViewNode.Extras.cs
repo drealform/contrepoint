@@ -20,6 +20,7 @@ public partial class FocusSpotlightModalViewNode : Control
     private void BuildExtras()
     {
         BuildBeforeAfter();
+        BuildManual();
         BuildNextUp();
         BuildBookmarkAndPlanTask();
     }
@@ -100,6 +101,7 @@ public partial class FocusSpotlightModalViewNode : Control
     {
         _copyNotesBtn.Visible = mut.IsArchitectureDescriptionClamped;
         RefreshBeforeAfter(mut);
+        RefreshManual(mut);
 
         _nextUpLabel.Visible = mut.HasNextUp;
         _nextUpLabel.Text = mut.NextUpText;

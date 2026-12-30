@@ -277,13 +277,22 @@ public sealed partial class ChangeSetRootVertex : StagingVertexBase, IArchImpact
     /// <summary>Arm next is offered while the change set has a next change to apply and none is armed.</summary>
     public bool CanArmNext => ArmNextCommand != null && NextToApplySymbol != null && !HasArmedChange;
 
-    public string ArmNextButtonText => $"{SymbolGlyphs.Locate} Arm next ({OpenChangeCount} left)";
+    /// <summary>The next change is done by hand: the button shows its steps, since it is never armed.</summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(ArmNextButtonText))]
+    [AlsoNotify(nameof(ArmNextToolTip))]
+    private bool _isNextManual;
 
-    public string ArmNextToolTip => $"Arm & Locate '{NextToApplySymbol}' in the editor, without Inspection Focus (Ctrl+Shift+Space)";
+    public string ArmNextButtonText => $"{SymbolGlyphs.Locate} {(IsNextManual ? "Show" : "Arm")} next ({OpenChangeCount} left)";
 
-    public void UpdateNextToApply(string? nextSymbol, int openCount, bool hasArmedChange)
+    public string ArmNextToolTip => IsNextManual
+        ? $"Show the steps of '{NextToApplySymbol}', which is done by hand (Ctrl+Shift+Space)"
+        : $"Arm & Locate '{NextToApplySymbol}' in the editor, without Inspection Focus (Ctrl+Shift+Space)";
+
+    public void UpdateNextToApply(MutationVertex? next, int openCount, bool hasArmedChange)
     {
-        NextToApplySymbol = nextSymbol;
+        NextToApplySymbol = next?.TargetSymbol;
+        IsNextManual = next is { IsManual: true };
         OpenChangeCount = openCount;
         HasArmedChange = hasArmedChange;
     }

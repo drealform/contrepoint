@@ -85,6 +85,30 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_Manual_change_is_given_as_steps_and_says_whether_the_user_has_done_them()
+    {
+        var scene = Task(0, "Add the panel", PlanTaskStatus.Staged);
+        var next = Task(1, "Use the panel", PlanTaskStatus.Pending, scene);
+        Stage(scene, Snapshot(
+            new[]
+            {
+                Target("h1", "scenes\\combat.tscn", "combat.tscn", MutationAction.Manual, ""),
+                Target("h2", "", "Docker", MutationAction.Manual, "")
+            },
+            Change("h1", MutationAction.Manual, "", "1. Add a Panel.", MutationState.Applied, markedDone: true),
+            Change("h2", MutationAction.Manual, "", "1. Start it.")));
+
+        var result = await _delta.ComposeAsync(Plan(scene, next), next);
+        string section = result.Section!.Replace("\r\n", "\n");
+
+        Assert.Contains("- [DONE BY THE USER BY HAND] Manual combat.tscn (scenes/combat.tscn)\nSteps:\n", section);
+        Assert.Contains("- [THE USER STILL HAS TO DO THIS BY HAND] Manual Docker\nSteps:\n", section);
+        Assert.Contains("A Manual change is work the user does by hand", section);
+        Assert.DoesNotContain("Code:", section);
+        Assert.DoesNotContain("Docker", result.ProvidedSymbols ?? Array.Empty<string>()); // a place, not a declared symbol
+    }
+
+    [Fact]
     public async Task Each_change_is_given_whole_with_its_file_action_anchor_and_code()
     {
         var store = Task(0, "Add the store", PlanTaskStatus.Staged);
@@ -325,6 +349,9 @@ public sealed class PredecessorDeltaTests : IAsyncDisposable
         public bool RestoreRejected(Guid runId) => false;
         public void SetApplyBlockedReason(Guid runId, string? reason) { }
         public void SetConflictHints(Guid runId, IReadOnlyDictionary<string, string>? hints) { }
+        public IReadOnlyList<AppliedEdit> AppliedEditsOf(Guid runId) => Array.Empty<AppliedEdit>();
+        public void FollowAppliedEdits(Guid runId, IReadOnlyList<AppliedEdit> edits) { }
+        public void SetEarlierTaskNotes(Guid runId, IReadOnlyDictionary<ScopedMutationId, string> notes) { }
         public void Remove(Guid runId) { }
     }
 

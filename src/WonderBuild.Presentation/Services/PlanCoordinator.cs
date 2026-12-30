@@ -22,6 +22,7 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
     private readonly IPlanRepository _plans;
     private readonly IPlanTaskExecutor _executor;
     private readonly IPlanRunSessions _sessions;
+    private readonly PredecessorBaselines _predecessorBaselines;
     private readonly IStagedRunSource _stagedRun;
     private readonly IPredecessorDelta _predecessorDelta;
     private readonly IPlanStartPolicySource _startPolicy;
@@ -47,6 +48,7 @@ public sealed partial class PlanCoordinator : IPlanTabDeletion, IDisposable
         _plans = plans ?? throw new ArgumentNullException(nameof(plans));
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _predecessorBaselines = new PredecessorBaselines(sessions);
         _startPolicy = startPolicy ?? throw new ArgumentNullException(nameof(startPolicy));
         _sessions.RunChanged += OnRunChanged;
         _stagedRun.StagedRunChanged += OnStagedRunChanged;

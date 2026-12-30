@@ -43,6 +43,7 @@ public static partial class MutationVertexMapper
     [MapperIgnoreSource(nameof(IMutationVertexProjection.IsLoaded))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.IsRejected))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.IsMarkedDone))]
+    [MapperIgnoreSource(nameof(IMutationVertexProjection.ResumeStep))]
     [MapperIgnoreSource(nameof(IMutationVertexProjection.ValidationWarning))]
     [MapPropertyFromSource(nameof(MutationItemState.State), Use = nameof(MapLifecycleState))]
     [MapperIgnoreTarget(nameof(MutationItemState.IsManuallyOverridden))]

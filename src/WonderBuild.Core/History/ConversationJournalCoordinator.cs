@@ -342,16 +342,22 @@ public sealed class ConversationJournalCoordinator
                 // Ids repeat across alternatives, so the change's own scope picks its target.
                 var target = PredecessorDeltaPrompt.TargetOf(snapshot.ChangeSet, m);
                 string path = target?.FilePath.Replace('\\', '/') ?? $"mutation {m.MutationId}";
-                string label = string.IsNullOrWhiteSpace(target?.TargetSymbol) ? path : $"{path} :: {target!.TargetSymbol}";
+                string label = string.IsNullOrWhiteSpace(target?.TargetSymbol) ? path
+                    : path.Length == 0 ? target!.TargetSymbol // a Manual change need not concern a file
+                    : $"{path} :: {target!.TargetSymbol}";
                 string intent = target == null ? string.Empty : $" - {ExtractExecutiveSummary(target.Description, 120)}";
-                // A change marked done may differ from the generated code, so that code is never offered as the file's.
-                return new ChangeEntry($"{label} [{m.Action}] {StateOf(m)}{intent}", label, m.IsMarkedDone ? null : m.ReplacementCode);
+                // A change marked done may differ from the generated code, so that code is never offered as the file's; a
+                // Manual change has steps, which are no code at all.
+                bool hasFileCode = !m.IsMarkedDone && !m.Action.IsManual();
+                return new ChangeEntry($"{label} [{m.Action}] {StateOf(m)}{intent}", label, hasFileCode ? m.ReplacementCode : null);
             })
             .ToList();
     }
 
     private static string StateOf(MutationOverlay m) => m.IsRejected ? "rejected" : m.State switch
     {
+        MutationState.Applied when m.Action.IsManual() => "done by the user by hand",
+        MutationState.Pending or MutationState.Active or MutationState.Copied when m.Action.IsManual() => "not done by the user yet",
         MutationState.Applied when m.IsMarkedDone => "marked done by the user (not checked; the file may differ from the generated code)",
         MutationState.Applied => "applied",
         MutationState.Conflict => "failed to apply",

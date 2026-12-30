@@ -1302,6 +1302,9 @@ public sealed class PlanViewModelTests : IDisposable
         public bool RestoreRejected(Guid runId) => false;
         public void SetApplyBlockedReason(Guid runId, string? reason) { }
         public void SetConflictHints(Guid runId, IReadOnlyDictionary<string, string>? hints) { }
+        public IReadOnlyList<AppliedEdit> AppliedEditsOf(Guid runId) => Array.Empty<AppliedEdit>();
+        public void FollowAppliedEdits(Guid runId, IReadOnlyList<AppliedEdit> edits) { }
+        public void SetEarlierTaskNotes(Guid runId, IReadOnlyDictionary<ScopedMutationId, string> notes) { }
         public void Remove(Guid runId) { }
     }
 }

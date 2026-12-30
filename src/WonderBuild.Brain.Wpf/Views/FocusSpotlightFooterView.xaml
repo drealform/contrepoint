@@ -156,10 +156,26 @@
                 </StackPanel>
             </Button>
 
+            <!-- Primary Action of a Manual change: [M] Done -->
+            <Button AutomationProperties.AutomationId="InspectionFocus.Done" Command="{Binding MarkDoneCommand}"
+                    ToolTipService.ShowOnDisabled="True"
+                    Visibility="{Binding InspectionFocusMutation.ShowsDone, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"
+                    Style="{DynamicResource PrimaryDarkButtonStyle}"
+                    Height="32"
+                    MinWidth="140"
+                    Padding="16,0"
+                    Margin="0,0,8,0"
+                    ToolTip="{Binding InspectionFocusMutation.MarkDoneToolTip}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="[M] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10.5}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" Opacity="0.8" VerticalAlignment="Center"/>
+                    <TextBlock Text="✓ Done" FontWeight="Bold" FontSize="{DynamicResource AppFontSize.12.5}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+
             <!-- Primary Action: [Space] Arm & Locate / Locate Again Big Button -->
             <Button AutomationProperties.AutomationId="InspectionFocus.LocateAndCopy" Command="{Binding LocateAndCopyCommand}"
                     ToolTipService.ShowOnDisabled="True"
-                    Visibility="{Binding InspectionFocusMutation.CanRetry, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                    Visibility="{Binding InspectionFocusMutation.ShowsArmAndApply, Converter={StaticResource BooleanToVisibilityConverter}}"
                     Style="{DynamicResource PrimaryDarkButtonStyle}"
                     Height="32"
                     MinWidth="140"
@@ -178,7 +194,7 @@
             <!-- Secondary Action: Apply Small Button (with Hold Gate & Spinner for > Low Complexity) -->
             <Button AutomationProperties.AutomationId="InspectionFocus.DirectApply" IsEnabled="{Binding InspectionFocusMutation.CanDirectApply}"
                     ToolTipService.ShowOnDisabled="True"
-                    Visibility="{Binding InspectionFocusMutation.CanRetry, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                    Visibility="{Binding InspectionFocusMutation.ShowsArmAndApply, Converter={StaticResource BooleanToVisibilityConverter}}"
                     Style="{DynamicResource SecondaryDarkButtonStyle}"
                     Height="32"
                     Padding="12,0"
@@ -308,7 +324,7 @@
                                     HorizontalContentAlignment="Left"
                                     Padding="10,0"
                                     Margin="0,0,0,4"
-                                    ToolTip="{x:Static hints:MutationHints.MarkDone}">
+                                    ToolTip="{Binding InspectionFocusMutation.MarkDoneToolTip}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="[M] " FontFamily="Consolas" FontSize="{DynamicResource AppFontSize.10.5}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
                                     <TextBlock Text="✓ Mark Done" FontSize="{DynamicResource AppFontSize.11.5}" Foreground="{DynamicResource AccentSuccessBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/>

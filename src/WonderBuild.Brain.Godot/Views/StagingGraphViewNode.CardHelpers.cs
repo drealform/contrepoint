@@ -316,6 +316,14 @@ public partial class StagingGraphViewNode
             popup.SetItemTooltip(popup.GetItemIndex(4), "Bookmark this change; it moves the bookmark from any other change");
         }
 
+        if (mut.IsManual && mut.CopyStepsCommand != null)
+        {
+            popup.AddItem("⧉ Copy steps", 9);
+            popup.SetItemMetadata(popup.GetItemIndex(9), "Graph.Change.CopySteps");
+            popup.SetItemDisabled(popup.GetItemIndex(9), !mut.IsLoaded);
+            popup.SetItemTooltip(popup.GetItemIndex(9), "Copy the steps, with the names and commands in them");
+        }
+
         bool canShowInEditor = mut.IsApplied && !mut.IsDeleteFile && mut.ShowInEditorCommand != null;
         if (canShowInEditor)
         {
@@ -340,7 +348,7 @@ public partial class StagingGraphViewNode
         {
             popup.AddItem("✓ Mark Done", 1);
             popup.SetItemDisabled(popup.GetItemIndex(1), !mut.CanMarkDone);
-            popup.SetItemTooltip(popup.GetItemIndex(1), WonderBuild.Presentation.Common.MutationHints.MarkDone);
+            popup.SetItemTooltip(popup.GetItemIndex(1), mut.MarkDoneToolTip);
 
             popup.AddItem($"✕ {mut.RejectButtonText}", 2);
             popup.SetItemDisabled(popup.GetItemIndex(2), !mut.CanReject);
@@ -377,6 +385,10 @@ public partial class StagingGraphViewNode
             else if (id == 8 && canShowInEditor && mut.ShowInEditorCommand?.CanExecute(mut) == true)
             {
                 mut.ShowInEditorCommand.Execute(mut);
+            }
+            else if (id == 9 && mut.IsLoaded && mut.CopyStepsCommand?.CanExecute(null) == true)
+            {
+                mut.CopyStepsCommand.Execute(null);
             }
             else if (id == 1 && mut.CanMarkDone && mut.MarkDoneCommand?.CanExecute(mut) == true)
             {

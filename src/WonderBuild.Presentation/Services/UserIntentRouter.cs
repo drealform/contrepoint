@@ -29,6 +29,7 @@ public sealed class UserIntentRouter : IUserIntentRouter
         _problemsPill = problemsPill ?? throw new ArgumentNullException(nameof(problemsPill));
 
         BuildDefinitions();
+        BuildResumeStepDefinitions();
     }
 
     public bool TryExecuteShortcut(IntentShortcut shortcut, object? parameter = null, bool textFieldFocused = false)
@@ -68,6 +69,24 @@ public sealed class UserIntentRouter : IUserIntentRouter
     /// Shift+L (show the last apply) act, so a stray key does nothing to the change under it.
     /// </summary>
     private bool IsOnAChange() => _focusModal.IsFocusModeActive && !_focusModal.IsAllDone;
+
+    // 1-9 on a Manual change: one definition per step, as each key names its own.
+    private void BuildResumeStepDefinitions()
+    {
+        for (int number = 1; number <= 9; number++)
+        {
+            int step = number;
+            _definitions.Add(new IntentDefinition
+            {
+                Action = UserIntentAction.ToggleResumeStepFocus,
+                Command = new RelayCommand(
+                    () => _focusModal.ToggleResumeStepCommand.Execute(step),
+                    () => _focusModal.ToggleResumeStepCommand.CanExecute(step)),
+                IsActive = IsOnAChange,
+                Shortcuts = [new(AppKey.D0 + step)]
+            });
+        }
+    }
 
     private void BuildDefinitions()
     {

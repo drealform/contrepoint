@@ -15,6 +15,7 @@ public static class MutationBadgeFormatter
     public const string ReplaceBlockGlyph = "✂";
     public const string DeleteBlockGlyph = "⌫";
     public const string InsertBeforeGlyph = "↑";
+    public const string ManualGlyph = "✎";
 
     /// <summary>
     /// The change's badge, e.g. "☉ Replace symbol" or "⌫ Delete block". <paramref name="showFileRoot"/> (the graph)
@@ -29,6 +30,7 @@ public static class MutationBadgeFormatter
             MutationAction.DeleteFile => (DeleteFileGlyph, "Delete file"),
             MutationAction.ReplaceFile => (ReplaceFileGlyph, "Replace file"),
             MutationAction.InsertBefore => (InsertBeforeGlyph, "Insert before"),
+            _ when action.IsManual() => (ManualGlyph, ChangeLane.ManualName),
             _ when showFileRoot => (FileRootGlyph, isDelete ? "Delete at file root" : "Replace at file root"),
             MutationAction.DeleteSymbol => (DeleteSymbolGlyph, "Delete symbol"),
             _ when action.IsWholeSymbol() => (ReplaceSymbolGlyph, "Replace symbol"),

@@ -146,6 +146,7 @@ public partial class FocusSpotlightModalViewNode : Control
         _targetSymbolLabel.AddThemeColorOverride("font_color", WpfColors.TextBright);
         _positionLabel?.AddThemeColorOverride("font_color", WpfColors.TextPrimary);
         RestyleBeforeAfter();
+        StyleManual();
         if (_positionPanel?.GetNodeOrNull<ColorRect>("PositionDivider") is { } divider) divider.Color = WpfColors.BorderMuted;
 
         _scopeBadgeBorderDefault = Brushes.BrassBright;

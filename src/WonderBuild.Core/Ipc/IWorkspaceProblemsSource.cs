@@ -17,6 +17,9 @@ public interface IWorkspaceProblemsSource
 
     Task<ProblemsPayload> GetProblemsAsync(ProblemsRequest request, CancellationToken ct = default);
 
+    /// <summary>Restarts the editor's language server (offered in <see cref="ProblemsSummaryPayload.CanRestartLanguageServer"/>); false when it did not.</summary>
+    Task<bool> RestartLanguageServerAsync(CancellationToken ct = default);
+
     /// <summary>The editor's last project-index check; null before one arrives and after a disconnect.</summary>
     LanguageIndexStatusPayload? LanguageIndex { get; }
 

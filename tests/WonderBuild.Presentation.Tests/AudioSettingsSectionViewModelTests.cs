@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using WonderBuild.Core.Audio;
 using WonderBuild.Core.Configuration;
 using WonderBuild.Presentation.Common.Abstractions;
@@ -32,18 +33,61 @@ public class AudioSettingsSectionViewModelTests
     {
         var vm = new AudioSettingsSectionViewModel();
         var targetVoice = vm.AvailableEdgeVoices.First(v => v.ShortName == "en-US-AriaNeural");
-        vm.SelectedNarrator = NarratorType.Disabled;
+        vm.SelectedNarrator = NarratorType.EdgeNeural;
         vm.SelectedEdgeVoice = targetVoice;
 
         var settings = new UserSettings();
         vm.SaveTo(settings);
 
-        Assert.Equal(NarratorType.Disabled, settings.SelectedNarrator);
+        Assert.Equal(NarratorType.EdgeNeural, settings.SelectedNarrator);
         Assert.Equal("en-US-AriaNeural", settings.EdgeNarratorVoice);
 
         vm.ResetToDefaults();
-        Assert.Equal(NarratorType.WindowsOffline, vm.SelectedNarrator);
+        Assert.Equal(NarratorType.Disabled, vm.SelectedNarrator);
         Assert.Equal("en-US-ChristopherNeural", vm.SelectedEdgeVoice?.ShortName);
+    }
+
+    [Fact]
+    public void ANarratorThisAppDoesNotHave_IsNotOffered_AndTheOtherAppKeepsIt()
+    {
+        var vm = new AudioSettingsSectionViewModel(narrators: [new Voice(NarratorType.EdgeNeural), new Voice(NarratorType.LlmAudioApi)]);
+        var item = vm.PropertyItems.OfType<EnumSettingPropertyViewModel>().Single(p => p.PropertyName == nameof(AudioSettingsSectionViewModel.SelectedNarrator));
+        Assert.Equal([NarratorType.Disabled, NarratorType.EdgeNeural, NarratorType.LlmAudioApi], item.AvailableOptions.Select(o => (NarratorType)o.Value).Order());
+
+        var settings = new UserSettings { SelectedNarrator = NarratorType.WindowsOffline };
+        vm.LoadFrom(settings);
+        Assert.Equal(NarratorType.Disabled, item.SelectedOption?.Value);
+        vm.SaveTo(settings);
+        Assert.Equal(NarratorType.WindowsOffline, settings.SelectedNarrator); // one settings file for both apps
+
+        item.SelectedOption = item.AvailableOptions.Single(o => Equals(o.Value, NarratorType.LlmAudioApi));
+        vm.SaveTo(settings);
+        Assert.Equal(NarratorType.LlmAudioApi, settings.SelectedNarrator);
+
+        vm.LoadFrom(settings);
+        vm.SelectedNarrator = NarratorType.Disabled;
+        vm.SaveTo(settings);
+        Assert.Equal(NarratorType.Disabled, settings.SelectedNarrator);
+    }
+
+    [Fact]
+    public async Task TheAppsOwnNarrators_ReachTheSettingsPage()
+    {
+        await using var services = (ServiceProvider)PresentationHost.Create(
+            s => s.AddSingleton<INarratorVoiceProvider>(new Voice(NarratorType.EdgeNeural)));
+
+        var section = services.GetServices<ISettingsSectionViewModel>().OfType<AudioSettingsSectionViewModel>().Single();
+
+        Assert.Equal([NarratorType.Disabled, NarratorType.EdgeNeural], section.AvailableNarrators.Order());
+    }
+
+    private sealed class Voice(NarratorType type) : INarratorVoiceProvider
+    {
+        public NarratorType ProviderType => type;
+        public bool IsSpeaking => false;
+        public Task SpeakAsync(string text, CancellationToken ct = default) => Task.CompletedTask;
+        public void Stop() { }
+        public void Dispose() { }
     }
 
     [Fact]
@@ -84,14 +128,14 @@ public class AudioSettingsSectionViewModelTests
 
         vm.SelectedNarrator = NarratorType.LlmAudioApi;
         Assert.True(item.HasNote);
-        Assert.Contains("Not implemented yet", item.Note);
+        Assert.Contains("sent to the service at the base URL", item.Note);
 
         vm.LoadFrom(new UserSettings { SelectedNarrator = NarratorType.WindowsOffline });
         Assert.False(item.HasNote);
         Assert.Null(item.Note);
 
-        // The Sound Theme has its own note (a key benefit picked without a key).
-        Assert.All(vm.PropertyItems.Where(p => p != item && p.PropertyName != nameof(AudioSettingsSectionViewModel.SoundTheme)), p => Assert.Null(p.NoteSourceName));
+        // The Sound Theme (a key benefit picked without a key) and the speech API key have notes of their own.
+        Assert.All(vm.PropertyItems.Where(p => p != item && p.PropertyName is not (nameof(AudioSettingsSectionViewModel.SoundTheme) or nameof(AudioSettingsSectionViewModel.SpeechApiKey))), p => Assert.Null(p.NoteSourceName));
     }
 
     [Fact]

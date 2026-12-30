@@ -8,5 +8,6 @@ public enum NarratorType
     Disabled,
     WindowsOffline,     // System.Speech (Local SAPI)
     EdgeNeural,          // Microsoft Edge's online read-aloud voices (unofficial use; opt-in only)
-    LlmAudioApi         // OpenAI / custom speech API: not implemented yet (reads nothing)
+    LlmAudioApi,        // An OpenAI-compatible speech API (OpenRouter by default, or a local server; opt-in only)
+    Phonon              // Gradium's local English voice, installed on request (PhononVoice)
 }

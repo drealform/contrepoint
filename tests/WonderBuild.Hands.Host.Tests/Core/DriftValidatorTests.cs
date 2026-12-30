@@ -42,6 +42,23 @@ public sealed class DriftValidatorTests
         Assert.Matches("Conflict: 'second' was edited .*line 7", ex.Message);
     }
 
+    [Fact]
+    public void ASecondPlanTaskReplacingAMethodAnEarlierTaskReplacedIsRefusedOnTheOldBaselineAndPassesOnTheNextOne()
+    {
+        // The e2e run of 2026-12-30: both tasks replaced RefreshAll, and the second was sent with the file as it was.
+        const string firstTask = "  second() {\n    return 2;\n    // task 1\n  }";
+        string live = Baseline.Replace("  second() {\n    return 2;\n  }", firstTask);
+        var secondNow = new Range(5, 0, 8, 3);
+        Assert.ThrowsAny<Exception>(() => DriftValidator.AssertNoDrift(Mock(live), secondNow, ReplaceSecond(Baseline)));
+
+        string next = new BaselineComparison(Baseline, Baseline).ApplyEdit(new LivePosition(5, 0), new LivePosition(7, 3), firstTask);
+        DriftValidator.AssertNoDrift(Mock(live), secondNow, ReplaceSecond(next));
+
+        // The user's own edit of that method is still refused.
+        var edited = Mock(live.Replace("return 2;", "return 22;"));
+        Assert.ThrowsAny<Exception>(() => DriftValidator.AssertNoDrift(edited, secondNow, ReplaceSecond(next)));
+    }
+
     private const string Xaml = "<Grid>\n        <Grid Grid.Row=\"0\" HeightRequest=\"60\">\n            <Label Text=\"My Kanban\" />\n        </Grid>\n</Grid>";
 
     [Fact]

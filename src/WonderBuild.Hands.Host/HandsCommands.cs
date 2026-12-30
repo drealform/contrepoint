@@ -214,6 +214,8 @@ public sealed class HandsCommands : IDisposable
         .Register("workspace/getKnowledge", GetKnowledgeAsync)
         .Register("workspace/getDiagnostics", GetDiagnosticsAsync)
         .Register("workspace/getProblems", (p, ct) => Boxed(_problems.GetProblemsAsync(p.OptionalBool("includeWarnings"), ct)))
+        .Register("workspace/restartLanguageServer", async (_, ct) =>
+            _editor is IEditorRestartLanguageServer { CanRestartLanguageServer: true } restart && await restart.RestartLanguageServerAsync(ct).ConfigureAwait(false))
         .Register("scm/showCommitChanges", ShowCommitChangesAsync);
 
     private async Task<object?> GetDiagnosticsAsync(RpcParams p, CancellationToken ct)

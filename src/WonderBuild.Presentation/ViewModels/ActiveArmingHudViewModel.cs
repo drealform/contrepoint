@@ -41,6 +41,18 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     [GenProp]
     private string _nextFilePath = string.Empty;
 
+    /// <summary>The next change is done by hand: the HUD offers to show its steps, not to arm it.</summary>
+    [GenProp(isPrivateSet: true)]
+    [AlsoNotify(nameof(NextActionText))]
+    [AlsoNotify(nameof(NextActionToolTip))]
+    private bool _isNextManual;
+
+    public string NextActionText => $"{SymbolGlyphs.Locate} {(IsNextManual ? "Show steps" : "Arm next")}";
+
+    public string NextActionToolTip => IsNextManual
+        ? $"Show the steps of the next change, which is done by hand ({ArmNextShortcutText})"
+        : $"Arm & Locate the next change in the editor ({ArmNextShortcutText})";
+
     /// <summary>The HUD is on screen: a change is armed, the next one is ready to arm, or the shown plan waits for its next step.</summary>
     public bool IsShown => IsArmed || IsNextReady || HasPlanStep;
 
@@ -225,7 +237,8 @@ public sealed partial class ActiveArmingHudViewModel : ViewModelBase, IDisposabl
     {
         var next = _staging?.NextToApply;
         NextTargetSymbol = next?.TargetSymbol ?? string.Empty;
-        NextFilePath = next == null ? string.Empty : Path.GetFileName(next.FilePath);
+        NextFilePath = next == null ? string.Empty : ChangeLane.Of(next.Action, next.FilePath).Name;
+        IsNextManual = next?.Action.IsManual() == true;
         IsNextReady = _chain?.AwaitsArm == true && !IsArmed && next != null && _focusModal?.IsFocusModeActive != true;
         _staging?.OfferNext(IsNextReady);
         RefreshPlanStep();

@@ -226,10 +226,12 @@ public sealed record DiagnosticsPayload(
 );
 
 /// <summary>Counts of the editor's Problems list (language servers and build-task problem matchers), pushed when it changes.</summary>
+/// <param name="CanRestartLanguageServer">The editor answers <c>workspace/restartLanguageServer</c>.</param>
 [GenerateTypeScript]
 public sealed record ProblemsSummaryPayload(
     [property: JsonPropertyName("errorCount")] int ErrorCount,
-    [property: JsonPropertyName("warningCount")] int WarningCount
+    [property: JsonPropertyName("warningCount")] int WarningCount,
+    [property: JsonPropertyName("canRestartLanguageServer")] bool CanRestartLanguageServer = false
 );
 
 [GenerateTypeScript]

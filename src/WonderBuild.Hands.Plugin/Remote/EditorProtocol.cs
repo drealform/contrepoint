@@ -69,6 +69,12 @@ public static class EditorProtocol
     /// <summary><see cref="CloseDocument"/>'s reason: the editor has no tab or buffer of the file.</summary>
     public const string CloseReasonNotOpen = "notOpen";
 
+    /// <summary>
+    /// Restarts the language server whose errors the editor shows (<c>{}</c>, answered true when a restart began): a server
+    /// can miss a file just created and report errors that are not there. Offered by capability <c>restartLanguageServer</c>.
+    /// </summary>
+    public const string RestartLanguageServer = "editor/restartLanguageServer";
+
     /// <summary>App → plugin notification: the armed change (<c>{ filePath, range, expectedText }</c>, null params to clear), capability <c>armedChange</c>.</summary>
     public const string SetArmedChange = "editor/setArmedChange";
 
@@ -90,6 +96,7 @@ public static class EditorProtocol
     public const string CapabilityChoose = "choose";
     public const string CapabilityOpenFolder = "openFolder";
     public const string CapabilityCloseDocument = "closeDocument";
+    public const string CapabilityRestartLanguageServer = "restartLanguageServer";
 
     /// <summary>
     /// Restarts the editor window (<c>{ discardUnsaved }</c>, answered <c>{ scheduled, discarded }</c> before the restart),

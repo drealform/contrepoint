@@ -40,6 +40,13 @@ public partial class StagingGraphViewNode
             vbox.AddChild(alert);
         }
 
+        // An open Manual change it needs, or a member an earlier plan task changed too: a hint, nothing is locked.
+        if (mut.HasApplyHint)
+        {
+            vbox.AddChild(CreateWrappedLabel(mut.ApplyHint!, brushes.AccentWarning, 10)
+                .WithAutomationId("Graph.Change.ApplyHint"));
+        }
+
         if (mut.HasDescription)
         {
             var description = CreateWrappedLabel(mut.Description, brushes.TextPrimary, 11);
@@ -59,9 +66,21 @@ public partial class StagingGraphViewNode
                 vbox.AddChild(BuildSearchAnchorBox(mut, brushes));
             }
 
-            if (mut.HasDisplayCode)
+            if (mut.ShowsCode)
             {
                 vbox.AddChild(BuildMutationCodeView(mut, palette, brushes));
+            }
+            else if (mut.Steps is { } steps)
+            {
+                var box = CreateInsetPanel(brushes, brushes.CodeEditorBackground, brushes.CodeEditorBorder, 8, 6);
+                box.AddChild(ManualStepsList.Create(steps.CardLines, 12, _cardTeardowns.Add));
+                vbox.AddChild(box);
+                if (steps.HasHiddenOnCard && mut.InspectCommand != null)
+                {
+                    var hidden = CreateCommandButton(steps.HiddenOnCardText, mut.InspectCommand, mut, 22, 11).WithAutomationId("Graph.Change.HiddenSteps");
+                    StagingGraphStyleKit.ApplySecondaryButton(hidden, brushes, 8, 0);
+                    vbox.AddChild(hidden);
+                }
             }
 
             vbox.AddChild(BuildMutationFooter(mut, card, brushes));
@@ -228,9 +247,17 @@ public partial class StagingGraphViewNode
         {
             var nextChip = StagingGraphStyleKit.CreateMetaChipLabel("NEXT", brushes.PrimaryButtonBorder, brushes.TextBright, 9, GodotFonts.Bold)
                 .WithAutomationId("Graph.Change.NextChip");
-            nextChip.TooltipText =
-                $"The next change to apply: Arm next ({WonderBuild.Presentation.ViewModels.Components.ActiveArmingHudViewModel.ArmNextShortcutText}) arms it";
+            nextChip.TooltipText = mut.NextChipToolTip;
             row.AddChild(nextChip);
+        }
+
+        // Where the user stopped in a Manual change ("step 3 of 5"), readable on the collapsed card.
+        if (mut.Steps is { HasProgress: true } marked)
+        {
+            var progress = StagingGraphStyleKit.CreateMetaChipLabel(marked.ProgressText, brushes.AccentWarning, brushes.AccentWarning, 9, GodotFonts.Bold)
+                .WithAutomationId("Graph.Change.ResumeStepChip");
+            progress.TooltipText = "You marked this step to continue from";
+            row.AddChild(progress);
         }
 
         if (mut.IsRejected)
@@ -394,6 +421,13 @@ public partial class StagingGraphViewNode
             return row;
         }
 
+        if (mut.IsManual)
+        {
+            if (mut.MarkDoneCommand != null) row.AddChild(CreateDoneButton(mut, card, brushes));
+            row.AddChild(CreateMoreActionsMenuButton(mut, card, brushes));
+            return row;
+        }
+
         row.AddChild(CreatePrimaryLocateButton(mut, card, brushes));
 
         if (mut.IsArmed && mut.DisarmCommand != null)
@@ -413,6 +447,18 @@ public partial class StagingGraphViewNode
         row.AddChild(CreateMoreActionsMenuButton(mut, card, brushes));
 
         return row;
+    }
+
+    private Button CreateDoneButton(MutationVertex mut, Control card, StagingGraphBrushSet brushes)
+    {
+        var done = CreateCommandButton(
+            "✓ Done", mut.MarkDoneCommand!, mut, FooterButtonHeight, 12,
+            onExecuted: () => GodotVfxHelper.SpawnParticleBurst(card, card.Size / 2.0f, brushes.AccentLight, brushes.AccentSuccess, 24, 0.65f));
+        done.TooltipText = mut.MarkDoneToolTip;
+        done.Disabled = !mut.CanMarkDone;
+        done.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        StagingGraphStyleKit.ApplyPrimaryButton(done, brushes);
+        return done.WithAutomationId("Graph.Change.Done");
     }
 
     private Button CreatePrimaryLocateButton(MutationVertex mut, Control card, StagingGraphBrushSet brushes)

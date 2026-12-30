@@ -8,16 +8,20 @@ using WonderBuild.Presentation.Common.Notifications;
 
 namespace WonderBuild.Brain.Godot.Adapters;
 
-/// <summary>Shows a desktop notification when the Godot Brain is unfocused (Windows tray balloon, Linux notify-send, or macOS osascript).</summary>
+/// <summary>
+/// Shows a desktop notification when the Godot Brain is unfocused (Windows tray balloon, Linux notify-send, or macOS
+/// osascript). A click on it brings the Brain forward on Windows only: the other two tools do not report clicks.
+/// </summary>
 public sealed class GodotDesktopNotificationService : IDesktopNotificationService, IDisposable
 {
     private readonly Func<Window?> _windowProvider;
-    private readonly WindowsTrayBalloonNotifier _windowsNotifier = new(
-        ex => Log.Debug(ex, "[DesktopNotification] Failed to show Windows notification."));
+    private readonly WindowsTrayBalloonNotifier _windowsNotifier;
 
-    public GodotDesktopNotificationService(Func<Window?> windowProvider)
+    public GodotDesktopNotificationService(Func<Window?> windowProvider, Action onClicked)
     {
         _windowProvider = windowProvider ?? throw new ArgumentNullException(nameof(windowProvider));
+        _windowsNotifier = new WindowsTrayBalloonNotifier(
+            onClicked, ex => Log.Debug(ex, "[DesktopNotification] The Windows notification failed."));
     }
 
     public void NotifyIfUnfocused(string title, string message)
@@ -37,7 +41,7 @@ public sealed class GodotDesktopNotificationService : IDesktopNotificationServic
                     if (hwnd == IntPtr.Zero) return;
 
                     var icon = WindowsTrayBalloonNotifier.ResolveWindowIcon(hwnd);
-                    _ = Task.Run(() => _windowsNotifier.Show(hwnd, icon, title, message));
+                    _ = Task.Run(() => _windowsNotifier.Show(icon, title, message));
                 }
                 else if (OperatingSystem.IsLinux())
                 {

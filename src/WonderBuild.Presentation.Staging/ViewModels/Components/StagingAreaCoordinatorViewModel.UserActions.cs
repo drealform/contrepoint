@@ -209,6 +209,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     /// <summary>
     /// Arm &amp; Locate on <paramref name="session"/>'s next change to apply (the one its graph marks Next), or on its
     /// armed change again: the Arm Chain arms the next change with the app in front, and Arm next then goes to it.
+    /// A Manual change is only shown: the user does it, so nothing goes to the editor and the answer is false.
     /// </summary>
     private Task<bool> ArmNextAsync(TaskStagingSession session, bool bringEditorForward = true)
     {
@@ -217,6 +218,11 @@ public sealed partial class StagingAreaCoordinatorViewModel
         if (session.NextToApply is not { } next)
         {
             services.Status.Report("Arm next: no change is left to apply in this task.");
+            return Task.FromResult(false);
+        }
+        if (next.IsManual)
+        {
+            ShowManual(services, next);
             return Task.FromResult(false);
         }
         return bringEditorForward ? services.Actions.ArmAsync(next.ScopedId) : ArmInBackgroundAsync(services, next);
@@ -232,6 +238,16 @@ public sealed partial class StagingAreaCoordinatorViewModel
             _dispatcher.Invoke(() => BringIntoView(next));
         }
         return armed;
+    }
+
+    private void ShowManual(StagingSessionServices services, MutationVertex change)
+    {
+        services.Status.Report($"[{change.Action}] '{change.TargetSymbol}': {MutationHints.DoneByHand}");
+        _dispatcher.Invoke(() =>
+        {
+            change.IsDetailExpanded = true;
+            BringIntoView(change);
+        });
     }
 
     private void BringIntoView(MutationVertex change)
@@ -267,6 +283,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     public Task<string?> ReadReplacedTextAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+        if (mutation.Action.IsManual()) return Task.FromResult<string?>(null);
         if (_stagingDispatcher == null || string.IsNullOrWhiteSpace(mutation.FilePath)) return Task.FromResult<string?>(null);
         return _stagingDispatcher.ReadReplacedTextAsync(mutation.ToDomainItem(0), ct);
     }
@@ -274,7 +291,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     public async Task<bool> PeekInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        if (string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
+        if (mutation.Action.IsManual() || string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
 
         // INVARIANT: an applied change is peeked where its code now is. Its anchor is gone from the file (the change
         // replaced it), and looking for it selected an unrelated near match (2026-12-19: an applied ActivityIndicator
@@ -334,7 +351,7 @@ public sealed partial class StagingAreaCoordinatorViewModel
     public async Task<bool> ShowAppliedInEditorAsync(IMutationVertexProjection mutation, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        if (string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
+        if (mutation.Action.IsManual() || string.IsNullOrWhiteSpace(mutation.FilePath)) return false;
 
         if (_stagingDispatcher == null)
         {

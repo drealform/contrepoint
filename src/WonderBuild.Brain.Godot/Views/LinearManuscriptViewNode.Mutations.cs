@@ -34,10 +34,13 @@ public partial class LinearManuscriptViewNode
 
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 0);
-        row.AddChild(LineIconTextures.Rect(LineIcons.Folio, GodotStyleFactory.ParseHex(_palette.PrimaryTextHex), 14));
+        if (fg.Lane.IsManual) row.AddChild(CreateLabel(MutationBadgeFormatter.ManualGlyph, WpfColors.AccentWarning, 13));
+        else row.AddChild(LineIconTextures.Rect(LineIcons.Folio, GodotStyleFactory.ParseHex(_palette.PrimaryTextHex), 14));
         row.AddChild(CreateLabel(" ", GodotStyleFactory.ParseHex(_palette.PrimaryTextHex), 13));
 
-        var fileName = CreateLabel(fg.FileName, WpfColors.TextBright, 13, GodotFonts.MonoBold);
+        var fileName = fg.Lane.IsManual
+            ? CreateLabel(fg.FileName, WpfColors.AccentWarning, 13, GodotFonts.BoldItalic)
+            : CreateLabel(fg.FileName, WpfColors.TextBright, 13, GodotFonts.MonoBold);
         fileName.EnableTextContextMenu(() => fg.FilePath);
         row.AddChild(fileName);
 
@@ -120,7 +123,19 @@ public partial class LinearManuscriptViewNode
             vbox.AddChild(alertLabel);
         }
 
-        if (mut.HasDisplayCode)
+        if (mut.HasApplyHint)
+        {
+            var need = CreateLabel(mut.ApplyHint!, WpfColors.AccentWarning, 10);
+            need.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            vbox.AddChild(need);
+        }
+
+        if (mut.Steps is { } steps)
+        {
+            vbox.AddChild(ManualStepsList.Create(steps.Lines, 12, _contentTeardowns.Add));
+        }
+
+        if (mut.ShowsCode)
         {
             var highlighter = new GodotColorCodeHighlighter();
             highlighter.ConfigureForCode(mut.DisplayCode, mut.FilePath);
@@ -183,21 +198,15 @@ public partial class LinearManuscriptViewNode
                 actionsRow.AddChild(CreateMutationActionBtn($"{SymbolGlyphs.Locate} Locate", "#182638", "#38BDF8", "#E6EDF3", mut.LocateAgainCommand, mut));
             }
 
-            if (mut.MarkDoneCommand != null)
-            {
-                var markDone = CreateMutationActionBtn(
-                    "✓ Done", "#1E4620", "#4EC9B0", "#A5D6A7", mut.MarkDoneCommand, mut,
-                    () => GodotVfxHelper.SpawnParticleBurst(
-                        panel, panel.Size / 2.0f, GodotStyleFactory.ParseHex("#4EC9B0"), GodotStyleFactory.ParseHex("#D4AF37"), 28, 0.75f));
-                markDone.TooltipText = WonderBuild.Presentation.Common.MutationHints.MarkDone;
-                actionsRow.AddChild(markDone);
-            }
+            if (mut.MarkDoneCommand != null) actionsRow.AddChild(CreateMarkDoneButton(mut, panel));
 
             if (mut.DisarmCommand != null)
             {
                 actionsRow.AddChild(CreateMutationActionBtn("✕ Disarm", "#2D2D30", "#6E7681", "#CBD5E1", mut.DisarmCommand, mut));
             }
         }
+
+        if (mut.IsManual && mut.CanMarkDone && mut.MarkDoneCommand != null) actionsRow.AddChild(CreateMarkDoneButton(mut, panel));
 
         if (mut.CanReject && mut.RejectCommand != null)
         {
@@ -212,6 +221,16 @@ public partial class LinearManuscriptViewNode
         }
 
         return actionsRow;
+    }
+
+    private Button CreateMarkDoneButton(MutationVertex mut, Control panel)
+    {
+        var markDone = CreateMutationActionBtn(
+            "✓ Done", "#1E4620", "#4EC9B0", "#A5D6A7", mut.MarkDoneCommand!, mut,
+            () => GodotVfxHelper.SpawnParticleBurst(
+                panel, panel.Size / 2.0f, GodotStyleFactory.ParseHex("#4EC9B0"), GodotStyleFactory.ParseHex("#D4AF37"), 28, 0.75f));
+        markDone.TooltipText = mut.MarkDoneToolTip;
+        return markDone;
     }
 
     private MenuButton CreateReArmOverflowButton(MutationVertex mut, Control panel)

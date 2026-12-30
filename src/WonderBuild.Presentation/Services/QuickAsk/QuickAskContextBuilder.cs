@@ -166,7 +166,7 @@ public sealed class QuickAskContextBuilder
             if (FindChange(subject) is not { } change) return new($"Quick Ask about change {id.MutationId}", null);
             var target = FindTarget(_staging.CurrentChangeSet!, change.ScopedId);
             return new(
-                $"Quick Ask about change {change.Id}: {change.Action} {change.TargetSymbol} in {Path.GetFileName(change.FilePath)}",
+                $"Quick Ask about change {change.Id}: {NameOf(change, Path.GetFileName(change.FilePath))}",
                 target?.Description);
         }
 
@@ -314,7 +314,7 @@ public sealed class QuickAskContextBuilder
 
         var sb = new StringBuilder();
         await AppendTaskPromptAsync(sb, ct);
-        sb.AppendLine($"Change {change.Id} ({StateOf(change)}): {change.Action} {change.TargetSymbol} in {change.FilePath}");
+        sb.AppendLine($"Change {change.Id} ({StateOf(change)}): {NameOf(change)}");
         if (target != null) sb.AppendLine($"What it should do: {target.Description}");
         if (!string.IsNullOrWhiteSpace(change.SearchAnchor))
         {
@@ -328,7 +328,8 @@ public sealed class QuickAskContextBuilder
         if (!string.IsNullOrWhiteSpace(plan.ArchitecturalNotes)) sb.AppendLine($"The task's notes: {plan.ArchitecturalNotes}");
 
         sb.AppendLine();
-        sb.AppendLine(string.IsNullOrWhiteSpace(change.ReplacementCode) ? "Generated code: none yet." : "Generated code:");
+        string what = change.Action.IsManual() ? "Steps for the user to do by hand" : "Generated code";
+        sb.AppendLine(string.IsNullOrWhiteSpace(change.ReplacementCode) ? $"{what}: none yet." : $"{what}:");
         if (!string.IsNullOrWhiteSpace(change.ReplacementCode)) sb.AppendLine(Fenced(change.ReplacementCode));
 
         if (_sources.IsEditorConnected && !string.IsNullOrWhiteSpace(change.FilePath))
@@ -364,7 +365,7 @@ public sealed class QuickAskContextBuilder
         {
             var target = FindTarget(plan, change.ScopedId);
             string kindTag = target?.Kind is { } kind ? $" [{kind}]" : string.Empty;
-            sb.AppendLine($"- {change.Id} ({StateOf(change)}{kindTag}): {change.Action} {change.TargetSymbol} in {change.FilePath}");
+            sb.AppendLine($"- {change.Id} ({StateOf(change)}{kindTag}): {NameOf(change)}");
             if (target != null) sb.AppendLine($"  What it should do: {target.Description}");
             if (change.DependsOn is { Count: > 0 } needs) sb.AppendLine($"  Needs: {string.Join(", ", needs)}");
         }
@@ -400,8 +401,15 @@ public sealed class QuickAskContextBuilder
 
     private static bool SameId(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The action, its target and its file; a Manual change need not concern a file.</summary>
+    private static string NameOf(IMutationVertexProjection change) => NameOf(change, change.FilePath);
+
+    private static string NameOf(IMutationVertexProjection change, string? file) =>
+        $"{change.Action} {change.TargetSymbol}" + (string.IsNullOrWhiteSpace(file) ? string.Empty : $" in {file}");
+
     private static string StateOf(IMutationVertexProjection change) =>
         change.IsRejected ? "rejected"
+        : change.IsMarkedDone && change.Action.IsManual() ? "done by the user by hand"
         : change.IsMarkedDone ? "marked done by the user, not checked"
         : change.State switch
         {
@@ -409,6 +417,7 @@ public sealed class QuickAskContextBuilder
             MutationState.Skipped => "skipped",
             MutationState.Conflict => "failed to apply",
             MutationState.Error => "code generation failed",
+            _ when change.Action.IsManual() => change.IsLoaded ? "the user has not done it yet" : "steps not generated yet",
             _ => change.IsLoaded ? "ready, not applied" : "code not generated yet"
         };
 

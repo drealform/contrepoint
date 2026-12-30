@@ -20,15 +20,23 @@ public static class MutationActions
     public static bool IsFileOperation(this MutationAction action) =>
         action is MutationAction.CreateFile or MutationAction.ReplaceFile or MutationAction.DeleteFile;
 
+    /// <summary>Work the user does by hand: it is marked done or rejected, never armed or applied.</summary>
+    public static bool IsManual(this MutationAction action) => action == MutationAction.Manual;
+
     /// <summary>
+    /// INVARIANT: every change on its way to the editor passes here, and a Manual change never does.
     /// Only an explicit delete removes code: any other action without code is refused, never turned into a deletion.
     /// CreateFile is the exception: an empty new file (__init__.py, py.typed, .gitkeep) is a valid result, and Hands
     /// refuses an empty create over a file that already has content.
     /// </summary>
-    public static MutationAction EnsureDispatchable(this MutationAction action, string? replacementCode) =>
-        action.IsDeletion() || action == MutationAction.CreateFile || !string.IsNullOrWhiteSpace(replacementCode)
+    public static MutationAction EnsureDispatchable(this MutationAction action, string? replacementCode)
+    {
+        if (action.IsManual()) throw new InvalidOperationException("A Manual change is done by the user; it cannot be sent to the editor.");
+
+        return action.IsDeletion() || action == MutationAction.CreateFile || !string.IsNullOrWhiteSpace(replacementCode)
             ? action
             : throw new InvalidOperationException($"{action} has no code to apply; only a Delete action may remove code.");
+    }
 
     /// <summary>
     /// Code outside any member (imports, usings, top-level statements) names the file itself as its symbol, extension
@@ -60,6 +68,7 @@ public static class MutationActions
             "createfile" => MutationAction.CreateFile,
             "replacefile" => MutationAction.ReplaceFile,
             "deletefile" => MutationAction.DeleteFile,
+            "manual" => MutationAction.Manual,
             _ => null
         };
 

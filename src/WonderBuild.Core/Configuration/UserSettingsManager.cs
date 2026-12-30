@@ -267,17 +267,45 @@ public sealed class UserSettingsManager : IUserSettingsSource
     /// A store's error names the entry it was given, which for a profile is a hash nothing reads from the environment:
     /// the user is told the profile's own variable instead (<see cref="FindProfileKeyEnvironmentVariable"/> reads it).
     /// </summary>
-    private static T NamingItsVariable<T>(string profileName, Func<T> useStore)
+    private static T NamingItsVariable<T>(string profileName, Func<T> useStore) =>
+        NamingTheVariable(ProfileApiKeyNames.Keyring(profileName), ProfileApiKeyNames.Stored(profileName), useStore);
+
+    private static T NamingTheVariable<T>(string account, string variable, Func<T> useStore)
     {
         try
         {
             return useStore();
         }
-        catch (SecretStoreException ex) when (ex.Message.Contains(ProfileApiKeyNames.Keyring(profileName), StringComparison.Ordinal))
+        catch (SecretStoreException ex) when (ex.Message.Contains(account, StringComparison.Ordinal))
         {
-            throw new SecretStoreException(ex.Message.Replace(ProfileApiKeyNames.Keyring(profileName), ProfileApiKeyNames.Stored(profileName)), ex);
+            throw new SecretStoreException(ex.Message.Replace(account, variable), ex);
         }
     }
+
+    // The narrator's speech API key: kept like a profile's key, under an account no profile name can produce (theirs end
+    // in _API_KEY or start with CONTREPOINT_PROFILE_).
+    private const string SpeechApiKeyAccount = "CONTREPOINT_NARRATOR_V1";
+
+    /// <summary>The environment variable read when no speech API key is stored.</summary>
+    public const string SpeechApiKeyVariable = "CONTREPOINT_SPEECH_API_KEY";
+
+    /// <summary>Stores the narrator's speech API key for the current user; an empty value deletes it. Throws as <see cref="SetSecret"/>.</summary>
+    public void SetSpeechApiKey(string value) => NamingTheVariable(SpeechApiKeyAccount, SpeechApiKeyVariable, () =>
+    {
+        SetSecret(SpeechApiKeyAccount, value);
+        return true;
+    });
+
+    /// <summary>The stored speech API key, or null when none is stored. Never reads the environment.</summary>
+    public string? GetStoredSpeechApiKey() =>
+        NamingTheVariable(SpeechApiKeyAccount, SpeechApiKeyVariable, () => GetStoredSecret(SpeechApiKeyAccount));
+
+    /// <summary>
+    /// The stored speech API key, else its environment variable; empty when there is neither. Throws
+    /// <see cref="SecretStoreException"/> when a stored key cannot be read.
+    /// </summary>
+    public string GetSpeechApiKey() =>
+        GetStoredSpeechApiKey() ?? Environment.GetEnvironmentVariable(SpeechApiKeyVariable) ?? string.Empty;
 
     public void DiscardResolvedProfileKeyAliases(IEnumerable<string> previousProfiles, IEnumerable<string> nextProfiles)
     {

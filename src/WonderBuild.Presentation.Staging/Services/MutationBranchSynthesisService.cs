@@ -137,9 +137,10 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             // marked as generating, and every later retry of the change would be refused.
             try
             {
-                var target = await ReadRetryTargetAsync(vertex.FilePath, ct);
+                // A Manual change need not concern a file; the open editor's text would then be about something else.
+                var target = string.IsNullOrWhiteSpace(vertex.FilePath) ? null : await ReadRetryTargetAsync(vertex.FilePath, ct);
                 var context = target?.Text ?? string.Empty;
-                if (string.IsNullOrEmpty(context) && _peripheral is { IsConnected: true })
+                if (string.IsNullOrEmpty(context) && !vertex.IsManual && _peripheral is { IsConnected: true })
                 {
                     var activeDoc = await _peripheral.GetActiveEditorContextAsync(ct);
                     context = activeDoc?.Content ?? string.Empty;
@@ -480,7 +481,7 @@ public sealed class MutationBranchSynthesisService : IStagingBranchSynthesisServ
             }
             else
             {
-                var activeDoc = _peripheral != null ? await _peripheral.GetActiveEditorContextAsync(ct) : null;
+                var activeDoc = _peripheral != null && mutations.Any(m => !m.IsManual) ? await _peripheral.GetActiveEditorContextAsync(ct) : null;
                 ledger = await BuildLedgerAsync(ct);
                 runSegment = new RunSegment(R0_BaseContext: activeDoc?.Content ?? string.Empty);
             }

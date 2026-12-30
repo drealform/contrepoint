@@ -478,6 +478,15 @@
             </StackPanel>
         </Border>
 
+        <!-- An open Manual change it needs, or a member an earlier plan task changed too: a hint, nothing is locked -->
+        <TextBlock AutomationProperties.AutomationId="InspectionFocus.ApplyHint"
+                   Text="{Binding InspectionFocusMutation.ApplyHint}"
+                   Foreground="{DynamicResource AccentWarningBrush}"
+                   FontSize="{DynamicResource AppFontSize.11}"
+                   TextWrapping="Wrap"
+                   Margin="2,0,0,4"
+                   Visibility="{Binding InspectionFocusMutation.HasApplyHint, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+
         <!-- Why the last Arm, Apply or Peek was refused: Inspect covers the status line -->
         <Border Background="{DynamicResource PrerequisiteLockBackgroundBrush}"
                 BorderBrush="{DynamicResource AccentWarningBrush}"

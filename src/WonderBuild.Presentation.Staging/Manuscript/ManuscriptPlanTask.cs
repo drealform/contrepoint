@@ -53,7 +53,17 @@ public sealed class ManuscriptPlanTask : ViewModelBase, IDisposable
     /// <summary>The saved changes are listed in full; collapsed, only <see cref="SavedChangesText"/> shows.</summary>
     public bool ShowsSavedChanges => HasSavedChanges && Vertex.IsExpanded;
 
-    public string SavedChangesText => $"{SavedChanges.Sum(g => g.TotalCount)} changes in {SavedChanges.Count} files";
+    /// <summary>"5 changes in 2 files", with the ones done by hand named apart: "5 changes in 2 files · 1 by hand".</summary>
+    public string SavedChangesText
+    {
+        get
+        {
+            var files = SavedChanges.Where(g => !g.Lane.IsManual).ToList();
+            int byHand = SavedChanges.Where(g => g.Lane.IsManual).Sum(g => g.TotalCount);
+            string inFiles = $"{files.Sum(g => g.TotalCount)} changes in {files.Count} files";
+            return byHand == 0 ? inFiles : files.Count == 0 ? $"{byHand} by hand" : $"{inFiles} · {byHand} by hand";
+        }
+    }
 
     /// <summary>Raised on the UI thread after <see cref="SavedChanges"/> was regrouped from the followed change set.</summary>
     public event Action? ChangesRegrouped;
@@ -62,11 +72,8 @@ public sealed class ManuscriptPlanTask : ViewModelBase, IDisposable
     internal static IReadOnlyList<ManuscriptFileGroup> CollectChanges(PlanTaskVertex vertex)
     {
         if (vertex.ChangeSet is not { } changeSet) return Array.Empty<ManuscriptFileGroup>();
-        return changeSet.Vertices.OfType<MutationVertex>()
-            .Where(m => !string.IsNullOrWhiteSpace(m.FilePath))
-            .GroupBy(m => m.FilePath, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new ManuscriptFileGroup(g.Key, g))
-            .ToList();
+        return ManuscriptFileGroup.ByLane(changeSet.Vertices.OfType<MutationVertex>()
+            .Where(m => m.IsManual || !string.IsNullOrWhiteSpace(m.FilePath))).ToList();
     }
 
     // Several changes come and go together (an alternative's subtree): one regroup for the batch.

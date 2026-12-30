@@ -98,4 +98,10 @@ public sealed record MutationOverlay(
     /// Focus's Before/After); null until then, for an insertion, or from an editor or history without it.
     /// </summary>
     public string? ReplacedText { get; init; }
+
+    /// <summary>
+    /// The step of a Manual change the user marked to continue from, starting at 1; null when none is marked, for any
+    /// other change, and in older history.
+    /// </summary>
+    public int? ResumeStep { get; init; }
 }

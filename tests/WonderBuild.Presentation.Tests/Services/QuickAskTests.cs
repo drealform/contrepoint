@@ -80,6 +80,25 @@ public sealed class QuickAskTests
     }
 
     [Fact]
+    public async Task A_Manual_change_is_described_by_its_steps_not_as_generated_code()
+    {
+        var host = new Host();
+        host.Staging.BuildInitialGraph(StagedPlan() with
+        {
+            DirectTargets = new[] { new MutationTarget("h1", "", "Start the database", "Docker", MutationAction.Manual, "") }
+        });
+        host.Staging.OrderedMutationQueue.OfType<WonderBuild.Presentation.Staging.ViewModels.Graph.MutationVertex>().Single().ReplacementCode = "1. Run it.";
+        var subject = QuickAskSubject.About(ScopedMutationId.Direct("h1"));
+
+        string text = (await host.Builder.BuildAsync(QuickAskSource.Change, subject))!.Text;
+
+        Assert.Contains("Change h1 (the user has not done it yet): Manual Docker", text);
+        Assert.Contains("Steps for the user to do by hand:", text);
+        Assert.DoesNotContain("Generated code", text);
+        Assert.Equal("Quick Ask about change h1: Manual Docker", host.Builder.DescribeSubject(subject).Title);
+    }
+
+    [Fact]
     public async Task An_arch_node_window_ticks_only_the_node_and_journal_and_sends_the_nodes_own_outline()
     {
         var host = new Host();

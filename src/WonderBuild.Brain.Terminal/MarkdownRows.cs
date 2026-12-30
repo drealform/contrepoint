@@ -43,7 +43,7 @@ public static class MarkdownRows
     }
 
     // Wrapped between words, the rows after the first under the text of the first.
-    private static IEnumerable<string> Prose(IReadOnlyList<MarkdownRun> runs, string color, string first, string next, int width)
+    internal static IEnumerable<string> Prose(IReadOnlyList<MarkdownRun> runs, string color, string first, string next, int width)
     {
         string text = string.Concat(runs.Select(run => Paint(run, color)));
         string start = first;

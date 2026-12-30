@@ -63,7 +63,9 @@ public partial class SettingsModalViewNode : Control
         for (int p = 0; p < properties.Count; p++)
         {
             if (properties[p].Heading is { } heading) container.AddChild(CreateCardTitle(heading, _palette.PrimaryTextHex, 14));
-            container.AddChild(CreatePropertyCard(properties[p]));
+            var card = CreatePropertyCard(properties[p]);
+            container.AddChild(card);
+            FollowVisibility(card, properties[p]);
         }
     }
 
@@ -230,6 +232,20 @@ public partial class SettingsModalViewNode : Control
         return notice;
     }
 
+    /// <summary>Shows the card only while its setting applies (e.g. the speech API's, only for that narrator).</summary>
+    private void FollowVisibility(Control card, SettingPropertyItemViewModel prop)
+    {
+        if (prop.VisibleSourceName == null) return;
+        card.Visible = prop.IsVisible;
+
+        void OnPropChanged(object? s, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(SettingPropertyItemViewModel.IsVisible) && GodotObject.IsInstanceValid(card)) card.Visible = prop.IsVisible;
+        }
+        prop.PropertyChanged += OnPropChanged;
+        _dynamicSectionTeardowns.Add(() => prop.PropertyChanged -= OnPropChanged);
+    }
+
     private PanelContainer CreatePropertyCard(SettingPropertyItemViewModel prop)
     {
         return prop switch
@@ -238,6 +254,7 @@ public partial class SettingsModalViewNode : Control
             EnumSettingPropertyViewModel enumProp => CreateEnumCard(enumProp),
             StringSettingPropertyViewModel stringProp => CreateStringCard(stringProp),
             NumberSettingPropertyViewModel numProp => CreateNumberCard(numProp),
+            ActionSettingPropertyViewModel action => CreateActionCard(action),
             _ => throw new InvalidOperationException($"Unsupported settings property type '{prop.GetType().Name}' for '{prop.PropertyName}'.")
         };
     }
@@ -287,7 +304,7 @@ public partial class SettingsModalViewNode : Control
     }
 
     /// <summary>A note about the chosen value (e.g. the Edge neural narrator), shown under the control only while it has text.</summary>
-    private void AddCardNote(VBoxContainer body, SettingPropertyItemViewModel prop)
+    private void AddCardNote(VBoxContainer body, SettingPropertyItemViewModel prop, Color? color = null)
     {
         if (prop.NoteSourceName == null) return;
 
@@ -299,7 +316,7 @@ public partial class SettingsModalViewNode : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         label.SetAppFontSize(11);
-        label.AddThemeColorOverride("font_color", WpfColors.AccentWarning);
+        label.AddThemeColorOverride("font_color", color ?? WpfColors.AccentWarning);
         label.EnableTextContextMenu();
         body.AddChild(label.WithAutomationId($"Settings.Property.{prop.PropertyName}.Note", prop.DisplayName));
 
@@ -388,6 +405,34 @@ public partial class SettingsModalViewNode : Control
         return card;
     }
 
+    private PanelContainer CreateActionCard(ActionSettingPropertyViewModel action)
+    {
+        var card = CreateCardShell(out var body);
+        body.AddChild(CreateCardTitle(action.DisplayName, _palette.PrimaryAccentHex));
+        AddCardDescription(body, action.Description, 0, 6);
+
+        bool light = WpfColors.IsLightTheme;
+        var button = CreateDynamicBtn(
+            action.ButtonText, light ? "#F1F5F9" : "#252932", light ? "#94A3B8" : "#6E7681", light ? "#334155" : "#CBD5E1", _dynamicSectionTeardowns);
+        button.Disabled = !action.IsEnabled;
+        button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        body.AddChild(button.WithAutomationId($"Settings.Property.{action.PropertyName}", action.DisplayName));
+        AddCardNote(body, action, WpfColors.TextPrimary);
+
+        void OnPressed() => action.PressCommand.Execute(null);
+        void OnPropChanged(object? s, PropertyChangedEventArgs e)
+        {
+            if (!GodotObject.IsInstanceValid(button)) return;
+            button.Text = action.ButtonText;
+            button.Disabled = !action.IsEnabled;
+        }
+        button.Pressed += OnPressed;
+        action.PropertyChanged += OnPropChanged;
+        _dynamicSectionTeardowns.Add(() => { if (GodotObject.IsInstanceValid(button)) button.Pressed -= OnPressed; });
+        _dynamicSectionTeardowns.Add(() => action.PropertyChanged -= OnPropChanged);
+        return card;
+    }
+
     private static OptionButton CreatePropertyDropdown()
     {
         return new OptionButton
@@ -407,6 +452,7 @@ public partial class SettingsModalViewNode : Control
             ? CreateStringDropdown(stringProp, stringProp.Options)
             : CreateStringInput(stringProp);
         body.AddChild(input.WithAutomationId($"Settings.Property.{stringProp.PropertyName}", stringProp.DisplayName));
+        AddCardNote(body, stringProp, WpfColors.TextMuted);
         return card;
     }
 
@@ -447,6 +493,7 @@ public partial class SettingsModalViewNode : Control
         var input = new LineEdit
         {
             Text = stringProp.Value,
+            Secret = stringProp.IsSecret,
             CustomMinimumSize = new Vector2(PropertyInputMinWidth, 28),
             SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
             TooltipText = stringProp.Description ?? string.Empty

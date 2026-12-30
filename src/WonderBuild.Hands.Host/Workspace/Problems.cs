@@ -84,7 +84,10 @@ public sealed class Problems : IDisposable
     public async Task<ProblemsSummaryPayload> SummaryAsync(CancellationToken ct)
     {
         var all = Distinct(await _editor.GetProblemsAsync(ct).ConfigureAwait(false));
-        return new ProblemsSummaryPayload(all.Count(d => d.Severity == DiagnosticSeverity.Error), all.Count(d => d.Severity == DiagnosticSeverity.Warning));
+        return new ProblemsSummaryPayload(
+            all.Count(d => d.Severity == DiagnosticSeverity.Error),
+            all.Count(d => d.Severity == DiagnosticSeverity.Warning),
+            _editor is IEditorRestartLanguageServer { CanRestartLanguageServer: true });
     }
 
     /// <summary>

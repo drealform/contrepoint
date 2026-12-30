@@ -38,9 +38,10 @@ public static class GeneratedFileTargetFilter
     /// <summary>
     /// Drops changes without a file path: nothing can apply them, and staging groups changes by file. A model that put
     /// another shape into the change list (e.g. an option object, {"id","options","changes"}) parses into one.
+    /// A Manual change needs no file: the user does it, wherever that is.
     /// </summary>
     public static TaskOutlineSchema DropTargetsWithoutPath(TaskOutlineSchema outline, out IReadOnlyList<TargetChangeItem> dropped) =>
-        Drop(outline, t => string.IsNullOrWhiteSpace(t.FilePath), out dropped);
+        Drop(outline, t => string.IsNullOrWhiteSpace(t.FilePath) && !t.Action.IsManual(), out dropped);
 
     private static TaskOutlineSchema Drop(TaskOutlineSchema outline, Func<TargetChangeItem, bool> isDropped, out IReadOnlyList<TargetChangeItem> dropped)
     {

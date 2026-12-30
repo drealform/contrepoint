@@ -213,10 +213,10 @@ public sealed class SingleMutationGenerator
                     lastUsage,
                     false,
                     "Model produced empty replacement code for non-delete mutation.",
-                    TaskOutlineNormalizer.HealDoubledQuotes(parsed?.SearchAnchor ?? target.SearchAnchor, target.FilePath));
+                    TaskOutlineNormalizer.AnchorOf(target, parsed?.SearchAnchor));
             }
 
-            string healedAnchor = TaskOutlineNormalizer.HealDoubledQuotes(parsed?.SearchAnchor ?? target.SearchAnchor, target.FilePath);
+            string healedAnchor = TaskOutlineNormalizer.AnchorOf(target, parsed?.SearchAnchor);
             var formatChanges = ModelOutputRecording.Present(
                 ModelOutputRecording.JsonRepair(ModelOutputRecording.CodeStage, result.Content, target.Id),
                 isDelete ? null : ModelOutputRecording.QuotesHealed(ModelOutputRecording.CodeStage, parsed?.ReplacementCode, finalCode, target.Id),
@@ -237,7 +237,7 @@ public sealed class SingleMutationGenerator
                 lastUsage,
                 defect == null,
                 defect,
-                TaskOutlineNormalizer.HealDoubledQuotes(parsed?.SearchAnchor ?? target.SearchAnchor, target.FilePath),
+                TaskOutlineNormalizer.AnchorOf(target, parsed?.SearchAnchor),
                 parsed?.MissingFiles,
                 defect);
         }

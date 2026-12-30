@@ -254,8 +254,7 @@ public partial class ActiveArmingHudViewNode : PanelContainer
 
         _readyRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
-        _armNextBtn = CreateReadyButton("☞ Arm next", "ArmingHud.ArmNext",
-            $"Arm & Locate the next change in the editor ({ActiveArmingHudViewModel.ArmNextShortcutText})");
+        _armNextBtn = CreateReadyButton(string.Empty, "ArmingHud.ArmNext", string.Empty); // its text follows the next change
         _dismissNextBtn = CreateReadyButton("Dismiss", "ArmingHud.DismissNext", "Hide (Esc)");
         _readyRow.AddChild(_armNextBtn);
         _readyRow.AddChild(_dismissNextBtn);
@@ -390,6 +389,8 @@ public partial class ActiveArmingHudViewNode : PanelContainer
             _readyPathLabel.TooltipText = _viewModel.NextFilePath ?? string.Empty;
             _readyPathLabel.Visible = !string.IsNullOrWhiteSpace(_viewModel.NextFilePath);
             GodotStyleFactory.FitLabelWidth(_readyPathLabel, ReadyPathMaxWidth);
+            _armNextBtn.Text = _viewModel.NextActionText;
+            _armNextBtn.TooltipText = _viewModel.NextActionToolTip;
             _armNextBtn.Disabled = _viewModel.ArmNextCommand.CanExecute(null) != true;
             _dismissNextBtn.Disabled = _viewModel.DismissNextCommand.CanExecute(null) != true;
         }

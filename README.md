@@ -205,8 +205,11 @@ taking our word for it.
   pick a provider whose terms you accept, or a local model.
 - **Only if you use them:** the *Edge neural* narrator, off unless you pick it in Settings, sends the narrated text to
   Microsoft's online read-aloud service. It is an unofficial use of the service Microsoft Edge reads aloud with, so it
-  can stop working whenever Microsoft changes that service; the default narrator uses the voices installed in Windows.
-  The first dictation downloads the Whisper speech model from Hugging Face.
+  can stop working whenever Microsoft changes that service. No narrator is on until you pick one.
+  The *Llm Audio Api* narrator, also off unless you pick it, sends the narrated text and its own API key to the speech
+  service you set (OpenRouter by default, or a server on your machine); the key is kept like the model keys.
+  The first dictation downloads the Whisper speech model from Hugging Face. **Install Phonon** downloads a local English
+  voice: Gradium's program from GitHub and its model from Hugging Face. What it reads stays on your machine.
 - **Nothing to us.** Contrepoint has no telemetry and no analytics. Its diagnostics stay on your machine.
 
 ### The prompts: yours to read and change

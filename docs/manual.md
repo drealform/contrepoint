@@ -120,7 +120,8 @@ whole folder, not the program alone.
   changes appear as soon as they are ready, so you can read them while the code is written.
 * **The changes.** `Enter` on an empty prompt opens them, one at a time, as Inspection Focus does: `Space` arms and
   locates, `Enter` applies, `m` marks done, `x` rejects, `r` retries, `o` opens the file in the editor, `h` and `l` go to
-  the previous and next change, `j` and `k` scroll, `q` goes back. Where the apps ask you to hold the button, it asks.
+  the previous and next change, `j` and `k` scroll, `q` goes back. On a [Manual change](#manual-changes-the-work-you-do-yourself)
+  `1` to `9` mark the step to continue from. Where the apps ask you to hold the button, it asks.
   `/retry` writes the code again for the changes that failed.
 * **The timeline.** `/timeline` lists the session's runs: `Enter` opens one, `h` and `l` go to the older and the newer
   session, `n` starts a new one.
@@ -252,6 +253,31 @@ marks it done, `X` rejects it ([keys](reference.md#1-controls-in-the-working-loo
 Why by hand? One paste costs a second, and for that second you see exactly which code leaves and which arrives, in its
 real surroundings. That is what keeps the map of the system in your head rather than in a diff you skim afterwards. It
 is also the difference between playing an instrument and approving a ticket.
+
+### Manual changes: the work you do yourself
+
+Some work is not code in your repository: a scene you build in the Godot editor, a tool to install, a key to create. The
+model plans it as a **Manual change**, in its place among the code changes: a card in the **Manual** lane with a few short
+numbered steps where the code would be, the last one a quick check. The lane has a dashed line and names where the work is
+done (*Main.tscn, nuget.org*) and how much of it is (*1 of 2 done*).
+
+* **When you get one.** When your prompt or the workspace rules ask for it, or when a task needs a step that no file edit
+  can do. To keep a kind of work for yourself, say so in `CONTREPOINT.md`, for example: *Godot scenes, resources and
+  project settings: I change these myself. Plan them as Manual changes; never edit those files or build UI in code.*
+  The rule asks the model; nothing blocks an edit of those files, so look at what a change edits, as always.
+* **Doing it.** Follow the steps, then press **Done** (`M`). The arming chain stops at a Manual change and shows it, also
+  with *Arm the Next Change at Once* on, and goes on once it is done or rejected. `Space` never marks it done.
+* **Leaving in the middle.** Click a step (or press its number in Inspection Focus) to mark where to continue; the steps
+  above it are ticked and dimmed, and the collapsed card says *step 3 of 5*. The mark is still there after a restart.
+* **Many steps.** A card shows up to eight, around the marked one, and says how many more there are. Inspection Focus shows
+  them all.
+* **Order.** A change that needs unfinished manual work says so, but is not locked: you can paste all the code first and do
+  the scene afterwards.
+* **Unclear step?** *Ask about this* takes the steps along. **Copy steps** copies them, with the names and commands.
+* **On one screen,** the pin button keeps Contrepoint on top while you work in the other program.
+
+Contrepoint cannot see whether you did the work, and the steps come from a model, so a menu may be named slightly
+differently from what they say.
 
 ### Direct Apply: the shortcut, with a lock you control
 
@@ -477,7 +503,37 @@ Fresh sessions pile up: **Manage sessions…** in the session menu deletes the o
 ### Staying oriented without noise
 
 A cue sound, the taskbar flash or a desktop notification tells you a task is ready while you are in the editor; each
-can be turned off ([reference](reference.md#task-ready-cues)).
+can be turned off ([reference](reference.md#task-ready-cues)). On Windows, a click on the notification brings the app
+forward.
+
+### Reading aloud
+
+Right-click what the model wrote and choose **Read**. It is off until you pick a voice with *Narrator Engine*
+(Settings → Audio & Notifications):
+
+| Narrator Engine | Works in | Where the text goes |
+| :--- | :--- | :--- |
+| *Phonon* (suggested) | Both apps | Stays on your computer |
+| *Windows Offline* | Windows app | Stays on your computer |
+| *Edge Neural* | Both apps | Microsoft; an unofficial use that can stop working |
+| *Llm Audio Api* | Both apps | The speech API you set: an online service, or a server on your own computer |
+
+**Phonon** is a free English voice by Gradium, small enough to run on a laptop's processor. Pick it and press **Install
+Phonon** in the row below, or in the message that **Read** shows while no voice is set. It downloads about 76 MB once: a
+program from GitHub and its voice model from Hugging Face, both checked against the hashes this version of Contrepoint was
+tried with. They go into Contrepoint's own data folder, both apps share them, and **Remove** deletes them. After that it
+works offline.
+
+* **What it needs:** Windows or Linux with a processor that has AVX2 (most since 2015), Linux on ARM, or macOS 15 or later.
+  There is no version for Windows on ARM. It is not tried on a Mac yet.
+* **If it cannot start:** the program is not digitally signed, so an antivirus program or a rule on a work computer may
+  block it. The message then says so; pick another narrator, or allow the program.
+* **How it reads:** the program runs once for each part of a text, while the part before it plays. Reading starts
+  after a second or two.
+
+**Another language, or no install:** *Llm Audio Api* is set up for OpenRouter at first and then needs only your key. Such a
+service gets the text and may charge for it. For a server on your own computer, write `127.0.0.1` in the base URL: on
+Windows, `localhost` can add two seconds to each part.
 
 ---
 
@@ -511,6 +567,8 @@ graph you can act on instead of a wall of text to parse.
   **Refuse to Arm Edited Code** (Settings → Pipeline, off by default). After a conflict, merge the change in by hand and
   press **Mark done**, or **Revise** the task so it is generated again from the current code. Mark done does not check the
   file, so later tasks assume the change is really there.
+* **Two plan tasks changed the same method.** The later card says *Also changed by task 1*. It was written with that change
+  in view, but check that the lines you want are still in its code.
 * **New compile errors after applying.** The app compares editor errors before and after and offers one follow-up to
   fix them. A running plan waits until the errors are gone or you choose to continue.
 * **The design gets murky.** Drop out to raw chat, sort it out, and come back with a clearer prompt.

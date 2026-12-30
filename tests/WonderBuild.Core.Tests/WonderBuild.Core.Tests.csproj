@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\WonderBuild.Core\WonderBuild.Core.csproj" />
+    <ProjectReference Include="..\..\src\WonderBuild.Core.Audio.Windows\WonderBuild.Core.Audio.Windows.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Core.Llm\WonderBuild.Core.Llm.csproj" />
     <ProjectReference Include="..\..\src\WonderBuild.Persistence.LiteDb\WonderBuild.Persistence.LiteDb.csproj" />
   </ItemGroup>

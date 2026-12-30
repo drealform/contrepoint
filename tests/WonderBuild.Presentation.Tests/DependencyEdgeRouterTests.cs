@@ -273,7 +273,7 @@ public sealed class DependencyEdgeRouterTests
         Assert.Equal(tall.CenterX - (tall.Width / 4.0), incoming.EndX, Tolerance);
 
         // Side by side: right side of the source, a quarter of the height towards the target.
-        var right = new EdgeRect(600, 100, 200, 80);
+        var right = new EdgeRect(600, 130, 200, 80);
         var across = DependencyEdgeRouter.RoutePositional(tall, right)[0];
         Assert.Equal(tall.Right, across.StartX, Tolerance);
         Assert.Equal(tall.CenterY + (tall.Height / 4.0), across.StartY, Tolerance); // target sits lower: anchor moves down
@@ -298,5 +298,36 @@ public sealed class DependencyEdgeRouterTests
         var route = DependencyEdgeRouter.RoutePositional(a, b)[0];
         Assert.Equal(a.CenterY, route.StartY, Tolerance);
         Assert.Equal(b.CenterY, route.EndY, Tolerance);
+    }
+
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(-6.0)]
+    [InlineData(10.0)]
+    [InlineData(-10.0)]
+    public void Positional_edges_between_nearly_aligned_cards_are_one_straight_line(double offset)
+    {
+        // One above the other, of different widths, as a link card above a step is.
+        var above = new EdgeRect(100, 0, 220, 46);
+        var below = new EdgeRect(90 + offset, 100, 240, 50);
+        var down = DependencyEdgeRouter.RoutePositional(above, below)[0];
+        double x = above.CenterX + (offset / 2.0);
+        Assert.Equal(new[] { x, x, x, x }, new[] { down.StartX, down.Control1X, down.Control2X, down.EndX });
+
+        var left = new EdgeRect(0, 100, 200, 80);
+        var right = new EdgeRect(400, 100 + offset, 200, 80);
+        var across = DependencyEdgeRouter.RoutePositional(left, right)[0];
+        double y = left.CenterY + (offset / 2.0);
+        Assert.Equal(new[] { y, y, y, y }, new[] { across.StartY, across.Control1Y, across.Control2Y, across.EndY });
+    }
+
+    [Fact]
+    public void Positional_edges_past_the_straight_range_are_curves()
+    {
+        var above = new EdgeRect(0, 0, 200, 50);
+        var below = new EdgeRect(DependencyEdgeRouter.StraightWithin + 1, 100, 200, 50);
+        var route = DependencyEdgeRouter.RoutePositional(above, below)[0];
+        Assert.Equal(above.CenterX + (above.Width / 4.0), route.StartX, Tolerance);
+        Assert.Equal(below.CenterX - (below.Width / 4.0), route.EndX, Tolerance);
     }
 }

@@ -12,17 +12,18 @@ settings and what the screens show. Most defaults are fine; these are the ones w
 | `Space` | Arm & Locate: copies the code and selects its target in VS Code. On the graph while a change is armed: goes to it in VS Code (or arms the next change the HUD offers). |
 | `Ctrl+Shift+Space`, **☞ Arm next** | Arm & Locate on the task's next change, without Inspection Focus (the root card and the HUD have the button). While a change is armed: goes to it in VS Code. |
 | `Ctrl+Shift+Space`, **Approve and run** / **Continue** | With a plan in front and no change armed: approves the draft and runs it, or continues a plan that stopped. The strip above the prompt has the button, on every tab. |
-| `Ctrl+V`, then `Ctrl+S` | Paste, edit it as you like, and save: the change is applied (Contrepoint does not compare it with what it generated), the app takes focus again and the next change is already armed for you to read. |
+| `Ctrl+V`, then `Ctrl+S` | Paste, edit it as you like, and save: the change is applied (Contrepoint does not compare it with what it generated), the app takes focus again and shows the next change for you to read; `Space` arms it. |
 | `Ctrl+Alt+S` | Save and mark applied, for when you turned off advance-on-save. |
 | `Ctrl+Alt+D` | Jumps from VS Code back to the app. |
 | `←` `→`, `S`, `M`, `X`, `R`, `Esc` | In Inspection Focus: previous/next, skip, mark done, reject, retry, leave. |
 | `D`, `M`, `X` (`Delete`, `S`) | On the graph while a change is armed, as in Inspection Focus: disarm, mark done, reject. A text field with the cursor keeps these keys and `Space`. |
+| `1` to `9` | In Inspection Focus on a [Manual change](manual.md#manual-changes-the-work-you-do-yourself), and in the terminal: marks the step to continue from; again removes the mark. A click on the step does the same. `M` marks the change done, `C` copies the steps. |
 | `L`, `Shift+L` | In Inspection Focus: Peek the change shown; show the change the last Apply wrote, in VS Code. |
 | `B` | In Inspection Focus: Before/After, the old code beside the new with what changed coloured as in a diff tool (Godot sets the changed words in bold italics). Only for a Replace block or Delete block: other changes' anchors are not the old code. |
 | `C` | In Inspection Focus: Copy code, the change's new code to the clipboard, armed or not. For a change the editor could not place, or placed at the wrong one of several matches: paste it where it goes yourself, then Mark Done (`M`). |
 | Completion card | In Inspection Focus once the task's last change is handled: the task (of how many) or the plan done, what happened to the changes (applied, rejected, skipped, failed, files), and the next task. It stays until you act: `Ctrl+Space` goes on to the next open change (the next task's, once staged), else opens the next task to run it; `Esc` closes. The change keys do nothing while it shows. |
 | Focus Candle | Lit while the app has focus, so a glance tells you where your keys go. |
-| Errors pill | Appears when the editor reports errors; click it to add them below your prompt. |
+| Errors pill | Appears when the editor reports errors; click it to add them below your prompt. `↻` at its end restarts the C# language server, for errors that are not there: it sometimes misses a new file (VS Code; Neovim 0.12 or newer). |
 
 ## 2. More shortcuts
 
@@ -88,6 +89,9 @@ Settings live in two places: the app (its Settings window) and the extension (VS
 | Appearance | *Auto-Expand Changes*, *Default Collapse Threshold* | Which changes and challenges open by themselves (manual, section 5). |
 | Appearance | *Kairos Decorator*, *Telemetry Corona*, *Spinner Intensity* | Decoration only: how task circles and spinners look. |
 | Audio & Notifications | *Flash*, *Desktop Notification*, *Use Sounds* | How you are told a task is ready while you are in the editor (section 5). |
+| Audio & Notifications | *Narrator Engine* | The voice of **Read** in the right-click menus. *Disabled* (the default): nothing is read. *Phonon*: a local English voice, installed with the button in the next row ([manual](manual.md#reading-aloud)). *Windows Offline*: the voices installed in Windows; offered only in the Windows app. *Edge Neural*: Microsoft's online read-aloud voices (unofficial). *Llm Audio Api*: an OpenAI-compatible speech API, set in the rows below. The online ones send the text away and are used only when you pick them. When nothing can read, or a reading fails, a message says why. |
+| Audio & Notifications | *Phonon on This Computer*, *Phonon Voice* | Shown for *Phonon*. **Install Phonon** downloads about 76 MB from GitHub and Hugging Face and shows how far it is; the same button then cancels, and later removes it. It acts at once, not on Save. |
+| Audio & Notifications | *Speech API Base URL*, *Key*, *Model*, *Voice* | Shown for *Llm Audio Api*. By default Voxtral 3.1 on OpenRouter, which needs an OpenRouter key and charges per character; a server on your own computer usually needs no key. The model must answer in MP3, and each model has its own voice names. The key is kept like a model's key (above), or comes from the `CONTREPOINT_SPEECH_API_KEY` environment variable. |
 
 Why exclusions, scopes and the workspace knowledge files matter: [manual](manual.md#giving-the-model-the-right-context),
 section 5.
@@ -335,7 +339,8 @@ hover a row to see its first five tasks.
 ### Task-ready cues
 
 Cue sounds, the taskbar flash and the desktop notification tell you a task is ready while you are in the editor. Each
-can be turned off in Settings → Audio & Notifications.
+can be turned off in Settings → Audio & Notifications. A click on the notification brings the app forward on Windows; on
+Linux and macOS it does not.
 
 ## 6. Platforms
 

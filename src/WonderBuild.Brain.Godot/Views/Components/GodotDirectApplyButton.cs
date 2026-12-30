@@ -98,7 +98,7 @@ public static class GodotDirectApplyButton
     {
         if (!GodotObject.IsInstanceValid(btn)) return;
 
-        btn.Visible = !target.CanRetry;
+        btn.Visible = target.ShowsArmAndApply;
         btn.Disabled = !target.CanDirectApply;
         btn.TooltipText = target.DirectApplyToolTip;
 

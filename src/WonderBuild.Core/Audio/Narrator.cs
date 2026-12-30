@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using WonderBuild.Core.Audio.Providers;
 using WonderBuild.Core.Configuration;
 
 namespace WonderBuild.Core.Audio;
@@ -14,8 +12,6 @@ public sealed class Narrator : INarrationControl, IDisposable
     public static Narrator Instance => _instance.Value;
 
     private readonly Dictionary<NarratorType, INarratorVoiceProvider> _providers = new();
-    /// <summary>Providers this narrator created; registered ones belong to their creator (usually the DI container).</summary>
-    private readonly HashSet<INarratorVoiceProvider> _ownedProviders = new();
     private INarratorVoiceProvider? _activeProvider;
     private CancellationTokenSource? _currentCts;
     private readonly object _sessionLock = new();
@@ -31,31 +27,31 @@ public sealed class Narrator : INarrationControl, IDisposable
     /// <summary>Reading started, ended, was stopped, paused or resumed. May be raised on any thread.</summary>
     public event Action? StateChanged;
 
+    /// <summary>
+    /// A text was to be read, but no voice can read it: the narrator is off, or the selected one (the first argument)
+    /// does not work in this app, such as the Windows voices in the Godot app, or is not set up (the second argument
+    /// says what is missing, else null). Raised on the thread that asked.
+    /// </summary>
+    public event Action<NarratorType, string?>? VoiceMissing;
+
+    /// <summary>A reading ended with an error, such as a refused API key; the argument says why. May be raised on any thread.</summary>
+    public event Action<string>? ReadingFailed;
+
     private readonly IUserSettingsSource _settings;
 
     // INVARIANT: the app-wide narrator (Instance) is built from the app-wide settings; tests build their own.
     public Narrator(IUserSettingsSource settings)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        // Cross-platform providers available everywhere (WPF & Godot)
-        var builtIn = new LlmAudioApiNarratorProvider();
-        _ownedProviders.Add(builtIn);
-        RegisterProvider(builtIn);
     }
 
     /// <summary>
     /// Adds a provider the caller owns: the narrator uses it but never disposes it (a DI singleton is disposed by its
-    /// container). A built-in provider it replaces is disposed here, since nothing else holds it.
+    /// container).
     /// </summary>
     public void RegisterProvider(INarratorVoiceProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        if (_providers.TryGetValue(provider.ProviderType, out var replaced) && !ReferenceEquals(replaced, provider) && _ownedProviders.Remove(replaced))
-        {
-            if (ReferenceEquals(_activeProvider, replaced)) _activeProvider = null;
-            replaced.Dispose();
-        }
-
         _providers[provider.ProviderType] = provider;
         UpdateFromSettings();
     }
@@ -93,8 +89,9 @@ public sealed class Narrator : INarrationControl, IDisposable
         }
 
         // Fallback: the configured provider isn't supported on this host (e.g. WindowsOffline in the Godot Brain).
-        // Edge neural sends the text to Microsoft, so it is used only when the user picked it, never as a fallback.
-        _activeProvider = _providers.Values.FirstOrDefault(p => p.ProviderType != NarratorType.EdgeNeural);
+        // INVARIANT: only the voices on this machine are a fallback. Edge neural and the speech API send the text away (and
+        // the API may cost money), so they read only when the user picked them.
+        _activeProvider = _providers.GetValueOrDefault(NarratorType.WindowsOffline);
 
         if (_activeProvider != null)
         {
@@ -108,7 +105,13 @@ public sealed class Narrator : INarrationControl, IDisposable
     public async Task SpeakAsync(string text)
     {
         Stop();
-        if (_activeProvider == null || string.IsNullOrWhiteSpace(text)) return;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        string? notReady = _activeProvider?.NotReadyReason;
+        if (_activeProvider == null || notReady != null)
+        {
+            VoiceMissing?.Invoke(_settings.Current.SelectedNarrator, notReady);
+            return;
+        }
 
         var provider = _activeProvider;
         var cts = new CancellationTokenSource();
@@ -122,6 +125,7 @@ public sealed class Narrator : INarrationControl, IDisposable
         catch (Exception ex)
         {
             Serilog.Log.Warning(ex, "[Narrator] Error in {Provider}", provider.ProviderType);
+            if (ReferenceEquals(_currentCts, cts)) ReadingFailed?.Invoke(ex.Message); // not when stopped or replaced
         }
         finally
         {
@@ -173,8 +177,6 @@ public sealed class Narrator : INarrationControl, IDisposable
     public void Dispose()
     {
         Stop();
-        foreach (var p in _ownedProviders) p.Dispose();
-        _ownedProviders.Clear();
         _providers.Clear();
     }
 }

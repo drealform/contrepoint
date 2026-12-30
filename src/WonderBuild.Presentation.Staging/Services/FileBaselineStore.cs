@@ -13,6 +13,7 @@ public sealed class FileBaselineStore
     private readonly object _gate = new();
     private readonly List<FileBaseline> _entries = new();
     private readonly Dictionary<ScopedMutationId, SentBaseline> _sent = new();
+    private readonly List<AppliedEdit> _appliedEdits = new();
 
     /// <summary>The copies held now; null when there are none (what the task's change set and snapshot keep).</summary>
     public IReadOnlyList<FileBaseline>? Current
@@ -23,6 +24,41 @@ public sealed class FileBaselineStore
         }
     }
 
+    /// <summary>The changes applied since the set was loaded, in order; a task built on them follows them (<see cref="Follow"/>).</summary>
+    public IReadOnlyList<AppliedEdit> AppliedEdits
+    {
+        get
+        {
+            lock (_gate) return _appliedEdits.ToArray();
+        }
+    }
+
+    /// <summary>
+    /// Another task's changes these copies' changes were written on top of were applied: each copy that is the text such a
+    /// change started from becomes the text with the change in it. False when no copy moved. INVARIANT: only an equal
+    /// text moves; a file the user edited between the two generations keeps its copy, and the editor's check decides.
+    /// </summary>
+    public bool Follow(IReadOnlyList<AppliedEdit> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        lock (_gate)
+        {
+            bool moved = false;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                string text = _entries[i].Text;
+                foreach (var edit in edits)
+                {
+                    if (SameFile(edit.FilePath, _entries[i].FilePath) && SameText(edit.Before, text)) text = edit.After;
+                }
+                if (SameText(text, _entries[i].Text)) continue;
+                _entries[i] = _entries[i] with { Text = text };
+                moved = true;
+            }
+            return moved;
+        }
+    }
+
     /// <summary>Starts over with <paramref name="baselines"/> (a new or restored change set).</summary>
     public void Reset(IReadOnlyList<FileBaseline>? baselines)
     {
@@ -30,6 +66,7 @@ public sealed class FileBaselineStore
         {
             _entries.Clear();
             _sent.Clear();
+            _appliedEdits.Clear();
             if (baselines != null) _entries.AddRange(baselines);
         }
     }
@@ -88,6 +125,7 @@ public sealed class FileBaselineStore
         lock (_gate)
         {
             _sent.TryGetValue(id, out var sent);
+            if (nextText != null && sent?.Entry is { } before) _appliedEdits.Add(new AppliedEdit(id, before.FilePath, before.Text, nextText));
             if (nextText != null) Advance(sent, sent?.ResolvedPath ?? reportedFilePath, nextText);
 
             string key = Key(id);
@@ -119,6 +157,11 @@ public sealed class FileBaselineStore
 
     private static bool SameFile(string? a, string? b) =>
         !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && WorkspaceHydrationPhase.IsSameFile(a, b);
+
+    // As the editor compares them: line endings and the BOM are no edit (BaselineDiff.NormalizeText in Hands.Host).
+    private static bool SameText(string a, string b) => ReferenceEquals(a, b) || Normalize(a) == Normalize(b);
+
+    private static string Normalize(string text) => text.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n');
 
     /// <summary>The <see cref="FileBaseline.MutationId"/> of a change: its scoped id, since plain ids repeat across alternatives.</summary>
     public static string Key(ScopedMutationId id) => id.ToString();

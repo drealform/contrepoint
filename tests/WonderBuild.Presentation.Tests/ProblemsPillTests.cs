@@ -284,6 +284,30 @@ public class ProblemsPillViewModelTests
     }
 
     [Fact]
+    public async Task Restart_IsOfferedOnlyByAnEditorThatCan_AndRunsOnceAtATime()
+    {
+        var (vm, source, prompt, _) = Create();
+        source.Push(2, 0);
+        Assert.False(vm.CanRestartLanguageServer);
+        Assert.False(vm.RestartLanguageServerCommand.CanExecute(null));
+
+        source.Push(2, 0, canRestart: true);
+        Assert.True(vm.CanRestartLanguageServer);
+        Assert.True(vm.RestartLanguageServerCommand.CanExecute(null));
+
+        source.Restart = new TaskCompletionSource<bool>();
+        vm.RestartLanguageServerCommand.Execute(null);
+        Assert.False(vm.RestartLanguageServerCommand.CanExecute(null));
+        vm.RestartLanguageServerCommand.Execute(null);
+        source.Restart.SetResult(true);
+        for (int i = 0; i < 3000 && !vm.RestartLanguageServerCommand.CanExecute(null); i++) await Task.Delay(10);
+
+        Assert.True(vm.RestartLanguageServerCommand.CanExecute(null));
+        Assert.Equal(1, source.Restarts);
+        Assert.Equal(string.Empty, prompt.UserPrompt);
+    }
+
+    [Fact]
     public void Shortcut_CtrlShiftE_RunsTheCopy_OnlyWhileThePillShows()
     {
         var source = new FakeProblemsSource();
@@ -338,7 +362,17 @@ public class ProblemsPillViewModelTests
         public bool IsConnected => true;
         public event Action<ProblemsSummaryPayload>? ProblemsSummaryChanged;
 
-        public void Push(int errors, int warnings) => ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(errors, warnings));
+        public void Push(int errors, int warnings, bool canRestart = false) =>
+            ProblemsSummaryChanged?.Invoke(new ProblemsSummaryPayload(errors, warnings, canRestart));
+
+        public TaskCompletionSource<bool> Restart { get; set; } = new();
+        public int Restarts { get; private set; }
+
+        public Task<bool> RestartLanguageServerAsync(CancellationToken ct = default)
+        {
+            Restarts++;
+            return Restart.Task;
+        }
 
         public LanguageIndexStatusPayload? LanguageIndex { get; set; }
         public event Action<LanguageIndexStatusPayload?>? LanguageIndexChanged;

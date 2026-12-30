@@ -121,6 +121,7 @@ The protocol has its own version, `EditorProtocol.Version` (1), apart from the H
        was deleted on disk (a git reset) then closes that tab first and opens the file fresh, or is refused when the tab
        has unsaved changes. Without it, the tab is reloaded after the file is written, as before, which the editor can
        race (it may react to the new file itself), leaving the old text in the tab.
+     - `restartLanguageServer`: the plugin answers `editor/restartLanguageServer`. The app then shows ↻ next to the errors.
    - `settings` (optional): the editor's own settings, an object by name. The app reads `defaultSolution` (a string: the
      solution the editor's C# support opens, as VS Code's `dotnet.defaultSolution`; absolute or relative to the first
      workspace folder; from a WSL plugin a Linux path, mapped as the other paths, and any other rooted path ignored) and `advanceOnSave` (a bool, true
@@ -195,6 +196,7 @@ the language (`csharp`, `typescript`, `python`, ...).
 | `editor/choose` | `{ question, options }` | the index of the option picked, or null when dismissed; never blocks the editor; only when the hello offered `choose` |
 | `editor/openFolder` | `{ path }` | bool: the editor opens the folder as its workspace (false when it cannot, or the user kept the open one). It may close this connection to do so and connect again for the new folder, as after any workspace change; a connection that drops after the request counts as true. Only when the hello offered `openFolder` |
 | `editor/closeDocument` | `{ filePath, onlyIfUnmodified: true }` | `{ closed, reason? }`: closes the file's tabs or buffer only when it has no unsaved changes, checked by the editor in the same step as the close; never asks, never saves. Not closed: `reason` `unsaved`, or `notOpen` when no tab or buffer holds the file (none for another failure). `onlyIfUnmodified` must be true (an error otherwise): there is no other close. Only when the hello offered `closeDocument` |
+| `editor/restartLanguageServer` | `{}` | `true` when a restart began, else `false`: starts the language server behind the shown errors again, for errors that are not there (a server can miss a file just created). The errors that remain come with `editor/problemsChanged` as usual. |
 | `window/reload` | `{ discardUnsaved }` | `{ scheduled, discarded }`, answered before the editor restarts; only when the hello offered `windowReload` |
 
 - **`DocumentSymbol`:** `{ name, detail, kind, range, selectionRange, children }`. `kind` is VS Code's numbering: LSP's
@@ -292,7 +294,7 @@ connects nowhere) and answers this protocol from its `VsEditorHost` (`EditorPlug
   waits, and the next solution or folder connects again.
 - **Hello:** `hostKind` `visualstudio`, Visual Studio's process id, no `titleMarker`, no `keys`, `reveal` false,
   `windowReload` in test windows
-  (`WB_AUTOMATION_PIPE` set), where `window/reload` restarts Visual Studio. `choose`, `openFolder` and `closeDocument` are offered.
+  (`WB_AUTOMATION_PIPE` set), where `window/reload` restarts Visual Studio. `choose`, `openFolder` and `closeDocument` are offered; `restartLanguageServer` is not (nothing to restart).
   `settings.defaultSolution` is the open solution's path (none in Open Folder mode), so the app checks that
   solution's projects only.
 - **Open folder:** `editor/openFolder` closes the open solution or folder (Visual Studio asks to save unsaved files;
@@ -338,7 +340,7 @@ positions are UTF-16 already; `version` is the document's `version`.
   false, `keys` (Ctrl+V or Cmd+V, Ctrl+S or Cmd+S, Delete), `settings`
   `advanceOnSave` (`wb.advanceOnSave`), `defaultSolution` (`dotnet.defaultSolution`, when set) and
   `formatOnPasteLanguages` (the languages whose `editor.formatOnPaste` is on). Capabilities: all of the Hands ones
-  (`diagnosticsForUnopenedFiles` too), `armedChange`, `showDiffs`, `choose`, `openFolder`, `closeDocument`; `windowActivation` on Linux
+  (`diagnosticsForUnopenedFiles` too), `armedChange`, `showDiffs`, `choose`, `openFolder`, `closeDocument`; `restartLanguageServer` while the C# extension is on (`dotnet.restartServer`); `windowActivation` on Linux
   where VS Code takes a token or may raise itself (`wb.raiseWithCommandLine` under XWayland); `windowReload` only in
   test windows (`wb.automationPipe` set).
 - **Requests:** `editor/getDocumentSymbols` answers `{ notReady: true }` for every empty answer. `editor/applyEdit` is

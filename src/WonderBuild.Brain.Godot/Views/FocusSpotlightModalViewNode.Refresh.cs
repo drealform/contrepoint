@@ -241,7 +241,7 @@ public partial class FocusSpotlightModalViewNode : Control
 
         _disarmBtn.Visible = mut.IsArmed;
 
-        _locateAndCopyBtn.Visible = !mut.CanRetry;
+        _locateAndCopyBtn.Visible = mut.ShowsArmAndApply;
         _locate.SetText(string.IsNullOrWhiteSpace(mut.LocateButtonText) ? "Arm & Locate" : mut.LocateButtonText);
         _locate.SetDisabled(_viewModel?.LocateAndCopyCommand.CanExecute(null) != true);
         _locateAndCopyBtn.TooltipText = mut.ArmToolTip;
@@ -264,7 +264,7 @@ public partial class FocusSpotlightModalViewNode : Control
         bool canDiscard = !mut.IsReadOnly && _viewModel?.DiscardCommand.CanExecute(null) == true;
         bool canApplyAndShow = !mut.IsReadOnly && _viewModel?.DirectApplyAndShowCommand.CanExecute(null) == true;
         string? lastApplied = _viewModel?.ShowLastAppliedCommand.CanExecute(null) == true ? _viewModel.LastAppliedSymbol : null;
-        string signature = $"{mut.IsReadOnly}|{canAsk}|{canReArm}|{canReDirectApply}|{mut.ReDirectApplyToolTip}|{canMarkDone}|{canDiscard}|{canApplyAndShow}|{lastApplied}";
+        string signature = $"{mut.IsReadOnly}|{canAsk}|{canReArm}|{canReDirectApply}|{mut.ReDirectApplyToolTip}|{canMarkDone}|{canDiscard}|{canApplyAndShow}|{lastApplied}|{mut.IsManual}";
         if (signature == _lastMoreActionsSignature) return;
         _lastMoreActionsSignature = signature;
 
@@ -315,7 +315,7 @@ public partial class FocusSpotlightModalViewNode : Control
             int markIdx = _moreActionsPopup.GetItemIndex((int)MarkDoneMenuId);
             _moreActionsPopup.SetItemMetadata(markIdx, "InspectionFocus.MarkDone");
             _moreActionsPopup.SetItemDisabled(markIdx, !canMarkDone);
-            _moreActionsPopup.SetItemTooltip(markIdx, WonderBuild.Presentation.Common.MutationHints.MarkDone);
+            _moreActionsPopup.SetItemTooltip(markIdx, mut.MarkDoneToolTip);
 
             _moreActionsPopup.AddItem("[Del]  ✕ Discard", (int)DiscardMenuId);
             int discardIdx = _moreActionsPopup.GetItemIndex((int)DiscardMenuId);

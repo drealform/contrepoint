@@ -545,15 +545,21 @@ public partial class StagingGraphViewNode
     {
         var border = fg.IsRead ? brushes.AccentSuccess : (fg.IsBranchActive ? brushes.FileNodeBorder : brushes.BorderMuted);
         float thickness = fg.IsRead ? 3.5f : (fg.IsBranchActive ? 2.0f : 1.5f);
+        // The Manual lane: a dashed border in its thread's colour instead of the plate's own, so it reads as no file.
+        bool isManual = fg.Lane.IsManual;
+        if (isManual) border = Colors.Transparent;
         var card = CreatePlateCard(palette, brushes, minWidth, brushes.PanelBackground, border, thickness, 8, 6, fg.IsRead);
+        if (isManual) card.AddChild(new ArchDashedOutlineNode(GodotStyleFactory.ParseHex(fg.ThreadColorHex)));
         card.AddChild(new ThreadStripeOverlay(GodotStyleFactory.ParseHex(fg.ThreadColorHex)));
         var vbox = CreateCardVBox(card);
 
         var (cartouche, row) = CreateCartoucheRow(brushes);
-        row.AddChild(StagingGraphStyleKit.CreateLabel("♁", brushes.FileNodeTitle, 13, GodotFonts.Bold));
-        var title = CreateExpandingTitle(fg.DisplayTitle, brushes.FileNodeTitle, 13, GodotFonts.Bold);
+        var titleColor = isManual ? brushes.AccentWarning : brushes.FileNodeTitle;
+        row.AddChild(StagingGraphStyleKit.CreateLabel(fg.Glyph, titleColor, 13, GodotFonts.Bold));
+        var title = CreateExpandingTitle(fg.DisplayTitle, titleColor, 13, isManual ? GodotFonts.BoldItalic : GodotFonts.Bold);
         title.TooltipText = fg.DisplayTitle;
         row.AddChild(title);
+        if (fg.ManualProgress.Length > 0) row.AddChild(StagingGraphStyleKit.CreateLabel(fg.ManualProgress, brushes.TextMuted, 11).WithAutomationId("Graph.Manual.Progress"));
 
         if (fg.HasRejectedMutations && fg.ToggleRejectedCommand != null)
         {
@@ -569,12 +575,14 @@ public partial class StagingGraphViewNode
 
         vbox.AddChild(cartouche);
 
-        if (!string.IsNullOrWhiteSpace(fg.FilePath))
+        // The file's path; on the Manual lane, where its work is done.
+        string subtitle = isManual ? fg.ManualPlaces : fg.FilePath;
+        if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var path = StagingGraphStyleKit.CreateLabel(fg.FilePath, brushes.CodeComment, 11, GodotFonts.Mono);
+            var path = StagingGraphStyleKit.CreateLabel(subtitle, brushes.CodeComment, 11, GodotFonts.Mono);
             path.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             path.ClipText = true;
-            path.TooltipText = fg.FilePath;
+            path.TooltipText = isManual ? fg.ManualPlacesToolTip : fg.FilePath;
             path.EnableTextContextMenu();
             path.MouseFilter = MouseFilterEnum.Pass;
             vbox.AddChild(path);

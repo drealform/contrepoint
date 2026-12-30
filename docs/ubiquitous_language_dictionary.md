@@ -45,8 +45,12 @@ uses only the user names.
 | **Planned Task** | One step of a plan: planned prompt, needs, expected files, status. | `PlannedTask` | "plan task" |
 | **Task Run** (Task) | One execution of a prompt of any mode, recorded in history. | `TaskRecord`, `TaskId`, `TaskTabViewModel` | — |
 | **Change Set** | Phase 1's design for one task run: challenges, alternatives and the changes to make. | `ChangeSet` (domain), `TaskOutlineSchema` (DTO), `SovereignFlowResponse` (assembled) | "plan", "task plan", "mutation plan" |
-| **Change** (Mutation) | One atomic edit at one anchor in one file. | `MutationTarget` (planned), `CodeMutation` (with code), `MutationVertex` (staged) | "target", "change item" |
+| **Change** (Mutation) | One atomic edit at one anchor in one file, or one Manual Change. | `MutationTarget` (planned), `CodeMutation` (with code), `MutationVertex` (staged) | "target", "change item" |
 | **Change Action** | What a change does, which also fixes what its anchor means. | `MutationAction` | legacy `Replace`/`Delete` + `IsFullSymbol` |
+| **Manual Change** | A change the user makes by hand outside the editor extension's reach (a scene in the Godot editor, a tool to install, a key to create), planned and ordered with the others. It is marked done or rejected, never armed or applied. Not *manual apply*, which is Arm & Locate and paste. | `MutationAction.Manual`, `MutationActions.IsManual` | "instruction", "manual apply" |
+| **Manual Step** | One numbered line of a Manual Change: what the user reads in place of code. | `ManualSteps`, `ManualStepsViewModel` (shown on the change) | "step" alone (a step of an Architecture flow) |
+| **Resume Step** | The Manual Step the user marked to continue from; one per Manual Change. | `MutationOverlay.ResumeStep` | "bookmark" (marks a whole change) |
+| **Change Lane** | What changes are grouped under: the file they edit, or Manual. It stands where its first change falls in the apply order; there is one Manual lane. | `ChangeLane` | "file group" for Manual |
 | **Anchor** | Verbatim text that locates a change in its file. | `SearchAnchor`, `Anchor`, `anchor` | — |
 | **Needs** | A change's or planned task's prerequisites. | `DependsOn` | — |
 | **Challenge** | A risk, edge case or question surfaced by the model. | `PlanChallenge` (change set), `PlanRootChallenge` (plan) | "risk" (JSON key), "Proactive Defense" (UI) |
@@ -100,7 +104,7 @@ uses only the user names.
 | **Change Kind** | Value object (enum) | `MutationKind`, `MutationExpandThreshold` | Ranked role of a change (`Boilerplate` 1 to `CoreLogic` 8); drives card badges and `DefaultMutationExpandThreshold` auto-expand. |
 | **Change** (synthesized) | DTO | `CodeMutation` (`Orchestration/Schemas/SynthesisSchemas.cs`) | A change with its replacement code, as assembled at the end of the pipeline. |
 | **Scoped Change Id** | Value object | `ScopedMutationId` | `ScopeId` (`"direct"` or the alternative id) + `MutationId`; serialised `scope:id`. Case-insensitive. Keeps ids unique across alternatives. |
-| **Change Action** | Value object (enum) | `MutationAction` | `InsertBefore`, `ReplaceBlock`, `DeleteBlock`, `ReplaceSymbol`, `DeleteSymbol`, `CreateFile`, `ReplaceFile`, `DeleteFile`. Only a Delete may remove code (`EnsureDispatchable`). File-scope code names the file as its symbol. |
+| **Change Action** | Value object (enum) | `MutationAction` | `InsertBefore`, `ReplaceBlock`, `DeleteBlock`, `ReplaceSymbol`, `DeleteSymbol`, `CreateFile`, `ReplaceFile`, `DeleteFile`, `Manual`. Only a Delete may remove code, and a Manual Change never goes to the editor (`EnsureDispatchable`). File-scope code names the file as its symbol. |
 | **Challenge** | Value object | `PlanChallenge` | Category, description, severity (`ChallengeSeverity`: Minor/Major/Critical). |
 | **Alternative** | Entity | `PlanAlternative` | Id, title, rationale, recommended flag, its own changes. Synthesized on demand. |
 | **Challenge Level** | Value object | `ChallengeLevel` (DTO enum), `PlanLevel`; `string` on domain records | `Trivial`, `Low`, `Moderate`, `High`, `Complex`. Drives profile hints and the Direct Apply limit. |
@@ -188,7 +192,8 @@ A prompt is laid out as stable-to-volatile segments so provider prompt caching h
 | **Settlement** | Domain service | `TaskSettlement` → `TaskSettlementResult` | `NotSettled`, `Applied` (all final, at least one applied), `Rejected` (all discarded). |
 | **Direct Apply Limit** | Policy | `DirectApplyGate` | Complex never; Moderate at most 5 per 30 minutes. |
 | **Conflict / Drift** | Rule | `assertNoDrift`, `assertFileUnchanged` (Hands) | The target differs from the change baseline after normalizing the BOM and line endings. Whitespace within the target counts as text. |
-| **Change Baseline** | Value object (persisted) | `FileBaseline`, `ChangeSet.FileBaselines`, `FileBaselineStore`, `baselineText` / `nextBaselineText` (wire) | The text of a target file a change was generated from (the run's first read; a retry's own read for that one change). Sent on locate/apply so Hands refuses when the lines the change replaces were edited since; replaced by the copy Hands returns after an apply, dropped once every change in the file is applied. |
+| **Change Baseline** | Value object (persisted) | `FileBaseline`, `ChangeSet.FileBaselines`, `FileBaselineStore`, `baselineText` / `nextBaselineText` (wire) | The text of a target file a change was generated from (the run's first read; a retry's own read for that one change). Sent on locate/apply so Hands refuses when the lines the change replaces were edited since; replaced by the copy Hands returns after an apply, dropped once every change in the file is applied. A plan task's baselines also follow the changes of the tasks it needs. |
+| **Applied Edit** | Value object | `AppliedEdit`, `FileBaselineStore.AppliedEdits` / `Follow`, `PredecessorBaselines` | One applied change as the file's change baseline sees it: the text before and after. A plan task written on top of the change moves its own baselines with it. |
 
 ---
 
@@ -252,7 +257,7 @@ editor's Hands, so planning, applying and attaching do not change.
 | **Change Vertex** | Projection | `MutationVertex` | A staged change: state, queue position, locks, code, new-error badge, commands. Projected to domain by `StagingGraphEvaluator.ProjectToDomain`. |
 | **Inspection Focus** | Projection | `InspectionFocusModalViewModel` (controller), `InspectionFocusViewModel` (one change's card) | Walks the queue; Locate & Copy, Direct Apply (hold), Skip, Disarm, Mark Done, Discard, Retry. |
 | **Arming HUD** | Projection | `ActiveArmingHudViewModel` | Shows the one armed change; offers Arm next when the Arm Chain could not arm the next change. |
-| **Arm Chain** | Application service | `ArmChain` | After the armed change is applied (saved, marked done) or rejected, arms the Next to Apply at once with the editor left behind the app (`bringEditorForward: false`), so the app shows it to read first. Runs in Inspection Focus and outside it. Ends on a disarm, a conflict, another task shown, or no change left. |
+| **Arm Chain** | Application service | `ArmChain` | After the armed change is applied (saved, marked done) or rejected, arms the Next to Apply at once with the editor left behind the app (`bringEditorForward: false`), so the app shows it to read first. Runs in Inspection Focus and outside it. Waits at a Manual Change, which it only shows, until that one is done or rejected. Ends on a disarm, a conflict, another task shown, or no change left. |
 | **Linear Manuscript** | Projection | `LinearManuscriptCoordinator`, `ManuscriptPlanTask`, `ManuscriptFileGroup`, `ManuscriptAlternativeSection` | Linear reading view of the graph. |
 | **Correction Pass** | Application service | `CorrectionPassService`, `CorrectionPromptComposer`, `CorrectionState` | Diagnostics before/after; offers one fix-errors follow-up. |
 | **Change Set Revision** | Application service | `ChangeSetRevisionService`, `ChangeSetRevisionPrompt`, `ChangeSetRevisionNote` | Push back on challenges into a note, then rerun the staged task with it (a plan task reruns as itself, any other as a typed Task). |

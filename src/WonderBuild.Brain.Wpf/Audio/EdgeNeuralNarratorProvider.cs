@@ -3,17 +3,18 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using WonderBuild.Core.Audio;
+using WonderBuild.Core.Audio.Windows;
 using WonderBuild.Presentation.Abstractions;
 
 namespace WonderBuild.Brain.Wpf.Audio;
 
 /// <summary>
 /// Backwards-compatible WPF wrapper delegating to <see cref="WonderBuild.Presentation.Services.Audio.EdgeNeuralNarratorProvider"/>
-/// and <see cref="WpfAudioPlayer"/>.
+/// and <see cref="WindowsAudioPlayer"/>.
 /// </summary>
 public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvider, IVolumeConfigurableNarratorProvider, IPausableNarratorProvider
 {
-    private readonly WpfAudioPlayer? _ownedAudioPlayer;
+    private readonly WindowsAudioPlayer? _ownedAudioPlayer;
     private readonly WonderBuild.Presentation.Services.Audio.EdgeNeuralNarratorProvider _inner;
 
     public static IReadOnlyList<WonderBuild.Presentation.Services.Audio.EdgeNeuralNarratorProvider.VoiceOption> MajorVoices =>
@@ -67,7 +68,7 @@ public sealed class EdgeNeuralNarratorProvider : IVoiceConfigurableNarratorProvi
     public EdgeNeuralNarratorProvider(IUiDispatcher uiDispatcher)
     {
         ArgumentNullException.ThrowIfNull(uiDispatcher);
-        _ownedAudioPlayer = new WpfAudioPlayer(uiDispatcher);
+        _ownedAudioPlayer = new WindowsAudioPlayer();
         _inner = new WonderBuild.Presentation.Services.Audio.EdgeNeuralNarratorProvider(uiDispatcher, _ownedAudioPlayer);
     }
 
