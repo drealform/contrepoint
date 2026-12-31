@@ -39,7 +39,8 @@ public sealed class PhononVoiceTests : IDisposable
         Assert.Equal(new[] { ProgramName, "config.json" }.Order(), Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order());
         Assert.Equal(phonon.DownloadSize, progress.Last);
         Assert.Single(_runs);
-        if (!OperatingSystem.IsWindows()) Assert.True(File.GetUnixFileMode(Path.Combine(folder, ProgramName)).HasFlag(UnixFileMode.UserExecute));
+        // Only Windows gets a .zip, and it has no such mark.
+        if (!OperatingSystem.IsWindows() && archive == ".tar.gz") Assert.True(File.GetUnixFileMode(Path.Combine(folder, ProgramName)).HasFlag(UnixFileMode.UserExecute));
 
         phonon.Remove();
         Assert.False(phonon.IsInstalled);
