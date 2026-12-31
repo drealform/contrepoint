@@ -70,6 +70,7 @@ internal sealed class TrayMessageWindow : IDisposable
 
         while (GetMessage(out var message, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref message);
         UnregisterClass(className, module);
+        GC.KeepAlive(this); // and with it _windowProc, which the last messages still call
     }
 
     private IntPtr OnMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)

@@ -377,11 +377,19 @@ public sealed class TerminalApp
         }
     }
 
+    /// <summary>"3 changes in 2 files"; Manual changes alone touch no file, so none is counted.</summary>
+    public static string ChangeCount(IReadOnlyCollection<IMutationVertexProjection> queue)
+    {
+        if (queue.Count == 0) return "No changes";
+        int files = queue.Where(m => !m.Action.IsManual()).Select(m => m.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        string count = $"{queue.Count} {(queue.Count == 1 ? "change" : "changes")}";
+        return files == 0 ? count : $"{count} in {files} {(files == 1 ? "file" : "files")}";
+    }
+
     private void PrintChanges(string took)
     {
         var queue = _main.Staging.OrderedMutationQueue;
-        int files = queue.Where(m => !m.Action.IsManual()).Select(m => m.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        string count = queue.Count == 0 ? "No changes" : $"{queue.Count} {(queue.Count == 1 ? "change" : "changes")} in {files} {(files == 1 ? "file" : "files")}";
+        string count = ChangeCount(queue);
         var rows = new List<string> { $" {Term.Paint(Term.Green, "●")} {Term.Bold}{count}{Term.Reset} {took}" };
         if (_main.Staging.CurrentChangeSet is { } set)
         {

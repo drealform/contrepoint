@@ -57,8 +57,10 @@ public sealed class SpeechApiClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Content = JsonContent.Create(new SpeechRequest(
             options.Model.Trim(), text, string.IsNullOrWhiteSpace(options.Voice) ? null : options.Voice.Trim(), "mp3"));
-        if (key.Length > 0 && !request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key))
+        // Checked here: HttpClient would send a line break inside the key as it is.
+        if (key.AsSpan().ContainsAnyExceptInRange('!', '~'))
             throw new SpeechServiceException("The narrator's API key has characters a key cannot have.", isPermanent: true);
+        if (key.Length > 0) request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(_timeout);
@@ -97,7 +99,9 @@ public sealed class SpeechApiClient : IDisposable
         int status = (int)response.StatusCode;
         string said = await ErrorTextAsync(response, ct).ConfigureAwait(false);
         // INVARIANT: the message reaches the log and a dialog, so a service that repeats the key does not put it there.
+        // Before the text is cut: half a key would not be found.
         if (key.Length > 0) said = said.Replace(key, "[key]", StringComparison.Ordinal);
+        if (said.Length > MaxErrorText) said = said[..MaxErrorText] + "…";
 
         string message = $"{response.RequestMessage?.RequestUri?.Host ?? "The speech service"} refused the request (HTTP {status})";
         message += said.Length > 0 ? $": {said}" : ".";
@@ -132,8 +136,7 @@ public sealed class SpeechApiClient : IDisposable
         {
             if (body.StartsWith('<')) text = string.Empty; // a web page says nothing useful here
         }
-        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return text.Length <= MaxErrorText ? text : text[..MaxErrorText] + "…";
+        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     private static string? MessageIn(JsonElement element)

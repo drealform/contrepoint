@@ -36,6 +36,17 @@ public sealed class TerminalManualChangeTests
     }
 
     [Fact]
+    public void A_task_with_only_manual_changes_counts_no_files()
+    {
+        var manual = new MutationVertex { Action = MutationAction.Manual, FilePath = string.Empty };
+        var code = new MutationVertex { Action = MutationAction.ReplaceSymbol, FilePath = "A.cs" };
+
+        Assert.Equal("1 change", TerminalApp.ChangeCount([manual]));
+        Assert.Equal("2 changes in 1 file", TerminalApp.ChangeCount([manual, code]));
+        Assert.Equal("No changes", TerminalApp.ChangeCount([]));
+    }
+
+    [Fact]
     public void Its_row_in_the_list_needs_no_file()
     {
         var change = new MutationVertex

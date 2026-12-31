@@ -15,7 +15,7 @@ public sealed class PhononNarratorProvider : ChunkedNarratorProvider, INarratorV
     private readonly IPhononVoice _phonon;
     private readonly IUserSettingsSource _settings;
 
-    public PhononNarratorProvider(IUiDispatcher uiDispatcher, IAudioPlayer audioPlayer, IPhononVoice phonon, UserSettingsManager settings)
+    public PhononNarratorProvider(IUiDispatcher uiDispatcher, IAudioPlayer audioPlayer, IPhononVoice phonon, IUserSettingsSource settings)
         : base(uiDispatcher, audioPlayer, Task.Delay)
     {
         _phonon = phonon ?? throw new ArgumentNullException(nameof(phonon));

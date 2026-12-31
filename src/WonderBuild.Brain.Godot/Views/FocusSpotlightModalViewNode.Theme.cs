@@ -130,6 +130,7 @@ public partial class FocusSpotlightModalViewNode : Control
     public void ApplyTheme()
     {
         if (!IsInsideTree()) return;
+        if (Visible) QueueRefresh(); // a Manual change's steps and the Before/After rows carry the theme's colours in them
 
         GodotVfxHelper.ApplySpotlightBackdrop(_backdrop);
         var modalStyle = GodotStyleFactory.CreateBox(WpfColors.SurfaceBackground, WpfColors.AccentPrimary, 8, 14, 12, 2);

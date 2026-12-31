@@ -25,7 +25,14 @@ internal sealed class FakePhononVoice : IPhononVoice
         _installed.TrySetResult();
     }
 
-    public void Remove() => IsInstalled = false;
+    /// <summary>Runs while the files are being removed.</summary>
+    public Action Removing { get; init; } = () => { };
+
+    public void Remove()
+    {
+        IsInstalled = false;
+        Removing();
+    }
 
     public Task SpeakAsync(string text, string voice, Stream output, CancellationToken ct) => Speak(text, voice, output);
 }

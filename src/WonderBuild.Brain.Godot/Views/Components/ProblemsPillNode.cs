@@ -98,6 +98,7 @@ public partial class ProblemsPillNode : HBoxContainer
         Unbind();
         _viewModel = viewModel;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.RestartLanguageServerCommand.CanExecuteChanged += OnCanRestartChanged;
         Sync();
     }
 
@@ -106,6 +107,7 @@ public partial class ProblemsPillNode : HBoxContainer
         if (_viewModel != null)
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.RestartLanguageServerCommand.CanExecuteChanged -= OnCanRestartChanged;
             _viewModel = null;
         }
 
@@ -170,6 +172,10 @@ public partial class ProblemsPillNode : HBoxContainer
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) => Sync();
 
+    private void OnCanRestartChanged(object? sender, EventArgs e) => SyncRestart();
+
+    private void SyncRestart() => _restartBtn.Disabled = _viewModel?.RestartLanguageServerCommand.CanExecute(null) != true;
+
     /// <summary>A warning (amber, ⚠) while many projects are missing; a neutral note (gray, ℹ) when only a few are.</summary>
     private void ApplyIndexBadgeStyle()
     {
@@ -198,6 +204,7 @@ public partial class ProblemsPillNode : HBoxContainer
         _warnsToggle.SetPressedNoSignal(_viewModel.IncludeWarnings);
         _warnsToggle.TooltipText = $"Also copy warnings ({_viewModel.WarningCount} in the Problems list)";
         _restartDivider.Visible = _restartBtn.Visible = _viewModel.CanRestartLanguageServer;
+        SyncRestart();
         OnContentMinimumSizeChanged();
     }
 

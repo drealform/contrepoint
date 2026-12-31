@@ -97,6 +97,33 @@ public sealed class SpeechApiNarratorTests
     }
 
     [Fact]
+    public async Task ARepeatedKey_IsLeftOut_WhereTheMessageIsCutToo()
+    {
+        const string key = "made-up-key-of-the-test";
+        // The message is cut in the middle of the key.
+        using var app = new App(_ => Json(HttpStatusCode.Unauthorized, "{\"message\":\"" + new string('x', 289) + $" {key} is wrong\"}}"));
+        app.Settings.SetSpeechApiKey(key);
+
+        await app.Narrator.SpeakAsync("Hello.");
+
+        Assert.DoesNotContain("made-up", Assert.Single(app.Failures));
+    }
+
+    [Theory]
+    [InlineData("sk-made\r\nX-Other: up")]
+    [InlineData("sk-направен")]
+    public async Task AKeyWithCharactersNoKeyHas_IsNamedWithoutAskingTheService(string key)
+    {
+        using var app = new App(_ => Audio(1));
+        app.Settings.SetSpeechApiKey(key);
+
+        await app.Narrator.SpeakAsync("Hello.");
+
+        Assert.Contains("characters a key cannot have", Assert.Single(app.Failures));
+        Assert.Empty(app.Network.Requests);
+    }
+
+    [Fact]
     public async Task ABusyService_IsAskedAgainAndTheTextIsRead()
     {
         int calls = 0;

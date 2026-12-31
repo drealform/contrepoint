@@ -92,9 +92,11 @@ public static class ManualStepsList
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         if (line.IsResumeStep) text.AddThemeFontOverride("normal_font", GodotFonts.SemiBold);
+        text.AddThemeFontOverride("bold_font", GodotFonts.Bold);
+        text.AddThemeFontOverride("italics_font", GodotFonts.Italic);
+        text.AddThemeFontOverride("bold_italics_font", GodotFonts.BoldItalic);
         text.AddThemeFontOverride("mono_font", line.IsResumeStep ? GodotFonts.MonoBold : GodotFonts.Mono);
-        text.SetAppFontSize("normal_font_size", fontSize);
-        text.SetAppFontSize("mono_font_size", fontSize);
+        foreach (var item in MarkdownTextNode.SizeItems) text.SetAppFontSize(item, fontSize);
         text.AddThemeColorOverride("default_color", WpfColors.TextPrimary);
         foreach (MarkdownRun run in line.Runs) MarkdownTextNode.AddRun(text, run);
         return text;

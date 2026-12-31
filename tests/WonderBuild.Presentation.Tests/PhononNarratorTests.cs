@@ -93,6 +93,24 @@ public sealed class PhononNarratorTests
     }
 
     [Fact]
+    public async Task Remove_PressedTwice_DownloadsNothing()
+    {
+        using var half = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var phonon = new FakePhononVoice { IsInstalled = true, Removing = () => { half.Set(); goOn.Wait(TimeSpan.FromSeconds(30)); } };
+        var install = new PhononInstall(phonon, new ImmediateUiDispatcher());
+
+        var first = install.PressAsync();
+        Assert.True(half.Wait(TimeSpan.FromSeconds(30)));
+        await install.PressAsync(); // some files are gone already, so it no longer counts as installed
+        goOn.Set();
+        await first;
+
+        Assert.Equal(0, phonon.Installs);
+        Assert.False(phonon.IsInstalled);
+    }
+
+    [Fact]
     public async Task ItReads_WithTheChosenVoice_AsWav()
     {
         var spoken = new List<(string Text, string Voice)>();

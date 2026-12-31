@@ -19,6 +19,7 @@ public sealed class PhononInstall
     private CancellationTokenSource? _installing;
     private long _downloaded;
     private string? _failure;
+    private bool _isRemoving;
 
     public PhononInstall(IPhononVoice phonon, IUiDispatcher dispatcher)
     {
@@ -55,6 +56,7 @@ public sealed class PhononInstall
     /// <summary>What the button does now: installs, cancels the install, or removes it.</summary>
     public async Task PressAsync()
     {
+        if (_isRemoving) return; // half removed it counts as not installed: a second press would download it again
         if (Volatile.Read(ref _installing) is { } running)
         {
             running.Cancel();
@@ -67,6 +69,7 @@ public sealed class PhononInstall
         }
 
         _failure = null;
+        _isRemoving = true;
         try
         {
             await Task.Run(_phonon.Remove);
@@ -74,6 +77,10 @@ public sealed class PhononInstall
         catch (PhononException ex)
         {
             _failure = ex.Message;
+        }
+        finally
+        {
+            _isRemoving = false;
         }
         Announce();
     }

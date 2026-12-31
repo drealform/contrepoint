@@ -16,7 +16,7 @@ namespace WonderBuild.Brain.Godot.Views.Components;
 public partial class MarkdownTextNode : VBoxContainer
 {
     private const int LevelIndent = 18;
-    private static readonly StringName[] SizeItems =
+    internal static readonly StringName[] SizeItems =
         ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size", "mono_font_size"];
 
     // Both task boxes from one font: Windows draws the ticked one as an emoji otherwise.
