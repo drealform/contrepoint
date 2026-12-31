@@ -7,7 +7,7 @@ public sealed class HistoryBackupsTests : IDisposable
     private static readonly DateTime Now = new(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
     private readonly string _folder = Directory.CreateTempSubdirectory("WB_HistoryBackups_").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TestFolders.Delete(_folder);
 
     private HistoryBackups Backups(params (string Name, int DaysOld)[] files)
     {

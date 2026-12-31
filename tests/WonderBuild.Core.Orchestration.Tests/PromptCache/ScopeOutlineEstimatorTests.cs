@@ -8,7 +8,7 @@ namespace WonderBuild.Core.Tests.PromptCache;
 public sealed class ScopeOutlineEstimatorTests
 {
     private static readonly string Ws = OperatingSystem.IsWindows() ? "C:/Workspace" : "/Workspace";
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
     private static OutlineSymbol Sym(string name, string kind, params OutlineSymbol[] children) =>
         new(name, kind, 1, 10, children.Length == 0 ? null : children);
@@ -195,7 +195,7 @@ public sealed class ScopeOutlineEstimatorTests
         stale.EnsureFresh(null); // no table of its own yet
         await changed;
         // Stale at once: every opening fetches again (once the previous fetch is done).
-        for (int i = 0; i < 100 && Volatile.Read(ref fetches) < 3; i++)
+        for (int i = 0; i < 1500 && Volatile.Read(ref fetches) < 3; i++)
         {
             stale.EnsureFresh(null);
             await Task.Delay(20);
@@ -234,7 +234,7 @@ public sealed class ScopeOutlineEstimatorTests
         // Saved in Settings (WorkspaceSettingsSectionViewModel sets the source's number).
         repo.Fold = 200;
         source.MaxListedFilesPerFolder = 200;
-        for (int i = 0; i < 100 && Volatile.Read(ref fetches) < 2; i++)
+        for (int i = 0; i < 1500 && Volatile.Read(ref fetches) < 2; i++)
         {
             estimator.EnsureFresh(null);
             await Task.Delay(20);

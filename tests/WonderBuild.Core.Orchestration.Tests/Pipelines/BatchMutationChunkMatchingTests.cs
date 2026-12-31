@@ -214,8 +214,10 @@ public sealed class BatchMutationChunkMatchingTests
             await foreach (var _ in BatchMutationSynthesisStrategy.RunConcurrentlyAsync(chunks, Process, 3, CancellationToken.None,
                 new IReadOnlyList<int>[] { Array.Empty<int>(), new[] { 0 } })) { }
         });
-        await Task.Delay(100);
-        Assert.Contains("after", started); // never left waiting for a prerequisite that will not finish
+        for (int i = 0; i < 3000 && !Started("after"); i++) await Task.Delay(10);
+        Assert.True(Started("after")); // never left waiting for a prerequisite that will not finish
+
+        bool Started(string id) { lock (started) return started.Contains(id); }
     }
 
     private sealed class CapturingFallbackStrategy : IMutationSynthesisStrategy

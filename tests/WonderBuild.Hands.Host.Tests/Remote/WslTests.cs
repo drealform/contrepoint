@@ -11,7 +11,7 @@ public sealed class WslTests : IDisposable
 
     public WslTests() => Directory.CreateDirectory(_folder);
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TestFolders.Delete(_folder);
 
     [Theory]
     [InlineData("/mnt/c/Users/me/src/x.cs", @"C:\Users\me\src\x.cs")]

@@ -387,7 +387,7 @@ public sealed class ArchUnsavedAndMultiRootStalenessTests
     {
         try
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            TestFolders.Delete(dir);
         }
         catch
         {

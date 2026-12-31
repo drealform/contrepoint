@@ -114,7 +114,7 @@ public sealed class StaleAppAndDirtyFilesTests : IDisposable
     {
         Assert.True(await BrainLauncher.WaitForProcessExitAsync(null, TimeSpan.FromSeconds(1), CancellationToken.None, _ => true));
         int checks = 0;
-        Assert.True(await BrainLauncher.WaitForProcessExitAsync(1234, TimeSpan.FromSeconds(5), CancellationToken.None, _ => ++checks < 3));
+        Assert.True(await BrainLauncher.WaitForProcessExitAsync(1234, TimeSpan.FromSeconds(30), CancellationToken.None, _ => ++checks < 3));
         Assert.Equal(3, checks);
         Assert.False(await BrainLauncher.WaitForProcessExitAsync(1234, TimeSpan.FromMilliseconds(60), CancellationToken.None, _ => true));
     }
@@ -123,7 +123,7 @@ public sealed class StaleAppAndDirtyFilesTests : IDisposable
     public async Task Waiting_for_an_older_app_without_a_process_id_watches_the_app_processes()
     {
         int checks = 0;
-        Assert.True(await BrainLauncher.WaitForAppProcessesExitAsync(TimeSpan.FromSeconds(5), CancellationToken.None, () => ++checks < 3));
+        Assert.True(await BrainLauncher.WaitForAppProcessesExitAsync(TimeSpan.FromSeconds(30), CancellationToken.None, () => ++checks < 3));
         Assert.Equal(3, checks);
         Assert.False(await BrainLauncher.WaitForAppProcessesExitAsync(TimeSpan.FromMilliseconds(60), CancellationToken.None, () => true));
     }
@@ -178,7 +178,7 @@ public sealed class StaleAppAndDirtyFilesTests : IDisposable
 
     private async Task<IReadOnlyList<string>> NextPushAsync(int count)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (Pushes().Count < count)
         {
             Assert.True(DateTime.UtcNow < deadline, $"push {count} never came");

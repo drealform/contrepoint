@@ -14,7 +14,6 @@ public sealed class MutationTrackerTests : IDisposable
     private readonly FakeEditorHost _editor = new();
     private readonly List<(string Method, object? Payload)> _notes = new();
     private readonly MutationTracker _tracker;
-    private readonly TimeSpan _limit = MutationTracker.IndentRepairLimit;
 
     public MutationTrackerTests()
     {
@@ -23,7 +22,6 @@ public sealed class MutationTrackerTests : IDisposable
 
     public void Dispose()
     {
-        MutationTracker.IndentRepairLimit = _limit;
         _tracker.Dispose();
         _editor.Dispose();
     }
@@ -118,10 +116,10 @@ public sealed class MutationTrackerTests : IDisposable
         }
     }
 
-    private static (MutationTracker Tracker, List<string> Log) PasteWithLostIndent(StuckEditor editor)
+    private static (MutationTracker Tracker, List<string> Log) PasteWithLostIndent(StuckEditor editor, TimeSpan repairLimit)
     {
         var log = new List<string>();
-        var tracker = new MutationTracker(editor, Locator, (_, _) => { }, line => { lock (log) log.Add(line); });
+        var tracker = new MutationTracker(editor, Locator, (_, _) => { }, line => { lock (log) log.Add(line); }) { IndentRepairLimit = repairLimit };
         string path = editor.Write("src/Box.cs", BoxText);
         editor.Open(path, BoxText, dirty: false);
         tracker.Arm(new ArmedChange("m1", path, MutationTraits.Of("ReplaceBlock"), "    /// <summary>Doc.</summary>\n    int Size() => 1;",
@@ -133,13 +131,12 @@ public sealed class MutationTrackerTests : IDisposable
     [Fact]
     public async Task A_repair_the_editor_never_applies_frees_the_queue_after_the_limit()
     {
-        MutationTracker.IndentRepairLimit = TimeSpan.FromMilliseconds(200);
         using var editor = new StuckEditor();
-        var (tracker, log) = PasteWithLostIndent(editor);
+        var (tracker, log) = PasteWithLostIndent(editor, TimeSpan.FromMilliseconds(200));
         using (tracker)
         {
             var idle = tracker.WhenIdleAsync();
-            Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(30))));
             Assert.Equal(1, editor.Asked);
             lock (log)
             {
@@ -152,15 +149,14 @@ public sealed class MutationTrackerTests : IDisposable
     [Fact]
     public async Task A_repair_stopped_by_a_disarm_is_not_logged_as_a_failure()
     {
-        MutationTracker.IndentRepairLimit = TimeSpan.FromSeconds(30);
         using var editor = new StuckEditor();
-        var (tracker, log) = PasteWithLostIndent(editor);
+        var (tracker, log) = PasteWithLostIndent(editor, TimeSpan.FromHours(1));
         using (tracker)
         {
-            for (int i = 0; i < 500 && Volatile.Read(ref editor.Asked) == 0; i++) await Task.Delay(10);
+            for (int i = 0; i < 3000 && Volatile.Read(ref editor.Asked) == 0; i++) await Task.Delay(10);
             Assert.True(tracker.Disarm());
             var idle = tracker.WhenIdleAsync();
-            Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(30))));
             lock (log)
             {
                 Assert.DoesNotContain(log, l => l.Contains("Change tracking failed"));
@@ -204,7 +200,7 @@ public sealed class MutationTrackerTests : IDisposable
         _editor.UserSave(path);
         var idle = _tracker.WhenIdleAsync();
 
-        Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(10))));
+        Assert.Same(idle, await Task.WhenAny(idle, Task.Delay(TimeSpan.FromSeconds(30))));
         Assert.Empty(States());
         Assert.Equal("t1", _tracker.Current?.MutationId);
     }

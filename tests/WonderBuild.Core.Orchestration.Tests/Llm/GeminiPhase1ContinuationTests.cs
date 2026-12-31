@@ -347,7 +347,7 @@ public sealed class GeminiPhase1ContinuationTests
         string firstChunk = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}]}}]}\n\n";
         var client = new GeminiClient(Gemini, new HttpClient(new StallingHandler(firstChunk)))
         {
-            StreamReadTimeout = System.TimeSpan.FromMilliseconds(80)
+            StreamReadTimeout = System.TimeSpan.FromSeconds(1) // the first chunk is there at once, the next one never comes
         };
         var plainRequest = new LlmRequest(new List<LlmChatMessage> { new(LlmRole.User, "Hi") });
 

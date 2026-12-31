@@ -41,11 +41,11 @@ public sealed class BrainLauncherTests : IDisposable
     public async Task Close_Brain_waits_for_the_brains_answer_and_leaves_a_silent_brain_as_it_is()
     {
         using var hands = new HandsCommands(_editor, new CoreLocator(), new HostCapabilities(true, true, true, true, false, false, true));
-        var closing = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, true), () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
-        var cancelled = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, false), () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var closing = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, true), () => true, TimeSpan.FromSeconds(30), CancellationToken.None);
+        var cancelled = await hands.CloseRequests.AskAsync(() => _ = AnswerAsync(hands, false), () => true, TimeSpan.FromSeconds(30), CancellationToken.None);
         var silent = await hands.CloseRequests.AskAsync(() => { }, () => true, TimeSpan.FromMilliseconds(120), CancellationToken.None);
         bool connected = true;
-        var olderBrain = await hands.CloseRequests.AskAsync(() => connected = false, () => connected, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var olderBrain = await hands.CloseRequests.AskAsync(() => connected = false, () => connected, TimeSpan.FromSeconds(30), CancellationToken.None);
 
         Assert.Equal(CloseOutcome.Closing, closing);
         Assert.Equal(CloseOutcome.Cancelled, cancelled);
@@ -66,15 +66,15 @@ public sealed class BrainLauncherTests : IDisposable
             asked.TrySetResult();
         }
 
-        var first = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
-        var second = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(2), CancellationToken.None);
+        var first = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(30), CancellationToken.None);
+        var second = hands.CloseRequests.AskAsync(Send, () => true, TimeSpan.FromSeconds(30), CancellationToken.None);
         await asked.Task; // the Brain answers once the request is out, with both Closes waiting
         await AnswerAsync(hands, false);
 
         Assert.Equal(new[] { CloseOutcome.Cancelled, CloseOutcome.Cancelled }, await Task.WhenAll(first, second));
         Assert.Equal(1, sent);
         // Once answered, a later Close asks again.
-        Assert.Equal(CloseOutcome.Closing, await hands.CloseRequests.AskAsync(() => { sent++; _ = AnswerAsync(hands, true); }, () => true, TimeSpan.FromSeconds(2), CancellationToken.None));
+        Assert.Equal(CloseOutcome.Closing, await hands.CloseRequests.AskAsync(() => { sent++; _ = AnswerAsync(hands, true); }, () => true, TimeSpan.FromSeconds(30), CancellationToken.None));
         Assert.Equal(2, sent);
     }
 
@@ -221,7 +221,7 @@ public sealed class BrainLauncherTests : IDisposable
             EditorWorkspace.None));
         launcher.MarkConnected();
 
-        for (int i = 0; i < 200 && launcher.IsRunning; i++) await Task.Delay(50);
+        for (int i = 0; i < 600 && launcher.IsRunning; i++) await Task.Delay(50);
 
         Assert.False(launcher.IsRunning);
         Assert.True(launcher.StartedBrainHasExited);

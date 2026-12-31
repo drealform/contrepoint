@@ -56,7 +56,7 @@ public abstract class ArchTabTestBase : IDisposable
     {
         try
         {
-            if (Directory.Exists(_settingsDir)) Directory.Delete(_settingsDir, recursive: true);
+            TestFolders.Delete(_settingsDir);
         }
         catch { }
     }
@@ -268,7 +268,7 @@ public abstract class ArchTabTestBase : IDisposable
         try
         {
             if (vm.CurrentArchitecture?.WorkspaceKey == expectedWorkspaceKey) return;
-            await tcs.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(10));
+            await tcs.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(30));
         }
         finally
         {

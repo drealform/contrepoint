@@ -145,6 +145,6 @@ public sealed class GitFileListTests : IDisposable
     {
         if (!Directory.Exists(folder)) return;
         foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 }

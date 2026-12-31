@@ -18,7 +18,7 @@ public sealed class DebouncedSaveTests
             Interlocked.Increment(ref saves);
             saved.TrySetResult();
             return Task.CompletedTask;
-        }, TimeSpan.FromMilliseconds(200), _ => { }); // long enough that a stalled test thread still finishes the burst
+        }, TimeSpan.FromSeconds(2), _ => { }); // long enough that a stalled test thread still finishes the burst
 
         saver.Schedule();
         saver.Schedule();

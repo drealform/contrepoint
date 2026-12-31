@@ -8,7 +8,7 @@ public sealed class WorkspaceFileScannerTests : IDisposable
 
     public WorkspaceFileScannerTests() => Directory.CreateDirectory(_root);
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestFolders.Delete(_root);
 
     private void Touch(params string[] segments)
     {

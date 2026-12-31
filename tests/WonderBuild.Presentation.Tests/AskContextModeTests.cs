@@ -147,7 +147,7 @@ public sealed class AskContextModeTests
         }
         finally
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class AskContextModeTests
         }
         finally
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 

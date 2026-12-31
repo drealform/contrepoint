@@ -31,7 +31,7 @@ public sealed class LlmPayloadLoggingTests : IDisposable
         {
             if (Directory.Exists(_testLogDir))
             {
-                Directory.Delete(_testLogDir, recursive: true);
+                TestFolders.Delete(_testLogDir);
             }
         }
         catch { }

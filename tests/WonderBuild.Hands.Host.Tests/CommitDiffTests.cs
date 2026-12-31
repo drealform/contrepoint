@@ -19,7 +19,7 @@ public sealed class CommitDiffTests : IDisposable
         _editor.Dispose();
         if (!Directory.Exists(_temp)) return;
         foreach (string file in Directory.EnumerateFiles(_temp, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(_temp, recursive: true);
+        TestFolders.Delete(_temp);
     }
 
     [Theory]

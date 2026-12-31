@@ -44,7 +44,7 @@ public sealed class AskContextTests : IDisposable
     {
         try
         {
-            if (Directory.Exists(_diskRoot)) Directory.Delete(_diskRoot, recursive: true);
+            TestFolders.Delete(_diskRoot);
         }
         catch (IOException) { }
     }

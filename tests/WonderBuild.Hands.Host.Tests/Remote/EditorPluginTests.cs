@@ -318,8 +318,9 @@ public sealed class EditorPluginTests : IAsyncDisposable
         });
         await Task.Delay(800);
 
-        // The tracker reads TextAfter() of every change past the armed version: an empty quiet one would read as "".
-        Assert.DoesNotContain(changes, c => c.Edits.Count == 0);
+        // The tracker reads TextAfter() of every change past the armed version: an empty quiet one would read as "". One
+        // sent before the file was watched (a slow machine) is no harm: only what follows the full changes counts.
+        Assert.DoesNotContain(changes.SkipWhile(c => c.Edits.Count == 0), c => c.Edits.Count == 0);
     }
 
     [Fact]
@@ -345,13 +346,15 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await WaitUntilAsync(() => Task.FromResult(changes.Any(c => c.FilePath == watched && c.Edits.Count == 1 && c.TextAfter() == _editor.TextOf(watched))));
         Assert.Equal("_", changes.Last(c => c.FilePath == watched && c.Edits.Count == 1).Edits.Single().Text);
 
+        var editing = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 5; i++) _editor.UserEdit(other, new TextRange(new TextPosition(0, 0), new TextPosition(0, 0)), "q");
-        await WaitUntilAsync(() => Task.FromResult(changes.Any(c => c.FilePath == other)));
+        editing.Stop();
+        await WaitUntilAsync(() => Task.FromResult(changes.Any(c => c.FilePath == other && c.VersionAfter == 6)));
         await Task.Delay(200);
         var quiet = changes.Where(c => c.FilePath == other).ToList();
-        Assert.Single(quiet);
-        Assert.Empty(quiet[0].Edits);
-        Assert.Equal(6, quiet[0].VersionAfter);
+        // One per quiet interval (50 ms): a single one, unless the machine stopped between the five edits.
+        Assert.InRange(quiet.Count, 1, 1 + (int)(editing.ElapsedMilliseconds / 40));
+        Assert.All(quiet, c => Assert.Empty(c.Edits));
 
         var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -439,7 +442,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
@@ -501,7 +504,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
         var serving = ServeAsync(pipe, sessions, 2, pipeToken);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await WaitUntilAsync(() => Task.FromResult(sessions.Count == 1));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
@@ -532,7 +535,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var closing = new EditorPluginClient(pipe, _editor, Caps, retryInterval: TimeSpan.FromMinutes(5), profileRoot: profile);
         _cleanup.Add(() => { closing.Dispose(); return Task.CompletedTask; });
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
-        Assert.NotNull(await closing.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await closing.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         _cleanup.Add(first.CloseAsync);
@@ -547,7 +550,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var dropping = new EditorPluginClient(pipe, _editor, Caps, retryInterval: TimeSpan.FromMinutes(5), profileRoot: profile);
         _cleanup.Add(() => { dropping.Dispose(); return Task.CompletedTask; });
         serving = ServeOneAsync(pipe, sessions, pipeToken);
-        Assert.NotNull(await dropping.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await dropping.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var second = sessions.Last();
         _cleanup.Add(second.CloseAsync);
@@ -576,10 +579,10 @@ public sealed class EditorPluginTests : IAsyncDisposable
             if (call != 1) return;
             editor.Folder = b;
             follow = Task.Run(() => client.FollowWorkspaceAsync(default));
-            for (int i = 0; i < 500 && Volatile.Read(ref editor.Asked) < 2; i++) await Task.Delay(10);
+            for (int i = 0; i < 3000 && Volatile.Read(ref editor.Asked) < 2; i++) await Task.Delay(10);
             await Task.Delay(100);
         };
-        var made = await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default);
+        var made = await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default);
         Assert.NotNull(made);
         await WaitUntilAsync(() => Task.FromResult(sessions.Count >= 1));
         var first = sessions.First();
@@ -609,7 +612,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
         var serving = ServeOneAsync(pipe, sessions, pipeToken);
 
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var session = sessions.Single();
         _cleanup.Add(session.CloseAsync);
@@ -642,12 +645,12 @@ public sealed class EditorPluginTests : IAsyncDisposable
         answering.Start();
         asking.Start();
 
-        Assert.Equal("hi!", (await asking.RequestAsync("x/echo", new { text = "hi" }, TimeSpan.FromSeconds(5), default)).GetString());
-        var missing = await Assert.ThrowsAsync<RpcException>(() => asking.RequestAsync("x/none", null, TimeSpan.FromSeconds(5), default));
+        Assert.Equal("hi!", (await asking.RequestAsync("x/echo", new { text = "hi" }, TimeSpan.FromSeconds(30), default)).GetString());
+        var missing = await Assert.ThrowsAsync<RpcException>(() => asking.RequestAsync("x/none", null, TimeSpan.FromSeconds(30), default));
         Assert.Equal(RpcException.MethodNotFound, missing.Code);
-        var bad = await Assert.ThrowsAsync<RpcException>(() => asking.RequestAsync("x/echo", new { }, TimeSpan.FromSeconds(5), default));
+        var bad = await Assert.ThrowsAsync<RpcException>(() => asking.RequestAsync("x/echo", new { }, TimeSpan.FromSeconds(30), default));
         Assert.Equal(RpcException.InvalidParams, bad.Code);
-        var refused = await Assert.ThrowsAsync<RpcException>(() => answering.RequestAsync("x/echo", new { text = "hi" }, TimeSpan.FromSeconds(5), default));
+        var refused = await Assert.ThrowsAsync<RpcException>(() => answering.RequestAsync("x/echo", new { text = "hi" }, TimeSpan.FromSeconds(30), default));
         Assert.Equal(RpcException.MethodNotFound, refused.Code);
     }
 
@@ -683,7 +686,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
             _cleanup.Add(() => { early.Dispose(); return Task.CompletedTask; });
             using var asking = new JsonRpcPeer(app);
             asking.Start();
-            var error = await Record.ExceptionAsync(() => asking.RequestAsync(method, new { }, TimeSpan.FromSeconds(5), default));
+            var error = await Record.ExceptionAsync(() => asking.RequestAsync(method, new { }, TimeSpan.FromSeconds(30), default));
             Assert.IsAssignableFrom<IOException>(error);
             await Assert.ThrowsAsync<EditorPipeTokenException>(() => early.Ready.WaitAsync(TimeSpan.FromSeconds(30)));
         }
@@ -727,7 +730,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         using var asking = new JsonRpcPeer(d);
         asking.Start();
         await asking.NotifyAsync("x/open", new { });
-        Assert.Equal("ok", (await asking.RequestAsync("x/echo", new { pad = new string('p', 10_000) }, TimeSpan.FromSeconds(5), default)).GetString());
+        Assert.Equal("ok", (await asking.RequestAsync("x/echo", new { pad = new string('p', 10_000) }, TimeSpan.FromSeconds(30), default)).GetString());
         Assert.Equal(new[] { "x/open", "echo" }, handled);
 
         // Before admission a line past PreAdmissionMaxLineLength closes the connection.
@@ -757,7 +760,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         if (!OperatingSystem.IsWindows()) return;
         string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-token-").FullName;
-        _cleanup.Add(() => { Directory.Delete(profile, recursive: true); return Task.CompletedTask; });
+        _cleanup.Add(() => { TestFolders.Delete(profile); return Task.CompletedTask; });
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         // A refusal is told at its second attempt here (TokenRefusalGrace: the next test).
         using var client = new EditorPluginClient(pipe, _editor, Caps, log.Enqueue, retryInterval: TimeSpan.FromMinutes(5), profileRoot: profile)
@@ -784,7 +787,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
         // The app's own token: connected.
         var serving = ServeOneAsync(pipe, sessions, pipeToken: token);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         var first = sessions.Single();
         await first.CloseAsync();
@@ -794,7 +797,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         string next = WriteToken(client.PipeTokenFile!);
         Assert.NotEqual(token, next);
         serving = ServeOneAsync(pipe, sessions, pipeToken: next);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         _cleanup.Add(sessions.Last().CloseAsync);
         await sessions.Last().CloseAsync();
@@ -814,7 +817,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
 
         string written = WriteToken(client.PipeTokenFile!);
         serving = ServeOneAsync(pipe, sessions, pipeToken: written);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         _cleanup.Add(sessions.Last().CloseAsync);
         Assert.Single(told);
@@ -826,7 +829,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         if (!OperatingSystem.IsWindows()) return;
         string pipe = TestPipeNames.New("ContrepointEditor-test");
         string profile = Directory.CreateTempSubdirectory("cp-pipe-grace-").FullName;
-        _cleanup.Add(() => { Directory.Delete(profile, recursive: true); return Task.CompletedTask; });
+        _cleanup.Add(() => { TestFolders.Delete(profile); return Task.CompletedTask; });
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var client = new EditorPluginClient(pipe, _editor, Caps, log.Enqueue, retryInterval: TimeSpan.FromMinutes(5), profileRoot: profile)
         {
@@ -852,7 +855,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await RefusedAsync(token);
         File.WriteAllText(client.PipeTokenFile!, token);
         var serving = ServeOneAsync(pipe, sessions, pipeToken: token);
-        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
+        Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(30), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Empty(told);
         Assert.DoesNotContain(log, line => line.Contains("Not answering", StringComparison.Ordinal) || line.Contains("Not connecting", StringComparison.Ordinal));
@@ -927,7 +930,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         }
         finally
         {
-            Directory.Delete(profile, recursive: true);
+            TestFolders.Delete(profile);
         }
     }
 

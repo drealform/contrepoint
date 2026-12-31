@@ -23,7 +23,7 @@ public sealed class JsonRpcPeerTests
         var both = Task.WhenAll(
             Assert.ThrowsAnyAsync<IOException>(() => request),
             Assert.ThrowsAnyAsync<IOException>(() => notification));
-        Assert.Same(both, await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(10))));
+        Assert.Same(both, await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(30))));
         await both;
         Assert.True(closed);
         Assert.False(peer.IsOpen);
@@ -35,7 +35,7 @@ public sealed class JsonRpcPeerTests
         var lines = string.Concat(Enumerable.Range(1, count).Select(i => $"{{\"jsonrpc\":\"2.0\",\"method\":\"editor/n{i}\"}}\n"));
         var peer = new JsonRpcPeer(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(lines))) { HoldsNotifications = true };
         peer.Start();
-        for (int i = 0; i < 500 && peer.IsOpen; i++) await Task.Delay(10);
+        for (int i = 0; i < 3000 && peer.IsOpen; i++) await Task.Delay(10);
         Assert.False(peer.IsOpen);
         return peer;
     }
@@ -130,7 +130,7 @@ public sealed class JsonRpcPeerTests
         peer.Closed += () => closed.TrySetResult();
         peer.Start();
 
-        Assert.Same(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Same(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(30))));
         lock (notes) Assert.Equal(new[] { "editor/a", "editor/b" }, notes);
         lock (log) Assert.Contains(log, line => line.Contains("longer than 200 characters"));
         Assert.False(peer.IsOpen);
@@ -154,7 +154,7 @@ public sealed class JsonRpcPeerTests
         peer.Closed += () => closed.TrySetResult();
         peer.Start();
 
-        Assert.Same(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Same(closed.Task, await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(30))));
         lock (seen) Assert.Equal(new[] { ("editor/long", 40_000), ("editor/last", 0) }, seen);
     }
 

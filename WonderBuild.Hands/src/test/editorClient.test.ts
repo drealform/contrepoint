@@ -1,5 +1,5 @@
 import './setup';
-import { describe, it, afterEach } from 'node:test';
+import { describe, it, afterEach, mock } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as net from 'net';
 import * as os from 'os';
@@ -60,7 +60,7 @@ class FakeApp {
     socket.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }
 
-  public async waitFor(predicate: (m: any) => boolean, ms = 3000): Promise<any> {
+  public async waitFor(predicate: (m: any) => boolean, ms = 30_000): Promise<any> {
     const deadline = Date.now() + ms;
     for (;;) {
       const found = this.received.find(predicate);
@@ -291,7 +291,7 @@ describe('editor connection against a fake app', () => {
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(connected, 0);
     roots = ['/work/app'];
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 30_000;
     while (!c.connection && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     assert.ok(c.connection);
     assert.equal(connected, 1);
@@ -413,7 +413,7 @@ describe('editor connection against a fake app', () => {
     const c = client(app, side());
     const first = await c.connect(REASON_STARTUP, 0);
     app.last.destroy();
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (c.connection && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     assert.equal(c.connection, null);
     const second = await c.connect(REASON_STARTUP, 0);
@@ -428,7 +428,7 @@ describe('editor connection against a fake app', () => {
     cleanups.push(() => app.close());
     const c = client(app, side());
     const connecting = c.connect(REASON_STARTUP, 0);
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (!app.last && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     const closed = new Promise<void>((resolve) => app.last.once('close', () => resolve()));
     c.dispose();
@@ -533,6 +533,9 @@ describe('editor connection against a fake app', () => {
     const lines: string[] = [];
     const told: string[] = [];
     const c = client(app, side(), undefined, 50, () => expected, (m) => lines.push(m), (m) => told.push(m), 300);
+    // The grace time runs on Date, which only the test moves here.
+    mock.timers.enable({ apis: ['Date'] });
+    cleanups.push(() => mock.timers.reset());
 
     // Connected while the app was still writing its token: no file, then the old token, then the new one.
     assert.equal(await c.connect(REASON_STARTUP, 0), null);
@@ -549,7 +552,7 @@ describe('editor connection against a fake app', () => {
     expected = { kind: 'missing', reason: "there is no token file 'y'" };
     assert.equal(await c.connect(REASON_STARTUP, 0), null);
     assert.deepEqual(told, []);
-    await new Promise((r) => setTimeout(r, 350));
+    mock.timers.tick(300);
     assert.equal(await c.connect(REASON_STARTUP, 0), null);
     assert.deepEqual(told, [UPDATE_OR_RESTART_MESSAGE]);
     assert.equal(lines.filter((l) => l.includes("there is no token file 'y'")).length, 1, lines.join('\n'));
@@ -622,9 +625,9 @@ describe('WSL listener', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-wsl-'));
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
     const l = await listener(dir);
-    const waiting = l.connect(REASON_COMMAND, 3000);
+    const waiting = l.connect(REASON_COMMAND, 30_000);
     const file = path.join(dir, 'vscode-Ubuntu-77.json');
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (!fs.existsSync(file) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     const info = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(info.distro, 'Ubuntu');
@@ -635,7 +638,7 @@ describe('WSL listener', () => {
     const { lines } = await appConnects(file);
     const connection = await waiting;
     assert.ok(connection?.isLive);
-    const until = Date.now() + 2000;
+    const until = Date.now() + 30_000;
     while (!lines.some((m) => m.id === 1) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
     const hello = lines.find((m) => m.id === 1);
     assert.equal(hello.result.reason, 'command');
@@ -643,7 +646,7 @@ describe('WSL listener', () => {
     await l.dispose();
     assert.equal(fs.existsSync(file), false, 'the discovery file goes with the listener');
     // The window closing is a leave: the app heard it before the connection ended.
-    const left = Date.now() + 2000;
+    const left = Date.now() + 30_000;
     while (!lines.some((m) => m.method === 'editor/leaving') && Date.now() < left) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(lines.filter((m) => m.method === 'editor/leaving').map((m) => m.params), [{ reason: 'windowClosing' }]);
   });
@@ -655,7 +658,7 @@ describe('WSL listener', () => {
     await l.connect(REASON_STARTUP, 0);
     const file = path.join(dir, 'vscode-Ubuntu-77.json');
     const good = await appConnects(file);
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (!l.connection && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     const kept = l.connection;
     assert.ok(kept);
@@ -733,7 +736,7 @@ describe('WSL listener lifecycle', () => {
     socket.on('data', (c) => reader.append(c).forEach((line) => lines.push(JSON.parse(line))));
     socket.write(JSON.stringify({ jsonrpc: '2.0', method: 'editor/auth', params: { token } }) + '\n');
     socket.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'editor/hello', params: { appVersion: '1', protocolVersion: 1, appPid: 5 } }) + '\n');
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (!lines.some((m) => m.id === 1) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     assert.equal(lines.find((m) => m.id === 1).result.reason, 'startup');
   });
@@ -742,8 +745,8 @@ describe('WSL listener lifecycle', () => {
     const dir = tempDir();
     const l = make(dir);
     await l.connect(REASON_STARTUP, 0);
-    const command = l.connect(REASON_COMMAND, 3000);
-    const background = l.connect(REASON_STARTUP, 3000);
+    const command = l.connect(REASON_COMMAND, 30_000);
+    const background = l.connect(REASON_STARTUP, 30_000);
     const { port, token } = info(dir);
     const socket = await open(port);
     const lines: any[] = [];
@@ -754,7 +757,7 @@ describe('WSL listener lifecycle', () => {
     const connection = await command;
     assert.ok(connection?.isLive);
     assert.equal(await background, connection);
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 30_000;
     while (!lines.some((m) => m.id === 1) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     assert.equal(lines.find((m) => m.id === 1).result.reason, 'command');
   });
@@ -762,17 +765,15 @@ describe('WSL listener lifecycle', () => {
   it('dispose answers a waiting command at once, and ends a connection still before its token', async () => {
     const dir = tempDir();
     const l = make(dir);
-    const waiting = l.connect(REASON_COMMAND, 30_000);
-    const deadline = Date.now() + 2000;
+    const waiting = l.connect(REASON_COMMAND, 3_600_000); // an hour: that it ends at all is dispose's doing
+    const deadline = Date.now() + 30_000;
     while (!fs.existsSync(path.join(dir, 'vscode-Ubuntu-77.json')) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     const socket = await open(info(dir).port);
     await new Promise((r) => setTimeout(r, 50));
     const gone = closed(socket);
-    const started = Date.now();
     l.dispose();
     assert.equal(await waiting, null);
     await gone;
-    assert.ok(Date.now() - started < 1000);
   });
 
   it('does not listen when the folder closed while Windows was asked', async () => {

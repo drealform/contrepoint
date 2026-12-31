@@ -174,8 +174,8 @@ public sealed class EditorSessionTests : IAsyncDisposable
         string served = _editor.Write("b.cs", "class B {}\n");
         _editor.NoSourceFiles.Add(bare);
 
-        Assert.True(await TimeDiagnosticsAsync(remote, bare, served) >= SlowSettle.Minimum, "mixed answers");
-        Assert.True(await TimeDiagnosticsAsync(remote, served) >= SlowSettle.Minimum, "a plain list (an older plugin)");
+        Assert.True(await TimeDiagnosticsAsync(remote, bare, served) >= AtLeast, "mixed answers");
+        Assert.True(await TimeDiagnosticsAsync(remote, served) >= AtLeast, "a plain list (an older plugin)");
     }
 
     [Fact]
@@ -189,8 +189,11 @@ public sealed class EditorSessionTests : IAsyncDisposable
 
         var timing = TimeDiagnosticsAsync(remote, file);
 
-        Assert.True(await timing >= SlowSettle.Minimum);
+        Assert.True(await timing >= AtLeast);
     }
+
+    /// <summary>The usual wait, less what a timer may fire early.</summary>
+    private static readonly TimeSpan AtLeast = TimeSpan.FromMilliseconds(1450);
 
     private static readonly SettleTiming SlowSettle = new(TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(5));
 
@@ -565,7 +568,7 @@ public sealed class EditorSessionTests : IAsyncDisposable
 
         private async Task<JsonElement> ReadAsync()
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             string line = await _reader.ReadLineAsync(timeout.Token) ?? throw new IOException("The Hands pipe closed.");
             var message = JsonDocument.Parse(line).RootElement.Clone();
             if (!message.TryGetProperty("id", out _)) _notifications.Add(message);

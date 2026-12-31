@@ -424,7 +424,7 @@ public sealed class BenchmarkSuiteTests
         }
         finally
         {
-            if (Directory.Exists(userDir)) Directory.Delete(userDir, recursive: true);
+            TestFolders.Delete(userDir);
         }
     }
 

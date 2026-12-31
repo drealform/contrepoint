@@ -306,7 +306,7 @@ public sealed class SessionHistoryPresentationTests
         await vm.InitializeAsync();
 
         Assert.True(linked);
-        await Eventually.WaitAsync(() => service.ActiveSession?.WorkspaceKey == "ws-b", TimeSpan.FromSeconds(2));
+        await Eventually.WaitAsync(() => service.ActiveSession?.WorkspaceKey == "ws-b");
     }
 
     [Fact]

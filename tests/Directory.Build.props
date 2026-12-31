@@ -6,6 +6,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared\TestProfileIsolation.cs" Link="Shared\TestProfileIsolation.cs" />
     <!-- Test pipe names short enough for a Unix socket path on macOS (TestPipeNames). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared\TestPipeNames.cs" Link="Shared\TestPipeNames.cs" />
+    <!-- Removes a test's temporary folder without failing the test when a file in it is still held (TestFolders). -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\TestFolders.cs" Link="Shared\TestFolders.cs" />
+    <Using Include="WonderBuild.Tests.Shared" />
   </ItemGroup>
 
   <!-- Shared editor fake (IEditorPeripheral) for the projects that drive the editor connection. -->

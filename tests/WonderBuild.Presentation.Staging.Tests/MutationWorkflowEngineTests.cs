@@ -312,7 +312,7 @@ public sealed class MutationWorkflowEngineTests
         {
             var reader = new Thread(() => { _ = engine.Items.Count; _ = engine.CurrentlyArmedItem; }) { IsBackground = true };
             reader.Start();
-            events.Add((item.Id.MutationId, reader.Join(TimeSpan.FromSeconds(5))));
+            events.Add((item.Id.MutationId, reader.Join(TimeSpan.FromSeconds(30))));
         };
         return events;
     }

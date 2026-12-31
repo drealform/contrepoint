@@ -152,7 +152,7 @@ public sealed class EarlyUsageLookupTests
         Assert.Contains("uses BillingService.ChargeCustomer", run.HydratedContent);
     }
 
-    /// <summary>Answers once the lookup was asked; after 5 s without one it answers anyway, and the order shows the failure.</summary>
+    /// <summary>Answers once the lookup was asked; after 30 s without one it answers anyway, and the order shows the failure.</summary>
     private sealed class WaitingClient(Task before, Action answering, string reply) : ILlmClient
     {
         public string ProviderId => "scripted";
@@ -162,7 +162,7 @@ public sealed class EarlyUsageLookupTests
 
         public async IAsyncEnumerable<string> GenerateStreamAsync(LlmRequest request, [EnumeratorCancellation] CancellationToken ct = default)
         {
-            await Task.WhenAny(before, Task.Delay(TimeSpan.FromSeconds(5), ct));
+            await Task.WhenAny(before, Task.Delay(TimeSpan.FromSeconds(30), ct));
             answering();
             yield return reply;
         }

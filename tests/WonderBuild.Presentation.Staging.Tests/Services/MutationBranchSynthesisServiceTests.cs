@@ -27,7 +27,7 @@ namespace WonderBuild.Presentation.Staging.Tests.Services;
 public sealed class MutationBranchSynthesisServiceTests
 {
     private const string MainProfile = "Main";
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
     private readonly UserSettingsManager _settings = TestSettings.NewManager();
     private readonly LlmServiceFactory _factory;
@@ -301,7 +301,7 @@ public sealed class MutationBranchSynthesisServiceTests
         string prompt = Assert.Single(_client.Prompts);
         Assert.Equal(!editsTheDocument, prompt.Contains(KnowledgeDocuments.FollowNote));
         Assert.Equal(!editsTheDocument, prompt.Contains("docs/billing.md (first 16000 characters)]"));
-        Directory.Delete(folder.Path + "-ws", recursive: true);
+        TestFolders.Delete(folder.Path + "-ws");
     }
 
     [Fact]

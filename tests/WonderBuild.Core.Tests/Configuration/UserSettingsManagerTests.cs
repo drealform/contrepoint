@@ -22,7 +22,7 @@ public sealed class UserSettingsManagerTests : IDisposable
         {
             if (Directory.Exists(_testRoot))
             {
-                Directory.Delete(_testRoot, recursive: true);
+                TestFolders.Delete(_testRoot);
             }
         }
         catch
@@ -193,18 +193,21 @@ public sealed class UserSettingsManagerTests : IDisposable
     public async Task Save_ReplacesTheFileWhole_AndWaitsOutAReaderHoldingIt()
     {
         string settingsPath = Path.Combine(_testRoot, "Contrepoint", "settings.json");
-        var settings = await _manager.LoadAsync();
+        FileStream? reader = null;
+        int refused = 0;
+        var manager = new UserSettingsManager(_testRoot)
+        {
+            ReplaceRefused = () => { refused++; reader?.Dispose(); } // the other reader is done once the save met it
+        };
+        var settings = await manager.LoadAsync();
         settings.HistoryMaxSessions = 77;
 
-        Task save;
-        using (new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (reader = new FileStream(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            save = _manager.SaveAsync(settings);
-            await Task.Delay(60); // another reader has the file open for a moment
+            await manager.SaveAsync(settings);
         }
 
-        await save;
-
+        if (OperatingSystem.IsWindows()) Assert.True(refused > 0); // elsewhere an open file can be replaced
         Assert.Equal(77, (await new UserSettingsManager(_testRoot).LoadAsync()).HistoryMaxSessions);
         Assert.False(File.Exists(settingsPath + ".tmp"));
     }

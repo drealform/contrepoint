@@ -51,7 +51,7 @@ public sealed class PlanTaskPromptStyleTests
         }
         finally
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 

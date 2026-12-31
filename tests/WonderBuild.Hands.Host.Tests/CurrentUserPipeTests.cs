@@ -41,7 +41,7 @@ public sealed class CurrentUserPipeTests
         using var server = CurrentUserPipe.Create(name);
         var waiting = server.WaitForConnectionAsync();
         using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await client.ConnectAsync(3000);
+        await client.ConnectAsync(30_000);
         await waiting.WaitAsync(TimeSpan.FromSeconds(30));
 
         // The pipe has no buffer (as .NET's own): a write completes once the other side reads, so the read starts first.

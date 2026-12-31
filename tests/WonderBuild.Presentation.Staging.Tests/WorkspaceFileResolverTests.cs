@@ -20,7 +20,7 @@ public sealed class WorkspaceFileResolverTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "src", "b", "index.ts"), "b");
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestFolders.Delete(_root);
 
     private static FakeEditorPeripheral Peripheral(WorkspaceInfoPayload? workspace) => new() { WorkspaceInfo = workspace };
 

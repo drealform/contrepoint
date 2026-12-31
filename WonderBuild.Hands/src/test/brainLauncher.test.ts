@@ -266,7 +266,7 @@ describe('waitForProcessExit', () => {
 
   it('waits until the process has exited', async () => {
     let checks = 0;
-    assert.equal(await waitForProcessExit(1234, 5000, () => ++checks < 3), true);
+    assert.equal(await waitForProcessExit(1234, 30_000, () => ++checks < 3), true);
     assert.equal(checks, 3);
   });
 

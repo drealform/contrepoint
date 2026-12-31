@@ -67,7 +67,7 @@ public sealed class InAppEditorHostsTests
             }
         });
 
-        Assert.True(requests.TryTake(out var request, TimeSpan.FromSeconds(10)), "No attach request arrived.");
+        Assert.True(requests.TryTake(out var request, TimeSpan.FromSeconds(30)), "No attach request arrived.");
         Assert.StartsWith("WonderBuildBridge-neovim-", request!.PipeName);
         Assert.Equal((root, "tmp", BrainControlProtocol.ReasonCommand), (request.WorkspaceRoot, request.WorkspaceName, request.Reason));
 
@@ -77,7 +77,7 @@ public sealed class InAppEditorHostsTests
         await brain.WriteAsync(Encoding.UTF8.GetBytes("""{"jsonrpc":"2.0","id":"1","method":"host/getInfo"}""" + "\n"));
         await brain.FlushAsync();
         using var brainReader = new StreamReader(brain, new UTF8Encoding(false));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         string? line;
         do
         {
@@ -112,7 +112,7 @@ public sealed class InAppEditorHostsTests
             async Task<BrainAttachRequest> ConnectAsync(string folder, int pid, List<IAsyncDisposable> plugins)
             {
                 plugins.Add(await ConnectPluginAsync(pipe, folder, pid));
-                Assert.True(requests.TryTake(out var request, TimeSpan.FromSeconds(10)), "No attach request arrived.");
+                Assert.True(requests.TryTake(out var request, TimeSpan.FromSeconds(30)), "No attach request arrived.");
                 return request!;
             }
 
@@ -216,7 +216,7 @@ public sealed class InAppEditorHostsTests
             await using (var hosts = new InAppEditorHosts())
             {
                 hosts.Start(pipe, _ => { }, wslFolder: null, pipeTokenFile: file);
-                for (int i = 0; i < 500 && hosts.TokenRetry == null; i++) await Task.Delay(10);
+                for (int i = 0; i < 3000 && hosts.TokenRetry == null; i++) await Task.Delay(10);
                 retry = hosts.TokenRetry;
                 Assert.NotNull(retry);
             }

@@ -353,8 +353,8 @@ public sealed class ArchSubsystemMembershipTests
         }
         finally
         {
-            Directory.Delete(first, recursive: true);
-            Directory.Delete(second, recursive: true);
+            TestFolders.Delete(first);
+            TestFolders.Delete(second);
         }
     }
 }

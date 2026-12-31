@@ -38,7 +38,7 @@ public sealed class HostRobustnessTests : IDisposable
         _editor.Dispose();
         try
         {
-            Directory.Delete(_outside, recursive: true);
+            TestFolders.Delete(_outside);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

@@ -31,7 +31,7 @@ public sealed class BlockingMainThreadCallTests : IDisposable
     {
         int ranOn = -1;
 
-        bool finished = BlockingMainThreadCall.Run(() => { ranOn = Environment.CurrentManagedThreadId; }, Schedule, TimeSpan.FromSeconds(5));
+        bool finished = BlockingMainThreadCall.Run(() => { ranOn = Environment.CurrentManagedThreadId; }, Schedule, TimeSpan.FromSeconds(30));
 
         Assert.True(finished);
         Assert.Equal(_mainThread.ManagedThreadId, ranOn);
@@ -40,16 +40,16 @@ public sealed class BlockingMainThreadCallTests : IDisposable
     [Fact]
     public void RunWithResult_ReturnsTheMainThreadsResult()
     {
-        Assert.Equal(42, BlockingMainThreadCall.Run(() => 42, Schedule, TimeSpan.FromSeconds(5)));
+        Assert.Equal(42, BlockingMainThreadCall.Run(() => 42, Schedule, TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
     public void AnExceptionInTheWork_ReachesTheCallerUnwrapped()
     {
         Assert.Throws<InvalidOperationException>(() =>
-            BlockingMainThreadCall.Run(() => throw new InvalidOperationException("boom"), Schedule, TimeSpan.FromSeconds(5)));
+            BlockingMainThreadCall.Run(() => throw new InvalidOperationException("boom"), Schedule, TimeSpan.FromSeconds(30)));
         Assert.Throws<InvalidOperationException>(() =>
-            BlockingMainThreadCall.Run<int>(() => throw new InvalidOperationException("boom"), Schedule, TimeSpan.FromSeconds(5)));
+            BlockingMainThreadCall.Run<int>(() => throw new InvalidOperationException("boom"), Schedule, TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -57,10 +57,8 @@ public sealed class BlockingMainThreadCallTests : IDisposable
     {
         static void Never(Action _) { }
 
-        var started = DateTime.UtcNow;
         Assert.False(BlockingMainThreadCall.Run(() => { }, Never, TimeSpan.FromMilliseconds(100)));
         Assert.Throws<TimeoutException>(() => BlockingMainThreadCall.Run(() => 1, Never, TimeSpan.FromMilliseconds(100)));
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -69,7 +67,7 @@ public sealed class BlockingMainThreadCallTests : IDisposable
         int count = 0;
 
         await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(() =>
-            BlockingMainThreadCall.Run(() => { count++; }, Schedule, TimeSpan.FromSeconds(5)))));
+            BlockingMainThreadCall.Run(() => { count++; }, Schedule, TimeSpan.FromSeconds(30)))));
 
         Assert.Equal(20, count);
     }

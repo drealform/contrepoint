@@ -252,14 +252,7 @@ public sealed class WorkspaceRulesTests : IDisposable
             ct =>
             {
                 var answer = answers[Math.Min(ran, answers.Length - 1)];
-                if (++ran == checks)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(50);
-                        done.TrySetResult();
-                    });
-                }
+                if (++ran > checks) done.TrySetResult(); // a check starts only once the one before it has been reported
                 return Task.FromResult<LanguageIndexStatusPayload?>(answer);
             },
             status => { lock (sent) sent.Add(status); },

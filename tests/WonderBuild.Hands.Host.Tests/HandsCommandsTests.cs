@@ -149,7 +149,7 @@ public sealed class HandsCommandsTests : IDisposable
         }
         finally
         {
-            Directory.Delete(second, recursive: true);
+            TestFolders.Delete(second);
         }
     }
 

@@ -71,7 +71,7 @@ public sealed class TempGitRepo : IDisposable
             {
                 try { File.SetAttributes(file, FileAttributes.Normal); } catch { }
             }
-            Directory.Delete(path, recursive: true);
+            TestFolders.Delete(path);
         }
         catch { }
     }

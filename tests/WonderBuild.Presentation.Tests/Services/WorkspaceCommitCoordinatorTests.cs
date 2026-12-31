@@ -968,7 +968,7 @@ public sealed class WorkspaceCommitCoordinatorGitSmokeTests : IDisposable
         try
         {
             foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(path, recursive: true);
+            TestFolders.Delete(path);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

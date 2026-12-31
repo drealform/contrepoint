@@ -16,7 +16,7 @@ public sealed class WhisperDictationTests : IDisposable
     {
         if (Directory.Exists(_tempDir))
         {
-            Directory.Delete(_tempDir, recursive: true);
+            TestFolders.Delete(_tempDir);
         }
     }
 

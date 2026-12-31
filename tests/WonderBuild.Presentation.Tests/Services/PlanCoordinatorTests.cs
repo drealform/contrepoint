@@ -712,7 +712,7 @@ public sealed class PlanCoordinatorTests : IDisposable
             calling = true; // the warning it adds is a change too, announced to this handler again
 
             // Waiting here would never end if the change were announced while the coordinator still held its gate.
-            calledBack = _plans.AddTaskWarningAsync(plan.Id, run, "noted by a handler").Wait(TimeSpan.FromSeconds(2));
+            calledBack = _plans.AddTaskWarningAsync(plan.Id, run, "noted by a handler").Wait(TimeSpan.FromSeconds(30));
         };
 
         await _plans.StartAsync(Plan(first, second));

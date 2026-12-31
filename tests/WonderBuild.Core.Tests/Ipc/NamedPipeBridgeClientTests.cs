@@ -155,9 +155,10 @@ public sealed class NamedPipeBridgeClientTests
         await using var client = new NamedPipeBridgeClient(name);
         await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
         using var cts = new CancellationTokenSource();
+        using var unanswered = new CancellationTokenSource();
 
-        var big = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 200_000) }, timeoutMs: 10000, ct: cts.Token);
-        var wait = TimeSpan.FromSeconds(5);
+        var big = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 200_000) }, timeoutMs: 60_000, ct: cts.Token);
+        var wait = TimeSpan.FromSeconds(30);
         // The first byte arriving proves the write has begun; 200 KB through a 4 KB pipe is then stuck partway. (A fixed
         // pause here let a slow runner cancel before the write started.) The byte goes back in front of the first line.
         var firstByte = new byte[1];
@@ -167,12 +168,13 @@ public sealed class NamedPipeBridgeClientTests
         var reader = new StreamReader(server);
         var firstLine = reader.ReadLineAsync().ContinueWith(t => (char)firstByte[0] + t.Result, TaskScheduler.Default);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => big.WaitAsync(wait));
-        var small = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 150);
+        var small = client.SendCommandAsync<object, object>("test/small", new { }, timeoutMs: 60_000, ct: unanswered.Token);
         string[] lines = { (await firstLine.WaitAsync(wait))!, (await reader.ReadLineAsync().WaitAsync(wait))! };
 
         foreach (string line in lines) System.Text.Json.JsonDocument.Parse(line).Dispose();
         Assert.Contains("test/small", lines[1]);
-        await Assert.ThrowsAsync<TimeoutException>(() => small);
+        unanswered.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => small);
     }
 
     /// <summary>
@@ -188,11 +190,11 @@ public sealed class NamedPipeBridgeClientTests
         await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(30_000));
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.Disconnected += () => disconnected.TrySetResult();
-        var wait = TimeSpan.FromSeconds(5);
+        var wait = TimeSpan.FromSeconds(30);
 
-        var answered = client.SendCommandAsync<object, object>("test/waits", new { }, timeoutMs: 20000);
-        for (int i = 0; i < 200 && client.PendingRequestCount == 0; i++) await Task.Delay(10);
-        var stuck = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 400_000) }, timeoutMs: 20000);
+        var answered = client.SendCommandAsync<object, object>("test/waits", new { }, timeoutMs: 60_000);
+        for (int i = 0; i < 3000 && client.PendingRequestCount == 0; i++) await Task.Delay(10);
+        var stuck = client.SendCommandAsync<object, object>("test/big", new { text = new string('x', 400_000) }, timeoutMs: 60_000);
         await Task.Delay(150); // the big write fills the pipe and blocks
 
         var disconnect = client.DisconnectAsync();

@@ -124,7 +124,7 @@ public class AppearanceAndPipelineSettingsTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 }

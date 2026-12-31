@@ -23,7 +23,7 @@ public sealed class ArchHostAndSettingsTests : IDisposable
     {
         try
         {
-            if (Directory.Exists(_settingsDir)) Directory.Delete(_settingsDir, recursive: true);
+            TestFolders.Delete(_settingsDir);
         }
         catch { }
     }

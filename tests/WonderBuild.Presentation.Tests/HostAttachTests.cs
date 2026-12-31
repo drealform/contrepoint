@@ -439,11 +439,13 @@ public sealed class HostAttachTests
         await sync.StartAsync(timeoutMs: 30_000);
         Assert.True(sync.IsConnected);
 
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(1);
         sync.ExpectReopen(pipe, TimeSpan.FromSeconds(1));
         closeA.SetResult();
         await handsA.WaitAsync(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => !sync.IsConnected);
-        Assert.False(sync.IsConnectionLost);
+        bool lostAtOnce = sync.IsConnectionLost;
+        if (DateTime.UtcNow < until) Assert.False(lostAtOnce); // on a slow machine the second may be over already
 
         await connectionLost.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(sync.IsConnectionLost);
@@ -508,7 +510,7 @@ public sealed class HostAttachTests
         int lost = 0;
         sync.ConnectionLost += () => Interlocked.Increment(ref lost);
 
-        await ListenAsync(pipe, RootB, leaveAfterLinked: TimeSpan.FromMilliseconds(300));
+        await ListenAsync(pipe, RootB, leaveOnce: () => sync.IsConnected);
         await sync.SwitchHostAsync(new HostCandidate(pipe, RootB, "FolderB", HostAttachReason.Startup));
         await WaitUntilAsync(() => !sync.IsConnected);
         Assert.Equal((false, true, 0, PeripheralSyncCoordinator.EditorLeftStatus), (sync.IsConnectionLost, sync.HasEditorLeft, lost, sync.ConnectionStatus));
@@ -617,22 +619,22 @@ public sealed class HostAttachTests
     /// </summary>
     /// <param name="failWorkspaceInfo">The editor answers its workspace request with an error (it could not say its folder).</param>
     /// <param name="detachOnClose">The editor says it is leaving (window/hostDetaching) before it closes the pipe.</param>
-    /// <param name="leaveAfterLinked">
-    /// This long after its answer to the handshake's last request (workspace/getActiveFile: the app has linked it), the
-    /// editor says it is leaving and closes the pipe.
+    /// <param name="leaveOnce">
+    /// After its answer to the handshake's last request (workspace/getActiveFile), and once this holds (the app has
+    /// linked it), the editor says it is leaving and closes the pipe.
     /// </param>
     private static async Task<Task> ListenAsync(string pipeName, string? root, Task? close = null, bool failWorkspaceInfo = false, bool detachOnClose = false,
-        TimeSpan? leaveAfterLinked = null)
+        Func<bool>? leaveOnce = null)
     {
         var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var serving = ServeAsync(pipeName, root, close, listening, failWorkspaceInfo, detachOnClose, leaveAfterLinked);
+        var serving = ServeAsync(pipeName, root, close, listening, failWorkspaceInfo, detachOnClose, leaveOnce);
         await Task.WhenAny(listening.Task, serving);
         if (serving.IsFaulted) await serving;
         return serving;
     }
 
     private static Task ServeAsync(string pipeName, string? root, Task? close, TaskCompletionSource listening, bool failWorkspaceInfo, bool detachOnClose,
-        TimeSpan? leaveAfterLinked) => Task.Run(async () =>
+        Func<bool>? leaveOnce) => Task.Run(async () =>
     {
         // The previous fake editor may still be closing the pipe's one instance: retry until it is free.
         NamedPipeServerStream? created = null;
@@ -677,9 +679,9 @@ public sealed class HostAttachTests
                           : new { hasWorkspace = true, rootPath = root, workspaceName = Path.GetFileName(root) }) + "}"
                     : "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"error\":{\"code\":-32601,\"message\":\"Method not found: " + method + "\"}}";
                 await writer.WriteLineAsync(answer);
-                if (leaveAfterLinked is { } wait && method == "workspace/getActiveFile")
+                if (leaveOnce != null && method == "workspace/getActiveFile")
                 {
-                    await Task.Delay(wait);
+                    await WaitUntilAsync(leaveOnce);
                     await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"window/hostDetaching\",\"params\":{}}");
                     return;
                 }

@@ -75,7 +75,7 @@ public sealed class ChangeBaselineTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestFolders.Delete(root);
         }
     }
 
@@ -134,7 +134,7 @@ public sealed class ChangeBaselineTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestFolders.Delete(root);
         }
     }
 

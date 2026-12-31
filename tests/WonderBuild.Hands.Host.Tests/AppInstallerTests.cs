@@ -20,7 +20,7 @@ public sealed class AppInstallerTests : IDisposable
     {
         try
         {
-            Directory.Delete(_root, recursive: true);
+            TestFolders.Delete(_root);
         }
         catch (IOException)
         {
@@ -337,7 +337,8 @@ public sealed class AppInstallerTests : IDisposable
             WorkingDirectory = Path.GetTempPath(),
         };
         var process = System.Diagnostics.Process.Start(start)!;
-        Thread.Sleep(300);
+        // Its program counts as running once Windows has loaded it.
+        SpinWait.SpinUntil(() => AppInstaller.HasRunningProgram(Path.GetDirectoryName(program)!), TimeSpan.FromSeconds(30));
         return process;
     }
 

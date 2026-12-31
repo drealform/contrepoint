@@ -1,10 +1,10 @@
 import './setup';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { mockVscode } from './setup';
 import { stub, stubCommands } from './stubs';
-import { QuietChanges, Throttle } from '../plugin/quiet';
+import { QUIET_INTERVAL_MS, QuietChanges, Throttle } from '../plugin/quiet';
 import { findDeclarations, flattenAnswer, flattenSymbols, isDeclarationOf, parseSymbol } from '../plugin/symbolSearch';
 import { ArmedChange, readArmedChange, shiftRange } from '../plugin/armedChange';
 import { EditorEvents } from '../plugin/editorEvents';
@@ -17,7 +17,15 @@ import * as path from 'path';
 import { Highlights } from '../plugin/highlights';
 import { createMockDocument } from './mockDocument';
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Runs `test` with timers that fire only as it moves the time on (`tick`), however slow the machine is. */
+async function withTimers(test: (tick: (ms: number) => void) => void | Promise<void>): Promise<void> {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await test((ms) => mock.timers.tick(ms));
+  } finally {
+    mock.timers.reset();
+  }
+}
 
 function sym(name: string, line: number, children: any[] = [], endLine = line + 2): any {
   return {
@@ -49,7 +57,7 @@ function editor(options: { automationWindow?: boolean; appInTerminal?: boolean }
 }
 
 describe('quiet notices', () => {
-  it('sends one notice per file per interval, and none for a file watched meanwhile', async () => {
+  it('sends one notice per file per interval, and none for a file watched meanwhile', () => withTimers((tick) => {
     const sent: string[] = [];
     let watched = new Set<string>();
     const quiet = new QuietChanges((f) => sent.push(f), (f) => watched.has(f), (f) => f, 30);
@@ -59,21 +67,23 @@ describe('quiet notices', () => {
     quiet.changed('c');
     watched = new Set(['c']);
     quiet.drop('b');
-    await wait(60);
+    tick(29);
+    assert.deepEqual(sent, []);
+    tick(1);
     assert.deepEqual(sent, ['a']);
     quiet.changed('a');
-    await wait(60);
+    tick(30);
     assert.deepEqual(sent, ['a', 'a']);
     quiet.dispose();
-  });
+  }));
 
-  it('throttles problems changes to one per interval', async () => {
+  it('throttles problems changes to one per interval', () => withTimers((tick) => {
     let fired = 0;
     const throttle = new Throttle(() => fired++, 30);
     for (let i = 0; i < 5; i++) throttle.trigger();
-    await wait(60);
+    tick(60);
     assert.equal(fired, 1);
-  });
+  }));
 });
 
 describe('symbol search', () => {
@@ -258,12 +268,14 @@ describe('VS Code editor side: the workspace boundary', () => {
       fs.mkdirSync(path.join(repo, 'other'));
       const { call } = editor();
       stub(mockVscode.workspace, 'workspaceFolders', [{ uri: vscode.Uri.file(path.join(repo, 'app')), name: 'app', index: 0 }]);
-      stubCommands(() => undefined);
+      let switched: () => void;
+      const folderSwitch = new Promise<void>((r) => { switched = r; });
+      stubCommands((command) => { if (command === 'vscode.openFolder') switched(); return undefined; });
       assert.equal(await call('editor/openFolder', { path: path.join(repo, 'other') }), false, 'a folder beside the workspace');
       assert.equal(await call('editor/openFolder', { path: os.tmpdir() }), false, 'a parent without .git');
       assert.equal(await call('editor/openFolder', { path: repo }), true);
+      await folderSwitch; // scheduled after the answer
     } finally {
-      await wait(300); // the folder switch is scheduled after the answer
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -397,7 +409,8 @@ describe('VS Code editor side', () => {
       if (command === 'vscode.executeDocumentSymbolProvider') return [sym('OrderService', 0, [sym('Place(int)', 2), sym('Place(string)', 6)], 20)];
       if (command !== 'vscode.executeReferenceProvider') return undefined;
       if (++asked === 2) bothAsked();
-      await Promise.race([both, wait(1000)]);
+      // The limit only ends a hang; it does not keep the test run alive.
+      await Promise.race([both, new Promise((r) => setTimeout(r, 30_000).unref())]);
       assert.equal(asked, 2, 'the second overload is asked before the first is answered');
       return [new vscode.Location(other, new vscode.Position(at.line + 40, 3))];
     });
@@ -483,7 +496,7 @@ describe('editor events', () => {
     return { document, contentChanges: [{ range: new vscode.Range(0, 1, 0, 2), text: 'X' }] };
   }
 
-  it('sends a watched file\'s changes in full and others quietly, without edits or text', async () => {
+  it('sends a watched file\'s changes in full and others quietly, without edits or text', () => withTimers((tick) => {
     const sent: [string, any][] = [];
     const events = new EditorEvents((m, p) => sent.push([m, p]));
     // The same case: off Windows and macOS a name in another case is another file ('path case' tests).
@@ -500,11 +513,11 @@ describe('editor events', () => {
     (events as any).onChanged(change('/w/other.cs', 3));
     (events as any).onChanged(change('/w/other.cs', 4));
     assert.equal(sent.length, 1);
-    await wait(400);
+    tick(QUIET_INTERVAL_MS);
     assert.equal(sent.length, 2);
     assert.deepEqual(Object.keys(sent[1][1]).sort(), ['filePath', 'version']);
     events.dispose();
-  });
+  }));
 });
 
 describe('review fixes', () => {

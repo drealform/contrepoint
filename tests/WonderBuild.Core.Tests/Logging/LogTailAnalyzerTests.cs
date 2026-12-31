@@ -36,7 +36,7 @@ public sealed class LogTailAnalyzerTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, true);
+                TestFolders.Delete(tempDir);
             }
         }
     }
@@ -79,7 +79,7 @@ public sealed class LogTailAnalyzerTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, true);
+                TestFolders.Delete(tempDir);
             }
         }
     }
@@ -140,7 +140,7 @@ public sealed class LogTailAnalyzerTests
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, true);
+                TestFolders.Delete(tempDir);
             }
         }
     }

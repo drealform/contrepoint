@@ -23,7 +23,7 @@ public abstract class GitCliWorkspaceTestBase : IDisposable
                 File.SetAttributes(file, FileAttributes.Normal);
             }
 
-            Directory.Delete(_root, recursive: true);
+            TestFolders.Delete(_root);
         }
         catch (IOException)
         {

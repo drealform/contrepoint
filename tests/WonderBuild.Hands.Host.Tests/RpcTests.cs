@@ -78,10 +78,10 @@ public sealed class RpcTests
 
         await using var second = await PipeClient.ConnectAsync(pipe);
         Assert.Equal("two", (await second.CallAsync("test/echo", new { text = "two" })).GetProperty("result").GetProperty("text").GetString());
-        Assert.Null(await first.ReadLineAsync(TimeSpan.FromSeconds(5))); // closed by the server
+        Assert.Null(await first.ReadLineAsync(TimeSpan.FromSeconds(30))); // closed by the server
 
         server.Notify("workspace/activeFileChanged", new { filePath = "a.cs", version = 2 });
-        var note = JsonDocument.Parse((await second.ReadLineAsync(TimeSpan.FromSeconds(5)))!).RootElement;
+        var note = JsonDocument.Parse((await second.ReadLineAsync(TimeSpan.FromSeconds(30)))!).RootElement;
         Assert.Equal("workspace/activeFileChanged", note.GetProperty("method").GetString());
         Assert.False(note.TryGetProperty("id", out _));
         Assert.True(server.IsConnected);
@@ -97,15 +97,15 @@ public sealed class RpcTests
         await brain.CallAsync("test/nothing", new { });
 
         // The Brain always has a read pending (the pipe has no buffer: a write completes as the Brain reads it).
-        var read = brain.ReadLineAsync(TimeSpan.FromSeconds(5));
-        var detach = server.DetachAsync(TimeSpan.FromSeconds(5));
+        var read = brain.ReadLineAsync(TimeSpan.FromSeconds(30));
+        var detach = server.DetachAsync(TimeSpan.FromSeconds(30));
 
         var note = JsonDocument.Parse((await read)!).RootElement;
         await detach;
         Assert.Equal("window/hostDetaching", note.GetProperty("method").GetString());
         Assert.Equal(JsonValueKind.Object, note.GetProperty("params").ValueKind);
         Assert.False(note.TryGetProperty("id", out _));
-        Assert.Null(await brain.ReadLineAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(await brain.ReadLineAsync(TimeSpan.FromSeconds(30)));
         Assert.False(server.IsConnected);
         await Assert.ThrowsAsync<TimeoutException>(() => PipeClient.ConnectAsync(pipe, timeoutMs: 300));
     }
@@ -118,9 +118,9 @@ public sealed class RpcTests
         using var server = new HandsPipeServer(pipe, Router(), line => { lock (log) log.Add(line); });
         server.Start();
 
-        var detach = server.DetachAsync(TimeSpan.FromSeconds(30));
+        var detach = server.DetachAsync(TimeSpan.FromHours(1));
 
-        Assert.Same(detach, await Task.WhenAny(detach, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Same(detach, await Task.WhenAny(detach, Task.Delay(TimeSpan.FromSeconds(30))));
         lock (log) Assert.DoesNotContain(log, l => l.Contains("leaving", StringComparison.Ordinal));
         await Assert.ThrowsAsync<TimeoutException>(() => PipeClient.ConnectAsync(pipe, timeoutMs: 300));
     }
@@ -139,7 +139,7 @@ public sealed class RpcTests
             _writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
         }
 
-        public static async Task<PipeClient> ConnectAsync(string name, int timeoutMs = 5000)
+        public static async Task<PipeClient> ConnectAsync(string name, int timeoutMs = 30_000)
         {
             var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
@@ -160,7 +160,7 @@ public sealed class RpcTests
             await _writer.WriteLineAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params }));
             while (true)
             {
-                string line = await ReadLineAsync(TimeSpan.FromSeconds(10)) ?? throw new IOException("The pipe closed.");
+                string line = await ReadLineAsync(TimeSpan.FromSeconds(30)) ?? throw new IOException("The pipe closed.");
                 var message = JsonDocument.Parse(line).RootElement;
                 if (message.TryGetProperty("id", out var got) && got.GetString() == id) return message;
             }

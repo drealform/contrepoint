@@ -193,8 +193,7 @@ public sealed class ArchTabFreshInputsTests : ArchTabTestBase
         Assert.True(vm.IsRunningExactCheck);
         vm.NavigateToLevel0();
 
-        for (int i = 0; i < 100 && vm.IsRunningExactCheck; i++) await Task.Delay(50);
-        Assert.False(vm.IsRunningExactCheck);
+        await Until(() => !vm.IsRunningExactCheck);
     }
 
     [Fact]

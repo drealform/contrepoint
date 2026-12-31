@@ -26,7 +26,7 @@ public sealed class AgentProfileServiceTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+        TestFolders.Delete(_folder);
     }
 
     [Fact]

@@ -3,7 +3,7 @@ namespace WonderBuild.Presentation.Tests;
 /// <summary>Waits for a positive condition that an async continuation makes true, instead of sleeping a fixed time.</summary>
 internal static class Eventually
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>Polls <paramref name="condition"/> until it holds; throws <see cref="TimeoutException"/> if it never does.</summary>
     public static Task WaitAsync(Func<bool> condition, TimeSpan? timeout = null) =>

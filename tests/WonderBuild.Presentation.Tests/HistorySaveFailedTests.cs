@@ -60,7 +60,7 @@ public sealed class HistorySaveFailedTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -85,7 +85,7 @@ public sealed class HistorySaveFailedTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 

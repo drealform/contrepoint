@@ -70,7 +70,7 @@ public sealed class MutationTracker : IDisposable
     private bool _disposed;
 
     /// <summary>How long putting a paste's indentation back may hold the event queue.</summary>
-    internal static TimeSpan IndentRepairLimit { get; set; } = TimeSpan.FromSeconds(5);
+    internal TimeSpan IndentRepairLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private FileSystemWatcher? _deleteWatcher;
 

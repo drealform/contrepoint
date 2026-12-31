@@ -152,6 +152,9 @@ public sealed class UserSettingsManager : IUserSettingsSource
     private const int ReplaceAttempts = 6;
     private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(25);
 
+    /// <summary>Called when the replace was refused, before the next try: a test frees the file there instead of racing the retries.</summary>
+    internal Action? ReplaceRefused { get; init; }
+
     /// <summary>
     /// Windows refuses the replace while another reader has settings.json open (a second manager, a scanner), which
     /// lasts moments: false asks the caller to try again, and the last attempt lets the error through.
@@ -165,6 +168,7 @@ public sealed class UserSettingsManager : IUserSettingsSource
         }
         catch (Exception ex) when (!lastAttempt && ex is IOException or UnauthorizedAccessException)
         {
+            ReplaceRefused?.Invoke();
             return false;
         }
     }

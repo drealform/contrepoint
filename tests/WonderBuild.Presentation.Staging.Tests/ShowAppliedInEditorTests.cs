@@ -38,7 +38,7 @@ public sealed class ShowAppliedInEditorTests : IDisposable
     /// <summary>Which anchors the editor finds; all of them unless a test says otherwise.</summary>
     private Func<string, bool> NavigateFinds { get; set; } = _ => true;
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestFolders.Delete(_root);
 
     [Fact]
     public async Task DirectApply_Succeeded_LeavesTheEditorInTheBackground()

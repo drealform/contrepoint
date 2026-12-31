@@ -449,7 +449,8 @@ public sealed class EditCommandsTests : IDisposable
             return Task.FromResult(ticket.TryCommit());
         }, abortable: true);
 
-        await Task.Delay(100);
+        for (int i = 0; i < 3000 && order.Count == 0; i++) await Task.Delay(10);
+        await Task.Delay(100); // the second would have started by now
         Assert.Equal(new[] { "first started" }, order);
         firstMayFinish.SetResult(true);
 
@@ -594,8 +595,9 @@ public sealed class EditCommandsTests : IDisposable
         // A command ahead in the queue keeps the apply waiting past its time limit.
         var ahead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
+        int reads = h.Clock.Reads;
         var apply = h.ResultAsync("editor/applyMutation", Change("m1", applyPath, "ReplaceBlock", "other.ts", "return sum;", "return 0;", Totals));
-        await Task.Delay(100);
+        await h.Clock.ReadAfterAsync(reads); // it waits in the queue, its time limit running
         h.Clock.Advance(TimeSpan.FromSeconds(10));
         ahead.SetResult(true);
         await blocker;
@@ -636,8 +638,9 @@ public sealed class EditCommandsTests : IDisposable
         // A command ahead in the queue keeps the locate waiting past its time limit.
         var ahead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocker = h.Queue.RunAsync(_ => ahead.Task, abortable: false);
+        int reads = h.Clock.Reads;
         var locate = h.CallAsync("editor/locateMutation", Change("a1", path, "ReplaceBlock", "totals.ts", "return sum;", "return sum * 2;", Totals));
-        await Task.Delay(100);
+        await h.Clock.ReadAfterAsync(reads); // it waits in the queue, its time limit running
         h.Clock.Advance(TimeSpan.FromSeconds(10));
         ahead.SetResult(true);
         await blocker;

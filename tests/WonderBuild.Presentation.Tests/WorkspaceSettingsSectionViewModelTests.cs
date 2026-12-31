@@ -375,7 +375,7 @@ public sealed class WorkspaceSettingsSectionViewModelTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestFolders.Delete(root);
         }
     }
 

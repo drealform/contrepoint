@@ -29,7 +29,7 @@ public sealed class LlmTransportDispatcherContentChunkTests
     [Fact]
     public async Task HandshakeLogThenSilence_FiresTheStallTimeout()
     {
-        var client = new ChunkClient(HandshakeLog(), ChunkClient.Wait(TimeSpan.FromSeconds(5)));
+        var client = new ChunkClient(HandshakeLog(), ChunkClient.Wait(TimeSpan.FromMinutes(5)));
 
         var (attempt, progress) = await RunAsync(client, Profile(TimeSpan.FromMilliseconds(150)));
 

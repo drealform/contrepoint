@@ -453,7 +453,7 @@ public sealed class WorkspaceSymbolContextSourceTests
         {
             if (System.IO.Directory.Exists(tempBase))
             {
-                System.IO.Directory.Delete(tempBase, true);
+                TestFolders.Delete(tempBase);
             }
         }
     }
@@ -491,7 +491,7 @@ public sealed class WorkspaceSymbolContextSourceTests
         {
             if (System.IO.Directory.Exists(tempBase))
             {
-                System.IO.Directory.Delete(tempBase, true);
+                TestFolders.Delete(tempBase);
             }
         }
     }

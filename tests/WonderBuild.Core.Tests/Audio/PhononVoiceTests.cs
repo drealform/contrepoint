@@ -208,7 +208,7 @@ public sealed class PhononVoiceTests : IDisposable
 
     private static (string, string)[] Entries() => [("ptts-1/README.md", "read me"), ("../outside", "no"), ("ptts-1/" + ProgramName, "the program")];
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestFolders.Delete(_root);
 
     private sealed class Progress(Action? onReport = null) : IProgress<long>
     {

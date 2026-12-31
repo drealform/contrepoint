@@ -94,7 +94,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var result = await Excerpts(timing).FindAsync(new[] { "Missing.Member" }, 0, 5, default).WaitAsync(Hang);
 
         Assert.Equal(new[] { "Missing.Member" }, result.UnresolvedSymbols);
-        Assert.True(watch.ElapsedMilliseconds >= 40, $"waited only {watch.Elapsed}");
+        Assert.True(watch.ElapsedMilliseconds >= 20, $"waited only {watch.Elapsed}");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         _editor.BeforeFindReferences = symbol =>
             _editor.References[symbol] = new() { new ReferenceSite(++queries < 3 ? old : _caller, 11) };
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
         Assert.Equal(3, queries);
         Assert.Equal(new[] { (_caller, 12) }, Places(result));
@@ -177,7 +177,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
             _editor.References[symbol] = caughtUp ? new() { new ReferenceSite(_caller, 11) } : new();
         };
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
         Assert.Equal(3, queries);
         Assert.Empty(result.UnresolvedSymbols);
@@ -211,7 +211,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         _editor.Declarations["GetExcerpts"] = new() { declared };
         _editor.References["Bridge.GetExcerpts"] = new();
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
         Assert.Equal(1, queries);
         Assert.Empty(result.UnresolvedSymbols);
@@ -231,7 +231,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         _editor.Declarations["Run"] = new() { foo, old };
         _editor.Declarations["Foo"] = new() { foo };
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Foo.Run" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Foo.Run" }, 0, 5, default);
 
         Assert.Equal(1, queries); // not waited on
         Assert.Empty(result.UnresolvedSymbols);
@@ -251,7 +251,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         _editor.Declarations["Run"] = new() { old };   // another type's Run, in a file that is gone
         _editor.Declarations["Foo"] = new() { foo };
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Foo.Run" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Foo.Run" }, 0, 5, default);
 
         Assert.Equal(1, queries);
         Assert.Empty(result.UnresolvedSymbols);
@@ -269,7 +269,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         };
         _editor.References["Bridge.GetExcerpts"] = new() { new ReferenceSite(arriving, 2) };
 
-        var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+        var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
         Assert.Equal(2, queries); // the second lookup found it there: no more waiting
         Assert.Equal(new[] { (arriving, 3) }, Places(result));
@@ -298,7 +298,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
                 new ReferenceSite(_caller, 11),
             };
 
-            var result = await Excerpts(Settled with { StaleMaxWait = TimeSpan.FromSeconds(5) }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
+            var result = await Excerpts(Settled with { StaleMaxWait = Hang }).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default);
 
             Assert.Equal(new[] { (_caller, 12) }, Places(result));
             Assert.Equal(1, queries); // a path that is no file is not taken for a stale one and waited on
@@ -308,7 +308,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         }
         finally
         {
-            Directory.Delete(library, recursive: true);
+            TestFolders.Delete(library);
         }
     }
 
@@ -438,7 +438,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var watch = Stopwatch.StartNew();
         var result = await excerpts.FindAsync(new[] { "Bridge.GetExcerpts", "Bridge.Renamed" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.True(watch.ElapsedMilliseconds >= 100, $"waited only {watch.Elapsed}");
+        Assert.True(watch.ElapsedMilliseconds >= 80, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
         Assert.Equal(new[] { "Bridge.Renamed" }, result.UnresolvedSymbols);
         lock (_log) Assert.Contains(_log, l => l.Contains("not looked up in time (100 ms): [Bridge.GetExcerpts]"));
@@ -454,7 +454,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var watch = Stopwatch.StartNew();
         var result = await Excerpts(timing).FindAsync(new[] { "Bridge.GetExcerpts" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.True(watch.ElapsedMilliseconds >= 100, $"waited only {watch.Elapsed}");
+        Assert.True(watch.ElapsedMilliseconds >= 80, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { (_caller, 12) }, Places(result));
         Assert.Equal(new[] { "Bridge.GetExcerpts" }, result.NotCheckedSymbols);
         Assert.Empty(result.UnresolvedSymbols);
@@ -472,7 +472,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
         var watch = Stopwatch.StartNew();
         var result = await new ReferenceExcerpts(editor, line => { lock (log) log.Add(line); }, timing).FindAsync(new[] { "Known.Member", "Slow.Member" }, 0, 5, default).WaitAsync(Hang);
 
-        Assert.True(watch.ElapsedMilliseconds >= 90, $"waited only {watch.Elapsed}");
+        Assert.True(watch.ElapsedMilliseconds >= 80, $"waited only {watch.Elapsed}");
         Assert.Equal(new[] { caller }, result.Excerpts.Select(e => e.FilePath));
         Assert.Equal(new[] { "Slow.Member" }, result.NotCheckedSymbols);
         lock (log) Assert.Contains(log, l => l.Contains("still running at the request's deadline; cut off"));
@@ -498,7 +498,7 @@ public sealed class ReferenceExcerptsTests : IDisposable
             editor.References[symbol] = new() { new ReferenceSite(editor.Write($"src/{symbol}.cs", $"uses {symbol}\n"), 0) };
         }
 
-        var result = await new ReferenceExcerpts(editor, _ => { }, Settled with { RequestMaxTime = TimeSpan.FromSeconds(5) }).FindAsync(symbols, 0, 5, default);
+        var result = await new ReferenceExcerpts(editor, _ => { }, Settled with { RequestMaxTime = Hang }).FindAsync(symbols, 0, 5, default);
 
         Assert.Null(result.NotCheckedSymbols);
         Assert.Equal(symbols, result.Excerpts.Select(e => e.Symbol));

@@ -389,12 +389,13 @@ public sealed class InspectionFocusModalViewModelTests
 
         await modal.FocusFirstAvailableMutationAsync();
         coord.OrderedMutationQueue.Single().State = MutationState.Applied;
+        Assert.Equal(TimeSpan.FromSeconds(5), modal.AllDoneAutoCloseWithNext);
+        modal.AllDoneAutoCloseWithNext = TimeSpan.FromHours(1); // never within the test, however slow the machine
         modal.AllDoneAutoClose = TimeSpan.FromMilliseconds(10); // a next task gets the longer delay instead
         modal.AdvanceFocusModeNext("m1");
         await Task.Delay(150);
 
         Assert.True(modal.IsAllDone);
-        Assert.Equal(TimeSpan.FromSeconds(5), modal.AllDoneAutoCloseWithNext);
         Assert.Equal("✓ Task 1/2 done", modal.AllDoneText);
         Assert.Equal("1 applied · 1 file", modal.AllDoneSummary);
         Assert.Equal("Next: 2. Use it", modal.AllDoneNextText);

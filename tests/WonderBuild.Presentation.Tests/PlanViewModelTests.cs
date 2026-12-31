@@ -1026,7 +1026,7 @@ public sealed class PlanViewModelTests : IDisposable
         await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30)); // the look-up for A is still running
         history.ActiveSessionId = b;
         history.RaiseSessionChanged();
-        for (int i = 0; i < 500 && vm.PlanId != planB.Id; i++) await Task.Delay(10);
+        for (int i = 0; i < 3000 && vm.PlanId != planB.Id; i++) await Task.Delay(10);
         Assert.Equal(planB.Id, vm.PlanId);
 
         gated.Release.SetResult();

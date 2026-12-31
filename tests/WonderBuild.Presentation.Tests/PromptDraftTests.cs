@@ -68,7 +68,7 @@ public sealed class PromptDraftTests
 
     private static void Delete(string folder)
     {
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 
     [Fact]
