@@ -771,7 +771,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         var sessions = new System.Collections.Concurrent.ConcurrentQueue<EditorSession>();
 
         // The file holds another token than the hello's (another user's program on the pipe): refused, logged once.
-        string token = EditorPipeToken.Write(client.PipeTokenFile!);
+        string token = WriteToken(client.PipeTokenFile!);
         for (int i = 0; i < 2; i++)
         {
             var refused = ServeOneAsync(pipe, sessions, pipeToken: new string('f', 64));
@@ -791,7 +791,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await WaitUntilAsync(() => Task.FromResult(client.Connection == null));
 
         // A new token (the app started again): read again for the next connection.
-        string next = EditorPipeToken.Write(client.PipeTokenFile!);
+        string next = WriteToken(client.PipeTokenFile!);
         Assert.NotEqual(token, next);
         serving = ServeOneAsync(pipe, sessions, pipeToken: next);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
@@ -812,7 +812,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         Assert.Equal(new[] { EditorPipeToken.UpdateOrRestartMessage }, told);
         Assert.Single(log, line => line.Contains("there is no token file", StringComparison.Ordinal));
 
-        string written = EditorPipeToken.Write(client.PipeTokenFile!);
+        string written = WriteToken(client.PipeTokenFile!);
         serving = ServeOneAsync(pipe, sessions, pipeToken: written);
         Assert.NotNull(await client.ConnectAsync(EditorProtocol.ReasonStartup, TimeSpan.FromSeconds(10), default));
         await serving.WaitAsync(TimeSpan.FromSeconds(30));
@@ -847,7 +847,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
         // Connected while the app was still writing its token: no file, then the old token, then the app's own.
         await RefusedAsync(null);
         await RefusedAsync(null);
-        EditorPipeToken.Write(client.PipeTokenFile!);
+        WriteToken(client.PipeTokenFile!);
         string token = new('9', 64);
         await RefusedAsync(token);
         File.WriteAllText(client.PipeTokenFile!, token);
@@ -877,6 +877,20 @@ public sealed class EditorPluginTests : IAsyncDisposable
         await CheckPipeTokenFileAsync();
     }
 
+    /// <summary>
+    /// Writes a token as the app does, which tries again until it can: on a CI runner something else (an antivirus scan,
+    /// say) held the file past the write's own second of retries (Windows, 2026-12-19 and 2026-12-31). The limit only ends a hang.
+    /// </summary>
+    private static string WriteToken(string file)
+    {
+        var trying = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { return EditorPipeToken.Write(file); }
+            catch (IOException) when (trying.Elapsed < TimeSpan.FromSeconds(30)) { Thread.Sleep(200); }
+        }
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static async Task CheckPipeTokenFileAsync()
     {
@@ -885,8 +899,8 @@ public sealed class EditorPluginTests : IAsyncDisposable
         {
             string file = EditorPipeToken.FileFor(profile, "X.editor");
             string folder = Path.GetDirectoryName(file)!;
-            string first = EditorPipeToken.Write(file);
-            string second = EditorPipeToken.Write(file);
+            string first = WriteToken(file);
+            string second = WriteToken(file);
             Assert.NotEqual(first, second);
             Assert.Equal(second, EditorPipeToken.Read(file));
             Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
@@ -901,19 +915,13 @@ public sealed class EditorPluginTests : IAsyncDisposable
                 Assert.Subset(allowed, sids);
             }
 
-            // A reader that does not share delete (Neovim's io.open) holds the rename up for a moment only. The write is
-            // tried again once, as the app tries again in the background: on a CI runner something else (an antivirus
-            // scan of the new file, say) can hold it past the write's own second of retries (2026-12-19, Windows runner).
+            // A reader that does not share delete (Neovim's io.open) holds the rename up only while it reads.
             using (var reading = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                var writing = Task.Run(() =>
-                {
-                    try { return EditorPipeToken.Write(file); }
-                    catch (IOException) { Thread.Sleep(1000); return EditorPipeToken.Write(file); }
-                });
+                var writing = Task.Run(() => WriteToken(file));
                 await Task.Delay(200);
                 reading.Dispose();
-                Assert.Equal(await writing.WaitAsync(TimeSpan.FromSeconds(30)), EditorPipeToken.Read(file));
+                Assert.Equal(await writing, EditorPipeToken.Read(file));
             }
             Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         }
@@ -969,7 +977,7 @@ public sealed class EditorPluginTests : IAsyncDisposable
     {
         string profile = Directory.CreateTempSubdirectory("cp-pipe-profile-").FullName;
         _cleanup.Add(() => { try { Directory.Delete(profile, recursive: true); } catch (IOException) { } return Task.CompletedTask; });
-        token = OperatingSystem.IsWindows() ? EditorPipeToken.Write(EditorPipeToken.FileFor(profile, pipe)) : null;
+        token = OperatingSystem.IsWindows() ? WriteToken(EditorPipeToken.FileFor(profile, pipe)) : null;
         return profile;
     }
 
