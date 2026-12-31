@@ -339,6 +339,10 @@ What the model sees decides most of what it gets right, and how long and costly 
   request fits its description, in Task, Bug and Plan runs and in an Ask that finds its own files. It is then told to
   follow it. At most the first 16,000 characters are sent, so keep what matters at the top. The log names the docs a run
   loaded. A doc nobody lists can still be read like any file, but not as rules.
+* **Callers of what changes:** when a request renames or removes a member, or changes its signature, your editor's language
+  server finds where it is used, and the model sees those places, also outside the chosen scopes. It looks up at most five
+  members per task and shows up to 20 places; most of the others are named by file only. When projects are not loaded or
+  the lookup fails, *Usages Unavailable* asks whether to retry or to run without them.
 * **Very large requests:** above about 150,000 tokens (files, outline and knowledge together) Contrepoint asks before it
   sends the request. Once you continue, the session does not ask again until you restart the app.
 
@@ -357,9 +361,9 @@ A scope names one of those parts. With scopes chosen, discovery sees only their 
 change only those (unless you turn off *Limit File Inventory to Scope*). The outline gets shorter, discovery gets
 faster, and the model chooses among the right files.
 
-**Make the scope wide enough.** A scope that is too narrow is worse than none. The model cannot see what it leaves
-out, so it can change a method's signature and leave the callers it never saw broken. Include everything the change
-reaches:
+**Make the scope wide enough.** A scope that is too narrow is worse than none. Beyond the callers of a member it renames,
+removes or gives a new signature (above), the model cannot see what the scope leaves out, so it can change how something
+works and break the code that relies on it. Include everything the change reaches:
 
 * the code that calls what you change, including its tests;
 * the other side of an interface or message you change (the UI that binds a view model, the client of an endpoint);
@@ -598,6 +602,8 @@ platform and the error, and nothing more.
   (or the `Logs` folder in the profile folder, if you started the app with `--profile-root`).
 * **What to copy:** in the newest `brain-<date>.log`, the entry marked `[FTL]` (the app stopped) or `[ERR]`, with the
   indented `at …` lines under it. They name the file and line, which is what a fix needs.
+* **How the app was doing:** **Copy diagnostic bundle** on the [Health](reference.md#health) panel copies a summary: the
+  connection, the last model calls, retries and errors. It names files and folders, so read it before you post it.
 * **What never to post:** a whole log file, and never `prompts-<date>.log`. Both hold your prompts, your code and the
   model's answers. Check what you copy, and replace file or folder names you would rather not show.
 * **The app closed and the log says nothing.** The crash happened below .NET, so the system kept it instead:

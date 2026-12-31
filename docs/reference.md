@@ -323,6 +323,27 @@ system instruction, workspace knowledge, the conversation journal, the run's out
 Stable layers come first so the provider can cache them, which keeps turns fast and cheap. The per-profile cache
 settings and which providers they work with: [Prompt cache](#prompt-cache).
 
+### Health
+
+The **Health** tab shows whether the parts Contrepoint depends on work, and where time and tokens went.
+
+* **Three status lights:** *Editor* (connected or not; **Test connection** asks it again), *History* (stored on disk, or
+  only temporary, with the reason) and *LLM* (how the last model call ended). For each of the last 20 calls: time to the
+  first signal, reading and writing speed, and cache hits.
+* **Task runs:** the session's latest 100 runs with status, time, tokens and errors. Search them or show only the ones
+  with errors; **Open task** opens one.
+* **Retries**, **Context requests** (files the model asked for during the design) and **Slow calls** (past the
+  profile's *Latency thresholds*) since the app started.
+* **Open logs** opens the logs folder, **Analyze logs** lists the errors and warnings of the last 1,000 log lines, and
+  **Copy diagnostic bundle** copies a summary of the tab as text. It names files and folders and quotes error messages,
+  so read it before you share it.
+
+### Diagnostics
+
+The **Diagnostics** tab is the log of your runs, one row per model call, cache note or pipeline step; click a row for its
+details. Filter it (*Calls*, *Cache*, *Pipeline*, *Problems*) or search it. **Raw log** shows it as plain text, and **Raw
+plan & code** the model's answer as it arrived.
+
 ### Manage sessions
 
 **Manage sessions…** in the session menu lists every session, in any workspace, with its last activity and task count;

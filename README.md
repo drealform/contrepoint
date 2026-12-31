@@ -2,6 +2,8 @@
 
 An AI workbench for building software in flow. The model carries the plumbing; the decisions stay with you.
 
+**[Read the manual](docs/manual.md)** · [Features](docs/features.md) · [What's new](CHANGELOG.md)
+
 https://github.com/user-attachments/assets/10d37ece-efc0-41c4-8c99-eb9ff731d62a
 
 **Trust, in short** (details in [Security and trust](#security-and-trust)):
@@ -271,6 +273,7 @@ Bugs and ideas are best as issues; security problems go privately, as [SECURITY.
 
 ## Documentation
 
+- [Features](docs/features.md): what Contrepoint does, on one page.
 - [Manual](docs/manual.md): how to work with Contrepoint day to day.
 - [Reference](docs/reference.md): every setting, shortcut and screen.
 - [Changelog](CHANGELOG.md): what's new in each version; the app shows its own version's part in Settings → What's new.
